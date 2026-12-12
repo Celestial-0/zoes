@@ -394,7 +394,7 @@ const paged = (items: { seq: number }[], limit = 200) => {
   const page = items.slice(Math.max(0, items.length - limit));
   return { items: page, hasOlder: page.length < items.length };
 };
-const timeline = (a: Agent) => a.id === CHAT_AGENT ? stamp(a.id, firstChat) : process.env.FIXTURE_HANDOFF && a.id === "fix" ? handoffTurns.map((t, i) => ({ id: `fix-${i}`, seq: i, ts: now - (40 - i) * 60_000, kind: t.kind, text: t.text.replace("<fix>", cwd(a)) })) : turns && a.waiting ? stamp(a.id, asking(a)) : [...(turns && a.failed ? [{ id: `${a.id}-user`, seq: 0, ts: now - (a.ago + 1) * 60_000, kind: "user", text: a.title }] : []), {
+const timeline = (a: Agent) => a.id === CHAT_AGENT || (process.env.FIXTURE_BOT_CHAT && a.id === "split") ? stamp(a.id, firstChat) : process.env.FIXTURE_HANDOFF && a.id === "fix" ? handoffTurns.map((t, i) => ({ id: `fix-${i}`, seq: i, ts: now - (40 - i) * 60_000, kind: t.kind, text: t.text.replace("<fix>", cwd(a)) })) : turns && a.waiting ? stamp(a.id, asking(a)) : [...(turns && a.failed ? [{ id: `${a.id}-user`, seq: 0, ts: now - (a.ago + 1) * 60_000, kind: "user", text: a.title }] : []), {
   id: `${a.id}-result`, seq: 1, ts: now - a.ago * 60_000, kind: "result", ok: !a.failed, error: a.failed ? failedError : "",
   usage: { inputTokens: (100 - left[a.provider]) * 2000, cacheReadTokens: 0 },
 }];
@@ -467,7 +467,7 @@ if (ONE_SIDEBAR) tracked.push(...(process.env.FIXTURE_BACK_HOST ? [] : ["//devbo
 if (process.env.FIXTURE_HOST_GH) tracked.push("//devbox/home/dev/code/app-ios-login");
 const BACK_THREAD = "/home/dev/.zoes/sessions/calm-river";
 const lostThreads = process.env.FIXTURE_LOST_HOST ? ["savvy-crane", "calm-river"].map((t) => `//5f0c1d9e7a3b2846/home/dev/.zoes/sessions/${t}`) : [];
-write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects, ...lostThreads], scratch: lostThreads, forgotten: process.env.FIXTURE_BACK_HOST ? { [`//devbox${BACK_THREAD}`]: "", "//devbox/home/dev/code/app-android-search": "//devbox/home/dev/code/app-android" } : {}, origins: ONE_SIDEBAR ? Object.fromEntries([...scenario.repos.map(repoPath), ...hostProjects].map(p => [p, `git@github.com:mingo023/${p.split("/").at(-1)}.git`])) : undefined, children: children.map((c) => [c.id, c.parent]), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
+write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects, ...lostThreads], scratch: lostThreads, forgotten: process.env.FIXTURE_BACK_HOST ? { [`//devbox${BACK_THREAD}`]: "", "//devbox/home/dev/code/app-android-search": "//devbox/home/dev/code/app-android" } : {}, origins: ONE_SIDEBAR ? Object.fromEntries([...scenario.repos.map(repoPath), ...hostProjects].map(p => [p, `git@github.com:mingo023/${p.split("/").at(-1)}.git`])) : undefined, children: children.map((c) => [c.id, c.parent]), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : process.env.FIXTURE_BOTS_V2 ? Object.fromEntries(scenario.repos.map((r) => [repoPath(r), { name: r }])) : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
 
 // As pocketd's registry: the projects it holds, by path, each with the id it minted.
 const registered = new Map<string, { id: string; repo: Record<string, unknown> }>(
@@ -1948,18 +1948,16 @@ const prompted = (ws: Ws, f: any) => {
   }
 };
 const delivered = new Set<string>();
-// FIXTURE_BOTS=1: pocketd offers bots.v1 and runs two Software house teams. app-android's PM ("fix", waiting on the user) hired a
-// Dev (with a long title, so its row shows the role kept whole) and a QA, both at work; every Bot runs on Claude; app-ios's PM is idle and hired no one. FIXTURE_NO_TEAMS=1 offers bots.v1 with no team.
-const BOTS = !!process.env.FIXTURE_BOTS || process.env.FIXTURE_NO_TEAMS === "1";
-const TEAMS: Record<string, unknown>[] = [];
+// FIXTURE_BOTS=1: two bot sessions. app-android's PM ("fix", waiting on the user) hired a Dev (with a long title, so its row
+// shows the role kept whole) and a QA, both at work; every Bot runs on Claude; app-ios's PM is idle and hired no one.
 if (process.env.FIXTURE_BOTS) {
-  const bot = (role: string, name: string, team: string) => ({ role, name, team });
+  const bot = (role: string, name: string) => ({ role, name });
   const pm = summaries.find((s) => s.id === "fix")!;
-  Object.assign(pm, { bot: bot("pm", "PM", "team-android"), provider: "claude", model: "opus" });
+  Object.assign(pm, { bot: bot("pm", "PM"), provider: "claude", model: "opus" });
   const ios = summaries.find((s) => s.id === "ios")!;
   const said = "The release plan is ready. Tell me when to start and I'll hire a Dev and a QA.";
   sessions.push({ id: "ios-pm", cmd: "claude", args: [], cwd: ios.cwd });
-  summaries.push({ ...ios, id: "ios-pm", provider: "claude", model: "opus", terminalId: "ios-pm", title: "Plan the 2.4 release", status: "idle", failed: false, chatOnly: true, recap: { said }, bot: bot("pm", "PM", "team-ios"), createdAt: now - 180 * 60_000, updatedAt: now - 50 * 60_000 } as (typeof summaries)[number]);
+  summaries.push({ ...ios, id: "ios-pm", provider: "claude", model: "opus", terminalId: "ios-pm", title: "Plan the 2.4 release", status: "idle", failed: false, chatOnly: true, recap: { said }, bot: bot("pm", "PM"), createdAt: now - 180 * 60_000, updatedAt: now - 50 * 60_000 } as (typeof summaries)[number]);
   const hired: [string, string, string, Provider][] = [
     ["dev", "Dev", "Build the sign-in screen with email, Google and Apple, remembering the last account used on this device", "claude"],
     ["qa", "QA", "Test the sign-in flow on Android", "claude"],
@@ -1975,11 +1973,431 @@ if (process.env.FIXTURE_BOTS) {
       return t;
     }),
   );
-  TEAMS.push(
-    { id: "team-android", project: repoPath("app-android"), kind: "software-house", pm: "fix", terminalId: "fix", createdAt: now - 2 * 86_400_000 },
-    { id: "team-ios", project: repoPath("app-ios"), kind: "software-house", pm: "ios-pm", terminalId: "ios-pm", createdAt: now - 86_400_000 },
+}
+// FIXTURE_BOTS_V2=1: pocketd also offers bots.v2. With FIXTURE_BOTS, its sessions become runs of generic bots: app-android's PM is
+// "Release captain" (its home chat "fix" waits on the user), its Dev and QA are bots of their own at work, app-ios's PM is "Planner"
+// (idle), and "SEO watcher" (no project, paused, an emoji face) has never run; the Crew group holds the first three.
+// Alone, FIXTURE_BOTS_V2 offers bots.v2 with no bot and no group.
+const BOTS_V2 = !!process.env.FIXTURE_BOTS_V2;
+const BOT_P4 = !!process.env.FIXTURE_BOT_P4;
+let BOT_LIST: Record<string, unknown>[] = [];
+let GROUP_LIST: Record<string, unknown>[] = [];
+// FIXTURE_BOTS_V2 with FIXTURE_BOTS: the Planner proposed two bots; one waits on the owner, one was created.
+let DRAFT_LIST: Record<string, unknown>[] = [];
+const PROPOSALS = [
+  { id: "ios-pm-p1", kind: "tool", call: { toolUseId: "tu-ios-pm-p1", name: "mcp__anywhere__propose_bot", detail: { kind: "other", input: {} }, status: "ok", output: '{"draftId":"drf_1"}', durationMs: 40 } },
+  { id: "ios-pm-p2", kind: "tool", call: { toolUseId: "tu-ios-pm-p2", name: "mcp__anywhere__propose_bot", detail: { kind: "other", input: {} }, status: "ok", output: '{"draftId":"drf_2"}', durationMs: 40 } },
+];
+// FIXTURE_BOT_HANDOFF=1: after its proposals, Release captain hands the Planner work, which starts a turn of its Home chat.
+const PLANNER_HOME = process.env.FIXTURE_BOT_HANDOFF
+  ? [
+      ...PROPOSALS,
+      { id: "ios-pm-r1", kind: "result", ok: true, durationMs: 40 },
+      { id: "ios-pm-h1", kind: "user", origin: "handoff", from: "Release captain", text: "Android 2.4 is out. Write the iOS release notes to match: the changes are in docs/release/2.4.md." },
+      { id: "ios-pm-h2", kind: "assistant", text: "I'll write the iOS notes from docs/release/2.4.md and send them back when they're ready." },
+      { id: "ios-pm-r2", kind: "result", ok: true, durationMs: 4_000 },
+    ]
+  : PROPOSALS;
+if (BOTS_V2 && process.env.FIXTURE_BOTS) {
+  const tag = (id: string, botId: string) => {
+    const s = summaries.find((s) => s.id === id) as { bot?: Record<string, unknown> } | undefined;
+    if (s?.bot) s.bot.botId = botId;
+  };
+  tag("fix", "bot_captain");
+  tag("fix-dev", "bot_dev");
+  tag("fix-qa", "bot_qa");
+  tag("ios-pm", "bot_planner");
+  // The Board: bots filed some tickets. The captain's home chat is "fix", so #7 moves to another session; a bot deleted
+  // since keeps its name on #4; #13 (QA's) waits on the plain session "ios", the Inbox's "via QA" entry.
+  const filedBy = (id: string, bot: string, name: string, extra: Record<string, unknown> = {}) =>
+    Object.assign(TICKETS.find((t) => t.id === id)!, { filedBy: bot, filedByName: name, filedRunAt: now - 190 * MIN, ...extra });
+  Object.assign(TICKETS.find((t) => t.id === "t7")!, { agentId: "parser", terminalId: "parser" });
+  filedBy("t3", "bot_captain", "Release captain");
+  filedBy("t4", "bot_gone", "CI Watch");
+  filedBy("t5", "bot_captain", "Release captain");
+  TICKETS.push(ticket("t13", "Bump react-native to 0.77", "live", "needsYou", 6, { folder: repoPath("app-ios"), agentId: "ios", terminalId: "ios", worktree: "/tmp/wt/bump-rn", labels: ["Infra"] }));
+  filedBy("t13", "bot_qa", "QA");
+  nextTicket = 14;
+  // Bot Home's Activity lists the automations that run as the bot: the webhook bound to the captain's Home chat.
+  Object.assign(AUTOMATIONS.find((a) => a.id === "au5")!, { botId: "bot_captain", resultsTo: "home", onlyWhenFound: true });
+  // The Wakes view's schedule: woken this morning, next due tomorrow.
+  AUTOMATIONS.push({ id: "au7", name: "Weekdays at 09:00", prompt: "Do your job: Weekdays at 09:00.", provider: "claude", folder: repoPath("app-android"), schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "09:00" }, timeZone: "Asia/Ho_Chi_Minh", resultsTo: "home", enabled: true, nextRunAt: now + 21 * 60 * MIN, botId: "bot_captain" });
+  RUNS.unshift(run("r9", "au7", "succeeded", 3 * 60, "Weekdays 09:00", "Checked the release branch; nothing to do.", 4));
+  const android = repoPath("app-android");
+  BOT_LIST = [
+    { id: "bot_captain", name: "Release captain", project: android, template: "tpl_abcdefghijklmnop", model: "opus", effort: "high", access: "full", githubIdentity: "app", terminalId: "fix", connectors: ["linear"], avatar: "face:mascot:sage", codeWork: "queued", openAtOnce: 4, ticketQuiet: ["closed"], ticketOnlyFound: true, botWakes: [{ from: "bot_dev", about: "a test that fails after a bump", answerWithinHours: 24, enabled: true }], createdAt: now - 2 * 86_400_000 },
+    { id: "bot_dev", name: "Dev", project: android, template: "tpl_abcdefghijklmnop", access: "full", avatar: "face:dots:plum", createdAt: now - 2 * 86_400_000 + 1 },
+    { id: "bot_qa", name: "QA", project: android, template: "tpl_abcdefghijklmnop", access: "full", avatar: "face:squint:slate", terminalId: process.env.FIXTURE_BOT_CHAT ? "split" : undefined, createdAt: now - 2 * 86_400_000 + 2 },
+    { id: "bot_planner", name: "Planner", project: repoPath("app-ios"), access: "auto", terminalId: "ios-pm", avatar: "face:round:teal", codeWork: "never", createdAt: now - 86_400_000 },
+    { id: "bot_seo", name: "SEO watcher", access: "ask", paused: true, avatar: "🔎", createdAt: now - 3_600_000 },
+  ];
+  GROUP_LIST = [
+    { id: "team-android", name: "Crew", project: android, template: "tpl_abcdefghijklmnop", githubIdentity: "app", members: ["bot_captain", "bot_dev", "bot_qa"], createdAt: now - 2 * 86_400_000 },
+  ];
+  // FIXTURE_BOT_P4=1: Dev said something unread, and the captain's unread starts at its home chat's last turn.
+  if (BOT_P4)
+    BOT_LIST = BOT_LIST.map((b) => (b.id === "bot_dev" ? { ...b, unread: true } : b.id === "bot_captain" ? { ...b, unread: true, unreadAgentId: "fix", unreadItemId: "fix-result" } : b));
+  // FIXTURE_BOT_HOST=1: the captain runs on devbox, which can't be reached; its Home chat there comes from bot.timeline.
+  if (process.env.FIXTURE_BOT_HOST)
+    BOT_LIST = BOT_LIST.map((b) => (b.id === "bot_captain" ? { ...b, terminalId: undefined, host: "devbox", homeAgentId: "devbox/a9", hostError: "Couldn't reach devbox" } : b));
+  // Task 64: SEO watcher has two connectors to show and remove.
+  BOT_LIST = BOT_LIST.map((b) => (b.id === "bot_seo" ? { ...b, connectors: ["github", "search-console"] } : b));
+  DRAFT_LIST = [
+    { id: "drf_1", kind: "bot", proposerBotId: "bot_planner", status: "open", why: "Broken links keep coming back after each deploy.", bot: { name: "Link checker", soul: "# Link checker\n\nChecks every page for broken links each night and reports them.\n", skills: [{ name: "link-audit", body: "Crawl the site and list broken links." }], connectors: ["github"] }, result: {}, createdAt: now - 600_000, expiresAt: now + 14 * 86_400_000 },
+    { id: "drf_2", kind: "bot", proposerBotId: "bot_planner", status: "accepted", why: "The sitemap drifts.", bot: { name: "Sitemap keeper", soul: "Keeps the sitemap current.", skills: [], connectors: [] }, result: { botIds: ["bot_links"] }, createdAt: now - 900_000, expiresAt: now + 14 * 86_400_000 },
+  ];
+}
+// FIXTURE_BOT_PROTO=1 (with FIXTURE_BOTS and FIXTURE_BOTS_V2): the bots and threads of the zoes-bot prototype, so its Bots
+// screens can be captured against the prototype's: Zoe (main), Quality (Scout, Specs, Patch) and Releases (Sprout, Quill).
+const BOT_PROTO = BOTS_V2 && !!process.env.FIXTURE_BOTS && !!process.env.FIXTURE_BOT_PROTO;
+const PROTO_TIMELINES = new Map<string, Item[]>();
+if (BOT_PROTO) {
+  // The prototype's clock reads 9:42 now.
+  const at = (daysAgo: number, h: number, m: number) => Date.now() - ((9 * 60 + 42 - h * 60 - m) * 60_000 + daysAgo * 86_400_000);
+  const base = summaries.find((s) => s.id === "ios-pm") as Record<string, unknown>;
+  const zoesRepo = repoPath("app-android");
+  const home = (id: string, botId: string, status = "idle", extra: Record<string, unknown> = {}) => {
+    const s = { ...structuredClone(base), id, terminalId: id, title: botId, status, failed: false, recap: {}, ...extra } as Record<string, unknown> & { bot?: Record<string, unknown> };
+    if (s.bot) s.bot.botId = botId;
+    sessions.push({ id, cmd: "claude", args: [], cwd: base.cwd as string });
+    summaries.push(s as (typeof summaries)[number]);
+  };
+  const child = (id: string, parent: string, title: string, provider: string, tree: string, activity: string) =>
+    summaries.push({ ...structuredClone(base), id, terminalId: "", title, provider, status: "working", failed: false, chatOnly: true, parent, relationship: "subagent", tree, activity, recap: {} } as unknown as (typeof summaries)[number]);
+  home("zoe-home", "bot_zoe");
+  home("scout-home", "bot_scout");
+  home("specs-home", "bot_specs");
+  home("patch-home", "bot_patch");
+  home("sprout-home", "bot_sprout");
+  const seq = (list: Record<string, unknown>[]) => list.map((it, i) => ({ seq: i + 1, ...it })) as unknown as Item[];
+  const wake = (id: string, ts: number, name: string) => ({ id, ts, kind: "user", origin: "wake", text: `${name}\n\nDo your job.` });
+  PROTO_TIMELINES.set("zoe-home", seq([
+    wake("z1", at(1, 18, 0), "End-of-day summary"),
+    { id: "z2", ts: at(1, 18, 0), kind: "assistant", text: "**9 sessions** finished today across 3 machines. 4 PRs opened, 2 merged.\n\n| Machine | Sessions | PRs |\n|---|---|---|\n| This Mac | 6 | 3 opened, 2 merged |\n| build-box | 2 | 1 opened |\n| mini | 1 | none |\n\n`build-box` is going to sleep at 22:00 with nothing running." },
+    { id: "z3", ts: at(1, 18, 1), kind: "result", ok: true, durationMs: 48_000 },
+    { id: "z4", ts: at(0, 9, 2), kind: "user", text: "Who is on the title regen crash?" },
+    { id: "z5", ts: at(0, 9, 2), kind: "assistant", text: "@Scout picked it up from the morning digest. It is waiting on you: ship behind a flag, or to everyone." },
+    { id: "z6", ts: at(0, 9, 2), kind: "result", ok: true, durationMs: 3_000 },
+  ]));
+  PROTO_TIMELINES.set("scout-home", seq([
+    wake("s1", at(0, 9, 0), "Morning bug digest"),
+    { id: "s2", ts: at(0, 9, 0), kind: "assistant", text: "3 new Sentry issues overnight. One is new since #708: `TypeError: title is undefined` in title regen, 14 events from 6 people. I started a worker on it." },
+    { id: "s3", ts: at(0, 9, 31), kind: "tool", call: { toolUseId: "tu-s3", name: "AskUserQuestion", status: "running", detail: { kind: "other", name: "AskUserQuestion", input: { questions: [{ question: "The fix changes title regen for everyone. Ship it behind the `title_regen` flag first, or to everyone?", header: "Ship", options: [{ label: "Behind a flag", description: "" }, { label: "To everyone", description: "" }], multiSelect: false }] } } } },
+    { id: "s4", ts: at(0, 9, 33), kind: "assistant", text: "The trace and a repro, in case you want to look before deciding." },
+    { id: "s5", ts: at(0, 9, 34), kind: "assistant", text: "Next on my list once this ships: ZOE-201, dragging a project onto a collapsed space loses its order." },
+  ]));
+  PROTO_TIMELINES.set("specs-home", seq([
+    wake("p1", at(0, 8, 8), "Review requested"),
+    { id: "p2", ts: at(0, 8, 12), kind: "delivery", taskIds: ["rv709"], childIds: ["specs-rv709"], titles: ["Reviewed #709 · 1 issue"], agents: ["claude"], outcome: "done", question: "The new hover state redraws every row. Asked for it to go through `uniform_list`.", prs: [{ taskId: "rv709", repo: "zoes-dev/zoes", number: 709 }] },
+    { id: "p3", ts: at(0, 8, 13), kind: "assistant", text: "What I flagged on #709:\n\n1. `ChangesRow` calls `cx.notify()` on hover, so every row redraws. Hover state belongs inside the `uniform_list`.\n2. Nit: a stray `#[allow(dead_code)]` in `git/status.rs`. The repo wants `#[expect]` with a reason.\n\nSomething like this keeps it to the visible rows:\n\n```rust\nuniform_list(\"changes\", rows.len(), move |range, _window, cx| {\n    range.map(|i| row(&rows[i], hovered == Some(i), cx)).collect()\n})\n```\n\nThe rule is in [docs/DESIGN.md](https://github.com/zoes-dev/zoes/blob/main/docs/DESIGN.md). @Patch can take the clippy part if you want." },
+    { id: "p4", ts: at(0, 8, 14), kind: "result", ok: true, durationMs: 260_000 },
+    wake("p5", at(0, 9, 20), "Review requested"),
+    { id: "p6", ts: at(0, 9, 20), kind: "assistant", text: "Review requested on **#711 · Drag projects between spaces**. Reading it now." },
+    { id: "p7", ts: at(0, 9, 20), kind: "result", ok: true, durationMs: 4_000 },
+  ]));
+  PROTO_TIMELINES.set("patch-home", seq([
+    wake("c1", at(4, 9, 41), "A check fails on main"),
+    { id: "c2", ts: at(4, 9, 44), kind: "assistant", text: "Main was red on `clippy`: an unused import that #697 left behind. Fixed and merged." },
+    { id: "c3", ts: at(4, 9, 44), kind: "tool", call: { toolUseId: "tu-c3", name: "Bash", status: "ok", detail: { kind: "shell", command: "cargo clippy" } } },
+    { id: "c4", ts: at(4, 9, 44), kind: "result", ok: true, durationMs: 171_000 },
+    wake("c5", at(0, 9, 38), "A check fails on main"),
+    { id: "c6", ts: at(0, 9, 38), kind: "result", ok: false, error: "Couldn’t reach build-box. SSH timed out after 20s. It usually sleeps after 22:00; I can run the fix on this Mac instead." },
+  ]));
+  PROTO_TIMELINES.set("sprout-home", seq([
+    wake("g1", at(3, 9, 0), "Weekly dependency sweep"),
+    { id: "g2", ts: at(3, 9, 12), kind: "assistant", text: "Weekly sweep is up. 6 crates bumped; `gpui` stays pinned until upstream tags a release." },
+    { id: "g3", ts: at(3, 9, 12), kind: "delivery", taskIds: ["deps"], childIds: ["sprout-deps"], titles: ["Weekly dependency sweep"], agents: ["codex"], outcome: "done", prs: [{ taskId: "deps", repo: "zoes-dev/zoes", number: 702 }] },
+    { id: "g4", ts: at(3, 9, 13), kind: "result", ok: true, durationMs: 690_000 },
+    { id: "g5", ts: at(0, 9, 14), kind: "user", text: "Bump tokio to 1.48 across the workspace" },
+    { id: "g6", ts: at(0, 9, 14), kind: "assistant", text: "On it. One worker, one PR." },
+    { id: "g7", ts: at(0, 9, 14), kind: "result", ok: true, durationMs: 3_000 },
+  ]));
+  const task = (taskId: string, parentId: string, childId: string, title: string, agent: string, createdAt: number, question = "") =>
+    ({ taskId, parentId, childId, title, agent, status: "running", question, createdAt }) as Task;
+  tasks.set("scout-home", [task("title", "scout-home", "scout-title", "Fix title regen crash", "claude", at(0, 9, 1), "Ship behind a flag, or to everyone?")]);
+  tasks.set("specs-home", [task("rv711", "specs-home", "specs-rv711", "Review PR #711", "claude", at(0, 9, 20) + 30_000)]);
+  tasks.set("sprout-home", [task("tokio", "sprout-home", "sprout-tokio", "Bump tokio to 1.48", "codex", at(0, 9, 14) + 30_000)]);
+  child("scout-title", "scout-home", "Fix title regen crash", "claude", "/tmp/wt/fix-title-regen", "Guarding regen on no assistant reply");
+  child("specs-rv711", "specs-home", "Review PR #711", "claude", "/tmp/wt/review-711", "Running the tests locally");
+  child("sprout-tokio", "sprout-home", "Bump tokio to 1.48", "codex", "/tmp/wt/bump-tokio", "Fixing 3 deprecations");
+  const bot = (id: string, name: string, avatar: string, extra: Record<string, unknown> = {}) => ({ id, name, project: zoesRepo, access: "full", avatar, ...extra });
+  BOT_LIST = [
+    bot("bot_zoe", "Zoe", "mascot:none:ink", { terminalId: "zoe-home", template: "blank", createdAt: at(60, 9, 0) }),
+    bot("bot_scout", "Scout", "mascot:monocle:ink", { terminalId: "scout-home", template: "triage", job: "Reads Sentry every morning and fixes what is new", createdAt: at(50, 9, 0) }),
+    bot("bot_specs", "Specs", "mascot:glasses:violet", { terminalId: "specs-home", template: "reviewer", job: "Reviews pull requests that ask for it", unread: true, unreadAgentId: "specs-home", unreadItemId: "p6", createdAt: at(45, 9, 0) }),
+    bot("bot_patch", "Patch", "mascot:band:cream", { terminalId: "patch-home", template: "medic", job: "Fixes main the moment a check goes red", unread: true, createdAt: at(40, 9, 0) }),
+    bot("bot_sprout", "Sprout", "mascot:sprout:moss", { terminalId: "sprout-home", template: "gardener", job: "Bumps crates and packages every week", createdAt: at(30, 9, 0) }),
+    bot("bot_quill", "Quill", "mascot:feather:blue", { paused: true, template: "scribe", job: "Drafts the changelog from merged PRs", createdAt: at(20, 9, 0) }),
+  ];
+  GROUP_LIST = [
+    { id: "quality", name: "Quality", project: zoesRepo, members: ["bot_scout", "bot_specs", "bot_patch"], createdAt: at(50, 9, 0) },
+    { id: "releases", name: "Releases", project: zoesRepo, members: ["bot_sprout", "bot_quill"], createdAt: at(30, 9, 0) },
+  ];
+  DRAFT_LIST = [];
+  const auto = (id: string, name: string, botId: string, schedule: Record<string, unknown>) =>
+    AUTOMATIONS.push({ id, name, prompt: `Do your job: ${name}.`, provider: "claude", folder: zoesRepo, schedule, timeZone: "UTC", resultsTo: "home", enabled: true, botId } as (typeof AUTOMATIONS)[number]);
+  auto("pa1", "Morning bug digest", "bot_scout", { kind: "days", days: [1, 2, 3, 4, 5], time: "09:00" });
+  auto("pa2", "End-of-day summary", "bot_zoe", { kind: "days", days: [1, 2, 3, 4, 5], time: "18:00" });
+  auto("pa3", "Weekly dependency sweep", "bot_sprout", { kind: "days", days: [1], time: "09:00" });
+}
+// U3: the gallery's templates ("Crew" and "SEO watcher", saved by the owner), and the first-run bots of FIXTURE_FIRST_RUN.
+const BOT_TEMPLATES = [
+  { id: "tpl_abcdefghijklmnop", name: "Crew", source: "user", connectors: [], automations: 0,
+    members: [
+      { key: "pm", name: "PM", model: "opus", access: "full", skills: ["plan-release", "write-spec"] },
+      { key: "tech-lead", name: "Tech Lead", model: "opus", access: "full", skills: ["review-pr"] },
+      { key: "designer", name: "Designer", model: "opus", access: "full" },
+      { key: "qa", name: "QA", model: "sonnet", access: "full" },
+      { key: "devops", name: "DevOps", model: "sonnet", access: "full" },
+    ] },
+  { id: "tpl_seo", name: "SEO watcher", source: "user", description: "Watches search rankings. Reports every morning.", connectors: ["search-console"], automations: 1,
+    members: [{ key: "seo", name: "SEO watcher", access: "ask", skills: ["rank-report", "find-drops"] }] },
+];
+if (BOTS_V2 && process.env.FIXTURE_FIRST_RUN) {
+  const home = (terminalId: string, botId: string, status: string, extra: Record<string, unknown>) => {
+    const pm = summaries.find((s) => s.id === "ios-pm") as Record<string, unknown>;
+    const s = { ...structuredClone(pm), id: terminalId, terminalId, status, ...extra } as Record<string, unknown> & { bot?: Record<string, unknown> };
+    if (s.bot) s.bot.botId = botId;
+    summaries.push(s as (typeof summaries)[number]);
+  };
+  home("scout-home", "bot_scout", "working", {});
+  home("nova-home", "bot_nova", "done", { failed: true, error: "claude exited with status 1" });
+  BOT_LIST.push(
+    { id: "bot_scout", name: "Scout", access: "ask", firstRun: true, kickoff: "running", terminalId: "scout-home", createdAt: now - 60_000 },
+    { id: "bot_nova", name: "Nova", access: "ask", firstRun: true, kickoff: "no_reply", kickoffError: "Invalid API key · Please run /login", terminalId: "nova-home", createdAt: now - 120_000 },
   );
 }
+const botLists = (ws: { send(s: string): unknown }) => {
+  ws.send(JSON.stringify({ type: "bot.list", bots: BOT_LIST }));
+  ws.send(JSON.stringify({ type: "group.list", groups: GROUP_LIST }));
+};
+// Refusals the bot screens' error states are captured against: a group, bot or draft id ending "_gone" is unknown.
+const refused = (
+  ws: { send(s: string): unknown },
+  f: { type: string; id: string; botId?: string; groupId?: string; draftId?: string },
+): boolean => {
+  const gone = (id?: string) => !!id && id.endsWith("_gone");
+  const code = gone(f.groupId) ? "unknown_group" : gone(f.botId) ? "unknown_bot" : gone(f.draftId) ? "draft_gone" : "";
+  if (!code) return false;
+  ws.send(JSON.stringify({ type: "error", id: f.id, code, message: `${code} (fixture)` }));
+  return true;
+};
+// The bots.v2 verbs: every one is acked; a pause, a resume, a delete or a connector change changes the lists, which
+// go out again. A connector named "…_gone" is refused, as pocketd refuses a config of no known type.
+const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; groupId?: string; name?: string; patch?: Record<string, unknown> }) => {
+  if (refused(ws, f)) return;
+  if (f.type === "template.list") {
+    ws.send(JSON.stringify({ type: "template.list", id: f.id, templates: BOT_TEMPLATES }));
+    return;
+  }
+  if (f.type === "bot.connector.set" && f.name?.endsWith("_gone")) {
+    ws.send(JSON.stringify({ type: "error", id: f.id, message: `${f.name}: a connector's type is stdio, http or sse` }));
+    return;
+  }
+  const named = (b: Record<string, unknown>) => (b.connectors as string[] | undefined) ?? [];
+  if (f.type === "bot.connector.set") {
+    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, connectors: [...named(b).filter((n) => n !== f.name), f.name!].sort() } : b));
+  }
+  if (f.type === "bot.connector.delete") {
+    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, connectors: named(b).filter((n) => n !== f.name) } : b));
+  }
+  if (f.type === "bot.update" && f.patch) {
+    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, ...f.patch } : b));
+  }
+  if (f.type === "group.update" && f.patch?.name !== undefined) {
+    GROUP_LIST = GROUP_LIST.map((g) => (g.id === f.groupId ? { ...g, name: f.patch!.name } : g));
+  }
+  if (f.type === "bot.delete") {
+    BOT_LIST = BOT_LIST.filter((b) => b.id !== f.botId);
+    GROUP_LIST = GROUP_LIST.map((g) => ({ ...g, members: (g.members as string[]).filter((m) => m !== f.botId) }));
+  }
+  if (f.type === "group.delete") GROUP_LIST = GROUP_LIST.filter((g) => g.id !== f.groupId);
+  if (f.type === "bot.create" && (f as { name?: string }).name === "Taken") {
+    ws.send(JSON.stringify({ type: "error", id: f.id, code: "bot_exists", message: "a bot named Taken already exists" }));
+    return;
+  }
+  if (f.type === "bot.create") {
+    const { name, job, avatar } = f as { name?: string; job?: string; avatar?: string };
+    BOT_LIST.push({ id: `bot_${BOT_LIST.length + 1}`, name, job, avatar, access: "ask", firstRun: true, kickoff: "starting", codeWork: "todo", openAtOnce: 3, ticketQuiet: [], createdAt: Date.now() });
+  }
+  if (f.type === "bot.kickoff.retry") {
+    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, kickoff: "running", kickoffError: undefined } : b));
+  }
+  ws.send(JSON.stringify({ type: "ack", id: f.id }));
+  botLists(ws);
+};
+// Bot files for U4's editor: bot.file.read answers from BOT_FILES; bot.file.write lands when its baseRevision is the file's
+// revision, else it is refused stale_file with the revision now. FIXTURE_BOT_FILE_STALE=1 makes the first write find the
+// soul rewritten by its bot, as first-run setup does.
+const BOT_FILES: Record<string, { text: string; revision: string }> = {
+  "bot_captain:SOUL.md": { text: "# Release captain\n\nI ship the Android app every second Tuesday.\n\n- Keep the changelog short.\n- Ask before a hotfix.", revision: "r1" },
+  "bot_captain:MEMORY.md": { text: "", revision: "" },
+  "bot_captain:skills/hotfix/SKILL.md": { text: "---\nname: hotfix\n---\n\nBranch from the release tag, fix, tag a patch.", revision: "d2" },
+};
+let staleOnce = !!process.env.FIXTURE_BOT_FILE_STALE;
+let fileRev = 1;
+const botFile = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; path?: string; content?: string; baseRevision?: string }): boolean => {
+  if (f.type !== "bot.file.read" && f.type !== "bot.file.write") return false;
+  const key = `${f.botId}:${f.path}`;
+  const file = BOT_FILES[key] ?? { text: "", revision: "" };
+  const reply = (fl: { text: string; revision: string }) =>
+    ws.send(JSON.stringify({ type: "bot.file", id: f.id, botId: f.botId, path: f.path, content: fl.text, revision: fl.revision }));
+  if (f.type === "bot.file.read") {
+    reply(file);
+    return true;
+  }
+  if (staleOnce) {
+    staleOnce = false;
+    BOT_FILES[key] = { text: file.text + "\n- Greet new people by name.", revision: `r${++fileRev}` };
+  }
+  const now = BOT_FILES[key] ?? file;
+  if (f.baseRevision !== now.revision) {
+    ws.send(JSON.stringify({ type: "error", id: f.id, code: "stale_file", message: "The file changed since you opened it", detail: now.revision }));
+    return true;
+  }
+  BOT_FILES[key] = { text: f.content ?? "", revision: `r${++fileRev}` };
+  reply(BOT_FILES[key]);
+  return true;
+};
+// U4's settings records: Release captain has an approved skill, one changed since approval (hotfix, task 56's file) and one
+// it proposed. Approving, rejecting, accepting or dismissing changes them and sends them again.
+let CAPTAIN_SKILLS: { name: string; sha: string; approved: boolean }[] = [
+  { name: "release-notes", sha: "c1", approved: true },
+  { name: "hotfix", sha: "d2", approved: false },
+];
+let U4_DRAFTS: Record<string, unknown>[] = [
+  { id: "drf_skill", proposerBotId: "bot_captain", kind: "skill", status: "open", createdAt: now - 600_000, expiresAt: now + 14 * 86_400_000,
+    why: "You asked me to keep the changelog short",
+    skill: { name: "changelog", body: "Write the changelog from the merged pull request titles, newest first." } },
+];
+const u4Lists = (ws: { send(s: string): unknown }) => {
+  ws.send(JSON.stringify({ type: "bot.skills", botId: "bot_captain", skills: CAPTAIN_SKILLS }));
+  ws.send(JSON.stringify({ type: "draft.list", drafts: [...U4_DRAFTS, ...DRAFT_LIST] }));
+};
+const botSkillVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; name?: string; draftId?: string }): boolean => {
+  if (f.type === "bot.skill.approve") CAPTAIN_SKILLS = CAPTAIN_SKILLS.map((s) => (s.name === f.name ? { ...s, approved: true } : s));
+  else if (f.type === "bot.skill.reject") CAPTAIN_SKILLS = CAPTAIN_SKILLS.filter((s) => s.name !== f.name);
+  else if ((f.type === "draft.accept" || f.type === "draft.dismiss") && f.draftId === "drf_skill") {
+    if (f.type === "draft.accept") CAPTAIN_SKILLS = [...CAPTAIN_SKILLS, { name: "changelog", sha: "e3", approved: true }];
+    U4_DRAFTS = [];
+  } else if ((f.type === "draft.accept" || f.type === "draft.dismiss") && DRAFT_LIST.some((d) => d.id === f.draftId)) {
+    // The Planner's proposals (task 48): accept or dismiss turns the card to Created or Dismissed.
+    const status = f.type === "draft.accept" ? "accepted" : "dismissed";
+    DRAFT_LIST = DRAFT_LIST.map((d) => (d.id === f.draftId ? { ...d, status } : d));
+  } else return false;
+  ws.send(JSON.stringify({ type: "ack", id: f.id }));
+  u4Lists(ws);
+  return true;
+};
+// P3's memory: Release captain has two New facts, three Kept and one Archived. Set and undo change them and send the
+// memory again, with the latest change to each fact undoable.
+type Fact = { id: string; text: string; state: string; source: { kind: string; label: string }; createdAt: number; changedAt: number };
+type MemoryEntry = { id: string; factId: string; change: string; actor: string; text: string; at: number; before?: Fact };
+const fact = (id: string, text: string, state: string, kind: string, label: string, ago: number): Fact =>
+  ({ id, text, state, source: { kind, label }, createdAt: now - ago * MIN, changedAt: now - ago * MIN });
+let MEMORY: Fact[] = [
+  fact("mem_6", "login.spec.ts is flaky: about 1 run in 6 on main", "new", "run", "run today 9:00", 40),
+  fact("mem_5", "Linh owns the billing tests; tag her on real breaks", "new", "chat", "home chat", 95),
+  fact("mem_4", "Never merge without asking", "kept", "chat", "home chat", 6 * 1440),
+  fact("mem_3", "Release branches are cut on the second Tuesday", "kept", "ticket", "#42 merged", 8 * 1440),
+  fact("mem_2", "Changelog lines start with a verb", "kept", "bot", "from Dev", 9 * 1440),
+  fact("mem_1", "Start a worker session for each flaky test", "archived", "run", "run Nov 30 9:00", 10 * 1440),
+];
+type Tidy = { merged: { from: string[]; into: string }[]; archived: string[] };
+let MEMORY_LOG: (MemoryEntry & Partial<Tidy>)[] = [
+  { id: "mch_7", factId: "", change: "tidied", actor: "tidy", text: "Tidied 5 lines: 2 merged, 3 moved to archive", at: now - 20 * MIN,
+    merged: [
+      { from: ["login.spec.ts is flaky: about 1 run in 6 on main", "login.spec.ts was fixed by PR #418"], into: "login.spec.ts was flaky (1 in 6) until PR #418 fixed it; flag it if it fails again" },
+      { from: ["Never merge without asking", "Don't merge even when CI is green"], into: "Never merge, even when CI is green; ask first" },
+    ],
+    archived: ["Renovate opens PRs on Mondays", "CI uses Node 18", "The e2e suite takes 14 minutes"] },
+  { id: "mch_6", factId: "mem_6", change: "added", actor: "bot", text: MEMORY[0].text, at: now - 40 * MIN },
+  { id: "mch_5", factId: "mem_5", change: "added", actor: "bot", text: MEMORY[1].text, at: now - 95 * MIN },
+  { id: "mch_4", factId: "mem_1", change: "archived", actor: "owner", text: MEMORY[5].text, at: now - 7 * 1440 * MIN, before: { ...MEMORY[5], state: "kept" } },
+  { id: "mch_3", factId: "mem_4", change: "kept", actor: "owner", text: MEMORY[2].text, at: now - 6 * 1440 * MIN + 8 * MIN, before: { ...MEMORY[2], state: "new" } },
+  { id: "mch_2", factId: "mem_4", change: "added", actor: "bot", text: MEMORY[2].text, at: now - 6 * 1440 * MIN },
+];
+let memoryRev = 6;
+const memorySnapshot = (id = "") => {
+  const latest = new Set<string>();
+  const history = MEMORY_LOG.map(({ before: _, ...e }) => {
+    const undoable = !latest.has(e.factId);
+    latest.add(e.factId);
+    return { ...e, undoable };
+  });
+  return JSON.stringify({ type: "bot.memory", id, botId: "bot_captain", facts: MEMORY, history });
+};
+const botMemoryVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; factId?: string; entryId?: string; state?: string; text?: string; forget?: boolean }): boolean => {
+  if (!f.type.startsWith("bot.memory") || f.botId !== "bot_captain") return false;
+  const log = (factId: string, change: string, text: string, before?: Fact) => MEMORY_LOG.unshift({ id: `mch_${++memoryRev}`, factId, change, actor: "owner", text, at: Date.now(), before });
+  if (f.type === "bot.memory.set") {
+    const was = MEMORY.find((m) => m.id === f.factId);
+    if (!was) return ws.send(JSON.stringify({ type: "error", id: f.id, code: "unknown_fact", message: "That fact is gone" })), true;
+    if (f.forget) {
+      MEMORY = MEMORY.filter((m) => m !== was);
+      log(was.id, "forgotten", was.text, was);
+    } else {
+      const next = { ...was, state: f.state ?? was.state, text: f.text ?? was.text, changedAt: Date.now() };
+      MEMORY = MEMORY.map((m) => (m === was ? next : m));
+      log(was.id, f.text ? "edited" : f.state ?? "edited", next.text, was);
+    }
+  } else if (f.type === "bot.memory.undo") {
+    const e = MEMORY_LOG.find((x) => x.id === f.entryId);
+    if (!e || MEMORY_LOG.find((x) => x.factId === e.factId) !== e) return ws.send(JSON.stringify({ type: "error", id: f.id, code: "not_undoable", message: "Only the latest change to a fact can be undone" })), true;
+    MEMORY_LOG = MEMORY_LOG.filter((x) => x !== e);
+    MEMORY = e.before ? [...MEMORY.filter((m) => m.id !== e.factId), e.before] : MEMORY.filter((m) => m.id !== e.factId);
+  }
+  if (f.type !== "bot.memory") ws.send(JSON.stringify({ type: "ack", id: f.id }));
+  ws.send(memorySnapshot(f.type === "bot.memory" ? f.id : ""));
+  return true;
+};
+// P4's activity: Release captain has tickets, runs, handoffs and memory changes over a week; every other bot has none.
+// FIXTURE_BOT_ACTIVITY=error refuses the ask, so the view shows its error state.
+const activity = (kind: string, key: string, ago: number, title: string, state: string, extra: Record<string, unknown> = {}) =>
+  ({ id: `${kind}:${key}`, kind, at: now - ago * MIN, title, state, ...extra });
+const ACTIVITY = [
+  activity("ticket", "t7", 7, "Trim scrollback under memory pressure", "live", { ticketId: "t7", number: 7, status: "needsYou" }),
+  activity("ticket", "t9", 22, "Rename groups inline in the sidebar", "live", { ticketId: "t9", number: 9, status: "done" }),
+  activity("run", "wake_au7_1", 40, "Woke on schedule: Reviewed 3 pull requests and left 2 comments", "done", { trigger: "schedule", automationId: "au7", agentId: "crash", endedAt: now - 40 * MIN + 112_000 }),
+  activity("memory", "mch_6", 41, "Remembered “login.spec.ts is flaky: about 1 run in 6 on main”", "added", { detail: "from run today 9:00", undo: "mch_6" }),
+  activity("run", "wake_au7_2", 1440 + 30, "Woke on schedule: cargo test failed in composer.rs", "failed", { trigger: "schedule", automationId: "au7", agentId: "haptics", endedAt: now - (1440 + 30) * MIN + 48_000 }),
+  activity("handoff", "dlg_1", 1440 + 90, "Asked Dev to look at the flaky login test", "answered", { detail: "Dev answered" }),
+  activity("ticket", "t11", 1440 + 200, "Reveal worktree in Finder", "closed", { ticketId: "t11", number: 11, closedWhy: "merged" }),
+  activity("memory", "mch_3", 2 * 1440, "Kept “Never merge without asking”", "kept", { detail: "by you" }),
+  activity("run", "wake_au7_3", 2 * 1440 + 10, "Woke on schedule", "quiet", { trigger: "schedule", automationId: "au7", agentId: "split", endedAt: now - (2 * 1440 + 10) * MIN + 9_000 }),
+  activity("handoff", "dlg_2", 3 * 1440, "Asked QA to retest the Android build", "noanswer", { detail: "QA didn't answer" }),
+  activity("ticket", "t12", 3 * 1440 + 60, "Try a denser session list", "closed", { ticketId: "t12", number: 12, closedWhy: "closed" }),
+];
+// FIXTURE_BOT_P4: the captain's earlier chat (a delivered PR, a connector it asked for, a file it made), its activity
+// sorted into Now / Up next / Done with a worker that opened a PR, and the verbs that read them.
+const EARLIER = [
+  { id: "e1", seq: 0, kind: "user", text: "Ship the Android 2.4 release notes." },
+  { id: "e2", seq: 1, kind: "assistant", text: "Dev opened the release-notes PR. I need Linear to close the release tickets." },
+  { id: "e3", seq: 2, kind: "delivery", taskIds: ["tk_1"], childIds: ["fix-dev"], titles: ["Write release notes"], agents: ["claude"], outcome: "done", prs: [{ taskId: "tk_1", repo: "acme/app-android", number: 412 }] },
+  { id: "e4", seq: 3, kind: "connector_request", name: "linear", reason: "To close the 2.4 tickets once the notes merge." },
+  { id: "e5", seq: 4, kind: "file", botId: "bot_captain", fileId: "f_notes", name: "release-notes-2.4.md", size: 18_432 },
+  { id: "e6", seq: 5, kind: "result", ok: true, durationMs: 9_000 },
+].map((i) => ({ ...i, ts: now - (1440 + 60 - i.seq) * MIN }));
+const P4_ACTIVITY = [
+  activity("worker", "tk_2", 5, "Bump react-native to 0.77", "running", { agentId: "fix-dev", detail: "Dev", bucket: "now", pr: { repo: "acme/app-android", number: 415 } }),
+  activity("run", "wake_au7_0", 1, "Woke on schedule", "held", { trigger: "schedule", automationId: "au7", bucket: "next" }),
+  activity("worker", "tk_1", 1440 + 50, "Write release notes", "done", { agentId: "fix-dev", detail: "Dev", endedAt: now - (1440 + 50) * MIN, bucket: "done", pr: { repo: "acme/app-android", number: 412 } }),
+  ...ACTIVITY.map((e) => ({ ...e, bucket: e.state === "live" && e.status !== "done" ? "now" : "done" })),
+];
+const botChatVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; fileId?: string }): boolean => {
+  if (f.type === "bot.read") return ws.send(JSON.stringify({ type: "ack", id: f.id })), true;
+  if (f.type === "bot.timeline")
+    return ws.send(JSON.stringify({ type: "bot.timeline", id: f.id, botId: f.botId, chats: f.botId === "bot_captain" ? [{ agentId: process.env.FIXTURE_BOT_HOST ? "devbox/a9" : "fix-old", startedAt: EARLIER[0].ts, items: EARLIER }] : [], hasOlder: false })), true;
+  if (f.type === "bot.attachment")
+    return ws.send(JSON.stringify({ type: "bot.attachment", id: f.id, botId: f.botId, fileId: f.fileId, name: "release-notes-2.4.md", data: Buffer.from("# Android 2.4\n").toString("base64") })), true;
+  return false;
+};
+const botActivityVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string }): boolean => {
+  if (f.type !== "bot.activity") return false;
+  if (process.env.FIXTURE_BOT_ACTIVITY === "error") return ws.send(JSON.stringify({ type: "error", id: f.id, code: "internal", message: "activity unavailable" })), true;
+  ws.send(JSON.stringify({ type: "bot.activity", id: f.id, botId: f.botId, entries: f.botId === "bot_captain" ? (BOT_P4 ? P4_ACTIVITY : ACTIVITY) : [] }));
+  return true;
+};
 let droppedPrompt = false;
 let downUntil = 0;
 
@@ -1989,8 +2407,10 @@ Bun.serve({
   websocket: {
     message(ws, raw) {
       const f = JSON.parse(raw.toString());
-      // What the desktop sent, for checks that a click or key reached pocketd.
-      if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, raw + "\n");
+      // What the desktop sent, for checks that a click or key reached pocketd. A connector's secrets are logged by
+      // name only: their values never land in a capture file (task 64).
+      const logged = f.secrets ? JSON.stringify({ ...f, secrets: Object.fromEntries(Object.keys(f.secrets).map((k) => [k, "[redacted]"])) }) : raw;
+      if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, logged + "\n");
       if (f.type === "hello") {
         if (f.caps?.includes("session-move.v1") && SCOPES.includes("owner")) moveClients.add(ws);
         const remoteState = f.caps?.includes("remote-control-state.v1") ? ["remote-control-state.v1"] : [];
@@ -2003,14 +2423,19 @@ Bun.serve({
         if (moveClients.has(ws)) remoteState.push("session-move.v1");
         if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
         if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(BOTS_V2 ? ["bots.v2"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: [...summaries.map(withRemote), ...(ONE_SIDEBAR ? [{ ...summaries[0], id: "10-0-4-12/holder", terminalId: "10-0-4-12/holder", title: "Holder survives a pocketd crash", cwd: "//10-0-4-12/home/dev/code/app-android-holder", status: "idle", chatOnly: true, attached: true }] : [])] }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
         ws.send(projectList());
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
         ws.send(JSON.stringify({ type: "automations", automations: none ? [] : AUTOMATIONS, runs: none ? [] : RUNS }));
-        if (BOTS) ws.send(JSON.stringify({ type: "team.list", teams: TEAMS }));
+        if (BOTS_V2) {
+          botLists(ws);
+          if (process.env.FIXTURE_BOTS) u4Lists(ws);
+          if (BOT_PROTO) ws.send(JSON.stringify({ type: "permission.request", request: { requestId: "question-scout", agentId: "scout-home", toolName: "AskUserQuestion", detail: { kind: "other", name: "AskUserQuestion", input: { questions: [{ question: "The fix changes title regen for everyone. Ship it behind the `title_regen` flag first, or to everyone?", header: "Ship", options: [{ label: "Behind a flag", description: "" }, { label: "To everyone", description: "" }], multiSelect: false }] } } } }));
+          else ws.send(JSON.stringify({ type: "draft.list", drafts: [] }));
+        }
         if (boardMode === "loading") setTimeout(() => ws.send(boardSnapshot()), 8000);
         else ws.send(boardSnapshot());
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));
@@ -2045,7 +2470,7 @@ Bun.serve({
       if (process.env.FIXTURE_BOAT && (f.type.startsWith("boat.") || f.type === "host.wake" || f.type === "host.sleep")) boatVerb(ws, f);
       else if (f.type.startsWith("host.")) hostVerb(ws, f);
       if (f.type.startsWith("board.")) boardVerb(ws, f);
-      if (f.type.startsWith("team.")) ws.send(JSON.stringify({ type: "ack", id: f.id }));
+      if (BOTS_V2 && !botFile(ws, f) && !botSkillVerb(ws, f) && !botMemoryVerb(ws, f) && !botActivityVerb(ws, f) && !((BOT_P4 || process.env.FIXTURE_BOT_HOST) && botChatVerb(ws, f)) && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
       if (process.env.FIXTURE_REGISTRY && registryVerb(f)) {
         ws.send(JSON.stringify({ type: "ack", id: f.id }));
         ws.send(registryList());
@@ -2101,6 +2526,8 @@ Bun.serve({
       if (f.type === "agent.delegations") ws.send(JSON.stringify({ type: "agent.delegations", id: f.id, agentId: f.agentId, items: tasks.get(f.agentId) ?? hostOnly(f.agentId) }));
       if (f.type === "agent.timeline" && childTimelines.has(f.agentId)) ws.send(JSON.stringify({ type: "agent.timeline", agentId: f.agentId, items: childTimelines.get(f.agentId) }));
       if (f.type === "agent.timeline" && f.beforeSeq != null) ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: f.agentId, ...paged((held.get(f.agentId) ?? []).filter((i) => i.seq < f.beforeSeq), f.limit) }));
+      else if (BOT_PROTO && f.type === "agent.timeline" && PROTO_TIMELINES.has(f.agentId)) ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: f.agentId, ...paged(PROTO_TIMELINES.get(f.agentId)!, f.limit) }));
+      else if (BOTS_V2 && process.env.FIXTURE_BOTS && f.type === "agent.timeline" && f.agentId === "ios-pm") ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: "ios-pm", ...paged(stamp("ios-pm", PLANNER_HOME), f.limit) }));
       else if (f.type === "agent.timeline") {
         const a = scenario.agents.find((a) => a.id === f.agentId);
         if (a) {
@@ -2275,7 +2702,11 @@ Bun.serve({
           hold(ws, f.agentId);
         }, Number(process.env.FIXTURE_STOP_MS) || 0);
       }
-      if (f.type === "agent.providers" && (process.env.FIXTURE_SEND_NOW || name.startsWith("agents"))) {
+      if (f.type === "agent.providers" && BOTS_V2) {
+        const guard: Record<string, string> = { claude: "hook", codex: "ask" };
+        const providers = PROVIDER_IDS.map((id) => ({ ...provider(id), efforts: id === "claude" ? ["low", "medium", "high", "xhigh", "max"] : EFFORTS[id] ?? [], bots: guard[id] }));
+        ws.send(JSON.stringify({ type: "agent.providers", id: f.id, providers, maxAccess: "full", phoneMaxAccess: "ask" }));
+      } else if (f.type === "agent.providers" && (process.env.FIXTURE_SEND_NOW || name.startsWith("agents"))) {
         const chat = { interrupt: true, compact: true, sendWhileWorking: true, subAgents: true, sendNow: !!process.env.FIXTURE_SEND_NOW };
         const claude = { id: "claude", available: true, efforts: ["low", "medium", "high", "xhigh", "max"], plan: true, chat };
         const providers = name.startsWith("agents") ? [claude, ...PROVIDER_IDS.slice(1).map(provider)] : [claude];

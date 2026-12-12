@@ -1,0 +1,17 @@
+{
+  "type": "bot.list",
+  "bots": [
+    {
+      "id": "bot-4",
+      "name": "Reviewer",
+      "model": "gpt-5.5",
+      "agent": "codex",
+      "workers": [
+        "codex",
+        "claude"
+      ],
+      "access": "ask",
+      "createdAt": 4
+    }
+  ]
+}

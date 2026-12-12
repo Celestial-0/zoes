@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
 	"pocketd/internal/config"
 	"pocketd/internal/ghapp"
 	"pocketd/internal/state"
@@ -182,79 +182,12 @@ func TestResumeUsesTheResumeArgsAndRefusesWithoutThem(t *testing.T) {
 	}
 }
 
-func TestABotResumesAsTheSameBotInItsTeam(t *testing.T) {
-	bot := &bots.Bot{Role: bots.TechLead, Team: "team-a1"}
-	s := state.Terminal{Provider: "claude", ConversationID: "c-1", Chat: true, Launch: &state.Launch{Access: "auto", Bot: bot}}
-	b := Bots{Plugin: "/s/bots/software-house-1", Teams: filepath.Join("/s", bots.TeamsDir)}
-	argv, f := Resume(s, config.DefaultArgs("claude"), b)
-	if f != nil {
-		t.Fatal(f)
-	}
-	dir := filepath.Join("/s", bots.TeamsDir, "team-a1")
-	want := slices.Concat([]string{"claude", "--resume", "c-1", "--permission-mode", "auto"}, chatFlags,
-		[]string{"--plugin-dir", "/s/bots/software-house-1", "--agent", "software-house:tech-lead", "--add-dir", dir, "--append-system-prompt", bots.TeamPrompt("team-a1", dir)})
-	if !slices.Equal(argv, want) {
-		t.Fatalf("got  %q\nwant %q", argv, want)
-	}
-	if got := state.Parse("claude", argv); !reflect.DeepEqual(got, *s.Launch) {
-		t.Fatalf("reads back as %+v", got)
-	}
-	if _, f := Resume(s, config.DefaultArgs("claude"), Bots{}); f == nil || f.Code != "invalid_resume_argv" {
-		t.Fatalf("resumed a bot without the plugin: %v", f)
-	}
-}
-
 // appBots runs every Bot as a GitHub App, recording the folder it was asked about.
 func appBots(asked *[]string) Bots {
-	return Bots{Plugin: "/s/bots/software-house-1", Teams: filepath.Join("/s", bots.TeamsDir), GitHub: func(cwd, role string) ghapp.Env {
+	return Bots{Plugin: "/s/bots/zoes-1", State: "/s", Store: new(botstore.Store), GitHub: func(cwd, bot string) ghapp.Env {
 		*asked = append(*asked, cwd)
-		return ghapp.AppEnv("/s/bots-github/app-42", "!'/pd' git-credential", "/s/bots-github/42", ghapp.Bot{Slug: "crew", ID: 7})
+		return ghapp.AppEnv("/s/bots-github/app-42", "!'/pd' git-credential", "/s/bots-github/42", ghapp.Bot{Slug: "crew", ID: 7}, "")
 	}}
-}
-
-func botResume(b Bots, bot *bots.Bot) []string {
-	s := state.Terminal{Provider: "claude", ConversationID: "c-1", LaunchDir: "/repo", Launch: &state.Launch{Access: "auto", Bot: bot}}
-	found := func(string) (string, bool) { return "/bin/claude", true }
-	_, args, _ := resumeCmd(s, config.DefaultArgs("claude"), b, "/bin/zsh", "/pd", nil, nil, found)
-	return args
-}
-
-func TestABotResumesInTheGitHubAppsEnv(t *testing.T) {
-	var asked []string
-	script := botResume(appBots(&asked), &bots.Bot{Role: bots.Dev, Team: "team-a1"})[2]
-	for _, want := range []string{
-		"unset GH_TOKEN GITHUB_TOKEN",
-		"export ANYWHERE_BOTS_GITHUB='app'\n",
-		"export GIT_CONFIG_COUNT='5'\n",
-		"export GIT_CONFIG_KEY_1='credential.https://github.com.helper'\nexport GIT_CONFIG_VALUE_1='!'\\''/pd'\\'' git-credential'\n",
-		"export GIT_AUTHOR_NAME='crew[bot]'\n",
-		"export GH_CONFIG_DIR='/s/bots-github/42'\n",
-	} {
-		if !strings.Contains(script, want) {
-			t.Errorf("script lacks %q:\n%s", want, script)
-		}
-	}
-	if !slices.Equal(asked, []string{"/repo"}) {
-		t.Errorf("asked about %q, want the session's folder", asked)
-	}
-}
-
-func TestABotWithNoGitHubIdentityOfPocketdsGetsNoCredentialsAndSaysWhy(t *testing.T) {
-	b := appBots(new([]string))
-	b.GitHub = nil
-	script := botResume(b, &bots.Bot{Role: bots.Dev, Team: "team-a1"})[2]
-	for _, want := range []string{
-		"unset GH_TOKEN GITHUB_TOKEN",
-		"export ANYWHERE_BOTS_GITHUB='none'\n",
-		"export ANYWHERE_BOTS_GITHUB_WHY='pocketd couldn'",
-		"export GIT_CONFIG_GLOBAL='/dev/null'\n",
-		"export GH_CONFIG_DIR='/dev/null'\n",
-		"export GIT_AUTHOR_NAME='Dev (Zoes Software house)'\n",
-	} {
-		if !strings.Contains(script, want) {
-			t.Errorf("script lacks %q:\n%s", want, script)
-		}
-	}
 }
 
 func TestASessionThatIsNoBotResumesExactlyAsBefore(t *testing.T) {

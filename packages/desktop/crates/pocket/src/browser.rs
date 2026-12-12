@@ -167,7 +167,7 @@ impl Desktop {
         if web::OFFSCREEN {
             return false;
         }
-        self.overlay.is_some_and(|o| o != Overlay::More)
+        self.overlay.as_ref().is_some_and(|o| *o != Overlay::More)
             || self.host_finder.read(cx).is_open()
             || self.menu_open(cx)
             || self.sidebar.read(cx).menu_at.is_some()

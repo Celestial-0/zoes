@@ -36,6 +36,10 @@ export const Ticket = Schema.Struct({
   number: Schema.optional(Schema.Int),
   priority: Schema.optional(Schema.Int),
   labels: Schema.optional(Schema.Array(Label)),
+  /** The bot that filed it, absent for the owner; its name when it filed, kept after the bot is deleted; when the filing run started. */
+  filedBy: Schema.optional(Schema.String),
+  filedByName: Schema.optional(Schema.String),
+  filedRunAt: Schema.optional(Schema.Number),
 });
 export type Ticket = typeof Ticket.Type;
 

@@ -31,3 +31,21 @@ func ExitCode(st *os.ProcessState) int {
 	}
 	return st.ExitCode()
 }
+
+// Tree is every process in the session pid leads: a Terminal's shell and everything it ran. Session gives only
+// the groups' ids, and a shell without job control runs its commands in its own group.
+func Tree(pid int) ([]int, error) {
+	pgids, err := Session(pid)
+	if err != nil {
+		return nil, err
+	}
+	var pids []int
+	for _, pg := range pgids {
+		members, err := Members(pg)
+		if err != nil {
+			return nil, err
+		}
+		pids = append(pids, members...)
+	}
+	return pids, nil
+}

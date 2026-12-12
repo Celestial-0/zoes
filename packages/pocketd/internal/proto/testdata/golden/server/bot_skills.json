@@ -1,0 +1,16 @@
+{
+  "type": "bot.skills",
+  "botId": "bot-1",
+  "skills": [
+    {
+      "name": "weekly-report",
+      "sha": "a1b2",
+      "approved": true
+    },
+    {
+      "name": "crawl",
+      "sha": "c3d4",
+      "approved": false
+    }
+  ]
+}

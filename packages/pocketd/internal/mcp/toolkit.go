@@ -8,9 +8,13 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
+	"pocketd/internal/board"
+	"pocketd/internal/botstore"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
+	"pocketd/internal/timeline"
 )
 
 // AgentKind is one agent pocketd can run, as the tools describe it.
@@ -51,6 +55,26 @@ type Host interface {
 	// PR is the pull request of the branch checked out at tree, as gh last told, asking gh within ctx for a
 	// tree it never told of; nil when it told none.
 	PR(ctx context.Context, tree string) *proto.PR
+	// Record puts a card on session's live timeline.
+	Record(session string, e timeline.Event) error
+	// BotStore is the bots, groups and drafts; nil on a host with no bots.
+	BotStore() *botstore.Store
+	// EndHome ends botID's Home chat once its current turn is over, and a new one starts in its place.
+	EndHome(ctx context.Context, botID string) error
+	// Board is where bots file tickets; nil on a host with no Board.
+	Board() Board
+	// BotProject is the main checkout of the project run works in, else of its bot's project; "" when this Mac lists
+	// neither.
+	BotProject(run botstore.Run) string
+}
+
+// Board is the Board's tickets, as bots file and read them.
+type Board interface {
+	File(f board.Filing, now time.Time) (proto.Ticket, bool, error)
+	Snapshot() ([]proto.Ticket, int)
+	Comment(id, request, author, body string, files []proto.CommentFileUpload, now time.Time) error
+	Save(t proto.Ticket, start bool, now time.Time) (proto.Ticket, error)
+	Log(id, actor, kind, value string, now time.Time) error
 }
 
 type Environment struct {

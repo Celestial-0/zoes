@@ -269,12 +269,18 @@ func TestAColdRestartListsADelegatingChatAndItsChildWithTheTitlesTheyHad(t *test
 }
 
 func TestAColdRestartKeepsTheTitleOfACodexACPPiAndTerminalSession(t *testing.T) {
-	for _, spec := range []map[string]any{
-		{"provider": "codex", "chat": true},
-		{"provider": "hermes", "chat": true},
-		{"provider": "pi", "chat": true},
-		{"provider": "claude"},
+	// named is the title naming gives a session after its first prompt titled it, "" for one naming leaves alone:
+	// the snapshot waits for it, or naming landing after the snapshot reads as a title the restart changed.
+	for _, c := range []struct {
+		spec  map[string]any
+		named string
+	}{
+		{spec: map[string]any{"provider": "codex", "chat": true}},
+		{spec: map[string]any{"provider": "hermes", "chat": true}},
+		{spec: map[string]any{"provider": "pi", "chat": true}},
+		{spec: map[string]any{"provider": "claude"}, named: "Say hello"},
 	} {
+		spec := c.spec
 		t.Run(fmt.Sprint(spec), func(t *testing.T) {
 			h := Start(t, launchReady(""), func(h *Harness) { h.resume = true })
 			phone := h.Owner()
@@ -285,13 +291,13 @@ func TestAColdRestartKeepsTheTitleOfACodexACPPiAndTerminalSession(t *testing.T) 
 			phone.Prompt(id, "Title me")
 			phone.WaitAll("the titled turn",
 				func(m Message) bool {
-					return m.Type == "agent.update" && m.Agent.ID == id && m.Agent.Title != ""
+					return m.Type == "agent.update" && m.Agent.ID == id && m.Agent.Title != "" && (c.named == "" || m.Agent.Title == c.named)
 				},
 				statusOf(id, "done"))
 			var before []string
 			h.eventually("the session done", func() bool {
 				before = agentsListed(phone)
-				return len(before) == 1 && strings.Contains(before[0], " done")
+				return len(before) == 1 && strings.Contains(before[0], " done") && strings.Contains(before[0], " "+c.named)
 			})
 
 			h.Restart()
@@ -497,6 +503,12 @@ func TestAChatOnABigStoreFromBeforeKeepsItsTimelineAndWritesWithoutStalling(t *t
 		`DELETE FROM schema_version WHERE version > 5`,
 		`ALTER TABLE sessions DROP COLUMN recap`,
 		`ALTER TABLE delegations DROP COLUMN bot`,
+		`ALTER TABLE delegations DROP COLUMN bot_id`,
+		`ALTER TABLE delegations DROP COLUMN depth`,
+		`DROP INDEX sessions_bot`,
+		`ALTER TABLE sessions DROP COLUMN bot_id`,
+		`ALTER TABLE delegations DROP COLUMN pr_repo`,
+		`ALTER TABLE delegations DROP COLUMN pr_number`,
 		`ALTER TABLE delegations DROP COLUMN machine_name`,
 		`ALTER TABLE delegations DROP COLUMN placed_auto`,
 		`ALTER TABLE delegations DROP COLUMN result_branch`,

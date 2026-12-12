@@ -108,6 +108,15 @@ pub struct Ticket {
     /// The column picked by hand, shown in place of the one its state gives.
     #[serde(default)]
     pub picked: String,
+    /// The bot that filed it; empty for one the owner filed.
+    #[serde(default)]
+    pub filed_by: String,
+    /// The filing bot's name when it filed, kept after the bot is deleted.
+    #[serde(default)]
+    pub filed_by_name: String,
+    /// When the filing bot's run began, in ms.
+    #[serde(default)]
+    pub filed_run_at: i64,
 }
 
 /// Something done to a ticket: renamed, description edited, or moved to a status.

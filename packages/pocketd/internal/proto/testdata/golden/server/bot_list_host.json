@@ -1,0 +1,21 @@
+{
+  "type": "bot.list",
+  "bots": [
+    {
+      "id": "bot-5",
+      "name": "Builder",
+      "access": "auto",
+      "createdAt": 5,
+      "host": "devbox",
+      "homeAgentId": "devbox/a9"
+    },
+    {
+      "id": "bot-6",
+      "name": "Nightly",
+      "access": "auto",
+      "createdAt": 6,
+      "host": "devbox",
+      "hostError": "Couldn't reach devbox"
+    }
+  ]
+}

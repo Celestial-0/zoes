@@ -1,0 +1,31 @@
+{
+  "type": "agent.stream",
+  "agentId": "a1",
+  "epoch": 1,
+  "item": {
+    "kind": "delivery",
+    "id": "i10",
+    "seq": 10,
+    "ts": 19,
+    "taskIds": [
+      "task1"
+    ],
+    "childIds": [
+      "a2"
+    ],
+    "titles": [
+      "Write the tests"
+    ],
+    "agents": [
+      "claude"
+    ],
+    "outcome": "done",
+    "prs": [
+      {
+        "taskId": "task1",
+        "repo": "acme/site",
+        "number": 7
+      }
+    ]
+  }
+}

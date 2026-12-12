@@ -20,7 +20,7 @@ pub(super) const HOSTS_CAP: &str = "hosts.v1";
 pub(super) const REGISTRY_CAP: &str = "registry.v2";
 pub(super) const WORKTREES_CAP: &str = "worktrees.v1";
 pub(super) const DELIVERY_CAP: &str = "delivery.v1";
-pub(super) const BOTS_CAP: &str = "bots.v1";
+pub(super) const BOTS_V2_CAP: &str = "bots.v2";
 pub(super) const REMOTE_CONTROL_STATE_CAP: &str = "remote-control-state.v1";
 pub(super) const CLOUD_CAP: &str = "cloud.v1";
 pub(super) const PORTS_CAP: &str = "ports.v1";
@@ -63,7 +63,7 @@ pub(super) const CAPS: [&str; 43] = [
     "workspace.v1",
     WORKTREES_CAP,
     DELIVERY_CAP,
-    BOTS_CAP,
+    BOTS_V2_CAP,
     REMOTE_CONTROL_STATE_CAP,
     PORTS_CAP,
     SIM_CAP,

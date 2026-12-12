@@ -63,7 +63,7 @@ pub enum Column {
     Projects,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Overlay {
     Palette,
     AddRepo,
@@ -72,6 +72,10 @@ pub enum Overlay {
     Confirm,
     PairPhone,
     Handoff,
+    NewBot,
+    /// By bot id.
+    DeleteBot(String),
+    WakeEditor,
     Boat,
     AddTo,
 }
@@ -117,8 +121,6 @@ pub enum Confirm {
     Relaunch(usize),
     OpenExternal(String),
     DeleteAutomation(String),
-    /// A Software house team, by its id.
-    DeleteTeam(String),
     DeleteTicket(String),
     ResetSection(Section),
     RevokeDevice {

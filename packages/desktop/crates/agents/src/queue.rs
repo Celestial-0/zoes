@@ -9,7 +9,8 @@ pub struct Entry {
     pub text: String,
     /// `user`, or `wake` or `question` for a notice pocketd sends the session on its own.
     pub origin: String,
-    /// `pending`, `sending`, or `held` while a Stop of the user's waits for their next send.
+    /// `pending`, `sending`, or `held`: while a Stop of the user's waits for their next send, or, in a paused bot's home
+    /// chat, until the bot wakes.
     pub state: String,
     pub order: f64,
 }
@@ -56,6 +57,11 @@ impl Queues {
     /// next step; until then the chat shows it as steered.
     pub fn send_now(&mut self, agent: &str, entry: &str) {
         self.sending_now.insert((agent.to_string(), entry.to_string()));
+    }
+
+    /// pocketd refused a change to `agent`'s queue: an entry it was told to send now stays where it was.
+    pub fn refused(&mut self, agent: &str) {
+        self.sending_now.retain(|(a, _)| a != agent);
     }
 
     /// A removed entry went nowhere, even if a Send now of it failed before.
@@ -144,7 +150,10 @@ mod tests {
         let (agent, entries) = decode("queue.list", golden_text!("server/queue_list.json")).unwrap();
         let mut q = Queues::default();
         q.replace(&agent, entries);
-        assert_eq!((ids(&q), q.of("a1")[1].origin.as_str(), q.of("a1")[0].state.as_str()), (vec!["e1", "e2"], "wake", "pending"));
+        assert_eq!(
+            (ids(&q), q.of("a1")[1].origin.as_str(), q.of("a1")[2].origin.as_str(), q.of("a1")[0].state.as_str()),
+            (vec!["e1", "e2", "e3"], "wake", "handoff", "pending")
+        );
         let (agent, entries) = decode("queue.update", golden_text!("server/queue_update.json")).unwrap();
         q.replace(&agent, entries);
         assert!(q.of("a1").is_empty());

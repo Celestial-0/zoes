@@ -1,0 +1,1827 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Zoes · Bots</title>
+<link rel="stylesheet" href="./zoes-ui.css?v=bot-bubble-1">
+<style>
+/* layout specific to the Bots page; components live in zoes-ui.css */
+.sidebar{width:var(--side-w,260px)}
+.inspector{width:var(--insp-w,288px)}
+.pane-body{flex:1;min-height:0;display:flex}
+.chat{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.t-scroll{flex:1;min-height:0;overflow:auto}
+.ov-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.inbox{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.mem-stack{display:flex;align-items:center;gap:10px}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:12px 16px;align-items:center;font-size:13px}
+.kv>span{color:var(--text-2);font-weight:600}
+.pick{display:flex;flex-direction:column;max-height:300px;overflow:auto}
+.pick .row{cursor:default}
+.menu.flip-sub .submenu{left:auto;right:calc(100% + 2px)}
+.menu.flip-sub .submenu::before{left:auto;right:-6px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+import { BODIES, LIGHTS, ACCS, PALETTE } from './zoe-bot.js';
+import { ICONS } from './icons.js';
+
+/* ── theme: follows the OS, ?theme= or ⌘⇧L overrides ───────── */
+const qTheme = new URLSearchParams(location.search).get('theme');
+const osDark = matchMedia('(prefers-color-scheme: dark)');
+let theme = qTheme || (osDark.matches ? 'dark' : 'light');
+document.documentElement.dataset.theme = theme;
+osDark.addEventListener('change', (e) => { if (!qTheme) setTheme(e.matches ? 'dark' : 'light'); });
+function setTheme(t) { theme = t; document.documentElement.dataset.theme = t; }
+
+/* ── icons ─────────────────────────────────────────────────── */
+const LOCAL = {
+  smile: ['viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"', '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.9 1.2 2.1 1.8 3.5 1.8s2.6-.6 3.5-1.8"/><path d="M9 9.6h.01M15 9.6h.01" stroke-width="2.4"/>'],
+  quote: ['viewBox="0 0 24 24" fill="currentColor"', '<path d="M4 17.5c0-4.6 2-8.4 5.6-10.5l.9 1.4C8.4 9.8 7.4 11.6 7.2 13.4c.3-.1.7-.2 1-.2 1.8 0 3.1 1.3 3.1 3.1S9.9 19.5 8 19.5 4 18.4 4 17.5Zm9 0c0-4.6 2-8.4 5.6-10.5l.9 1.4c-2.1 1.4-3.1 3.2-3.3 5 .3-.1.7-.2 1-.2 1.8 0 3.1 1.3 3.1 3.1s-1.4 3.2-3.3 3.2S13 18.4 13 17.5Z"/>'],
+};
+const ic = (n, s = 16, cls = '') => { const d = ICONS[n] || LOCAL[n]; return d ? `<svg class="ico ${cls}" width="${s}" height="${s}" ${d[0]} aria-hidden="true">${d[1]}</svg>` : ''; };
+const spin = (s = 12) => ic('spinner-ring', s, 'spin spinner');
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+const plain = (s) => String(s ?? '').replace(/```[\w-]*\n?/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/^\s*(#{1,3}|>|[-*]|\d+\.)\s+/gm, '').replace(/^\|[\s:|-]+\|$/gm, '').replace(/\|/g, ' ').replace(/[`*]/g, '');
+/* message text: paragraphs, lists, code, quotes, tables, links, @mentions, #refs. Escaped before markup; only http(s) links. */
+function inl(src) {
+  return String(src).split(/(`[^`]+`)/g).map((p) => {
+    if (/^`[^`]+`$/.test(p)) return `<code>${esc(p.slice(1, -1))}</code>`;
+    let h = esc(p)
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`)
+      .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_, pre, u) => `${pre}<a href="${u}" target="_blank" rel="noopener">${u.replace(/^https?:\/\//, '')}</a>`)
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/(^|[\s(])#(\d{3,5})\b/g, '$1<a class="ref" data-act="toast" data-msg="Opening #$2 on GitHub">#$2</a>');
+    h = h.replace(/(^|[\s(])@([A-Za-z][\w-]*)/g, (all, pre, n) => {
+      const b = S.bots.find((x) => x.name.toLowerCase() === n.toLowerCase());
+      return b ? `${pre}<button class="mention" data-act="open" data-id="${b.id}">${fig(b, 14, null, { still: true })}${esc(b.name)}</button>` : all;
+    });
+    return h;
+  }).join('');
+}
+const codeBlock = (code, lang, key) => `<div class="code"><div class="code-h"><span>${esc(lang || 'text')}</span><button class="code-copy" data-act="copy-code" data-k="${key}">${ic(S.copied === key ? 'check' : 'copy', 13)}<span>${S.copied === key ? 'Copied' : 'Copy'}</span></button></div><pre><code>${esc(code)}</code></pre></div>`;
+function mdTable(rows) {
+  const cells = (r) => r.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  const [h, ...rs] = rows.filter((r) => !/^\|[\s:|-]+\|$/.test(r));
+  return `<div class="tbl"><table><thead><tr>${cells(h).map((c) => `<th>${inl(c)}</th>`).join('')}</tr></thead><tbody>${rs.map((r) => `<tr>${cells(r).map((c) => `<td>${inl(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function md(src, key = '') {
+  const L = String(src).split('\n'), out = [], blockStart = /^(```|#{1,3} |> |\||\s*([-*]|\d+\.) )/;
+  let i = 0, nb = 0;
+  while (i < L.length) {
+    const l = L[i];
+    if (/^```/.test(l)) { const lang = l.slice(3).trim(), buf = []; i++; while (i < L.length && !/^```/.test(L[i])) buf.push(L[i++]); i++; out.push(codeBlock(buf.join('\n'), lang, `${key}:${nb++}`)); continue; }
+    if (!l.trim()) { i++; continue; }
+    if (/^#{1,3} /.test(l)) { out.push(`<h4>${inl(l.replace(/^#+ /, ''))}</h4>`); i++; continue; }
+    if (/^> /.test(l)) { const buf = []; while (i < L.length && /^> /.test(L[i])) buf.push(L[i++].slice(2)); out.push(`<blockquote>${inl(buf.join(' '))}</blockquote>`); continue; }
+    if (/^\|/.test(l)) { const rows = []; while (i < L.length && /^\|/.test(L[i])) rows.push(L[i++]); out.push(mdTable(rows)); continue; }
+    if (/^\s*([-*]|\d+\.) /.test(l)) {
+      const ord = /^\s*\d+\./.test(l), items = [];
+      while (i < L.length && /^\s*([-*]|\d+\.) /.test(L[i])) items.push(L[i++].replace(/^\s*([-*]|\d+\.) /, ''));
+      out.push(`<${ord ? 'ol' : 'ul'}>${items.map((t) => `<li>${inl(t)}</li>`).join('')}</${ord ? 'ol' : 'ul'}>`); continue;
+    }
+    const buf = []; while (i < L.length && L[i].trim() && !blockStart.test(L[i])) buf.push(L[i++]);
+    out.push(`<p>${buf.map(inl).join('<br>')}</p>`);
+  }
+  return out.join('');
+}
+const isLong = (t) => String(t).length > 700 || String(t).split('\n').length > 14;
+function textBlock(m) {
+  if (!isLong(m.text) || S.expanded.has(m.id)) return `<div class="text md">${md(m.text, m.id)}</div>${isLong(m.text) ? `<button class="more-btn" data-act="expand" data-mid="${m.id}">Show less</button>` : ''}`;
+  return `<div class="text md clamp">${md(m.text, m.id)}</div><button class="more-btn" data-act="expand" data-mid="${m.id}">Show more</button>`;
+}
+/* attachments */
+const FILE_TYPES = { md: ['Markdown', '#3b82f6'], log: ['Log', '#64748b'], txt: ['Text', '#64748b'], pdf: ['PDF', '#e5484d'], json: ['JSON', '#d9901a'], rs: ['Rust', '#e8661f'], ts: ['TypeScript', '#2f6bd8'], zip: ['Archive', '#7a52d9'], csv: ['Table', '#1f9d63'] };
+const extOf = (n) => (String(n).includes('.') ? n.split('.').pop() : '').toLowerCase();
+const fileKind = (f) => FILE_TYPES[extOf(f.name)] || ['File', '#64748b'];
+const extTile = (f) => `<span class="ext" style="--c:${fileKind(f)[1]}">${esc(extOf(f.name).slice(0, 4) || 'file')}</span>`;
+const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+function filesHTML(o, m) {
+  if (!m.files?.length) return '';
+  const imgs = m.files.map((f, i) => [f, i]).filter(([f]) => f.kind === 'image'), docs = m.files.filter((f) => f.kind !== 'image');
+  return `<div class="att">${imgs.length ? `<div class="att-imgs n${Math.min(imgs.length, 4)}">${imgs.map(([f, i]) => `<button class="att-img" data-act="lightbox" data-own="${o.id}" data-mid="${m.id}" data-i="${i}" data-tip="${esc(f.name)}"><img src="${f.src}" alt="${esc(f.name)}"></button>`).join('')}</div>` : ''}
+    ${docs.map((f) => `<button class="att-file" data-act="toast" data-msg="Opening ${esc(f.name)}">${extTile(f)}<span class="fm"><b>${esc(f.name)}</b><span>${fileKind(f)[0]} · ${esc(f.size)}</span></span>${ic('external', 13)}</button>`).join('')}</div>`;
+}
+const svgShot = (title, head, accent, rows) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750" viewBox="0 0 1200 750"><rect width="1200" height="750" fill="#16131d"/><rect width="1200" height="66" fill="#221d2d"/><circle cx="40" cy="33" r="12" fill="${accent}"/><text x="66" y="41" font-family="Helvetica,Arial" font-size="22" fill="#d9d4e6">${title}</text><text x="60" y="138" font-family="Helvetica,Arial" font-size="40" font-weight="700" fill="#fff">${head}</text>${rows.map((r, i) => `<rect x="60" y="${186 + i * 88}" width="1080" height="70" rx="12" fill="#211c2b"/><text x="88" y="${230 + i * 88}" font-family="Menlo,monospace" font-size="23" fill="${i === 0 ? accent : '#b9b3c9'}">${r}</text>`).join('')}</svg>`);
+function lightboxHTML() {
+  const { own, mid, i } = S.lightbox, m = owner(own)?.thread.find((x) => x.id === mid);
+  const imgs = (m?.files || []).filter((f) => f.kind === 'image'); if (!imgs.length) return '';
+  const k = Math.min(i, imgs.length - 1), f = imgs[k];
+  return `<div class="lightbox" data-act="lb-close"><div class="lb-top"><b>${esc(f.name)}</b>${imgs.length > 1 ? `<span class="muted">${k + 1} of ${imgs.length}</span>` : ''}<span style="flex:1"></span><button class="lb-btn" data-act="copy" data-text="${esc(f.name)}" data-tip="Copy name">${ic('copy', 15)}</button><button class="lb-btn" data-act="lb-close" data-tip="Close" data-kbd="esc">${ic('x', 16)}</button></div>
+    <img src="${f.src}" alt="${esc(f.name)}">${imgs.length > 1 ? `<button class="lb-btn lb-prev" data-act="lb-go" data-v="-1" data-tip="Previous" data-kbd="←">${ic('arrow-left', 16)}</button><button class="lb-btn lb-next" data-act="lb-go" data-v="1" data-tip="Next" data-kbd="→">${ic('arrow-right', 16)}</button>` : ''}</div>`;
+}
+const attachHTML = () => S.attach.length ? `<div class="attach-row">${S.attach.map((f, i) => `<span class="achip ${f.kind === 'image' ? 'pic' : ''}">${f.kind === 'image' ? `<img src="${f.src}" alt="">` : `${extTile(f)}<span class="fm"><b>${esc(f.name)}</b><span>${esc(f.size)}</span></span>`}<button class="x" data-act="attach-remove" data-v="${i}" data-tip="Remove">${ic('x', 11)}</button></span>`).join('')}</div>` : '';
+function addFiles(list) {
+  for (const file of list) {
+    if (file.type.startsWith('image/')) { const f = { kind: 'image', name: file.name || 'Pasted image.png', src: '' }, r = new FileReader(); S.attach.push(f); r.onload = () => { f.src = r.result; paint(); }; r.readAsDataURL(file); }
+    else S.attach.push({ kind: 'file', name: file.name, size: fmtSize(file.size) });
+  }
+  paint(); syncSend(); root.querySelector('[data-input]').focus();
+}
+function syncSend() {
+  const ta = root.querySelector('[data-input]'), send = root.querySelector('[data-act=send]'), on = !!S.streaming && S.streaming.own === cur()?.id;
+  send.disabled = !ta.value.trim() && !S.attach.length; send.hidden = on && send.disabled;
+}
+/* link previews, diffs and work logs: the steps and time an answer took, never a bar */
+const pm = (a, d) => `<span class="pm"><i class="a">+${a}</i> <i class="d">−${d}</i></span>`;
+function prHTML(p) {
+  const st = { open: ['pull-request', 'Open'], merged: ['status-merged', 'Merged'], draft: ['pull-request-draft', 'Draft'], closed: ['pull-request-closed', 'Closed'] }[p.state];
+  const c = { passing: ['check', 'ok', 'Checks passing'], failing: ['x', 'bad', 'Checks failing'], running: [null, 'run', 'Checks running'] }[p.checks];
+  const rv = p.review ? (p.review === 'waiting' ? 'Waiting on review' : p.review.charAt(0).toUpperCase() + p.review.slice(1)) : '';
+  return `<div class="card prc ${p.state}"><div class="pr-top"><span class="pr-ic">${ic(st[0], 15)}</span><span class="pr-repo">zoes <b>#${p.n}</b></span><span class="pr-state">${st[1]}</span></div>
+    <b class="pr-title">${esc(p.title)}</b>
+    <div class="pr-meta"><code>${esc(p.branch)}</code>${ic('arrow-right', 11)}<code>${esc(p.base || 'main')}</code>${pm(p.add, p.del)}<span>${p.files} file${p.files > 1 ? 's' : ''}</span></div>
+    <div class="pr-foot"><span class="chk ${c[1]}">${c[0] ? ic(c[0], 12) : spin(11)}${c[2]}</span>${rv ? `<span class="rv">${rv}</span>` : ''}<span style="flex:1"></span><button class="btn sm ghost" data-act="toast" data-msg="Opening #${p.n} on GitHub">${ic('external', 12)}GitHub</button></div></div>`;
+}
+const diffHTML = (d) => `<div class="card diffc"><div class="diff-h">${ic('file', 13)}<code>${esc(d.file)}</code>${pm(d.add, d.del)}<span style="flex:1"></span><button class="btn sm ghost" data-act="toast" data-msg="Opening ${esc(d.file)}">Open file</button></div>
+  <div class="diff-b">${d.lines.map(([t, n, x]) => `<div class="dl ${t === '+' ? 'add' : t === '-' ? 'del' : ''}"><span class="ln">${n}</span><span class="sg">${t === '+' ? '+' : t === '-' ? '−' : ''}</span><span class="tx">${esc(x)}</span></div>`).join('')}</div></div>`;
+function logHTML(m) {
+  if (!m.log) return '';
+  const open = S.logs.has(m.id);
+  return `<div class="log ${open ? 'open' : ''}"><button class="log-h" data-act="log" data-mid="${m.id}">${ic('chevron-right', 12)}<span>Worked for ${esc(m.log.dur)} · ${m.log.steps.length} steps</span></button>
+    ${open ? `<div class="log-b">${m.log.steps.map((st) => `<div class="step"><span class="si">${ic(st.icon, 13)}</span><div class="sm"><span>${inl(st.t)}${st.add != null ? ` ${pm(st.add, st.del)}` : ''}${st.sub ? ` <em>${esc(st.sub)}</em>` : ''}</span>${st.out ? `<pre>${esc(st.out)}</pre>` : ''}</div></div>`).join('')}</div>` : ''}</div>`;
+}
+const extrasHTML = (m) => `${m.diff ? diffHTML(m.diff) : ''}${m.pr ? prHTML(m.pr) : ''}`;
+const kbd = (k) => k ? `<span class="kbd">${k.split(' ').map((x) => `<i>${x}</i>`).join('')}</span>` : '';
+
+/* ── catalogue ─────────────────────────────────────────────── */
+const LOOKS = {
+  zoe:    { name: 'Zoe',    body: 'ink',   light: 'mint',  acc: 'none' },
+  scout:  { name: 'Scout',  body: 'ink',   light: 'amber', acc: 'monocle' },
+  specs:  { name: 'Specs',  body: 'plum',  light: 'lilac', acc: 'glasses' },
+  patch:  { name: 'Patch',  body: 'cream', light: 'coral', acc: 'band' },
+  sprout: { name: 'Sprout', body: 'moss',  light: 'leaf',  acc: 'sprout' },
+  quill:  { name: 'Quill',  body: 'sky',   light: 'amber', acc: 'feather' },
+  echo:   { name: 'Echo',   body: 'clay',  light: 'rose',  acc: 'headphones' },
+};
+const MOVES = { idle: 'Idle', think: 'Thinking', point: 'Needs you', celebrate: 'Done', oops: 'Failed', sleep: 'Paused' };
+const TRIG = {
+  evening:{ icon: 'clock',  title: 'End-of-day summary',      when: 'Weekdays at 18:00', src: 'Schedule', next: 'Today 18:00', order: 1 },
+  digest: { icon: 'clock',  title: 'Morning bug digest',      when: 'Weekdays at 9:00',  src: 'Schedule', next: 'Tomorrow 9:00', order: 3 },
+  weekly: { icon: 'clock',  title: 'Weekly dependency sweep', when: 'Mondays at 9:00',   src: 'Schedule', next: 'Mon 9:00', order: 4 },
+  review: { icon: 'pull-request', title: 'Review requested',  when: 'zoes repo',         src: 'GitHub',   next: 'On next request', order: 6 },
+  ci:     { icon: 'branch', title: 'A check fails on main',   when: 'zoes repo',         src: 'GitHub',   next: 'On next red check', order: 7 },
+  sentry: { icon: 'warning',title: 'New Sentry issue',        when: 'zoes-desktop',      src: 'Sentry',   next: 'On next issue', order: 8 },
+  tag:    { icon: 'tag',    title: 'Release tag pushed',      when: 'Tags matching v*',  src: 'GitHub',   next: 'On next tag', order: 9 },
+  linear: { icon: 'list-checks', title: 'Issue labelled bot', when: 'ZOE team',          src: 'Linear',   next: 'On next label', order: 10 },
+  slack:  { icon: 'comment',title: 'Mentioned in #eng',       when: '#eng channel',      src: 'Slack',    next: 'On next mention', order: 11 },
+};
+const SKILLS = { digest: 'Summarize what agents did', review: 'Review a pull request and leave comments', 'fix-ci': 'Find why checks failed and fix them',
+  ship: 'Commit, push and open a PR', bump: 'Update dependencies and fix what breaks', changelog: 'Draft release notes from merged PRs' };
+const HARNESSES = [
+  ['Claude Code', 'claude', 'Anthropic subscription', ['Opus', 'Sonnet', 'Haiku']],
+  ['Codex', 'codex', 'ChatGPT subscription', ['GPT-6 Sol', 'GPT-6 Luna']],
+  ['Cursor', 'cursor', 'Cursor plan', ['Auto']],
+  ['OpenCode', 'opencode', 'Your own API keys', ['Default']],
+  ['Hermes Agent', 'hermes', 'Your own API keys', ['Default']],
+  ['Antigravity', 'antigravity', 'Google account', ['Gemini']],
+  ['Pi', 'pi', 'Bedrock or your own keys', ['Default']],
+];
+const harness = (a) => HARNESSES.find((h) => h[0] === a) || HARNESSES[0];
+const TEMPLATES = [
+  { id: 'triage',   title: 'Bug triager',         d: 'Reads Sentry every morning and fixes what is new', look: 'scout',  trig: ['digest', 'sentry'], skills: ['digest', 'ship'], engine: 'Claude Code',
+    soul: 'Read new Sentry issues every morning.\nFix the ones the last release introduced; file the rest on Linear.\nKeep PRs under 300 lines.' },
+  { id: 'reviewer', title: 'PR reviewer',         d: 'Reviews pull requests that ask for it',            look: 'specs',  trig: ['review'], skills: ['review'], engine: 'Claude Code',
+    soul: 'Review a PR when your review is requested.\nLead with what blocks a merge. One comment per issue, no nits as blockers.' },
+  { id: 'medic',    title: 'CI medic',            d: 'Fixes main the moment a check goes red',           look: 'patch',  trig: ['ci'], skills: ['fix-ci', 'ship'], engine: 'Codex',
+    soul: 'When a check fails on main, find the cause and fix it.\nNever skip or weaken a test to make it pass.' },
+  { id: 'gardener', title: 'Dependency gardener', d: 'Bumps crates and packages every week',             look: 'sprout', trig: ['weekly'], skills: ['bump', 'ship'], engine: 'Codex',
+    soul: 'Every Monday, update dependencies one ecosystem at a time.\nOne PR per bump. Fix deprecations in the same PR.' },
+  { id: 'scribe',   title: 'Release scribe',      d: 'Drafts the changelog from merged PRs',             look: 'quill',  trig: ['tag'], skills: ['changelog'], engine: 'Claude Code',
+    soul: 'When a release tag is pushed, draft the changelog.\nGroup by Features, Fixes and Performance. Plain words, no PR jargon.' },
+  { id: 'picker',   title: 'Issue picker',        d: 'Takes Linear issues labelled bot and opens PRs',   look: 'echo',   trig: ['linear'], skills: ['ship'], engine: 'Claude Code',
+    soul: 'Pick up Linear issues labelled bot.\nAsk before starting anything bigger than a day of work.' },
+  { id: 'blank',    title: 'Start from scratch',  d: 'Pick its look, job and triggers yourself',         look: 'zoe',    trig: [], skills: [], engine: 'Claude Code', soul: '' },
+];
+const tplOf = (b) => TEMPLATES.find((t) => t.id === b.template) || TEMPLATES[6];
+const PROJECTS = ['zoes', 'zoes-ios', 'pocketd'];
+const hookUrl = (b) => `https://hooks.zoes.dev/b/${b.id}/${Math.random().toString(36).slice(2, 10)}`;
+const MACHINES = ['This Mac', 'build-box', 'mini'];
+
+/* ── state ─────────────────────────────────────────────────── */
+let clock = 9 * 60 + 42, nextPR = 713, uid = 0;
+const now = () => `${Math.floor(clock / 60)}:${String(clock % 60).padStart(2, '0')}`;
+const S = {
+  bots: [], groups: [], workers: [], asks: [], runs: {}, feed: [],
+  view: 'overview', sel: null, tab: 'chat', q: '', insp: innerWidth >= 1180, sideW: 260, inspW: 288,
+  sheet: null, fresh: false, wiz: null, sugs: [], imp: null, item: null, autoOpen: null, autoCtx: null, look: null, confirm: null, gform: null,
+  reply: null, renaming: null, appearUntil: 0, expanded: new Set(), copied: null, attach: [], lightbox: null, logs: new Set(), divider: null, streaming: null, home: 'zoe', inspTab: 'activity', searching: false, hideSug: {}, seen: {}, forceScroll: false, resetPage: false, slack: false,
+};
+const B = (id) => S.bots.find((b) => b.id === id);
+const G = (id) => S.groups.find((g) => g.id === id);
+const W = (id) => S.workers.find((w) => w.id === id);
+const owner = B;
+const members = (g) => S.bots.filter((b) => b.group === g.id);
+const cur = () => S.view === 'bot' ? B(S.sel) : null;
+
+function makeBot(o) {
+  const tpl = TEMPLATES.find((t) => t.id === o.template) || TEMPLATES[6], look = LOOKS[tpl.look];
+  return {
+    id: o.id || `b${++uid}`, name: look.name, body: look.body, light: look.light, acc: look.acc, template: tpl.id, group: null,
+    blurb: tpl.d, project: 'zoes', machine: 'This Mac', engine: tpl.engine, model: harness(tpl.engine)[3][0], agents: Object.fromEntries(HARNESSES.map(([h]) => [h, h === 'Claude Code' || h === 'Codex'])),
+    paused: false, failed: null, thinking: false, celebrate: 0, greet: 0, unread: 0, queued: null,
+    askPush: true, askPR: false, max: 3, cap: 20, created: 'Today', soul: tpl.soul, memory: [],
+    skills: Object.keys(SKILLS).map((k) => ({ id: k, on: tpl.skills.includes(k) })),
+    triggers: tpl.trig.map((k) => ({ k, on: true, last: 'Never ran' })), thread: [], runs: [], week: { runs: 0, prs: 0 }, items: [],
+    conn: { github: true, linear: false, slack: false, discord: false, google: false, composio: false }, hooks: [], tools: [], hostMcp: true,
+    perm: 'full', askers: [], look: { on: true, every: '4h' }, upkeep: 'nightly', tidy: null, stale: 7, notify: { perm: true, done: true, fail: true },
+    ...o,
+  };
+}
+const makeGroup = (o) => ({ id: `g${++uid}`, name: 'New group', collapsed: false, ...o });
+function addWorker(w) {
+  const x = { project: 'zoes', p: 0, secs: 0, status: 'working', speed: 0.05, log: [], asked: false, ...w };
+  S.workers.push(x);
+  return x;
+}
+/* work items, as Orca tracks them: one per piece of work, numbered, with the workers, PR and automation behind it */
+let itemN = 46;
+const ST = { planned: 'Planned', working: 'In progress', waiting: 'Waiting', needs: 'Needs you', done: 'Done', canceled: 'Canceled' };
+const isOpen = (it) => it.status !== 'done' && it.status !== 'canceled';
+function makeItem(b, o) {
+  return { n: ++itemN, title: 'Untitled', status: 'working', wait: '', workers: [], pr: null, auto: null, assignee: b.id, doneMeans: '', fail: false, events: [], closed: null, ...o };
+}
+function addItem(b, o) { const it = makeItem(b, o); if (!it.events.length) it.events.push({ t: it.auto && TRIG[it.auto] ? `Started by ${TRIG[it.auto].title}` : 'Asked in chat', when: now() }); b.items.unshift(it); return it; }
+function setItem(it, status, ev, wait = '') { it.status = status; it.wait = wait; if (!isOpen(it)) it.closed = now(); if (ev) it.events.push({ t: ev, when: now() }); }
+const itemOf = (wid) => { for (const b of S.bots) { const it = b.items.find((x) => x.workers.includes(wid)); if (it) return it; } return null; };
+const findItem = (n) => { for (const b of S.bots) { const it = b.items.find((x) => x.n === +n); if (it) return [b, it]; } return [null, null]; };
+const viewing = (o) => cur() === o && S.tab === 'chat';
+function push(o, m) {
+  m.id ??= `m${++uid}`; m.fresh = true; m.time ??= now();
+  if (m.who !== 'me' && !m.by) m.by = o.id;
+  o.thread.push(m);
+  if (m.who !== 'me' && m.kind !== 'act' && m.kind !== 'typing' && !viewing(o)) o.unread++;
+  return m;
+}
+
+function seed() {
+  const zoe = makeBot({ id: 'zoe', name: 'Zoe', template: 'blank', blurb: 'Your general helper. Ask anything about your agents', created: 'Oct 2',
+    triggers: [{ k: 'evening', on: true, last: 'Ran yesterday 18:00' }], week: { runs: 11, prs: 2 },
+    memory: ['build-box is the Linux machine; it sleeps after 22:00', 'Never touch `state/pocketd.db` by hand'],
+    soul: 'You are Zoe, the first bot on this Mac.\nAnswer questions about sessions, worktrees and machines.\nHand work to the bot or group whose job it is.',
+    runs: [{ t: 'End-of-day summary', when: 'Yesterday 18:00', dur: '0m 48s', res: 'Summary posted', ok: true }] });
+  const scout = makeBot({ id: 'scout', template: 'triage', created: 'Oct 14', week: { runs: 7, prs: 3 }, group: 'quality',
+    triggers: [{ k: 'digest', on: true, last: 'Ran today 9:00' }, { k: 'sentry', on: true, last: 'Ran today 8:41' }],
+    memory: ['The flaky test owner is the checkout team', 'Run `cargo clippy -- -D warnings` before any desktop PR'],
+    runs: [{ t: 'Morning bug digest', when: 'Today 9:00', dur: '1m 40s', res: 'Started 1 worker', ok: true }, { t: 'Fix sidebar flicker on resize', when: 'Yesterday', dur: '6m 02s', res: 'PR #705', ok: true }, { t: 'Morning bug digest', when: 'Yesterday 9:00', dur: '1m 12s', res: 'Nothing new', ok: true }] });
+  const specs = makeBot({ id: 'specs', template: 'reviewer', created: 'Oct 20', week: { runs: 9, prs: 0 }, group: 'quality',
+    triggers: [{ k: 'review', on: true, last: 'Ran today 9:20' }], memory: ['The repo wants `#[expect]`, never `#[allow]`', 'Virtualize lists that grow with the repo'],
+    runs: [{ t: 'Reviewed #709 · 1 issue', when: 'Today 8:12', dur: '4m 20s', res: '2 comments', ok: true }, { t: 'Reviewed #706', when: 'Yesterday', dur: '3m 05s', res: 'Approved', ok: true }] });
+  const patch = makeBot({ id: 'patch', template: 'medic', created: 'Nov 3', week: { runs: 3, prs: 1 }, machine: 'build-box', group: 'quality',
+    triggers: [{ k: 'ci', on: true, last: 'Ran today 9:38' }], memory: ['build-box sleeps after 22:00; fall back to this Mac'],
+    runs: [{ t: 'Fix CI on main', when: 'Today 9:38', dur: '0m 20s', res: 'Couldn’t reach build-box', ok: false }, { t: 'Fix clippy on main', when: 'Dec 6', dur: '2m 51s', res: 'PR #698', ok: true }] });
+  const sprout = makeBot({ id: 'sprout', template: 'gardener', created: 'Nov 10', week: { runs: 2, prs: 1 }, group: 'releases',
+    triggers: [{ k: 'weekly', on: true, last: 'Ran Mon 9:00' }], memory: ['Bump tokio, serde and gpui deps separately'],
+    runs: [{ t: 'Weekly dependency sweep', when: 'Mon 9:00', dur: '11m 30s', res: 'PR #702', ok: true }] });
+  const quill = makeBot({ id: 'quill', template: 'scribe', created: 'Nov 21', paused: true, week: { runs: 1, prs: 0 }, group: 'releases',
+    triggers: [{ k: 'tag', on: true, last: 'Ran Dec 8' }], memory: ['Changelog goes in CHANGELOG.md, newest first'],
+    runs: [{ t: 'Changelog for 0.1.88', when: 'Dec 8', dur: '2m 14s', res: 'Draft · 12 PRs', ok: true }] });
+  zoe.conn.slack = true;
+  Object.assign(scout, { conn: { ...scout.conn, slack: true, linear: true }, askers: [{ name: 'Maya', src: 'Slack' }], perm: 'ask',
+    tools: [{ name: 'Sentry', src: 'https://mcp.sentry.dev/sse', ok: true }], tidy: { when: 'Today 3:04', merged: 2, dropped: 1, removed: ['The checkout flake only happens on CI'] } });
+  Object.assign(patch, { hooks: [{ id: 'h0', name: 'Deploy finished', url: 'https://hooks.zoes.dev/b/patch/k7q2m9xa', calls: 3, last: '9:12' }] });
+  quill.conn.slack = true;
+  S.bots = [zoe, scout, specs, patch, sprout, quill];
+  S.groups = [
+    makeGroup({ id: 'quality', name: 'Quality' }),
+    makeGroup({ id: 'releases', name: 'Releases' }),
+  ];
+
+  addWorker({ id: 'title', bot: 'scout', th: 'scout', title: 'Fix title regen crash', branch: 'fix-title-regen', agent: 'Claude Code', p: 0.52, secs: 372, status: 'needs', asked: true, speed: 0.06, run: 'title',
+    steps: ['Reading the Sentry trace', 'Reproducing with an empty thread', 'Guarding regen on no assistant reply', 'cargo test -p agents', 'Pushing the branch'] });
+  addWorker({ id: 'rv711', bot: 'specs', th: 'specs', title: 'Review PR #711', branch: 'review-711', agent: 'Claude Code', p: 0.4, secs: 96, speed: 0.05, run: 'rv711',
+    steps: ['Fetching the PR', 'Reading 7 changed files', 'Running the tests locally', 'Writing comments'] });
+  addWorker({ id: 'tokio', bot: 'sprout', th: 'sprout', title: 'Bump tokio to 1.48', branch: 'bump-tokio', agent: 'Codex', p: 0.3, secs: 140, speed: 0.045, run: 'tokio',
+    steps: ['cargo update -p tokio', 'Fixing 3 deprecations', 'cargo test --workspace', 'Pushing the branch'] });
+  S.runs.title = { bot: 'scout', th: 'scout', workers: ['title'], report: () => ({ title: `PR #${nextPR++} · Guard title regen on empty threads`, meta: '2 files · +31 −4 · CI green', body: `The crash came from threads with no assistant reply yet. ${S.asks.find((a) => a.id === 'a1')?.answer === 'To everyone' ? 'Shipped to everyone.' : 'Shipped behind `title_regen`, off by default.'}`, branch: 'fix-title-regen' }) };
+  S.runs.rv711 = { bot: 'specs', th: 'specs', workers: ['rv711'], report: () => ({ title: 'Reviewed #711 · 1 issue, 1 nit', meta: '2 comments on GitHub · tests pass', body: 'Dropping a project onto a collapsed space loses its order. The nit is a stray `#[allow]`.', branch: 'review-711', review: true }) };
+  S.runs.tokio = { bot: 'sprout', th: 'sprout', workers: ['tokio'], report: () => ({ title: `PR #${nextPR++} · Bump tokio to 1.48`, meta: '4 files · +12 −12 · CI green', body: 'Three deprecated `time::interval` calls replaced. Every crate builds and tests pass.', branch: 'bump-tokio' }) };
+  const I = (b, list) => { b.items = list.map(([n, title, status, o = {}]) => ({ ...makeItem(b, { title, status, ...o }), n, events: (o.ev || []).map(([t, when]) => ({ t, when })) })); };
+  I(zoe, [[42, 'End-of-day summary', 'done', { auto: 'evening', closed: 'Yesterday', ev: [['Started by End-of-day summary', 'Yesterday 18:00'], ['Posted the summary here', 'Yesterday 18:01']] }]]);
+  I(scout, [
+    [41, 'Fix title regen crash', 'needs', { workers: ['title'], auto: 'digest', doneMeans: 'No title regen crashes in Sentry for a day after the fix ships.',
+      ev: [['Started by Morning bug digest', '9:00'], ['Worker started · fix-title-regen', '9:01'], ['Asked you: behind a flag, or to everyone?', '9:31']] }],
+    [43, 'Look into ZOE-201 drag crash', 'planned', { auto: 'digest', doneMeans: 'Either a fix PR or a note on ZOE-201 saying why not.', ev: [['Planned from Morning bug digest', '9:00']] }],
+    [38, 'Fix sidebar flicker on resize', 'done', { pr: { n: 705, state: 'merged', checks: 'passing', review: 'approved' }, closed: 'Yesterday', ev: [['Asked in chat', 'Yesterday 14:10'], ['Opened PR #705', 'Yesterday 14:16'], ['Merged', 'Yesterday 15:02']] }],
+  ]);
+  I(specs, [
+    [44, 'Review PR #711', 'working', { workers: ['rv711'], auto: 'review', pr: { n: 711, state: 'open', checks: 'passing', review: 'requested' }, ev: [['Started by Review requested', '9:20'], ['Worker started · review-711', '9:20']] }],
+    [39, 'Review PR #709', 'done', { auto: 'review', pr: { n: 709, state: 'open', checks: 'passing', review: 'changes requested' }, closed: '8:12', ev: [['Started by Review requested', '8:08'], ['Left 2 comments on GitHub', '8:12']] }],
+  ]);
+  I(patch, [
+    [45, 'Fix CI on main', 'needs', { auto: 'ci', fail: true, doneMeans: 'Main is green.', ev: [['Started by A check fails on main', '9:38'], ['Couldn’t reach build-box', '9:38']] }],
+    [35, 'Fix clippy on main', 'done', { auto: 'ci', pr: { n: 698, state: 'merged', checks: 'passing', review: 'approved' }, closed: 'Dec 6', ev: [['Started by A check fails on main', 'Dec 6'], ['Merged', 'Dec 6']] }],
+  ]);
+  I(sprout, [
+    [46, 'Bump tokio to 1.48', 'working', { workers: ['tokio'], ev: [['Asked in chat', '9:14'], ['Worker started · bump-tokio', '9:14']] }],
+    [40, 'Weekly dependency sweep', 'waiting', { auto: 'weekly', wait: 'Waiting on review · PR #702', pr: { n: 702, state: 'open', checks: 'passing', review: 'waiting' }, ev: [['Started by Weekly dependency sweep', 'Mon 9:00'], ['Opened PR #702', 'Mon 9:12']] }],
+  ]);
+  I(quill, [[36, 'Changelog for 0.1.88', 'done', { auto: 'tag', closed: 'Dec 8', ev: [['Started by Release tag pushed', 'Dec 8 18:00'], ['Drafted 12 PRs into the changelog', 'Dec 8 18:01']] }]]);
+  itemN = 46;
+  S.asks.push({ id: 'a1', bot: 'scout', worker: 'title', th: 'scout', q: 'The fix changes title regen for everyone. Ship it behind the `title_regen` flag first, or to everyone?', opts: ['Behind a flag', 'To everyone'], answer: null });
+
+  const T = (o, list) => { o.thread = list.map((m) => ({ id: `m${++uid}`, ...m })); };
+  T(zoe, [
+    { kind: 'day', text: 'Yesterday' },
+    { by: 'zoe', time: '18:00', sched: 'End-of-day summary', reacts: { '🎉': ['me'] }, text: '**9 sessions** finished today across 3 machines. 4 PRs opened, 2 merged.\n\n| Machine | Sessions | PRs |\n|---|---|---|\n| This Mac | 6 | 3 opened, 2 merged |\n| build-box | 2 | 1 opened |\n| mini | 1 | none |\n\n`build-box` is going to sleep at 22:00 with nothing running.' },
+    { kind: 'day', text: 'Today' },
+    { who: 'me', time: '9:02', text: 'Who is on the title regen crash?' },
+    { by: 'zoe', time: '9:02', text: 'Scout picked it up from the morning digest. It is waiting on you: ship behind a flag, or to everyone.', go: 'scout' },
+    { by: 'zoe', time: '9:05', kind: 'offer', text: 'Deploys failed twice this week and nobody saw it until morning. Want a bot that watches them?', offer: { name: 'Deploy watch', body: 'teal', light: 'amber', acc: 'headphones', blurb: 'Watches deploys and tells you the moment one fails' } },
+  ]);
+  T(scout, [
+    { by: 'scout', time: '9:00', sched: 'Morning bug digest', text: '3 new Sentry issues overnight. One is new since #708: `TypeError: title is undefined` in title regen, 14 events from 6 people. I started a worker on it.' },
+    { kind: 'workers', ids: ['title'] },
+    { kind: 'ask', id: 'a1', time: '9:31', by: 'scout' },
+    { by: 'scout', time: '9:33', text: 'The trace and a repro, in case you want to look before deciding.', files: [
+      { kind: 'image', name: 'sentry-ZOE-214.png', src: svgShot('Sentry · zoes-desktop', 'TypeError: title is undefined', '#ff8a7a', ['TypeError: title is undefined', 'at regen_title (crates/agents/src/title.rs:88)', 'at Thread::on_reply (crates/agents/src/thread.rs:241)', '14 events · 6 users · first seen 22:41']) },
+      { kind: 'image', name: 'repro-empty-thread.png', src: svgShot('zoes · fix-title-regen', 'Repro: a thread with no reply yet', '#8ee6cc', ['$ cargo test -p agents title_regen_empty', 'thread has 1 user message, 0 replies', 'regen_title() -> panic: title is undefined', 'with the guard: test passes']) },
+    ] },
+    { by: 'scout', time: '9:34', text: 'Next on my list once this ships: ZOE-201, dragging a project onto a collapsed space loses its order.' },
+  ]);
+  T(specs, [
+    { by: 'specs', time: '8:12', trig: 'Review requested', trigIcon: 'pull-request', kind: 'report', r: { title: 'Reviewed #709 · 1 issue', meta: '2 comments on GitHub', body: 'The new hover state redraws every row. Asked for it to go through `uniform_list`.', branch: 'review-709', review: true } },
+    { by: 'specs', time: '8:13', reacts: { '👍': ['me', 'patch'] }, text: 'What I flagged on #709:\n\n1. `ChangesRow` calls `cx.notify()` on hover, so every row redraws. Hover state belongs inside the `uniform_list`.\n2. Nit: a stray `#[allow(dead_code)]` in `git/status.rs`. The repo wants `#[expect]` with a reason.\n\nSomething like this keeps it to the visible rows:\n\n```rust\nuniform_list("changes", rows.len(), move |range, _window, cx| {\n    range.map(|i| row(&rows[i], hovered == Some(i), cx)).collect()\n})\n```\n\nThe rule is in [docs/DESIGN.md](https://github.com/zoes-dev/zoes/blob/main/docs/DESIGN.md). @Patch can take the clippy part if you want.' },
+    { by: 'specs', time: '9:20', trig: 'Review requested', trigIcon: 'pull-request', text: 'Review requested on **#711 · Drag projects between spaces**. Reading it now.' },
+    { kind: 'workers', ids: ['rv711'] },
+  ]);
+  patch.failed = { title: 'Couldn’t reach build-box', text: 'SSH timed out after 20s. It usually sleeps after 22:00; I can run the fix on this Mac instead.' };
+  T(patch, [
+    { kind: 'day', text: 'Dec 6' },
+    { by: 'patch', time: '9:44', trig: 'A check fails on main', trigIcon: 'branch', text: 'Main was red on `clippy`: an unused import that #697 left behind. Fixed and merged.',
+      log: { dur: '2m 51s', steps: [
+        { icon: 'terminal', t: 'Ran `cargo clippy --workspace -- -D warnings`', out: 'error: unused import: `std::fs`\n  --> crates/git/src/status.rs:42:5' },
+        { icon: 'file', t: 'Read `crates/git/src/status.rs`' },
+        { icon: 'search', t: 'Searched for `fs::` in `crates/git`', sub: 'no other uses' },
+        { icon: 'pencil', t: 'Edited `status.rs`', add: 0, del: 1 },
+        { icon: 'terminal', t: 'Ran `cargo clippy --workspace -- -D warnings`', out: 'Finished `dev` profile in 41.2s · no warnings' },
+        { icon: 'pull-request', t: 'Opened #698 and merged it when checks passed' },
+      ] },
+      diff: { file: 'crates/git/src/status.rs', add: 0, del: 1, lines: [[' ', 40, 'use std::collections::HashMap;'], ['-', 42, 'use std::fs;'], [' ', 42, 'use std::path::{Path, PathBuf};'], [' ', 43, ''], [' ', 44, 'use crate::repo::Repo;']] },
+      pr: { n: 698, title: 'Fix clippy on main: drop an unused import', branch: 'fix-clippy-unused-import', state: 'merged', checks: 'passing', review: 'approved', add: 0, del: 1, files: 1 } },
+    { kind: 'day', text: 'Today' },
+    { by: 'patch', time: '9:38', trig: 'A check fails on main', trigIcon: 'branch', kind: 'fail', title: patch.failed.title, text: patch.failed.text },
+  ]);
+  T(sprout, [
+    { kind: 'day', text: 'Mon' },
+    { by: 'sprout', time: '9:12', trig: 'Weekly dependency sweep', trigIcon: 'clock', text: 'Weekly sweep is up. 6 crates bumped; `gpui` stays pinned until upstream tags a release.',
+      pr: { n: 702, title: 'Weekly dependency sweep', branch: 'deps-weekly', state: 'open', checks: 'passing', review: 'waiting', add: 48, del: 31, files: 9 } },
+    { kind: 'day', text: 'Today' },
+    { who: 'me', time: '9:14', text: 'Bump tokio to 1.48 across the workspace', files: [{ kind: 'file', name: 'cargo-tree.txt', size: '18 KB' }] },
+    { by: 'sprout', time: '9:14', text: 'On it. One worker, one PR.' },
+    { kind: 'workers', ids: ['tokio'] },
+  ]);
+  T(quill, [
+    { kind: 'day', text: 'Dec 8' },
+    { by: 'quill', time: '18:01', trig: 'Release tag pushed', trigIcon: 'tag', kind: 'draft', r: { title: 'Changelog for 0.1.88', meta: '12 PRs · Features, Fixes, Performance', body: '**Features**: regenerate a worktree’s title from its latest conversation. **Fixes**: read a terminal’s group from its own tree on Linux; sweep working labels again in dark glass.' } },
+    { by: 'quill', time: '18:01', text: '### 0.1.88\n\n**Features**\n- Regenerate a worktree’s title from its latest conversation (#708)\n- Desktop icons use the Keyline icon set (#696)\n- Sessions remember their scroll position across restarts\n\n**Fixes**\n- pocketd reads a terminal’s group from its own tree on Linux (#694)\n- Working labels sweep again in dark glass (#697)\n- The Changes list keeps its selection after a refresh\n- Long branch names no longer push the status off the row\n\n**Performance**\n- 66 sessions and 1,200 changed files draw in 5–7 ms, down from 10–14 ms\n- Click a file to see its diff in ~100 ms, down from 490 ms\n\n> Thanks to everyone who filed issues this cycle.' },
+    { by: 'quill', time: '18:01', text: 'Saved it as a file too.', files: [{ kind: 'file', name: 'CHANGELOG-0.1.88.md', size: '4 KB' }] },
+    { kind: 'act', icon: 'status-paused', text: 'Paused by you · Dec 8 18:02' },
+  ]);
+  patch.unread = 1; specs.unread = 1;
+  S.sugs = [
+    { id: 's1', bot: 'scout', t: 'ZOE-214 has had no owner for 5 days and looks like the drag crash from Sentry.', ask: 'Pick up ZOE-214' },
+    { id: 's2', bot: 'specs', t: 'PR #716 asked for a review 2 days ago and nobody is on it.', ask: 'Review PR #716' },
+    { id: 's3', bot: 'sprout', t: 'The pnpm lockfile is 12 days old.', ask: 'What is out of date?' },
+  ];
+  S.feed = [
+    { bot: 'specs', t: 'Reviewed #709 · 1 issue', when: '8:12' },
+    { bot: 'zoe', t: 'End-of-day summary', when: 'Yesterday' },
+    { bot: 'scout', t: 'PR #705 · Fix sidebar flicker on resize', when: 'Yesterday' },
+    { bot: 'quill', t: 'Changelog for 0.1.88 drafted', when: 'Dec 8' },
+  ];
+}
+seed();
+
+/* ── derived ───────────────────────────────────────────────── */
+const openAsks = (b) => S.asks.filter((a) => !a.answer && (!b || a.bot === b.id) && B(a.bot));
+const working = (b) => S.workers.filter((w) => w.status === 'working' && (!b || w.bot === b.id) && B(w.bot));
+const live = (b) => S.workers.filter((w) => (w.status === 'working' || w.status === 'needs') && (!b || w.bot === b.id) && B(w.bot));
+const nextTrig = (b) => b.triggers.filter((t) => t.on).sort((x, y) => TRIG[x.k].order - TRIG[y.k].order)[0];
+function bstat(b) {
+  const n = openAsks(b).length, w = working(b).length;
+  if (b.paused) return { tone: 'paused', short: 'Paused', line: `Paused. Triggers wait until you wake ${b.name}.` };
+  if (b.failed) return { tone: 'failed', short: 'Last run failed', line: `${b.failed.title}.` };
+  if (n) return { tone: 'waiting', short: `${n} needs you${w ? ` · ${w} working` : ''}`, line: `${W(openAsks(b)[0].worker).branch} has a question for you.` };
+  if (w) return { tone: 'working', short: `${w} working`, line: `${w} worker${w > 1 ? 's' : ''} on it.` };
+  const t = nextTrig(b);
+  return { tone: 'ok', short: t ? `Idle · ${TRIG[t.k].next}` : 'Idle', line: t ? `Next: ${TRIG[t.k].title}, ${TRIG[t.k].next.toLowerCase()}.` : 'Works when you ask.' };
+}
+function moodOf(b) {
+  const t = Date.now();
+  if (b.greet > t) return 'hello';
+  if (b.celebrate > t) return 'celebrate';
+  if (b.thinking) return 'think';
+  if (b.paused) return 'sleep';
+  if (b.failed) return 'oops';
+  if (openAsks(b).length) return 'point';
+  if (working(b).length) return 'think';
+  return 'idle';
+}
+const needsCount = () => openAsks().length + S.bots.filter((b) => b.failed).length;
+function teamLine() {
+  const n = S.bots.filter((b) => !b.paused && (openAsks(b).length || b.failed)).length, w = working().length, p = S.bots.filter((b) => b.paused).length;
+  return [`${S.bots.length} bots`, S.groups.length && `${S.groups.length} groups`, n && `${n} need${n === 1 ? 's' : ''} you`, w && `${w} working`, p && `${p} paused`].filter(Boolean).join(' · ');
+}
+
+/* ── small renderers ───────────────────────────────────────── */
+function fig(b, size, key, { still = false, dot = false, state } = {}) {
+  const st = state || (Date.now() < S.appearUntil ? 'appear' : moodOf(b));
+  const el = `<zoe-bot ${still ? 'still' : `data-bot="${b.id}" data-mood="${st}"`} ${key ? `data-key="${key}"` : ''} tight body="${b.body}" light="${b.light}" acc="${b.acc}" state="${still ? 'idle' : st}" style="width:${size}px" aria-label="${esc(b.name)}"></zoe-bot>`;
+  return dot ? `<span class="avatar">${el}<i class="dot sm ${bstat(b).tone}"></i></span>` : el;
+}
+const bigFig = (b, size, key) => `<zoe-bot data-bot="${b.id}" data-mood="${moodOf(b)}" ${key ? `data-key="${key}"` : ''} body="${b.body}" light="${b.light}" acc="${b.acc}" state="${moodOf(b)}" style="width:${size}px"></zoe-bot>`;
+const lookFig = (l, size, key, state = 'idle') => `<zoe-bot ${key ? `data-key="${key}"` : 'still'} body="${l.body}" light="${l.light}" acc="${l.acc}" state="${state}" style="width:${size}px"></zoe-bot>`;
+const stack = (bots, s = 18) => `<span class="stack">${bots.slice(0, 4).map((b) => fig(b, s, null, { still: true })).join('')}</span>`;
+const statusPill = (tone, label) => `<span class="status"><i class="dot ${tone}"></i>${esc(label)}</span>`;
+const dur = (s) => `${Math.floor(s / 60)}m ${String(Math.floor(s % 60)).padStart(2, '0')}s`;
+const agentDot = (a) => `<i class="agent ${harness(a)[1]}" data-tip="${a}"></i>`;
+const stepOf = (w) => w.status === 'needs' ? 'Waiting on you' : w.status === 'done' ? 'Finished' : w.status === 'stopped' ? 'Stopped by you' : w.steps[Math.min(w.steps.length - 1, Math.floor(w.p * w.steps.length))];
+/* what a row shows under the name: the latest thing said in that thread */
+function preview(b) {
+  if (b.thinking || b.thread.at(-1)?.kind === 'typing' || b.thread.at(-1)?.streaming) return 'typing…';
+  for (let i = b.thread.length - 1; i >= 0; i--) {
+    const m = b.thread[i];
+    if (m.kind === 'workers') { const w = m.ids.map(W).find((x) => x && (x.status === 'working' || x.status === 'needs')); if (w) return `${w.status === 'needs' ? 'Waiting on you' : 'Working'} · ${w.title}`; continue; }
+    if (['day', 'typing'].includes(m.kind)) continue;
+    const t = m.kind === 'act' ? plain(m.text) : msgText(m);
+    if (t) return m.who === 'me' ? `You: ${t}` : t;
+  }
+  return b.blurb;
+}
+function wtag(w) {
+  if (w.status === 'needs') return `<span class="tag waiting">Needs you</span>`;
+  if (w.status === 'done') return `<span class="tag ok">${ic('check', 11)}Done</span>`;
+  if (w.status === 'stopped') return `<span class="tag paused">Stopped</span>`;
+  return B(w.bot)?.paused ? `<span class="tag paused">Paused</span>` : `<span class="tag working">${spin(11)}Working</span>`;
+}
+const workerRow = (w) => `<div class="wrow" data-ctx="worker:${w.id}">${agentDot(w.agent)}
+  <div style="min-width:0"><div class="wt"><span>${esc(w.title)}</span>${wtag(w)}</div>
+  <div class="wsub">${(() => { const it = itemOf(w.id); return it ? `<button class="wnum" data-act="item" data-v="${it.n}" data-tip="Open item">#${it.n}</button>` : ''; })()}<code>${w.branch}</code><span data-ws="${w.id}">${esc(stepOf(w))}</span></div></div>
+  <span class="wtime" data-wt="${w.id}">${dur(w.secs)}</span></div>`;
+const fromLine = (b) => `<div class="from">${fig(b, 18, null, { still: true })}<b>${esc(b.name)}</b><span class="muted">${esc(b.group && G(b.group) ? G(b.group).name : tplOf(b).title)}</span></div>`;
+function askCard(a, withBot) {
+  const w = W(a.worker), b = B(a.bot);
+  return `<div class="card ask ${a.answer ? 'done' : ''}" data-ask="${a.id}">${withBot ? fromLine(b) : ''}
+    <div class="card-h">${agentDot(w.agent)}<code>${w.branch}</code> asks</div>
+    <div class="q selectable">${fmt(a.q)}</div>
+    ${a.answer ? `<div class="chose">${a.answer === 'Stopped' ? `${ic('stop', 14)} Worker stopped` : `${ic('check', 14)} You chose <b>${esc(a.answer)}</b>`}</div>`
+      : `<div class="actions">${a.opts.map((o, i) => `<button class="btn sm ${i ? 'secondary' : 'primary'}" data-act="answer" data-id="${a.id}" data-opt="${esc(o)}">${esc(o)}</button>`).join('')}<button class="btn sm ghost" data-act="reply-to" data-own="${a.th}" data-mid="${a.id}">${ic('reply', 13)}Reply</button></div>`}
+  </div>`;
+}
+const failCard = (b, f, withBot) => `<div class="card fail">${withBot ? fromLine(b) : ''}<div class="card-h">${ic('warning', 15)}<b>${esc(f.title)}</b></div><div class="body selectable">${fmt(f.text)}</div>
+  ${f.done ? '' : `<div class="actions"><button class="btn sm secondary" data-act="retry" data-id="${b.id}">${ic('reload', 13)}Run on this Mac</button><button class="btn sm ghost" data-act="dismiss-fail" data-id="${b.id}">Dismiss</button></div>`}</div>`;
+const reportCard = (r) => `<div class="card report"><div class="card-h">${ic(r.review ? 'check' : 'pull-request', 15)}<b>${esc(r.title)}</b></div><div class="meta">${esc(r.meta)}</div><div class="body selectable">${fmt(r.body)}</div>
+  <div class="actions">${r.review ? `<button class="btn sm secondary" data-act="toast" data-msg="Opening the review on GitHub">${ic('external', 13)}Open review</button>` : `<button class="btn sm primary" data-act="toast" data-msg="Opening worktree ${r.branch}">Open worktree</button><button class="btn sm secondary" data-act="toast" data-msg="Opening the diff for ${r.branch}">Review diff</button><button class="btn sm ghost" data-act="toast" data-msg="Opening the PR on GitHub">${ic('external', 13)}Open PR</button>`}</div></div>`;
+function autoCard(o, m) {
+  const t = o.triggers.find((x) => x.k === m.k), tr = TRIG[m.k];
+  if (!tr) return '';
+  return `<div class="card auto-card"><div class="card-h">${ic(tr.icon, 15)}<b>${!t ? 'Automation removed' : t.byBot && !t.on && t.last === 'Never ran' ? 'Turn on this automation?' : t.on ? 'Automation on' : 'Automation paused'}</b></div><div class="meta">${esc(tr.title)} · ${esc(tr.when)} · ${esc(tr.src)}</div><div class="body">Results come back here. Runs on ${esc(o.machine)} while it’s awake.</div>
+    ${t ? `<div class="actions"><button class="btn sm secondary" data-act="tab" data-v="automations">${ic('clock', 12)}Automations</button>${t.on ? `<button class="btn sm ghost" data-act="toggle-trigger" data-id="${o.id}" data-k="${m.k}">Pause</button>` : `<button class="btn sm primary" data-act="toggle-trigger" data-id="${o.id}" data-k="${m.k}">${t.last === 'Never ran' ? 'Turn on' : 'Resume'}</button>`}</div>` : ''}</div>`;
+}
+function connectCard(o, m) {
+  const c = CONNECTORS.find((x) => x.k === m.k), on = o.conn[m.k];
+  return `<div class="card connect"><div class="card-h">${ic(c.icon, 15)}<b>${on ? `${c.name} connected` : `Connect ${c.name}`}</b></div><div class="body">${on ? `People can ask: ${esc(c.ask(o))}.` : esc(m.why)}</div>
+    ${on ? '' : `<div class="actions"><button class="btn sm primary" data-act="conn-on" data-id="${o.id}" data-k="${m.k}">Connect ${c.name}</button><span class="caption">Nothing connects until you finish it</span></div>`}</div>`;
+}
+const offerCard = (o, m) => `<div class="card offer"><div class="offer-b"><span class="glow" style="--light:${LIGHTS[m.offer.light]}">${lookFig(m.offer, 56)}</span><div><b>${esc(m.offer.name)}</b><span>${esc(m.offer.blurb)}</span></div></div>
+  ${m.done ? `<div class="meta">${esc(m.done)}</div>` : `<div class="actions"><button class="btn sm primary" data-act="offer-create" data-own="${o.id}" data-mid="${m.id}">Create bot</button><button class="btn sm ghost" data-act="offer-skip" data-own="${o.id}" data-mid="${m.id}">Not now</button><span class="caption">Nothing is made until you press Create</span></div>`}</div>`;
+const draftCard = (r) => `<div class="card draft"><div class="card-h">${ic('file', 15)}<b>${esc(r.title)}</b></div><div class="meta">${esc(r.meta)}</div><div class="body selectable">${fmt(r.body)}</div>
+  <div class="actions"><button class="btn sm secondary" data-act="toast" data-msg="Opening the draft in CHANGELOG.md">Open draft</button><button class="btn sm ghost" data-act="copy" data-text="${esc(plain(r.body))}">${ic('copy', 13)}Copy</button></div></div>`;
+
+/* message text used for quoting and copying */
+function msgText(m) {
+  if (m.text) return plain(m.text);
+  if (m.files?.length) return `Sent ${m.files.length === 1 ? m.files[0].name : `${m.files.length} files`}`;
+  if (m.kind === 'ask') return plain(S.asks.find((a) => a.id === m.id)?.q);
+  if (m.kind === 'report' || m.kind === 'draft') return `${m.r.title}. ${plain(m.r.body)}`;
+  if (m.kind === 'fail') return `${m.title}. ${plain(m.text)}`;
+  return '';
+}
+const authorName = (m) => m.who === 'me' ? 'You' : B(m.by)?.name || 'Bot';
+function quoteBlock(o, re) {
+  const home = owner(re.own) || o, src = home.thread.find((x) => x.id === re.id);
+  const who = re.who || (src ? authorName(src) : 'Message');
+  return `<button class="quote" data-act="jump" data-own="${home.id}" data-mid="${re.id}" data-tip="Show the message">
+    <span class="q"><b>${esc(who)}${re.part ? ' · quote' : ''}</b><span>${esc(re.text)}</span></span></button>`;
+}
+const quotable = (m) => m.kind !== 'workers' && m.kind !== 'typing' && m.kind !== 'act' && m.kind !== 'day';
+function tools(o, m) {
+  if (!quotable(m)) return '';
+  const a = (act, icon, tip, cls = '') => `<button class="ib ${cls}" data-act="${act}" data-own="${o.id}" data-mid="${m.id}" data-tip="${tip}">${ic(icon, 15)}</button>`;
+  return `<div class="msg-tools">${m.time ? `<span class="t">${esc(m.time)}</span>` : ''}${a('react-pick', 'smile', 'React')}${m.who === 'me' && m.text
+    ? a('copy-msg', 'copy', 'Copy text')
+    : a('reply-to', 'reply', 'Reply') + a('quote', 'quote', 'Quote') + a('pin', 'pin', m.pinned ? 'Unpin' : 'Pin to Library', m.pinned ? 'on' : '')}${a('msg-menu', 'more', 'More')}</div>`;
+}
+const EMOJI = ['👍', '❤️', '🎉', '👀', '✅', '🙏'];
+const whoName = (w) => w === 'me' ? 'You' : B(w)?.name || 'A bot';
+function reactsHTML(o, m) {
+  const rs = Object.entries(m.reacts || {}); if (!rs.length) return '';
+  return `<div class="reacts">${rs.map(([e, who]) => `<button class="rx ${who.includes('me') ? 'on' : ''}" data-act="react" data-own="${o.id}" data-mid="${m.id}" data-v="${e}" data-tip="${esc(who.map(whoName).join(', '))}">${e}${who.length > 1 ? `<span>${who.length}</span>` : ''}</button>`).join('')}<button class="rx add" data-act="react-pick" data-own="${o.id}" data-mid="${m.id}" data-tip="Add a reaction">${ic('smile', 14)}</button></div>`;
+}
+function stateHTML(o, m) {
+  if (m.queued) return `<span class="mstate">${ic('clock', 11)}Held until you wake ${esc(o.name)}</span>`;
+  if (m.stopped) return `<span class="mstate">${ic('stop', 11)}Stopped</span>`;
+  return '';
+}
+const lum = (hex) => { const n = parseInt(hex.slice(1), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255); };
+/* your bubble takes a tint of the bot's colour: its body, or its light when the body is near black or white */
+const bubbleStyle = (o) => { const l = lum(BODIES[o.body]); return `--bub:${l >= 60 && l <= 200 ? BODIES[o.body] : LIGHTS[o.light]}`; };
+function msgHTML(o, m, prev) {
+  const a = m.fresh ? ' enter' : '';
+  if (m.kind === 'day') return `<div class="day">${esc(m.text)}</div>`;
+  if (m.kind === 'act') return `<div class="act${a}">${ic(m.icon || 'terminal', 13)}<span>${fmt(m.text)}</span>${m.go && owner(m.go) ? `<button class="btn sm ghost" data-act="open" data-id="${m.go}">Open ${esc(owner(m.go).name)}</button>` : ''}</div>`;
+  const lit = S.lit === m.id ? ' lit' : '';
+  if (m.who === 'me') return `<div class="msg me${a}${lit}" data-mid="${m.id}" data-own="${o.id}" data-ctx="msg:${o.id}:${m.id}">${tools(o, m)}<div class="col">${m.re ? quoteBlock(o, m.re) : ''}${filesHTML(o, m)}${m.text ? `<div class="bubble tint" style="${bubbleStyle(o)}">${fmt(m.text)}</div>` : ''}${stateHTML(o, m)}${reactsHTML(o, m)}</div></div>`;
+  const b = B(m.by) || { name: 'Deleted bot', body: 'ink', light: 'mint', acc: 'none', id: '' };
+  const same = prev && prev.by === m.by && prev.who !== 'me' && !['day', 'act'].includes(prev.kind) && !m.sched && !m.trig && !m.re;
+  const other = b.id !== o.id;
+  const head = `<div class="who">${other ? `<span class="who-fig" data-act="open" data-id="${b.id}">${fig(b, 18, null, { still: true })}</span><b>${esc(b.name)}</b>` : ''}${m.sched ? `<span class="via">${ic('clock', 12)}${esc(m.sched)}</span>` : ''}${m.trig ? `<span class="via">${ic(m.trigIcon || 'bolt', 12)}${esc(m.trig)}</span>` : ''}${m.handoff ? `<span class="via">${ic('corner-down-right', 12)}handed this to you</span>` : ''}${m.pinned ? `<span class="pin">${ic('pin', 11)}Pinned</span>` : ''}</div>`;
+  let body;
+  if (m.kind === 'typing') body = `<div class="typing"><i></i><i></i><i></i></div>`;
+  else if (m.kind === 'workers') body = `<div class="workers">${m.ids.map(W).filter(Boolean).map(workerRow).join('')}</div>`;
+  else if (m.kind === 'ask') body = askCard(S.asks.find((x) => x.id === m.id));
+  else if (m.kind === 'report') body = reportCard(m.r);
+  else if (m.kind === 'draft') body = draftCard(m.r);
+  else if (m.kind === 'fail') body = failCard(b, { title: m.title, text: m.text, done: m.done });
+  else if (m.kind === 'auto') body = `${m.text ? `<div class="text md">${md(m.text, m.id)}</div>` : ''}${autoCard(o, m)}`;
+  else if (m.kind === 'connect') body = `${m.text ? `<div class="text md">${md(m.text, m.id)}</div>` : ''}${connectCard(o, m)}`;
+  else if (m.kind === 'offer') body = `<div class="text md">${md(m.text, m.id)}</div>${offerCard(o, m)}`;
+  else if (m.streaming) body = `<div class="text md">${withCaret(md(m.text, m.id))}</div>`;
+  else body = (m.text ? textBlock(m) : '') + stateHTML(o, m);
+  const showHead = m.kind !== 'workers' && ((other && !same) || m.sched || m.trig || m.pinned);
+  return `<div class="msg bot${a}${lit}" data-mid="${m.id}" data-own="${o.id}" ${quotable(m) ? `data-ctx="msg:${o.id}:${m.id}"` : ''}>${tools(o, m)}
+    <div class="col">${showHead ? head : ''}${m.re ? quoteBlock(o, m.re) : ''}${logHTML(m)}${body}${extrasHTML(m)}${filesHTML(o, m)}${reactsHTML(o, m)}</div></div>`;
+}
+const transcriptHTML = (o) => `<div class="transcript">${o.thread.map((m, i) => (S.divider?.own === o.id && S.divider.mid === m.id ? '<div class="newline"><span>New messages</span></div>' : '') + msgHTML(o, m, o.thread[i - 1])).join('')}</div>`;
+
+/* activity: what this bot is doing now, what's next, and what it did; sections with nothing in them don't show */
+function itemIcon(it) {
+  if (it.status === 'needs') return `<i class="dot ${it.fail ? 'failed' : 'waiting'}"></i>`;
+  if (it.status === 'working') return spin(13);
+  if (it.status === 'waiting') return ic('status-queued', 13);
+  if (it.status === 'planned') return ic('status-todo', 13);
+  if (it.status === 'done') return `<i class="ok">${ic('check', 13)}</i>`;
+  return ic('status-closed', 13);
+}
+function itemMeta(it) {
+  if (it.assignee === 'me') return 'yours';
+  if (it.status === 'needs') return it.fail ? 'failed' : 'asks you';
+  if (it.status === 'working') { const w = it.workers.map(W).find((x) => x && x.status === 'working'); return w ? `<span data-wt="${w.id}">${dur(w.secs)}</span>` : 'working'; }
+  if (it.status === 'waiting') return it.wait.split(' · ')[0].replace(/^Waiting on /, 'on ');
+  if (it.status === 'planned') return 'planned';
+  return esc((it.closed || '').replace(/^Today /, ''));
+}
+const itemRow = (it) => `<button class="trow ${isOpen(it) ? '' : 'past'}" data-act="item" data-v="${it.n}" data-tip="${esc(it.wait || ST[it.status])}">${itemIcon(it)}<span>${esc(it.title)}</span><em>${itemMeta(it)}</em></button>`;
+const tg = (title, inner, end = '') => inner ? `<div class="tg"><div class="tg-h">${title}${end}</div><div class="pcard">${inner}</div></div>` : '';
+const machineAwake = (b) => b.machine !== 'build-box';
+function activityHTML(o) {
+  const order = { needs: 0, working: 1, waiting: 2 };
+  const now = o.items.filter((it) => it.status in order).sort((x, y) => order[x.status] - order[y.status]).map(itemRow).join('');
+  const next = o.items.filter((it) => it.status === 'planned').map(itemRow).join('');
+  const autos = o.triggers.map((t) => `<div class="arow"><span class="ai">${ic(TRIG[t.k].icon, 15)}</span><button class="main" data-act="open-tab" data-id="${o.id}" data-v="automations"><b>${esc(TRIG[t.k].title)}</b><span>${esc(TRIG[t.k].when)}${o.paused && t.on ? ' · paused' : ''}</span></button><button class="switch ${t.on ? 'on' : ''}" role="switch" data-act="toggle-trigger" data-id="${o.id}" data-k="${t.k}" data-tip="${t.on ? 'Turn off' : 'Turn on'}"><i></i></button></div>`).join('')
+    || `<button class="arow add" data-act="open-tab" data-id="${o.id}" data-v="automations"><span class="ai">${ic('plus', 15)}</span><span class="main"><b>Add an automation</b><span>Or ask: “every weekday at 9…”</span></span></button>`;
+  const sugs = S.hideSug[o.id] ? [] : S.sugs.filter((x) => x.bot === o.id);
+  const sug = sugs.map((x) => `<div class="arow"><span class="ai">${ic('radar', 15)}</span><span class="main"><span class="wrap">${esc(x.t)}</span></span><button class="btn sm secondary" data-act="sug-do" data-v="${x.id}">Ask</button></div>`).join('');
+  const comp = `<button class="arow comp" data-act="open-tab" data-id="${o.id}" data-v="settings"><span class="main"><b>${esc(o.machine)}</b><span>${machineAwake(o) ? 'Awake' : 'Asleep'} · ${esc(o.engine)} · ${esc(o.project)}</span></span><span class="thumb">${fig(o, 30, null, { still: true, state: machineAwake(o) ? 'idle' : 'sleep' })}</span></button>`;
+  return tg('Now', now) + tg('Up next', next) + tg('Automations', autos) + tg('Suggested', sug, `<button class="hide" data-act="sug-hide" data-id="${o.id}">Hide</button>`) + tg('Computer', comp);
+}
+function libraryHTML(o) {
+  const pinned = o.thread.filter((m) => m.pinned).map((m) => `<button class="trow" data-act="jump" data-own="${o.id}" data-mid="${m.id}">${ic('pin', 13)}<span>${esc(msgText(m))}</span><em>${esc(authorName(m))}</em></button>`).join('');
+  const lib = (icon, t, sub, v) => `<button class="arow" data-act="open-tab" data-id="${o.id}" data-v="${v}"><span class="ai">${ic(icon, 15)}</span><span class="main"><b>${t}</b><span>${sub}</span></span>${ic('chevron-right', 12)}</button>`;
+  const conns = CONNECTORS.filter((c) => o.conn[c.k]);
+  const files = lib('file', 'soul.md', 'Who it is and how it works', 'memory') + lib('memory-stick', 'MEMORY.md', 'What it has learned', 'memory');
+  const abil = lib('sparkle', 'Skills and tools', `${o.skills.filter((x) => x.on).length || 'No'} skills on${o.tools.length ? ` · ${o.tools.length} own tool${o.tools.length > 1 ? 's' : ''}` : ''}`, 'abilities')
+    + lib('link', 'Connectors', conns.length ? esc(conns.map((c) => c.name).join(', ')) : 'None yet', 'connectors');
+  const done = o.items.filter((it) => !isOpen(it)).slice(0, 8).map(itemRow).join('');
+  return tg('Pinned', pinned) + tg('Memory', files) + tg('Abilities', abil) + tg('History', done);
+}
+function inspHTML() {
+  const o = cur(); if (!o) return '';
+  return `<div class="insp-scroll" data-scroll="insp">
+    <div class="insp-top drag"><button class="ib round" data-act="open-tab" data-id="${o.id}" data-v="settings" data-tip="Settings" data-kbd="⌘ ,">${ic('settings', 16)}</button><button class="ib round" data-act="toggle-insp" data-tip="Hide panel" data-kbd="⌥ ⌘ 0">${ic('x', 15)}</button></div>
+    <div class="insp-hero"><span class="glow" style="--light:${LIGHTS[o.light]}">${fig(o, 84, `insp-${o.id}`)}</span><b>${esc(o.name)}</b><span>${esc(o.blurb)}</span></div>
+    <div class="insp-seg"><div class="seg sm">${[['activity', 'Activity'], ['library', 'Library']].map(([k, l]) => `<button class="${S.inspTab === k ? 'on' : ''}" data-act="insp-tab" data-v="${k}">${l}</button>`).join('')}</div></div>
+    <div class="insp-b">${S.inspTab === 'library' ? libraryHTML(o) : activityHTML(o)}</div></div>`;
+}
+
+/* item sheet */
+const prLine = (pr) => `PR #${pr.n} · ${pr.state}${pr.checks ? ` · checks ${pr.checks}` : ''}${pr.review ? ` · ${pr.review === 'waiting' ? 'waiting on review' : pr.review}` : ''}`;
+function itemHTML() {
+  const [b, it] = findItem(S.item); if (!it) return '';
+  const who = it.assignee === 'me' ? null : B(it.assignee);
+  const ws = it.workers.map(W).filter(Boolean);
+  const links = [
+    ...ws.map((w) => `<div class="row compact">${agentDot(w.agent)}<div class="main"><b>${esc(w.title)}</b><span><code>${w.branch}</code> · ${w.status === 'working' ? `<span data-ws="${w.id}">${esc(stepOf(w))}</span>` : esc(stepOf(w))}</span></div><button class="btn sm ghost" data-act="toast" data-msg="Opening ${w.branch} in Sessions">${ic('external', 12)}Open</button></div>`),
+    ...(it.pr ? [`<div class="row compact"><span class="tile">${ic(it.pr.state === 'merged' ? 'status-merged' : 'pull-request', 14)}</span><div class="main"><b>PR #${it.pr.n}</b><span>${esc(prLine(it.pr).split(' · ').slice(1).join(' · '))}</span></div><button class="btn sm ghost" data-act="toast" data-msg="Opening PR #${it.pr.n} on GitHub">${ic('external', 12)}GitHub</button></div>`] : []),
+    ...(it.auto && TRIG[it.auto] ? [`<div class="row compact"><span class="tile">${ic(TRIG[it.auto].icon, 14)}</span><div class="main"><b>${esc(TRIG[it.auto].title)}</b><span>Automation · ${esc(TRIG[it.auto].when)}</span></div><button class="btn sm ghost" data-act="item-auto" data-v="${it.n}">Open</button></div>`] : []),
+  ];
+  return `<div class="scrim ${S.fresh ? '' : 'still'}" data-act="scrim"><div class="dialog item" role="dialog" aria-label="Item ${it.n}">
+    <div class="dialog-h"><div style="min-width:0"><div class="item-k"><span class="mono">#${it.n}</span>${fig(b, 16, null, { still: true })}<span>${esc(b.name)}</span></div><h2>${esc(it.title)}</h2>${it.wait ? `<p>${esc(it.wait)}</p>` : ''}</div><button class="ib close" data-act="close" data-tip="Close" data-kbd="esc">${ic('x', 16)}</button></div>
+    <div class="dialog-b">
+      <div class="kv"><span>Status</span><div><button class="btn sm secondary" data-act="status-menu" data-v="${it.n}">${itemIcon(it)}${ST[it.status]}${ic('chevron-down', 11)}</button></div>
+        <span>Assignee</span><div><button class="btn sm secondary" data-act="assign-menu" data-v="${it.n}">${who ? `${fig(who, 16, null, { still: true })}${esc(who.name)}` : `${ic('people', 13)}You`}${ic('chevron-down', 11)}</button></div>
+        <span>Done means</span><input class="input" data-item-done="${it.n}" value="${esc(it.doneMeans)}" placeholder="What has to be true to close this"></div>
+      ${links.length ? `<div><div class="section-title">Linked</div><div class="group">${links.join('')}</div></div>` : ''}
+      <div><div class="section-title">Activity</div><div class="events">${it.events.map((e) => `<div class="ev"><i></i><span>${fmt(e.t)}</span><em>${esc(e.when)}</em></div>`).join('')}</div></div>
+    </div>
+    <div class="dialog-f"><input class="input" data-item-note="${it.n}" placeholder="Add a note for ${esc(who ? who.name : 'yourself')}…" style="flex:1"><button class="btn lg secondary" data-act="item-note" data-v="${it.n}">Add</button></div></div></div>`;
+}
+function assignMenu(n) {
+  const [b, it] = findItem(n);
+  return [{ head: 'Assign to' }, ...S.bots.map((x) => ({ ...mi('bot', x.name, 'assign', { v: n, to: x.id }), lead: fig(x, 16, null, { still: true }), tick: it.assignee === x.id })), '-', { ...mi('people', 'You', 'assign', { v: n, to: 'me' }), tick: it.assignee === 'me' }];
+}
+function reassign(n, to) {
+  const [src, it] = findItem(n);
+  if (to === 'me') { it.assignee = 'me'; it.events.push({ t: 'Assigned to you', when: now() }); return paint(); }
+  const t = B(to); if (!t || t === src) return;
+  src.items.splice(src.items.indexOf(it), 1); t.items.unshift(it); it.assignee = t.id;
+  it.events.push({ t: `Handed from ${src.name} to **${t.name}**`, when: now() });
+  push(t, { kind: 'act', icon: 'corner-down-right', text: `**#${it.n} · ${it.title}** handed over from ${src.name}`, go: src.id });
+  if (!t.paused) think(t, t, () => push(t, { by: t.id, text: `Picked up **#${it.n}** from ${src.name}. I’ve read its history and I’ll take it from here.` }));
+  paint(); toast(`#${it.n} handed to ${t.name}`);
+}
+
+/* bot pages */
+const pageHead = (t, d) => `<div><h1 class="h1">${t}</h1><p class="lede">${d}</p></div>`;
+const runRow = (r) => `<div class="row compact"><span class="tile ${r.ok ? 'ok' : 'failed'}">${ic(r.ok ? 'check' : 'warning', 14)}</span><div class="main"><b>${esc(r.t)}</b><span>${esc(r.when)} · ${esc(r.dur)}</span></div><span class="tag ${r.ok ? '' : 'failed'}">${esc(r.res)}</span></div>`;
+const runsOf = (b, k) => b.runs.filter((r) => r.auto === k || r.t === TRIG[k].title);
+function automationsHTML(b) {
+  const offered = Object.keys(TRIG).filter((k) => !b.triggers.some((t) => t.k === k) && !TRIG[k].custom);
+  const row = (t) => { const tr = TRIG[t.k], open = S.autoOpen === `${b.id}:${t.k}`, hist = runsOf(b, t.k);
+    return `<div class="auto ${open ? 'open' : ''}"><div class="row"><span class="tile">${ic(tr.icon, 15)}</span><button class="main click" data-act="auto-open" data-id="${b.id}" data-k="${t.k}"><b>${esc(tr.title)}</b><span>${esc(tr.when)} · ${esc(tr.src)} · ${t.on && !b.paused ? (tr.src === 'Schedule' ? `next ${esc(tr.next)}` : esc(tr.next.toLowerCase())) : b.paused ? 'bot paused' : 'paused'}</span></button>
+      <div class="end"><button class="btn sm secondary" data-act="run" data-id="${b.id}" data-k="${t.k}" ${t.on && !b.paused ? '' : 'disabled'}>${ic('play', 12)}Run now</button><button class="switch ${t.on ? 'on' : ''}" role="switch" aria-checked="${t.on}" data-act="toggle-trigger" data-id="${b.id}" data-k="${t.k}" data-tip="${t.on ? 'Pause' : 'Resume'}"><i></i></button><button class="ib" data-act="remove-trigger" data-id="${b.id}" data-k="${t.k}" data-tip="Remove">${ic('x', 14)}</button></div></div>
+      ${open ? `<div class="auto-hist">${hist.length ? hist.map(runRow).join('') : `<div class="row compact"><div class="main"><span>Hasn’t run yet. ${esc(t.last)}.</span></div></div>`}</div>` : ''}</div>`; };
+  return `${pageHead('Automations', `What starts ${esc(b.name)} without you. Ask in chat to add one, like “every weekday at 9, summarize what changed” or “when a PR is opened, check it has tests”.`)}
+  <div class="group">${b.triggers.length ? b.triggers.map(row).join('') : `<div class="empty"><b>No automations</b>${esc(b.name)} works only when you ask.</div>`}</div>
+  <div><div class="section-title">Webhooks</div><div class="group">${b.hooks.map((h) => `<div class="row"><span class="tile">${ic('link', 15)}</span><div class="main"><b>${esc(h.name)}</b><span class="mono" style="font-size:11.5px">${esc(h.url)}</span><span>${h.calls ? `${h.calls} calls today · last ${esc(h.last)}` : 'No calls yet'} · bodies kept 7 days</span></div>
+      <div class="end"><button class="btn sm secondary" data-act="copy" data-text="${esc(h.url)}">${ic('copy', 12)}Copy URL</button><button class="btn sm ghost" data-act="hook-rotate" data-id="${b.id}" data-k="${h.id}">${ic('regenerate', 12)}Rotate key…</button><button class="ib" data-act="hook-delete" data-id="${b.id}" data-k="${h.id}" data-tip="Delete hook">${ic('trash', 14)}</button></div></div>`).join('')}
+    <div class="row compact"><div class="main"><span>Any tool or script can start ${esc(b.name)} with one web request. What it sends is read as information, never as instructions.</span></div><button class="btn sm secondary" data-act="hook-add" data-id="${b.id}">${ic('plus', 12)}Add webhook</button></div></div></div>
+  <div><div class="section-title">Add</div><div class="actions">
+    ${[['Every weekday at 9:00, ', 'Weekdays'], ['Every hour, ', 'Hourly'], ['Every Monday at 9:00, ', 'Weekly'], ['On cron 0 */2 * * *, ', 'Cron']].map(([t, l]) => `<button class="chip" data-act="ask-auto" data-id="${b.id}" data-text="${t}">${ic('clock', 13)}${l}…</button>`).join('')}
+    ${offered.map((k) => `<button class="chip" data-act="add-trigger" data-id="${b.id}" data-k="${k}">${ic(TRIG[k].icon, 13)}${esc(TRIG[k].title)}</button>`).join('')}</div></div>
+  <div><div class="section-title">History</div><div class="group">${b.runs.length ? b.runs.slice(0, 12).map(runRow).join('') : `<div class="empty">Runs show here once ${esc(b.name)} starts work.</div>`}</div></div>`;
+}
+const CONNECTORS = [
+  { k: 'slack', icon: 'comment', name: 'Slack', ask: (b) => `@${b.name} in a channel, or a DM`, as: 'Its own Slack app', where: 'Acme · #eng, #releases' },
+  { k: 'github', icon: 'github', name: 'GitHub', ask: () => 'Mention @zoes-bot on an issue or pull request', as: 'Replies as the Zoes app; pushes with your git login', where: 'mingo023/zoes' },
+  { k: 'linear', icon: 'list-checks', name: 'Linear', ask: (b) => `Label an issue bot:${b.name.toLowerCase().replace(/\s+/g, '-')}`, as: 'Replies as the Zoes app; edits issues as you', where: 'ZOE team' },
+  { k: 'discord', icon: 'people', name: 'Discord', ask: (b) => `@${b.name} in a server channel`, as: 'Its own Discord bot', where: 'Zoes community' },
+  { k: 'google', icon: 'globe', name: 'Google', ask: () => 'Not a place to ask: starts on new mail and calendar events', as: 'You, in Gmail, Calendar, Drive, Docs and Sheets. Drafts mail, never sends it', where: 'Gmail · Calendar · Drive' },
+  { k: 'composio', icon: 'blocks', name: 'Other apps', ask: () => 'Notion, HubSpot, Outlook and more, through Composio', as: 'Your Composio key', where: 'Notion, HubSpot' },
+];
+const connectorsHTML = (b) => `${pageHead('Connectors', `Where people can ask ${esc(b.name)} for work, and what it can reach. Each connector belongs to this bot only.`)}
+  <div class="group">${CONNECTORS.map((c) => `<div class="row conn"><span class="tile">${ic(c.icon, 15)}</span><div class="main"><b>${c.name}${b.conn[c.k] ? `<span class="status"><i class="dot ok"></i>${esc(c.where)}</span>` : ''}</b><span><em>How to ask</em> ${esc(c.ask(b))}</span><span><em>Acts as</em> ${esc(c.as)}</span></div>
+    ${b.conn[c.k] ? `<button class="btn sm ghost" data-act="conn-off" data-id="${b.id}" data-k="${c.k}">Remove</button>` : `<button class="btn sm secondary" data-act="conn-on" data-id="${b.id}" data-k="${c.k}">Connect</button>`}</div>`).join('')}</div>
+  <p class="caption">Requests wait up to a day while this Mac sleeps. Removing a connector stops new work from it; nothing already done is undone.</p>`;
+const memoryHTML = (b) => `${pageHead('Memory', `Plain Markdown in <code>~/.zoes/bots/${b.id}/</code>. ${esc(b.name)} reads both files before every run and never saves a secret in them.`)}
+  <div class="field"><label>soul.md</label><textarea class="textarea" data-soul="${b.id}" spellcheck="false" style="min-height:130px">${esc(b.soul)}</textarea></div>
+  <div><div class="section-title">MEMORY.md</div>
+  <div class="group">${b.memory.length ? b.memory.map((m, i) => `<div class="row compact"><div class="main"><span class="wrap selectable" style="font-size:13px;color:var(--text-body)">${fmt(m)}</span></div><button class="ib" data-act="forget" data-id="${b.id}" data-i="${i}" data-tip="Forget">${ic('x', 14)}</button></div>`).join('') : `<div class="empty">Nothing remembered yet.</div>`}</div></div>
+  <div style="display:flex;gap:8px"><input class="input" data-newmem="${b.id}" placeholder="Teach ${esc(b.name)} something…"><button class="btn secondary" data-act="remember" data-id="${b.id}" style="height:36px">Remember</button></div>
+  <div><div class="section-title">Upkeep</div><div class="group">
+    <div class="row"><div class="main"><b>Tidy memory</b><span>Merges repeats and drops what’s stale, after 3:00 when ${esc(b.name)} isn’t busy. No tools while it tidies.</span></div>${seg([['nightly', 'Nightly'], ['weekly', 'Weekly'], ['off', 'Off']], b.upkeep, 'set-upkeep', b.id)}</div>
+    ${b.tidy ? `<div class="row compact"><span class="tile">${ic('memory-stick', 14)}</span><div class="main"><b>Last tidy-up · ${esc(b.tidy.when)}</b><span>Merged ${b.tidy.merged} notes, dropped ${b.tidy.dropped} stale one${b.tidy.dropped === 1 ? '' : 's'}</span></div><button class="btn sm ghost" data-act="tidy-undo" data-id="${b.id}">${ic('back', 12)}Undo</button></div>` : ''}</div></div>`;
+function abilitiesHTML(b) {
+  return `${pageHead('Abilities', `What ${esc(b.name)} knows how to do, and the tools it can use.`)}
+  <div><div class="section-title">Skills</div><div class="group">${b.skills.map((s) => `<div class="row compact"><span class="tile">${ic('sparkle', 14)}</span><div class="main"><b class="mono" style="font-size:12.5px">/${s.id}</b><span>${esc(SKILLS[s.id])}</span></div><button class="switch ${s.on ? 'on' : ''}" role="switch" data-act="toggle-skill" data-id="${b.id}" data-k="${s.id}"><i></i></button></div>`).join('')}</div></div>
+  <div><div class="section-title">Its own tools</div><div class="group">${b.tools.map((t, i) => `<div class="row compact"><span class="tile">${ic('tool', 14)}</span><div class="main"><b>${esc(t.name)}</b><span class="mono" style="font-size:11.5px">${esc(t.src)}</span></div>${t.ok ? `<span class="status"><i class="dot ok"></i>Signed in</span>` : `<button class="btn sm secondary" data-act="tool-sign" data-id="${b.id}" data-i="${i}">Sign in</button>`}<button class="ib" data-act="tool-remove" data-id="${b.id}" data-i="${i}" data-tip="Remove">${ic('x', 14)}</button></div>`).join('')}
+    <div class="row compact" style="gap:8px"><input class="input" data-newtool="${b.id}" placeholder="MCP server URL, or the command that starts it" style="flex:1;height:32px"><button class="btn sm secondary" data-act="tool-add" data-id="${b.id}">Add tool</button></div>
+    <div class="row compact"><div class="main"><b>Use this Mac’s MCP servers too</b><span>Everything set up in Zoes Settings › MCP</span></div><button class="switch ${b.hostMcp ? 'on' : ''}" role="switch" data-act="toggle-flag" data-id="${b.id}" data-k="hostMcp"><i></i></button></div></div>
+  <p class="caption" style="margin-top:8px">A web server’s key is encrypted and added to each call. A command’s key stays in its settings.</p></div>`;
+}
+const seg = (opts, val, act, id, cls = '') => `<div class="seg sm ${cls}">${opts.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<button class="${v === val ? 'on' : ''}" data-act="${act}" data-id="${id}" data-v="${esc(v)}">${esc(l)}</button>`; }).join('')}</div>`;
+const stepper = (val, act, id, k) => `<div class="stepper"><button class="ib" data-act="${act}" data-id="${id}" data-k="${k}" data-d="-1" aria-label="Fewer">${ic('minus', 13)}</button><b>${val}</b><button class="ib" data-act="${act}" data-id="${id}" data-k="${k}" data-d="1" aria-label="More">${ic('plus', 13)}</button></div>`;
+const groupOpts = () => [['', 'None'], ...S.groups.map((g) => [g.id, g.name])];
+const settingsHTML = (b) => `${pageHead('Settings', `Who ${esc(b.name)} is, where it works, and what it may do without asking.`)}
+  <div class="group"><div class="row" style="gap:16px;align-items:flex-start;padding:16px">
+    <button class="glow" style="--light:${LIGHTS[b.light]}" data-act="look" data-id="${b.id}" data-tip="Change look">${bigFig(b, 84, `set-${b.id}`)}</button>
+    <div style="flex:1;display:flex;flex-direction:column;gap:12px;min-width:0">
+      <div class="field"><label>Name</label><input class="input" data-bind="name" data-id="${b.id}" value="${esc(b.name)}" maxlength="20"></div>
+      <div class="field"><label>What it does</label><input class="input" data-bind="blurb" data-id="${b.id}" value="${esc(b.blurb)}"></div>
+      <div><button class="btn sm secondary" data-act="look" data-id="${b.id}">${ic('palette', 13)}Change look…</button></div>
+    </div></div></div>
+  <div><div class="section-title">Where it works</div><div class="group">
+    <div class="row"><div class="main"><b>Group</b><span>Where it sits in the sidebar</span></div>${seg(groupOpts(), b.group || '', 'set-group', b.id)}</div>
+    <div class="row"><div class="main"><b>Project</b><span>Workers open worktrees here</span></div>${seg(PROJECTS, b.project, 'set-project', b.id)}</div>
+    <div class="row"><div class="main"><b>Computer</b><span>${b.machine === 'build-box' ? 'Asleep after 22:00' : 'Where the bot and its workers run'}</span></div>${seg(MACHINES, b.machine, 'set-machine', b.id)}</div>
+    <div class="row"><div class="main"><b>Harness</b><span>What ${esc(b.name)} thinks with · ${esc(harness(b.engine)[2])}</span></div><button class="btn sm secondary" data-act="engine-menu" data-id="${b.id}">${agentDot(b.engine)}${esc(b.engine)}${ic('chevron-down', 12)}</button></div>
+    ${harness(b.engine)[3].length > 1 ? `<div class="row"><div class="main"><b>Model</b><span>For its own replies; workers pick their own</span></div>${seg(harness(b.engine)[3], b.model, 'set-model', b.id)}</div>` : ''}</div>
+    <p class="caption" style="margin-top:8px">Changing the harness starts its next chat there. Memory, skills and connectors come along; the chat so far stays readable.</p></div>
+  <div><div class="section-title">Permissions</div><div class="group">
+    ${PERMS.map(([k, l, d]) => `<button class="row compact click radio ${b.perm === k ? 'on' : ''}" role="radio" aria-checked="${b.perm === k}" data-act="set-perm" data-id="${b.id}" data-v="${k}"><i class="rdot"></i><div class="main"><b>${l}</b><span>${d}</span></div></button>`).join('')}</div>
+    <p class="caption" style="margin-top:8px">Where new conversations start. Agents without approval modes always run in Full access.</p>
+    ${b.perm === 'full' && (b.askers.length || b.conn.slack) ? `<p class="caption warn">${ic('warning', 12)}Others can reach ${esc(b.name)}. Ask for approval is safer.</p>` : ''}</div>
+  <div><div class="section-title">Who can ask</div><div class="group">
+    <div class="row compact"><span class="tile">${ic('people', 14)}</span><div class="main"><b>You</b><span>Always</span></div></div>
+    ${b.askers.map((p, i) => `<div class="row compact"><span class="tile">${ic(p.src === 'Slack' ? 'comment' : 'github', 14)}</span><div class="main"><b>${esc(p.name)}</b><span>${esc(p.src)}</span></div><button class="ib" data-act="asker-remove" data-id="${b.id}" data-i="${i}" data-tip="Remove">${ic('x', 14)}</button></div>`).join('')}
+    <div class="row compact" style="gap:8px"><input class="input" data-newasker="${b.id}" placeholder="Slack name or GitHub login" style="flex:1;height:32px"><button class="btn sm secondary" data-act="asker-add" data-id="${b.id}">Add</button>${b.askers.length ? `<button class="btn sm ghost" data-act="askers-clear" data-id="${b.id}">Keep only me</button>` : ''}</div></div>
+    <p class="caption" style="margin-top:8px">Their requests use your access: they can start, steer, approve and stop its work. Anyone else gets a note to ask you.</p></div>
+  <div><div class="section-title">Workers it may start</div><div class="group">${Object.keys(b.agents).map((a) => `<div class="row compact">${agentDot(a)}<div class="main"><b>${a}</b><span>${esc(harness(a)[2])}</span></div><button class="switch ${b.agents[a] ? 'on' : ''}" role="switch" data-act="toggle-agent" data-id="${b.id}" data-v="${a}"><i></i></button></div>`).join('')}
+    <div class="row"><div class="main"><b>At most at once</b><span>More waits in line</span></div>${stepper(b.max, 'step', b.id, 'max')}</div></div></div>
+  <div><div class="section-title">Approvals</div><div class="group">
+    <div class="row"><div class="main"><b>Ask before pushing</b><span>A worker stops and asks before <code>git push</code></span></div><button class="switch ${b.askPush ? 'on' : ''}" role="switch" data-act="toggle-flag" data-id="${b.id}" data-k="askPush"><i></i></button></div>
+    <div class="row"><div class="main"><b>Ask before opening a PR</b><span>Otherwise PRs open as soon as tests pass</span></div><button class="switch ${b.askPR ? 'on' : ''}" role="switch" data-act="toggle-flag" data-id="${b.id}" data-k="askPR"><i></i></button></div>
+    <div class="row"><div class="main"><b>Runs per day</b><span>Automations past this wait until tomorrow</span></div>${stepper(b.cap, 'step', b.id, 'cap')}</div></div></div>
+  <div><div class="section-title">Look around</div><div class="group">
+    <div class="row"><div class="main"><b>Suggest next steps</b><span>Reads what’s waiting, read-only, and leaves ideas in Suggestions</span></div><button class="switch ${b.look.on ? 'on' : ''}" role="switch" data-act="look-toggle" data-id="${b.id}"><i></i></button></div>
+    ${b.look.on ? `<div class="row"><div class="main"><b>How often</b><span>Weekdays, 8:00–20:00</span></div>${seg([['2h', 'Every 2 hours'], ['4h', 'Every 4 hours'], ['day', 'Daily']], b.look.every, 'set-look', b.id)}</div>` : ''}</div></div>
+  <div><div class="section-title">Items and notifications</div><div class="group">
+    <div class="row"><div class="main"><b>Close items untouched for</b><span>Open items with no change get closed</span></div>${seg([[3, '3 days'], [7, '7 days'], [14, '14 days'], ['never', 'Never']], b.stale, 'set-stale', b.id)}</div>
+    ${[['perm', 'Needs your permission'], ['done', 'Finished a task'], ['fail', 'Couldn’t finish']].map(([k, l]) => `<div class="row compact"><div class="main"><b>Notify when it ${l.charAt(0).toLowerCase() + l.slice(1)}</b></div><button class="switch ${b.notify[k] ? 'on' : ''}" role="switch" data-act="notify" data-id="${b.id}" data-k="${k}"><i></i></button></div>`).join('')}</div></div>
+  <div><div class="section-title">Manage</div><div class="actions"><button class="btn secondary" data-act="pause" data-id="${b.id}">${ic(b.paused ? 'play' : 'status-paused', 13)}${b.paused ? 'Wake' : 'Pause'} ${esc(b.name)}</button><button class="btn secondary" data-act="duplicate" data-id="${b.id}">${ic('copy', 13)}Duplicate</button><button class="btn danger-soft" data-act="ask-delete" data-id="${b.id}">${ic('trash', 13)}Delete…</button></div>
+  <p class="caption" style="margin-top:10px">Made ${esc(b.created)} from the ${esc(tplOf(b).title)} template.</p></div>`;
+const PERMS = [['ask', 'Ask for approval', 'It stops and asks before edits and commands'], ['edits', 'Accept edits', 'Edits files freely, asks before commands'], ['auto', 'Approve for me', 'Decides itself, within its job'], ['full', 'Full access', 'Never asks. Fine while only you can reach it']];
+const TABS = [['chat', 'Chat'], ['automations', 'Automations'], ['connectors', 'Connectors'], ['memory', 'Memory'], ['abilities', 'Abilities'], ['settings', 'Settings']];
+const PAGES = TABS.filter(([k]) => k !== 'chat');
+const pageNav = () => `<div class="pnav"><button class="btn sm ghost" data-act="tab" data-v="chat" data-tip="Back to chat" data-kbd="⌘ 1">${ic('arrow-left', 13)}Chat</button><div class="tabs seg" role="tablist">${PAGES.map(([k, l]) => `<button role="tab" class="${S.tab === k ? 'on' : ''}" data-act="tab" data-v="${k}">${l}</button>`).join('')}</div></div>`;
+function inboxHTML(limit) {
+  const items = [...openAsks().map((a) => askCard(a, true)), ...S.bots.filter((b) => b.failed).map((b) => failCard(b, b.failed, true))];
+  if (!items.length) return `<div class="group"><div class="empty">${ic('circle-check', 22)}<b>Nothing waits on you</b>Questions and failures from every bot land here.</div></div>`;
+  return `<div class="inbox">${items.slice(0, limit || 99).join('')}</div>`;
+}
+const feedHTML = (n = 6) => `<div class="group">${S.feed.slice(0, n).filter((f) => B(f.bot)).map((f) => `<button class="row click compact" data-act="open" data-id="${f.bot}">${fig(B(f.bot), 24, null, { still: true })}<div class="main"><span style="color:var(--text-body);font-size:13px"><b style="color:var(--text);font-weight:600">${esc(B(f.bot).name)}</b> · ${esc(f.t)}</span></div><span class="caption">${esc(f.when)}</span></button>`).join('')}</div>`;
+function bcard(b) {
+  return `<div class="bcard" role="button" tabindex="0" data-act="open" data-id="${b.id}" data-ctx="bot:${b.id}"><button class="ib more" data-act="bot-menu" data-id="${b.id}" data-tip="More">${ic('more', 15)}</button>
+    <span class="glow" style="--light:${LIGHTS[b.light]}">${bigFig(b, 92, `ov-${b.id}`)}</span><b>${esc(b.name)}</b><span class="role">${esc(b.blurb)}</span>
+    <span class="st">${statusPill(bstat(b).tone, bstat(b).short)}</span>
+    <div class="stats"><span><b>${b.week.runs}</b> runs</span><span><b>${b.week.prs}</b> PRs</span><span><b>${b.triggers.filter((t) => t.on).length}</b> automations</span></div></div>`;
+}
+function overviewHTML() {
+  const sections = [...S.groups.map((g) => ({ g, bots: members(g) })), { g: null, bots: S.bots.filter((b) => !b.group || !G(b.group)) }].filter((s) => s.g || s.bots.length);
+  return `<div class="page-in wide">
+    <div style="display:flex;align-items:flex-end;gap:12px">${pageHead('Bots', `${esc(teamLine())}. Each bot runs on the harness you pick, with its own job, automations and memory.`)}<div style="margin-left:auto;display:flex;gap:8px"><button class="btn secondary" data-act="new-group" data-tip="New group" data-kbd="⌘ ⇧ N">${ic('folder-plus', 14)}New group</button><button class="btn primary" data-act="new-bot" data-tip="New bot" data-kbd="⌘ N">${ic('plus', 14)}New bot</button></div></div>
+    ${needsCount() ? `<section><div class="section-title">Needs you<span class="n">${needsCount()}</span>${needsCount() > 2 ? `<button class="btn sm ghost end" data-act="view" data-v="inbox">See all</button>` : ''}</div>${inboxHTML(2)}</section>` : ''}
+    ${sections.map(({ g, bots }, i) => `<section><div class="section-title" ${g ? `data-ctx="group:${g.id}"` : ''}>${ic(g ? 'folder' : 'bot', 15)}${g ? esc(g.name) : 'Not in a group'}<span class="n">${bots.length}</span></div>
+      <div class="ov-grid">${bots.map(bcard).join('')}${i === sections.length - 1 ? `<button class="bcard new" data-act="new-bot"><span class="plus">${ic('plus', 20)}</span><b>New bot</b><span class="role">A mascot, a colour, a name</span></button>` : ''}</div></section>`).join('')}
+    ${S.sugs.filter((x) => B(x.bot)).length ? `<section><div class="section-title">Suggestions<span class="hint">${ic('radar', 12)}From Look around · 8:00, read-only</span></div><div class="group">${S.sugs.filter((x) => B(x.bot)).map((x) => `<div class="row compact sug">${fig(B(x.bot), 26, null, { still: true })}<div class="main"><span style="color:var(--text-body)">${esc(x.t)}</span></div><div class="end"><button class="btn sm secondary" data-act="sug-do" data-v="${x.id}">Ask ${esc(B(x.bot).name)}</button><button class="ib" data-act="sug-skip" data-v="${x.id}" data-tip="Dismiss">${ic('x', 14)}</button></div></div>`).join('')}</div></section>` : ''}
+    <section><div class="section-title">Recent results</div>${feedHTML()}</section></div>`;
+}
+
+/* sidebar */
+function chatRow(b) {
+  return `<div class="side-row chat-row ${b.unread ? 'fresh' : ''} ${b.paused ? 'dim' : ''} ${S.view === 'bot' && S.sel === b.id ? 'on' : ''}" role="button" tabindex="-1" data-act="open" data-id="${b.id}" data-nav="${b.id}" data-ctx="bot:${b.id}" draggable="true" data-drag="${b.id}">
+    <span class="av">${fig(b, 38, `side-${b.id}`)}</span>
+    <span class="two"><b>${esc(b.name)}</b><span>${esc(preview(b))}</span></span>${b.unread ? '<i class="unread"></i>' : ''}</div>`;
+}
+/* a group is only a folder in the sidebar: a header you can fold, rename and drop bots on */
+function sectionHead(g, ms = []) {
+  const name = g && S.renaming === g.id ? `<input class="rename" data-rename="${g.id}" value="${esc(g.name)}">` : `<span>${g ? esc(g.name) : S.groups.length ? 'Unassigned' : 'Bots'}</span>`;
+  return `<div class="side-head2 ${g?.collapsed ? 'closed' : ''} ${g?.collapsed && ms.some((b) => b.unread) ? 'fresh' : ''}" ${g ? `data-group-head="${g.id}" data-ctx="group:${g.id}"` : ''} data-drop="${g ? g.id : ''}">
+    ${name}${g ? `<button class="chev" data-act="fold" data-id="${g.id}" data-tip="${g.collapsed ? 'Expand' : 'Collapse'}">${ic('chevron-down', 11)}</button>` : ''}${g?.collapsed && ms.some((b) => b.unread) ? '<i class="unread"></i>' : ''}
+    <span class="end"><button class="ib sm" data-act="new-bot" ${g ? `data-group="${g.id}"` : ''} data-tip="New bot${g ? ` in ${esc(g.name)}` : ''}">${ic('plus', 14)}</button>${g ? '' : `<button class="ib sm" data-act="new-group" data-tip="New group" data-kbd="⌘ ⇧ N">${ic('folder-plus', 14)}</button>`}</span></div>`;
+}
+const emptyRow = (gid) => `<div class="side-empty" data-drop="${gid}">Drag a bot here</div>`;
+function heroHTML() {
+  const h = B(S.home); if (!h) return '';
+  return `<div class="side-hero ${S.view === 'bot' && S.sel === h.id ? 'on' : ''} ${h.unread ? 'fresh' : ''}" role="button" tabindex="-1" data-act="open" data-id="${h.id}" data-nav="${h.id}" data-ctx="bot:${h.id}">
+    <span class="hero-fig">${fig(h, 64, `hero-${h.id}`)}${h.unread ? '<i class="unread"></i>' : ''}</span><b>${esc(h.name)}</b></div>`;
+}
+function sidebarHTML() {
+  const q = S.q.trim().toLowerCase(), match = (b) => !q || b.name.toLowerCase().includes(q) || b.blurb.toLowerCase().includes(q);
+  const listed = (b) => (q || b.id !== S.home || !B(S.home)) && match(b);
+  const free = S.bots.filter((b) => (!b.group || !G(b.group)) && listed(b));
+  const groups = S.groups.map((g) => { const ms = members(g).filter(listed); return q && !ms.length ? '' : sectionHead(g, ms) + (g.collapsed && !q ? '' : ms.length ? ms.map(chatRow).join('') : emptyRow(g.id)); }).join('');
+  return `${q ? '' : heroHTML()}${groups}${free.length || !q ? `<div class="free ${free.length ? '' : 'none'}">${sectionHead(null)}${free.length ? free.map(chatRow).join('') : emptyRow('')}</div>` : ''}
+    ${q && !free.length && !groups ? `<div class="empty" style="padding:18px 8px">No bot matches “${esc(S.q)}”.</div>` : ''}`;
+}
+const sideFootHTML = () => `<span class="me-av">MN</span><b>Minh Ngo</b><span class="end">
+  <button class="ib round ${S.view === 'inbox' ? 'on' : ''}" data-act="view" data-v="inbox" data-nav="inbox" data-tip="Needs you">${ic('inbox', 16)}${needsCount() ? '<i class="dot cut waiting"></i>' : ''}</button>
+  <button class="ib round ${S.view === 'overview' ? 'on' : ''}" data-act="view" data-v="overview" data-nav="overview" data-tip="All bots">${ic('layout-grid', 16)}</button></span>`;
+
+/* toolbar */
+function toolbarHTML() {
+  const o = cur(), insp = `<button class="ib round ${S.insp ? 'on' : ''}" data-act="toggle-insp" data-tip="${S.insp ? 'Hide' : 'Show'} panel" data-kbd="⌥ ⌘ 0">${ic('sidebar', 16, 'flip')}</button>`;
+  if (S.view === 'overview') return `<div class="title">${ic('layout-grid', 15)}<b>All bots</b></div>`;
+  if (S.view === 'inbox') return `<div class="title">${ic('inbox', 15)}<b>Needs you</b></div>`;
+  return `<button class="title" data-act="bot-menu" data-id="${o.id}" data-tip="${esc(o.blurb)}">${fig(o, 22, `head-${o.id}`)}<b>${esc(o.name)}</b></button>
+    <div class="end"><button class="btn pill" data-act="pause" data-id="${o.id}" data-tip="${o.paused ? 'Wake' : 'Pause'}" data-kbd="⌘ .">${ic(o.paused ? 'play' : 'status-paused', 12)}${o.paused ? 'Wake' : 'Pause'}</button>${S.tab === 'chat' && !S.insp ? insp : ''}</div>`;
+}
+
+/* composer */
+const SUGGEST = { triage: ['Fix the flaky checkout test', 'What came in overnight?'], reviewer: ['Review PR #712', 'What did you flag this week?'], medic: ['/fix-ci', 'Why did main go red?'],
+  gardener: ['Bump serde across the workspace', 'What is out of date?'], scribe: ['Draft the changelog for 0.1.89'], picker: ['Pick up ZOE-214'], blank: ['What did my agents do overnight?', 'Who is working on what?'],
+  starter: ['Every weekday at 9, summarize what changed in zoes', 'When CI fails on a PR, tell me if it’s flaky or real', 'Review my open PRs'] };
+function suggestHTML() {
+  const o = cur(); if (!o || S.reply) return '';
+  const list = o.thinking ? [] : o.starter ? SUGGEST.starter : o.template === 'blank' && o.id !== 'zoe' ? [] : SUGGEST[o.template] || SUGGEST.blank;
+  return list.length ? `<div class="suggest">${list.map((s) => `<button class="chip" data-act="say" data-text="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : '';
+}
+function replyBarHTML() {
+  const r = S.reply; if (!r || owner(r.own) !== cur()) return '';
+  return `<div class="reply-bar">${ic(r.part ? 'quote' : 'reply', 14)}<span class="q">${r.part ? 'Quoting' : 'Replying to'} <b>${esc(r.who)}</b> <i>· ${esc(r.text)}</i></span><button class="ib sm" data-act="cancel-reply" data-tip="Cancel" data-kbd="esc">${ic('x', 13)}</button></div>`;
+}
+const composerHTML = () => `<div class="composer"><button class="newpill" data-act="to-bottom" hidden>${ic('chevron-down', 13)}<span></span></button><div data-r="suggest"></div><div class="pop" data-pop hidden></div>
+  <div class="cbox"><div data-r="replybar"></div><div data-r="attach"></div><div class="cline"><button class="ib round" data-act="plus-menu" data-tip="Mention, commands, files">${ic('plus', 16)}</button>
+  <textarea data-input rows="1" aria-label="Message"></textarea><button class="send stop" data-act="stop-stream" hidden data-tip="Stop" data-kbd="esc">${ic('stop', 13)}</button><button class="send" data-act="send" disabled data-tip="Send" data-kbd="↩">${ic('arrow-up', 15)}</button></div></div></div>`;
+
+/* rail */
+function railHTML() {
+  return `<nav class="rail">
+    <button class="slot" data-tip="Activity">${ic('radar', 20)}</button>
+    <button class="slot" data-tip="Board">${ic('blocks', 20)}</button>
+    <button class="slot" data-tip="Automations">${ic('bolt', 20)}</button>
+    <button class="slot on" data-tip="Bots" data-act="view" data-v="overview">${ic('bot', 20)}<span data-r="railbadge"></span></button>
+    <hr>
+    <button class="slot" data-tip="This Mac">${ic('laptop', 20)}</button>
+    <button class="slot" data-tip="build-box · asleep">${ic('machine-server', 20)}<i class="dot cut paused"></i></button>
+    <button class="slot" data-tip="mini">${ic('machine-mini', 20)}<i class="dot cut ok"></i></button>
+    <button class="slot" data-tip="Add a machine">${ic('plus', 20)}</button>
+    <div class="grow"></div>
+    <button class="slot" data-tip="Settings" data-kbd="⌘ ,">${ic('settings', 20)}</button>
+  </nav>`;
+}
+
+/* ── shell + regions ───────────────────────────────────────── */
+function shellHTML() {
+  return `<div class="window grok" id="win">
+    <div class="lights drag"><i></i><i></i><i></i></div>
+    ${railHTML()}
+    <aside class="sidebar" style="--side-w:${S.sideW}px">
+      <div class="side-head drag"><button class="ib round" data-act="search" data-tip="Search" data-kbd="⌘ F">${ic('search', 16)}</button><button class="ib round" data-act="add-menu" data-tip="New bot or group">${ic('plus', 16)}</button></div>
+      <div class="side-search" data-searchwrap hidden><label class="input-wrap">${ic('search', 14)}<input class="input search" data-search placeholder="Search bots" value="${esc(S.q)}" spellcheck="false"></label></div>
+      <div class="side-scroll" data-r="side" data-scroll="side"></div>
+      <div class="side-foot" data-r="sidefoot"></div>
+      <div class="splitter r" data-split="side"></div>
+    </aside>
+    <input type="file" data-file multiple hidden>
+    <main class="pane">
+      <header class="toolbar drag" data-r="toolbar"></header>
+      <div class="pane-body">
+        <div class="chat" data-chat><div class="dropzone">${ic('file-plus', 22)}<span data-dropto>Drop to attach</span></div><div class="t-scroll" data-scroll="thread" data-stick><div data-r="thread"></div></div>
+${composerHTML()}</div>
+        <div class="page" data-page data-scroll="page"><div data-r="page"></div></div>
+      </div>
+    </main>
+    <aside class="inspector" data-insp style="--insp-w:${S.inspW}px"><div class="splitter l" data-split="insp"></div><div class="insp-in" data-r="insp"></div></aside>
+  </div><div data-r="layer"></div>`;
+}
+const REGIONS = {
+  railbadge: () => needsCount() ? '<i class="dot cut waiting" style="position:absolute;top:5px;right:5px"></i>' : '',
+  side: sidebarHTML,
+  sidefoot: sideFootHTML,
+  toolbar: toolbarHTML,
+  thread: () => cur() ? transcriptHTML(cur()) : '',
+  insp: inspHTML,
+  suggest: suggestHTML,
+  replybar: replyBarHTML,
+  attach: attachHTML,
+  page: () => {
+    if (S.view === 'overview') return overviewHTML();
+    if (S.view === 'inbox') return `<div class="page-in wide">${pageHead('Needs you', 'Questions and failures from every bot, oldest first.')}${inboxHTML()}</div>`;
+    const o = cur(); if (!o) return '';
+    return `<div class="page-in">${pageNav()}${({ automations: automationsHTML, connectors: connectorsHTML, memory: memoryHTML, abilities: abilitiesHTML, settings: settingsHTML }[S.tab] || (() => ''))(o)}</div>`;
+  },
+  layer: layerHTML,
+};
+
+/* ── engine ────────────────────────────────────────────────── */
+const app = document.getElementById('app');
+let root;
+function reuseFigs(el, keep) {
+  el.querySelectorAll('zoe-bot[data-key]').forEach((z) => {
+    const o = keep.get(z.dataset.key); if (!o) return;
+    for (const a of ['body', 'light', 'acc']) if (o.getAttribute(a) !== z.getAttribute(a)) o.setAttribute(a, z.getAttribute(a));
+    if (z.hasAttribute('data-bot')) o.dataset.bot = z.dataset.bot; else o.removeAttribute('data-bot');
+    o.style.cssText = z.style.cssText;
+    z.replaceWith(o); keep.delete(z.dataset.key);
+  });
+}
+function swap(el, html) {
+  const keep = new Map(); el.querySelectorAll('zoe-bot[data-key]').forEach((z) => keep.set(z.dataset.key, z));
+  const sc = new Map(); el.querySelectorAll('[data-scroll]').forEach((s) => sc.set(s.dataset.scroll, s.scrollTop));
+  el.innerHTML = html;
+  reuseFigs(el, keep);
+  el.querySelectorAll('[data-scroll]').forEach((s) => { if (sc.has(s.dataset.scroll)) s.scrollTop = sc.get(s.dataset.scroll); });
+}
+function paint() {
+  if (!root) return;
+  const ae = document.activeElement;
+  const pin = [...root.querySelectorAll('[data-stick]')].filter((s) => S.forceScroll || s.scrollHeight - s.scrollTop - s.clientHeight < 120);
+  for (const [k, fn] of Object.entries(REGIONS)) {
+    document.querySelectorAll(`[data-r="${k}"]`).forEach((el) => {
+      if (ae && el.contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) return;
+      const html = fn();
+      if (el._html === html) return;
+      el._html = html; swap(el, html);
+    });
+  }
+  const chat = !!cur() && S.tab === 'chat';
+  root.querySelector('[data-chat]').style.display = chat ? '' : 'none';
+  root.querySelector('[data-page]').style.display = chat ? 'none' : '';
+  root.querySelector('[data-insp]').style.display = chat && S.insp ? '' : 'none';
+  if (S.resetPage) root.querySelector('[data-page]').scrollTop = 0;
+  pin.forEach((s) => { s.scrollTop = s.scrollHeight; });
+  root.querySelector('[data-searchwrap]').hidden = !(S.searching || S.q);
+  { const on = !!S.streaming && S.streaming.own === cur()?.id; root.querySelector('[data-act=stop-stream]').hidden = !on; root.querySelector('[data-act=send]').hidden = on && !root.querySelector('[data-input]').value.trim(); }
+  newPill();
+  const o = cur();
+  root.querySelectorAll('[data-input]').forEach((t) => { t.placeholder = o ? `Message ${o.name}` : ''; });
+  for (const x of S.bots) x.thread.forEach((m) => { m.fresh = false; });
+  S.fresh = false; S.forceScroll = false; S.resetPage = false;
+  applyMoods();
+}
+/* "N new messages": what arrived while you were scrolled up */
+function newPill() {
+  const o = cur(), sc = root.querySelector('[data-scroll=thread]'), pill = root.querySelector('.newpill');
+  if (!o || S.tab !== 'chat') { pill.hidden = true; return; }
+  if (sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120 || !S.seen[o.id]) S.seen[o.id] = new Set(o.thread.map((m) => m.id));
+  const n = o.thread.filter((m) => !S.seen[o.id].has(m.id) && m.who !== 'me' && quotable(m)).length;
+  pill.hidden = !n; pill.querySelector('span').textContent = `${n} new message${n > 1 ? 's' : ''}`;
+}
+function applyMoods() {
+  if (Date.now() < S.appearUntil) return;
+  document.querySelectorAll('zoe-bot[data-bot]').forEach((el) => {
+    const b = B(el.dataset.bot); if (!b) return;
+    const m = moodOf(b);
+    if (el.dataset.mood !== m) { el.dataset.mood = m; el.play(m); }
+  });
+}
+setInterval(applyMoods, 250);
+
+function liveTick() {
+  for (const w of S.workers) {
+    root.querySelectorAll(`[data-ws="${w.id}"]`).forEach((el) => { el.textContent = stepOf(w); });
+    root.querySelectorAll(`[data-wt="${w.id}"]`).forEach((el) => { el.textContent = dur(w.secs); });
+  }
+}
+let ticks = 0;
+setInterval(() => {
+  ticks++; if (ticks % 10 === 0) clock++;
+  let changed = false;
+  for (const w of S.workers) {
+    const b = B(w.bot);
+    if (!b || b.paused || w.status !== 'working') continue;
+    w.p = Math.min(1, w.p + w.speed * (0.7 + 0.6 * ((Math.sin(ticks * 1.7 + w.secs) + 1) / 2)));
+    w.secs += 7;
+    if (w.ask && !w.asked && w.p >= w.askAt) {
+      w.asked = true; w.status = 'needs';
+      const a = { id: `a${++uid}`, bot: b.id, worker: w.id, th: w.th, ...w.ask, answer: null };
+      S.asks.push(a); push(owner(w.th) || b, { kind: 'ask', id: a.id, by: b.id });
+      const it = itemOf(w.id); if (it) setItem(it, 'needs', `Asked you: ${excerpt(w.ask.q, 60)}`);
+      changed = true;
+    }
+    if (w.p >= 1) { w.status = 'done'; changed = true; finishRun(w.run); }
+  }
+  if (root) liveTick();
+  if (changed) paint();
+}, 500);
+
+function finishRun(id) {
+  const run = S.runs[id];
+  if (!run || run.reported || !run.workers.every((x) => W(x).status === 'done' || W(x).status === 'stopped')) return;
+  run.reported = true;
+  const b = B(run.bot), th = owner(run.th) || b;
+  if (!b || run.workers.every((x) => W(x).status === 'stopped')) return;
+  const r = run.report(), secs = run.workers.reduce((s, x) => Math.max(s, W(x).secs), 0);
+  run.workers.forEach((x) => { W(x).pr = r.title.split(' · ')[0]; });
+  push(th, { kind: 'act', icon: 'clock', text: `${b.name} worked for ${dur(secs)}` });
+  push(th, { by: b.id, kind: 'report', r });
+  b.runs.unshift({ t: r.title, when: `Today ${now()}`, dur: dur(secs), res: r.review ? 'Reviewed' : r.title.split(' · ')[0], ok: true });
+  b.week.runs++; if (!r.review) b.week.prs++;
+  S.feed.unshift({ bot: b.id, t: r.title, when: now() });
+  b.celebrate = Date.now() + 2300;
+  const it = run.item && findItem(run.item)[1];
+  if (it) {
+    const prN = (r.title.match(/^PR #(\d+)/) || [])[1];
+    if (prN) {
+      it.pr = { n: +prN, state: 'open', checks: 'passing', review: 'waiting' };
+      setItem(it, 'waiting', `Opened PR #${prN}`, `Waiting on review · PR #${prN}`);
+      setTimeout(() => { if (it.status === 'waiting') { it.pr.state = 'merged'; it.pr.review = 'approved'; setItem(it, 'done', 'Merged'); paint(); } }, 16000);
+    } else setItem(it, 'done', r.review ? 'Posted the review' : r.title.split(' · ')[0]);
+  }
+}
+function startRun(b, th, id, workers, report, item) {
+  const sm = S.streaming?.own === th.id && streamingMsg();
+  if (sm) { (sm.after ||= []).push(() => startRun(b, th, id, workers, report, item)); return; }
+  const it = item || addItem(b, { title: workers[0].title, auto: S.autoCtx || null });
+  it.workers.push(...workers.map((w) => w.id)); if (item) setItem(it, 'working');
+  workers.forEach((w) => it.events.push({ t: `Worker started · ${w.branch}`, when: now() }));
+  S.runs[id] = { bot: b.id, th: th.id, workers: workers.map((w) => w.id), report, item: it.n };
+  workers.forEach((w) => { if (!b.agents[w.agent]) w.agent = b.agents[b.engine] ? b.engine : Object.keys(b.agents).find((a) => b.agents[a]) || b.engine; addWorker({ ...w, bot: b.id, th: th.id, run: id }); });
+  workers.forEach((w) => push(th, { kind: 'act', icon: 'branch', text: `Started \`${w.branch}\` · ${w.agent} · ${b.machine}` }));
+  push(th, { kind: 'workers', ids: workers.map((w) => w.id), by: b.id });
+}
+/* a reply arrives a few words at a time; only its own node updates, so hover and selection elsewhere hold */
+/* the caret sits at the end of the last line, inside its paragraph or list item */
+const withCaret = (html) => { const out = html.replace(/(<\/(?:p|li|h4|td)>)((?:<\/(?:ul|ol|blockquote|tr|tbody|table)>)*)$/, '<span class="caret"></span>$1$2'); return out === html ? html + '<span class="caret"></span>' : out; };
+function stream(o, m) {
+  const full = m.text, toks = full.split(/(\s+)/); let i = 0;
+  m.full = full; m._own = o.id; m.text = ''; m.streaming = true; push(o, m); S.streaming = { own: o.id, mid: m.id }; paint();
+  m._t = setInterval(() => {
+    i += 2; m.text = toks.slice(0, i).join('');
+    const node = root.querySelector(`.msg[data-mid="${m.id}"] .text`), sc = root.querySelector('[data-scroll=thread]');
+    const near = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 160;
+    if (node) { node.innerHTML = withCaret(md(m.text, m.id)); if (near) sc.scrollTop = sc.scrollHeight; }
+    if (i >= toks.length) endStream(m);
+  }, 40);
+  return m;
+}
+/* what the bot said it would do (start a worker) waits for its sentence to finish; Stop cancels both */
+function endStream(m, stopped) {
+  clearInterval(m._t); delete m._t; delete m.streaming;
+  const after = m.after || []; delete m.after;
+  if (S.streaming?.mid === m.id) S.streaming = null;
+  if (stopped) { m.stopped = true; if (after.length) push(owner(m._own), { kind: 'act', icon: 'stop', text: 'Stopped before starting the worker' }); }
+  else { m.text = m.full; after.forEach((f) => f()); }
+  paint();
+}
+const streamingMsg = () => { const st = S.streaming; return st ? owner(st.own)?.thread.find((x) => x.id === st.mid) : null; };
+function stopStream() { const m = streamingMsg(); if (m) endStream(m, true); }
+function think(b, th, after, ms = 1100) {
+  b.thinking = true;
+  const t = push(th, { by: b.id, kind: 'typing' });
+  paint();
+  setTimeout(() => {
+    const i = th.thread.indexOf(t); if (i >= 0) th.thread.splice(i, 1);
+    b.thinking = false; after(); paint();
+  }, ms);
+}
+
+/* ── sending ───────────────────────────────────────────────── */
+function excerpt(t, n = 120) { t = plain(t).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; }
+function send(text) {
+  text = text.trim();
+  if (!text && !S.attach.length) return;
+  let o = cur(); if (!o) return;
+  if (S.streaming?.own === o.id) { const sm = streamingMsg(); if (sm) endStream(sm); }
+  const files = S.attach.length ? S.attach.splice(0) : undefined;
+  if (!text) {
+    S.forceScroll = true; push(o, { who: 'me', files }); o.starter = false; paint();
+    const one = files.length === 1;
+    return think(o, o, () => push(o, { by: o.id, text: `Got ${one ? `**${files[0].name}**` : `${files.length} files`}. What should I do with ${one ? 'it' : 'them'}?` }));
+  }
+  S.forceScroll = true;
+  const re = S.reply && owner(S.reply.own) === o ? { id: S.reply.mid, who: S.reply.who, text: S.reply.text, part: S.reply.part } : null;
+  const reAsk = S.reply?.ask; S.reply = null;
+  const low = text.toLowerCase();
+  const to = [...S.bots].sort((x, y) => y.name.length - x.name.length).find((x) => low.includes(`@${x.name.toLowerCase()}`));
+  push(o, { who: 'me', text, re, files });
+  /* @Name only mentions: the bot you're talking to decides to hand it on, as its own step */
+  if (to && to !== o && !o.paused) {
+    const from = o, ask = (text.replace(new RegExp(`@${to.name}`, 'i'), to.name).trim());
+    S.reply = null; paint();
+    return think(from, from, () => {
+      if (to.paused) { stream(from, { by: from.id, text: `**${to.name}** is paused, so I can't hand this on. Wake it, or I can take it myself.` }); return; }
+      stream(from, { by: from.id, text: `This is **${to.name}**'s kind of work. Handing it over; I'll tell you what comes back.` });
+      push(from, { kind: 'act', icon: 'corner-down-right', text: `${from.name} handed it to **${to.name}**`, go: to.id });
+      push(to, { by: from.id, text: ask, handoff: true });
+      think(to, to, () => scenario(to, ask, to));
+    });
+  }
+  if (reAsk) { const a = S.asks.find((x) => x.id === reAsk); if (a && !a.answer) return answerAsk(a, text), paint(); }
+  const src = re && o.thread.find((m) => m.id === re.id), target = src && { ...src, quoted: re.part ? re.text : null };
+  o.starter = false;
+  const mine = [...o.thread].reverse().find((x) => x.who === 'me');
+  if (o.paused) { o.queued = text; if (mine) mine.queued = true; push(o, { by: o.id, text: 'I’m paused, so I’ll hold this. Wake me and I’ll start on it.' }); return paint(); }
+  paint();
+  think(o, o, () => scenario(o, text, o, target));
+}
+function answerAsk(a, text) {
+  a.answer = text.length > 40 ? 'Your reply' : text;
+  const w = W(a.worker); w.status = 'working';
+  const it = itemOf(w.id); if (it) setItem(it, 'working', `You answered: ${a.answer}`);
+  const th = owner(a.th) || B(a.bot);
+  push(th, { kind: 'act', icon: 'check', text: `\`${w.branch}\` carries on with your answer` });
+}
+
+function scenario(b, text, th = b, target) {
+  const n = ++uid, tpl = b.template;
+  const say = (t) => stream(th, { by: b.id, text: t });
+  if (target && target.kind === 'report') {
+    const br = target.r.branch;
+    say(`Following up on **${target.r.title.split(' · ')[0]}**: “${excerpt(text, 60)}”. Same branch, one more commit.`);
+    return startRun(b, th, `fu${n}`, [{ id: `fu${n}`, title: `Follow-up: ${excerpt(text, 40)}`, branch: br, agent: b.engine, speed: 0.09, steps: ['Reading your note', 'Making the change', 'Running the tests', 'Pushing to the PR'] }],
+      () => ({ title: `${target.r.title.split(' · ')[0]} · updated`, meta: '1 more commit · CI green', body: `Pushed to \`${br}\`: ${excerpt(text, 80)}.`, branch: br }));
+  }
+  if (target && target.kind === 'fail') { const tb = B(target.by); if (tb) tb.failed = null; const real = th.thread.find((x) => x.id === target.id); if (real) real.done = true; say('Okay, running it on this Mac instead.'); const fit = b.items.find((x) => x.fail && isOpen(x)); if (fit) { fit.fail = false; fit.events.push({ t: 'Retrying on this Mac', when: now() }); } return medicRun(b, th, n, fit); }
+  const sched = /\b(every|each)\b|\bdaily\b|\bhourly\b|\bweekdays?\b|\bon cron\b/i.test(text), event = /^(when|whenever)\b/i.test(text.trim());
+  if (sched || event) return setUpAutomation(b, th, text, sched);
+  const needs = needConnector(b, text);
+  if (needs) return push(th, { by: b.id, kind: 'connect', k: needs.k, why: needs.why, text: `I can do that once I can reach ${needs.name}.` });
+  if (/^\/fix-ci\b/.test(text) || (tpl === 'medic' && !/why|digest|status|what/i.test(text) && !/\?\s*$/.test(text))) { say('Main went red 20 minutes ago on `clippy`. Fixing it here.'); return medicRun(b, th, n); }
+  if (/build-?box/i.test(text) && /\?\s*$/.test(text)) return say('`build-box` is still asleep: ping answers, SSH times out. Until it’s back, red checks run on this Mac.');
+  if (/why did main/i.test(text)) return say('`clippy -D warnings` failed on an unused import that #708 left in `git/status.rs`. Nothing else is red.');
+  if (/overnight|what did|status|digest|came in|who is|working on/i.test(text)) {
+    if (tpl === 'blank') return say(S.bots.filter((x) => x !== b).map((x) => `**${x.name}**: ${bstat(x).short.toLowerCase()}`).join(' · ') + '.');
+    if (tpl === 'triage') return say('3 Sentry issues overnight. Only the title regen crash is new; the other two are known and filed as ZOE-198 and ZOE-201.');
+    return say(`This week: **${b.week.runs} runs**, ${b.week.prs} PRs, ${b.runs.filter((r) => !r.ok).length} failed.`);
+  }
+  if (/flag/i.test(text) && tpl === 'reviewer') return say('One flagged issue this week: #709 redrew every row on hover. Everything else was approved.');
+  if ((target?.quoted || target?.text) && !/review|bump|fix/i.test(text)) return say(`About “${excerpt(target.quoted || target.text, 60)}”: ${tpl === 'blank' ? 'I’ll keep an eye on it and ping the owner if it changes.' : 'noted. I’ll take it into my next run.'}`);
+  if (/review|pr\s*#?\d+/i.test(text) || tpl === 'reviewer') {
+    const pr = (text.match(/#?(\d{3,})/) || [, '712'])[1];
+    say(`Reviewing #${pr} now. I’ll leave comments on GitHub and tell you what matters.`);
+    return startRun(b, th, `r${n}`, [{ id: `rv${n}`, title: `Review PR #${pr}`, branch: `review-${pr}`, agent: 'Claude Code', speed: 0.08, steps: ['Fetching the PR', 'Reading 9 changed files', 'Running the tests locally', 'Writing comments'] }],
+      () => ({ title: `Reviewed #${pr} · 2 issues, 1 nit`, meta: '3 comments on GitHub · tests pass', body: '`chat/transcript.rs` re-renders every row on scroll, and the new setting is never saved. The nit is a stray `#[allow]`.', branch: `review-${pr}`, review: true }));
+  }
+  if (tpl === 'scribe' || /changelog|release notes/i.test(text)) return push(th, { by: b.id, kind: 'draft', r: { title: 'Changelog for 0.1.89', meta: '7 PRs since 0.1.88 · draft', body: '**Features**: bots, a team of agents with their own jobs, triggers and memory, now in groups. **Fixes**: title regen no longer crashes on empty threads; clippy is green on main.' } });
+  if (tpl === 'gardener' || /bump|upgrade|out of date/i.test(text)) {
+    if (/out of date/i.test(text)) return say('`serde` 1.0.215 → 1.0.219, `gpui` deps 4 behind, `pnpm` lockfile 12 days old. Want me to start with serde?');
+    const dep = (text.match(/bump (\w+)/i) || [, 'serde'])[1];
+    say(`On it. One worker, one PR for \`${dep}\`.`);
+    return startRun(b, th, `d${n}`, [{ id: `dp${n}`, title: `Bump ${dep}`, branch: `bump-${dep}`, agent: 'Codex', speed: 0.08, steps: [`cargo update -p ${dep}`, 'Building every crate', 'cargo test --workspace', 'Pushing the branch'] }],
+      () => ({ title: `PR #${nextPR++} · Bump ${dep}`, meta: '2 files · +8 −8 · CI green', body: 'Nothing broke; no code changes needed.', branch: `bump-${dep}` }));
+  }
+  if (/\?\s*$/.test(text) && !/^\//.test(text)) return say(target ? `About “${excerpt(target.quoted || msgText(target), 60)}”: I don’t have more than that yet. Say the word and I’ll start a worker to find out.` : 'I don’t know yet. Want me to start a worker to find out?');
+  const title = text.replace(/^\/\S+\s*/, '').replace(/^(please |can you |could you )/i, '').replace(/[.?!]+$/, '').replace(/@/g, '') || 'Tidy up';
+  const Title = title.charAt(0).toUpperCase() + title.slice(1);
+  if (/flak|checkout|test/i.test(text)) {
+    say(`On it. Two workers on **${b.project}**: one to fix it, one to check nothing else has the same problem.`);
+    return startRun(b, th, `f${n}`, [
+      { id: `fx${n}`, title: Title, branch: 'fix-checkout-flake', agent: 'Claude Code', speed: 0.06, steps: ['Reading checkout.spec.ts', 'Reproducing the flake 20×', 'Found it: tests share one database', 'Giving each test its own database', 'pnpm test:unit', 'Pushing the branch'],
+        askAt: 0.42, ask: { q: 'The flake comes from tests sharing one database. Give each test its own (slower, +8s) or retry the test (faster, hides the cause)?', opts: ['Its own database', 'Retry it'] } },
+      { id: `au${n}`, title: 'Audit tests that share the database', branch: 'audit-shared-db', agent: 'Codex', speed: 0.05, steps: ['Listing specs that touch the database', 'Checking 14 specs', 'Writing the report'] },
+    ], () => {
+      const own = S.asks.find((x) => x.worker === `fx${n}`)?.answer !== 'Retry it';
+      return { title: `PR #${nextPR++} · ${own ? 'Isolate checkout tests’ database' : 'Retry the flaky checkout test'}`, meta: own ? '3 files · +48 −12 · CI green' : '1 file · +6 −1 · CI green',
+        body: own ? 'Each test now gets its own database. Codex found **2 more specs** with the same pattern; they’re listed in the PR.' : 'Added one retry. The shared database is still the cause; Codex listed **2 more specs** at risk in the PR.', branch: 'fix-checkout-flake' };
+    });
+  }
+  const branch = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').split('-').slice(0, 4).join('-') || 'bot-task';
+  say(`On it. One worker on **${b.project}** should be enough.`);
+  startRun(b, th, `g${n}`, [{ id: `g${n}`, title: Title, branch, agent: b.engine, speed: 0.07, steps: ['Reading the code', 'Planning the change', 'Making the change', 'Running the tests', 'Pushing the branch'],
+    ...(b.askPush ? { askAt: 0.6, ask: { q: `\`${branch}\` is ready to push. Open a PR now, or keep it as a draft?`, opts: ['Open a PR', 'Keep as draft'] } } : {}) }],
+    () => { const draft = S.asks.find((x) => x.worker === `g${n}`)?.answer === 'Keep as draft';
+      return { title: `${draft ? 'Draft' : `PR #${nextPR++}`} · ${Title}`, meta: '3 files · +64 −18 · tests pass', body: draft ? 'Pushed as a draft. Nobody is asked to review yet.' : 'Opened and ready for review. Tests pass.', branch }; });
+}
+function needConnector(b, text) {
+  const want = /slack|#[a-z]/i.test(text) ? 'slack' : /linear|ZOE-\d/i.test(text) ? 'linear' : /discord/i.test(text) ? 'discord' : /gmail|e-?mail|calendar|meeting/i.test(text) ? 'google' : null;
+  if (!want || b.conn[want]) return null;
+  const c = CONNECTORS.find((x) => x.k === want);
+  return { k: want, name: c.name, why: { slack: `To post in Slack and take asks there, ${b.name} needs its own Slack app.`, linear: `To read and update Linear issues, ${b.name} needs the Zoes app in your Linear workspace.`, discord: `To answer in Discord, ${b.name} needs its own Discord bot.`, google: `To read mail and your calendar, ${b.name} needs Google. It drafts mail and never sends it.` }[want] };
+}
+function setUpAutomation(b, th, text, sched) {
+  const [head, ...rest] = text.split(/,\s*/);
+  const job = (rest.join(', ') || text).replace(/[.!]+$/, '');
+  const Job = job.charAt(0).toUpperCase() + job.slice(1);
+  const at = (head.match(/\bat (\d{1,2}(:\d\d)?)/i) || [, '9'])[1].replace(/^(\d+)$/, '$1:00');
+  let when, next, src = 'Schedule', icon = 'clock';
+  if (sched) {
+    if (/cron/i.test(head)) { when = `Cron ${(head.match(/cron (.+)$/i) || [, '0 */2 * * *'])[1]}`; next = 'In 2 hours'; }
+    else if (/hour/i.test(head)) { when = 'Every hour'; next = `${Math.floor(clock / 60) + 1}:00`; }
+    else if (/monday|week(?!day)/i.test(head)) { when = `Mondays at ${at}`; next = `Mon ${at}`; }
+    else if (/weekday/i.test(head)) { when = `Weekdays at ${at}`; next = `Tomorrow ${at}`; }
+    else { when = `Daily at ${at}`; next = `Tomorrow ${at}`; }
+  } else {
+    const ev = head.replace(/^(when|whenever)\s+/i, '');
+    src = /linear|issue/i.test(ev) ? 'Linear' : /slack|#/i.test(ev) ? 'Slack' : 'GitHub';
+    icon = src === 'Linear' ? 'list-checks' : src === 'Slack' ? 'comment' : /ci|check|fail/i.test(ev) ? 'branch' : 'pull-request';
+    when = ev.charAt(0).toUpperCase() + ev.slice(1); next = `On the next one`;
+  }
+  const k = `c${++uid}`;
+  TRIG[k] = { icon, title: Job.length > 48 ? `${Job.slice(0, 47)}…` : Job, when, src, next, order: 20, custom: true };
+  b.triggers.push({ k, on: false, last: 'Never ran', byBot: true });
+  if (b.blurb.startsWith('New bot')) b.blurb = Job;
+  b.starter = false;
+  push(th, { by: b.id, kind: 'auto', k, text: `Set up, waiting for you to turn it on. Once it’s on, ${sched ? `**${when}**` : `**${when.toLowerCase()}**`}, I’ll ${job.charAt(0).toLowerCase() + job.slice(1)}${/^(post|tell|send|share|report)\b/i.test(job) ? '' : ', and post what I find here'}.` });
+  const needs = needConnector(b, text) || (src !== 'Schedule' && !b.conn[src.toLowerCase()] ? { k: src.toLowerCase(), name: src, why: `This waits on ${src} events, so ${b.name} needs ${src} connected first.` } : null);
+  if (needs) push(th, { by: b.id, kind: 'connect', k: needs.k, why: needs.why });
+}
+function medicRun(b, th, n, item) {
+  startRun(b, th, `c${n}`, [{ id: `ci${n}`, title: 'Fix CI on main', branch: 'fix-ci-main', agent: 'Codex', speed: 0.08, steps: ['Reading the failed check', 'clippy: unused import in git/status.rs', 'Removing it', 'cargo clippy --workspace', 'Pushing the branch'] }],
+    () => ({ title: `PR #${nextPR++} · Fix clippy on main`, meta: '1 file · +0 −1 · CI green', body: 'An unused import from #708 broke `clippy -D warnings`. Removed it; main is green once this merges.', branch: 'fix-ci-main' }), item);
+}
+function runTrigger(b, k) {
+  const t = b.triggers.find((x) => x.k === k);
+  if (!t?.on || b.paused) return;
+  t.last = `Ran today ${now()}`; S.forceScroll = true;
+  const tr = TRIG[k], meta = tr.src === 'Schedule' ? { sched: tr.title } : { trig: tr.title, trigIcon: tr.icon };
+  if (k === 'ci' && b.machine === 'build-box') {
+    think(b, b, () => { b.failed = { title: 'Couldn’t reach build-box', text: 'SSH timed out after 20s. It usually sleeps after 22:00; I can run the fix on this Mac instead.' }; push(b, { by: b.id, kind: 'fail', ...meta, ...b.failed }); if (!b.items.some((x) => x.fail && isOpen(x))) addItem(b, { title: 'Fix CI on main', status: 'needs', auto: k, fail: true, doneMeans: 'Main is green.', events: [{ t: `Started by ${tr.title}`, when: now() }, { t: 'Couldn’t reach build-box', when: now() }] }); b.runs.unshift({ t: tr.title, when: `Today ${now()}`, dur: '0m 20s', res: 'Couldn’t reach build-box', ok: false }); }, 1300);
+  } else if (['digest', 'evening', 'sentry'].includes(k)) {
+    think(b, b, () => { push(b, { by: b.id, ...meta, text: k === 'evening' ? `Today so far: ${S.feed.filter((f) => /\d:\d\d$/.test(f.when)).length} results across the team, ${working().length} workers still going.` : 'Nothing new since 9:00. Sentry is quiet, CI is green on main.' }); b.runs.unshift({ t: tr.title, when: `Today ${now()}`, dur: '0m 52s', res: 'Nothing new', ok: true }); b.week.runs++; });
+  } else think(b, b, () => { S.autoCtx = k; scenario(b, { review: 'Review PR #712', ci: '/fix-ci', weekly: 'Bump serde', tag: 'changelog', linear: 'Fix project drop position', slack: 'What did my agents do overnight?' }[k] || tr.title); S.autoCtx = null; });
+  paint();
+}
+
+/* ── overlays ──────────────────────────────────────────────── */
+const kindName = (acc) => acc === 'none' ? 'Plain' : ACCS[acc];
+/* the face is the whole bot at creation: a mascot (accessory + antenna light), a body colour and a name; its job lives in Settings */
+function faceForm(o, f) {
+  return `<div class="face">
+    <span class="glow" style="--light:${LIGHTS[o.light]}">${lookFig(o, 132, `${f}-prev`, 'hello')}</span>
+    <input class="input face-name" data-lename="${f}" value="${esc(o.name)}" maxlength="20" placeholder="Name your bot" aria-label="Name" autocomplete="off" spellcheck="false">
+    <div class="face-kinds" role="radiogroup" aria-label="Mascot">${Object.values(LOOKS).map((l) => `<button class="face-k ${o.acc === l.acc ? 'on' : ''}" role="radio" aria-checked="${o.acc === l.acc}" data-act="face-kind" data-for="${f}" data-v="${l.acc}" data-light="${l.light}" data-tip="${kindName(l.acc)}">${lookFig({ ...l, body: o.body }, 54)}</button>`).join('')}</div>
+    <div class="face-colors" role="radiogroup" aria-label="Colour">${PALETTE.map((k) => `<button class="face-c ${o.body === k ? 'on' : ''}" role="radio" aria-checked="${o.body === k}" style="--c:${BODIES[k]}" data-act="face-color" data-for="${f}" data-v="${k}" data-tip="${k[0].toUpperCase() + k.slice(1)}"></button>`).join('')}</div></div>`;
+}
+function wizardHTML() {
+  const w = S.wiz;
+  return `<div class="scrim ${S.fresh ? '' : 'still'}" data-act="scrim"><div class="dialog newbot" role="dialog" aria-label="New bot">
+    <div class="dialog-h"><div><h2>New bot</h2></div><button class="ib close" data-act="close" data-tip="Close" data-kbd="esc">${ic('x', 16)}</button></div>
+    <div class="dialog-b">${faceForm(w, 'wiz')}</div>
+    <div class="dialog-f">${w.group && G(w.group) ? `<span class="note">${ic('folder', 12)}Goes in ${esc(G(w.group).name)}</span>` : `<button class="btn sm ghost" data-act="imp-open">${ic('replace', 12)}Import from another app…</button>`}<div class="end"><button class="btn lg secondary" data-act="close">Cancel</button><button class="btn lg primary" data-act="wiz-create" ${w.name.trim() ? '' : 'disabled'}>Create</button></div></div></div></div>`;
+}
+function newWiz(group) {
+  S.wiz = { name: '', group: group || null, ...LOOKS.zoe, name: '' };
+}
+function freeName(base) { for (let i = 2; ; i++) if (!S.bots.some((b) => b.name === `${base} ${i}`)) return `${base} ${i}`; }
+const FOUND = [
+  { id: 'atlas', app: 'OpenClaw', name: 'Atlas', path: '~/.openclaw/agents/atlas', facts: 14, skills: 3, autos: 2, chat: 'Telegram', look: { body: 'violet', light: 'mint', acc: 'none' } },
+  { id: 'pip', app: 'Hermes', name: 'Pip', path: '~/.hermes/bots/pip', facts: 6, skills: 1, autos: 1, chat: 'WhatsApp', look: { body: 'orange', light: 'amber', acc: 'glasses' } },
+];
+function importHTML() {
+  const f = S.imp, p = FOUND.find((x) => x.id === f.pick);
+  const body = !f.plan ? `<p class="lede" style="margin:0">Bots other apps keep on this Mac. Pick one to see what comes over before anything is made.</p>
+      <div class="group">${FOUND.map((x) => `<button class="row click radio ${f.pick === x.id ? 'on' : ''}" data-act="imp-pick" data-v="${x.id}"><i class="rdot"></i>${lookFig({ ...x.look }, 30)}<div class="main"><b>${x.name} <span class="muted">· ${x.app}</span></b><span class="mono" style="font-size:11.5px">${x.path}</span></div></button>`).join('')}
+        <button class="row click" data-act="toast" data-msg="Zoes gives you a message to send your old bot; it writes a folder you add here"><span class="tile">${ic('plus', 14)}</span><div class="main"><b>Another app…</b><span>For bots Zoes doesn’t find on its own</span></div></button></div>`
+    : `<div class="plan"><div><div class="section-title">${ic('check', 13)}Comes over</div><ul><li><code>soul.md</code>, who ${p.name} is</li><li>${p.facts} memory notes into <code>MEMORY.md</code></li><li>${p.skills} skills, as abilities</li><li>${p.autos} automations, <b>paused</b> until you turn them on</li></ul></div>
+      <div><div class="section-title">${ic('replace', 13)}Changes</div><ul><li>Its ${p.chat} chat becomes this chat in Zoes</li><li>It runs on Claude Code on this Mac, on your subscription</li></ul></div>
+      <div><div class="section-title">${ic('x', 13)}Stays behind</div><ul><li>Chat history and model settings</li><li>Keys, logins and ${p.chat}</li></ul></div></div>`;
+  return `<div class="scrim ${S.fresh ? '' : 'still'}" data-act="scrim"><div class="dialog import" role="dialog" aria-label="Import a bot">
+    <div class="dialog-h"><div><h2>${f.plan ? `Import ${p.name} from ${p.app}` : 'Import from another app'}</h2></div><button class="ib close" data-act="close" data-tip="Close" data-kbd="esc">${ic('x', 16)}</button></div>
+    <div class="dialog-b">${body}</div>
+    <div class="dialog-f">${f.plan ? `<button class="btn lg ghost" data-act="imp-back">Back</button>` : ''}<div class="end"><button class="btn lg secondary" data-act="close">Cancel</button>${f.plan ? `<button class="btn lg primary" data-act="imp-go">Import ${p.name}</button>` : `<button class="btn lg primary" data-act="imp-plan" ${p ? '' : 'disabled'}>Continue</button>`}</div></div></div></div>`;
+}
+function importBot() {
+  const p = FOUND.find((x) => x.id === S.imp.pick);
+  const b = makeBot({ template: 'blank', name: S.bots.some((x) => x.name === p.name) ? freeName(p.name) : p.name, ...p.look, blurb: `Imported from ${p.app}`, triggers: [{ k: 'digest', on: false, last: 'Imported, paused' }, ...(p.autos > 1 ? [{ k: 'evening', on: false, last: 'Imported, paused' }] : [])],
+    memory: ['Prefers short answers with the command to run', 'The staging deploy is `make deploy-staging`'], soul: `You are ${p.name}. Brought over from ${p.app}.` });
+  b.thread = [{ by: b.id, kind: 'act', icon: 'replace', text: `Imported from ${p.app} · ${p.facts} notes, ${p.skills} skills, ${p.autos} automations` }, { by: b.id, text: `I’m **${b.name}**, moved over from ${p.app}. My automations are **paused**: turn them on once you’ve switched me off over there, so we don’t both run.` }].map((m) => ({ ...m, id: `m${++uid}`, time: now(), fresh: true }));
+  S.bots.push(b); FOUND.splice(FOUND.indexOf(p), 1); S.sheet = null; S.imp = null; open(b.id); toast(`${b.name} imported`);
+}
+function lookHTML() {
+  const l = S.look, b = B(l.id);
+  return `<div class="scrim ${S.fresh ? '' : 'still'}" data-act="scrim"><div class="dialog newbot" role="dialog" aria-label="Edit look">
+    <div class="dialog-h"><div><h2>Edit ${esc(b.name)}</h2></div><button class="ib close" data-act="close" data-tip="Close" data-kbd="esc">${ic('x', 16)}</button></div>
+    <div class="dialog-b">${faceForm(l, 'look')}</div>
+    <div class="dialog-f"><div class="end"><button class="btn lg secondary" data-act="close">Cancel</button><button class="btn lg primary" data-act="look-save" ${l.name.trim() ? '' : 'disabled'}>Save</button></div></div></div></div>`;
+}
+function confirmHTML() {
+  const c = S.confirm;
+  if (c.group) {
+    const g = G(c.id);
+    return `<div class="scrim ${S.fresh ? '' : 'still'}" data-act="scrim"><div class="dialog" role="alertdialog" style="width:min(420px,100%)">
+      <div class="dialog-h"><div><h2 style="font-size:17px">Delete the ${esc(g.name)} group?</h2><p>Only the group goes. Its ${members(g).length} bots stay and move to Bots.</p></div></div>
+      <div class="dialog-f"><div class="end"><button class="btn lg secondary" data-act="close">Cancel</button><button class="btn lg danger" data-act="delete-group" data-id="${g.id}">Delete group</button></div></div></div></div>`;
+  }
+  const b = B(c.id), n = live(b).length;
+  return `<div class="scrim ${S.fresh ? '' : 'still'}" data-act="scrim"><div class="dialog" role="alertdialog" style="width:min(440px,100%)">
+    <div class="dialog-h">${fig(b, 52, null, { still: true })}<div><h2 style="font-size:17px">Delete ${esc(b.name)}?</h2>
+      <p>Its ${b.triggers.length} trigger${b.triggers.length === 1 ? '' : 's'} stop and its memory is removed.${n ? ` ${n} running worker${n > 1 ? 's' : ''} will stop;` : ''} This can't be undone. Worktrees and PRs it made stay.</p></div></div>
+    <div class="dialog-f"><div class="end"><button class="btn lg secondary" data-act="close">Cancel</button><button class="btn lg danger" data-act="delete" data-id="${b.id}">Delete</button></div></div></div></div>`;
+}
+function groupFormHTML() {
+  const f = S.gform;
+  return `<div class="scrim ${S.fresh ? '' : 'still'}" data-act="scrim"><div class="dialog" role="dialog" aria-label="New group" style="width:min(460px,100%)">
+    <div class="dialog-h"><div><h2>New group</h2><p>A folder in the sidebar to keep related bots together.</p></div><button class="ib close" data-act="close" data-tip="Close" data-kbd="esc">${ic('x', 16)}</button></div>
+    <div class="dialog-b">
+      <div class="field"><label>Name</label><input class="input" data-gform="name" value="${esc(f.name)}" placeholder="X Growth, Quality, Mobile…" maxlength="24"></div>
+      <div class="field"><label>Move bots into it</label><div class="group pick">${S.bots.map((b) => `<button class="row compact click" data-act="gf-member" data-v="${b.id}"><span class="check ${f.members[b.id] ? 'on' : ''}">${ic('check', 11)}</span>${fig(b, 26, null, { still: true })}<div class="main"><b>${esc(b.name)}</b><span>${b.group && G(b.group) ? `In ${esc(G(b.group).name)}` : 'Not in a group'}</span></div></button>`).join('')}</div></div>
+    </div>
+    <div class="dialog-f"><div class="end"><button class="btn lg secondary" data-act="close">Cancel</button><button class="btn lg primary" data-act="gf-create" ${f.name.trim() ? '' : 'disabled'}>Create group</button></div></div></div></div>`;
+}
+function layerHTML() {
+  if (S.lightbox) return lightboxHTML();
+  return { wizard: wizardHTML, look: lookHTML, confirm: confirmHTML, gform: groupFormHTML, item: itemHTML, import: importHTML }[S.sheet]?.() || '';
+}
+function newGroup(withId) { S.gform = { name: '', members: withId ? { [withId]: true } : {} }; openSheet('gform'); }
+function openSheet(k) { closeMenu(); S.sheet = k; S.fresh = true; paint(); if (k !== 'item') requestAnimationFrame(() => document.querySelector('.dialog input:not([type=hidden])')?.focus()); }
+function closeSheet() {
+  const el = document.querySelector('[data-r=layer] > .scrim');
+  if (!el) { S.sheet = null; return paint(); }
+  el.classList.remove('still'); el.classList.add('out');
+  setTimeout(() => { S.sheet = null; paint(); }, 150);
+}
+
+/* menus */
+let menuEl = null, menuFor = null;
+function closeMenu() { menuEl?.remove(); menuEl = null; menuFor = null; document.querySelectorAll('.msg-tools.show,.more.on').forEach((x) => x.classList.remove('show', 'on')); }
+const mi = (icon, label, act, data = {}, k = '', cls = '') => ({ icon, label, act, data, k, cls });
+function menuHTML(items) {
+  return `<div class="menu" role="menu">${items.filter(Boolean).map((it) => {
+    if (it === '-') return '<hr>';
+    if (it.head) return `<div class="mh">${esc(it.head)}</div>`;
+    const data = Object.entries(it.data || {}).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ');
+    if (it.sub) return `<div class="mi ${it.cls || ''}" role="menuitem" aria-haspopup="menu" tabindex="-1">${it.lead || ic(it.icon, 15)}${esc(it.label)}<span class="sub-ch">${ic('chevron-right', 12)}</span><div class="submenu">${menuHTML(it.sub)}</div></div>`;
+    return `<button class="mi ${it.cls || ''}" role="menuitem" ${it.act ? `data-act="${it.act}"` : ''} ${data}>${it.lead || ic(it.icon, 15)}${esc(it.label)}${it.tick ? `<span class="tick">${ic('check', 13)}</span>` : kbd(it.k)}</button>`;
+  }).join('')}</div>`;
+}
+function openMenu(items, x, y, key, anchorRight) {
+  if (menuFor && menuFor === key) return closeMenu();
+  closeMenu();
+  const host = document.createElement('div');
+  host.innerHTML = menuHTML(items);
+  menuEl = host.firstElementChild; menuFor = key;
+  document.body.appendChild(menuEl);
+  const r = menuEl.getBoundingClientRect();
+  if (anchorRight) x -= r.width;
+  x = Math.max(8, Math.min(x, innerWidth - r.width - 8));
+  if (y + r.height > innerHeight - 8) y = Math.max(8, y - r.height - (anchorRight ? 36 : 0));
+  menuEl.style.left = `${x}px`; menuEl.style.top = `${y}px`;
+  menuEl.style.transformOrigin = anchorRight ? 'top right' : 'top left';
+  menuEl.classList.toggle('flip-sub', x + r.width + 230 > innerWidth);
+}
+function botMenu(b) {
+  return [
+    mi('conversation', 'Open chat', 'open', { id: b.id }),
+    ...PAGES.map(([k, l], i) => mi({ automations: 'clock', connectors: 'link', memory: 'memory-stick', abilities: 'sparkle', settings: 'settings' }[k], l, 'open-tab', { id: b.id, v: k }, k === 'settings' ? '⌘ ,' : `⌘ ${i + 2}`)),
+    mi('palette', 'Change look…', 'look', { id: b.id }),
+    '-',
+    b.id === S.home ? null : { icon: 'layers', label: 'Move to group', sub: [...S.groups.map((g) => ({ icon: 'folder', label: g.name, act: 'move-to', data: { id: b.id, g: g.id }, tick: b.group === g.id })), '-', { icon: 'minus', label: 'No group', act: 'move-to', data: { id: b.id, g: '' }, tick: !b.group }, mi('folder-plus', 'New group…', 'new-group', { with: b.id })] },
+    mi(b.paused ? 'play' : 'status-paused', b.paused ? 'Wake' : 'Pause', 'pause', { id: b.id }, '⌘ .'),
+    mi('copy', 'Duplicate', 'duplicate', { id: b.id }, '⌘ D'),
+    '-',
+    mi('trash', 'Delete…', 'ask-delete', { id: b.id }, '⌘ ⌫', 'danger'),
+  ];
+}
+function groupMenu(g) {
+  return [
+    mi('plus', 'New bot in group…', 'new-bot', { group: g.id }),
+    mi('pencil', 'Rename', 'rename', { id: g.id }),
+    mi(g.collapsed ? 'chevron-down' : 'chevron-right', g.collapsed ? 'Expand' : 'Collapse', 'fold', { id: g.id }),
+    '-',
+    mi('trash', 'Delete group…', 'ask-delete-group', { id: g.id }, '', 'danger'),
+  ];
+}
+function msgMenu(o, m) {
+  if (m.who === 'me') return [
+    mi('reply', 'Reply', 'reply-to', { own: o.id, mid: m.id }),
+    m.text ? mi('copy', 'Copy text', 'copy-msg', { own: o.id, mid: m.id }) : null,
+    mi('pin', m.pinned ? 'Unpin' : 'Pin', 'pin', { own: o.id, mid: m.id }),
+  ];
+  return [
+    mi('reply', 'Reply', 'reply-to', { own: o.id, mid: m.id }),
+    mi('quote', 'Quote', 'quote', { own: o.id, mid: m.id }),
+    mi('copy', 'Copy text', 'copy-msg', { own: o.id, mid: m.id }),
+    mi('link', 'Copy link', 'copy', { text: `zoes://bots/${o.id}/${m.id}` }),
+    mi('pin', m.pinned ? 'Unpin' : 'Pin', 'pin', { own: o.id, mid: m.id }),
+  ];
+}
+
+/* submenus open on hover with a grace period, so a diagonal move toward one doesn't close it */
+document.addEventListener('mouseover', (e) => {
+  const it = e.target.closest('.menu .mi'); if (!it) return;
+  const menu = it.parentElement, hot = menu.querySelector(':scope > .mi.hot');
+  clearTimeout(menu._t);
+  if (hot === it) return;
+  const go = () => {
+    menu.querySelectorAll(':scope > .mi.hot').forEach((x) => x.classList.remove('hot'));
+    const sm = it.querySelector(':scope > .submenu'); if (!sm) return;
+    it.classList.add('hot'); sm.style.top = '';
+    const r = sm.getBoundingClientRect();
+    if (r.bottom > innerHeight - 8) sm.style.top = `${-5 - (r.bottom - innerHeight + 8)}px`;
+  };
+  if (hot) menu._t = setTimeout(go, 260); else go();
+});
+
+/* tooltips: native delay, then instant while moving between controls */
+let tipT, tipEl, tipLast = 0;
+function showTip(el) {
+  hideTip();
+  const r = el.getBoundingClientRect();
+  tipEl = document.createElement('div'); tipEl.className = 'tooltip';
+  tipEl.innerHTML = `<span>${esc(el.dataset.tip)}</span>${kbd(el.dataset.kbd)}`;
+  document.body.appendChild(tipEl);
+  const t = tipEl.getBoundingClientRect();
+  let x = r.left + r.width / 2 - t.width / 2, y = r.bottom + 6;
+  if (y + t.height > innerHeight - 6) y = r.top - t.height - 6;
+  tipEl.style.left = `${Math.max(6, Math.min(x, innerWidth - t.width - 6))}px`; tipEl.style.top = `${y}px`;
+  if (Date.now() - tipLast < 400) tipEl.style.animation = 'none';
+}
+function hideTip() { clearTimeout(tipT); if (tipEl) { tipEl.remove(); tipEl = null; tipLast = Date.now(); } }
+document.addEventListener('mouseover', (e) => {
+  const el = e.target.closest('[data-tip]');
+  if (!el || el.contains(e.relatedTarget)) return;
+  if (menuEl) return;
+  clearTimeout(tipT);
+  const warm = Date.now() - tipLast < 400;
+  tipT = setTimeout(() => showTip(el), warm ? 0 : +(el.dataset.tipDelay || 600));
+});
+document.addEventListener('mouseout', (e) => { const el = e.target.closest('[data-tip]'); if (el && !el.contains(e.relatedTarget)) hideTip(); });
+document.addEventListener('pointerdown', hideTip, true);
+
+/* toast */
+let toastT;
+function toast(msg, undo) {
+  document.querySelector('.toast')?.remove();
+  const el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status');
+  el.innerHTML = `${ic('circle-check', 15)}<span>${esc(msg)}</span>${undo ? `<button class="btn sm secondary" data-act="undo">Undo <span class="kbd-hint">⌘Z</span></button>` : ''}`;
+  document.body.appendChild(el);
+  clearTimeout(toastT); toastT = setTimeout(() => el.remove(), undo ? 6000 : 2400);
+}
+
+/* ── management ────────────────────────────────────────────── */
+function open(id, tab = 'chat') {
+  const o = owner(id); if (!o) return;
+  if (o.unread) {
+    let n = o.unread;
+    for (let i = o.thread.length - 1; i >= 0; i--) { const m = o.thread[i]; if (m.who !== 'me' && !['act', 'typing', 'day'].includes(m.kind) && --n === 0) { S.divider = { own: id, mid: m.id }; break; } }
+  } else if (S.divider?.own !== id) S.divider = null;
+  o.unread = 0; closeMenu();
+  S.view = 'bot'; S.sel = id;
+  if (!TABS.some(([k]) => k === tab)) tab = 'chat';
+  if (S.reply && S.reply.own !== id) S.reply = null;
+  S.tab = tab; S.resetPage = true; S.forceScroll = true;
+  paint();
+}
+function createBot() {
+  const w = S.wiz;
+  const b = makeBot({ template: 'blank', name: w.name.trim(), body: w.body, light: w.light, acc: w.acc, blurb: w.blurb || 'New bot · no job yet', group: w.group, starter: true, triggers: [] });
+  b.thread = [
+    { by: b.id, text: `Hi, I’m **${b.name}**. What should I work on first?` },
+    { by: b.id, text: 'I can take jobs from this chat, Slack, Linear, GitHub or a schedule. Say when, what, and where to report, like “every weekday at 9, summarize what changed and tell me in #eng”.' },
+  ].map((m) => ({ ...m, id: `m${++uid}`, time: now(), fresh: true }));
+  S.bots.push(b);
+  b.greet = Date.now() + 1900;
+  S.feed.unshift({ bot: b.id, t: 'Joined', when: now() });
+  if (w.offer) { const om = owner(w.offer.own)?.thread.find((x) => x.id === w.offer.mid); if (om) om.done = `Made ${b.name}`; }
+  S.sheet = null; S.wiz = null;
+  open(b.id); toast(`${b.name} joined the team`);
+}
+function duplicate(id) {
+  const s = B(id);
+  const b = makeBot({ ...JSON.parse(JSON.stringify({ ...s, thread: [], runs: [], items: [], hooks: [], tidy: null })), id: `b${++uid}`, name: freeName(s.name.replace(/ \d+$/, '')), created: 'Today', paused: false, failed: null, unread: 0, week: { runs: 0, prs: 0 } });
+  b.triggers.forEach((t) => { t.on = false; t.last = 'Never ran'; });
+  b.thread = [{ id: `m${++uid}`, by: b.id, time: now(), text: `I’m a copy of **${s.name}**: same look, job and memory. My automations start paused so we don’t both run.`, fresh: true }];
+  S.bots.splice(S.bots.indexOf(s) + 1, 0, b);
+  b.greet = Date.now() + 1900;
+  open(b.id); toast(`Made ${b.name} · automations start paused`);
+}
+function del(id) {
+  const b = B(id), i = S.bots.indexOf(b), stopped = live(b).map((w) => [w.id, w.status]);
+  stopped.forEach(([wid]) => { W(wid).status = 'stopped'; });
+  S.bots.splice(i, 1);
+  if (S.sel === id) { S.view = 'overview'; S.sel = null; S.tab = 'chat'; }
+  S.sheet = null; paint(); toast(`Deleted ${b.name}`);
+}
+function setPause(b) {
+  b.paused = !b.paused; paint();
+  toast(b.paused ? `${b.name} is paused` : `${b.name} is awake`);
+  if (!b.paused) b.thread.forEach((m) => { delete m.queued; });
+  if (!b.paused && b.queued) { const q = b.queued; b.queued = null; S.forceScroll = true; think(b, b, () => scenario(b, q)); }
+}
+function moveTo(b, gid) {
+  const g = gid && G(gid);
+  b.group = g ? g.id : null;
+  if (g) g.collapsed = false;
+  closeMenu(); paint(); toast(g ? `${b.name} moved to ${g.name}` : `${b.name} is no longer in a group`);
+}
+function setReply(own, mid, part) {
+  const o = owner(own), m = o?.thread.find((x) => x.id === mid); if (!m) return;
+  S.reply = { own, mid, who: authorName(m), text: plain(part || msgText(m)).replace(/\s+/g, ' ').trim(), part: !!part, ask: m.kind === 'ask' ? S.asks.find((a) => a.id === m.id && !a.answer)?.id || null : null };
+  closeMenu();
+  if (cur() !== o) open(own); else paint();
+  root.querySelector('[data-input]')?.focus();
+}
+function jump(own, mid) {
+  if (cur() !== owner(own) || S.tab !== 'chat') open(own);
+  requestAnimationFrame(() => {
+    const el = root.querySelector(`.msg[data-mid="${mid}"]`); if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    el.classList.remove('lit'); void el.offsetWidth; el.classList.add('lit');
+  });
+}
+function copyText(t) { navigator.clipboard?.writeText(t).catch(() => {}); toast('Copied'); }
+
+/* composer popover */
+const MENTIONS = () => [
+  ...S.bots.map((b) => ({ lead: fig(b, 18, null, { still: true }), v: `@${b.name}`, d: tplOf(b).title })),
+  { i: 'folder', v: '@zoes', d: 'Project' }, { i: 'file', v: '@pocket/src/bots.rs', d: 'File' },
+];
+const COMMANDS = [{ i: 'branch', v: '/fix-ci', d: 'Fix the failing checks on main' }, { i: 'pull-request', v: '/review', d: 'Review a pull request' }, { i: 'clock', v: '/digest', d: 'What my agents did' }, { i: 'file', v: '/changelog', d: 'Draft release notes' }];
+let popSel = 0, popItems = [];
+function updatePop(ta) {
+  const pop = ta.closest('.composer').querySelector('[data-pop]');
+  const m = ta.value.slice(0, ta.selectionStart).match(/(^|\s)([@/])([\w.-]*)$/);
+  if (!m) { pop.hidden = true; popItems = []; return; }
+  popItems = (m[2] === '@' ? MENTIONS() : COMMANDS).filter((x) => x.v.slice(1).toLowerCase().includes(m[3].toLowerCase()));
+  if (!popItems.length) { pop.hidden = true; return; }
+  popSel = Math.min(popSel, popItems.length - 1);
+  const was = pop.hidden;
+  pop.innerHTML = `<div class="ph">${m[2] === '@' ? 'Mention' : 'Commands'}</div>` + popItems.map((x, i) => `<button class="${i === popSel ? 'sel' : ''}" data-act="pick" data-v="${esc(x.v)}">${x.lead || ic(x.i, 15)}${esc(x.v)}<span>${esc(x.d)}</span></button>`).join('');
+  pop.hidden = false; pop.style.animation = was ? '' : 'none';
+}
+function pickPop(ta, v) {
+  const pos = ta.selectionStart, head = ta.value.slice(0, pos).replace(/([@/])([\w.-]*)$/, `${v} `);
+  ta.value = head + ta.value.slice(pos); ta.focus(); ta.selectionStart = ta.selectionEnd = head.length;
+  ta.closest('.composer').querySelector('[data-pop]').hidden = true; popItems = [];
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/* ── events ────────────────────────────────────────────────── */
+document.addEventListener('click', (e) => {
+  if (menuEl && !e.target.closest('.menu') && !e.target.closest('[data-act$="-menu"]')) closeMenu();
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act, id = el.dataset.id, v = el.dataset.v, k = el.dataset.k;
+  if (act === 'scrim' && e.target !== el) return;
+  e.stopPropagation();
+  if (el.closest('.menu')) closeMenu();
+  const b = id ? B(id) : null, g = id ? G(id) : null;
+  const L = el.dataset.for === 'wiz' ? S.wiz : S.look;
+  switch (act) {
+    case 'send': { const ta = el.closest('.composer').querySelector('[data-input]'); const t = ta.value; ta.value = ''; send(t); syncSend(); ta.focus(); break; }
+    case 'attach-pick': closeMenu(); root.querySelector('[data-file]').click(); break;
+    case 'attach-remove': S.attach.splice(+v, 1); paint(); syncSend(); break;
+    case 'lightbox': S.lightbox = { own: el.dataset.own, mid: el.dataset.mid, i: +el.dataset.i }; paint(); break;
+    case 'lb-close': if (e.target.closest('img')) break; S.lightbox = null; paint(); break;
+    case 'lb-go': { const m = owner(S.lightbox.own).thread.find((x) => x.id === S.lightbox.mid), n = m.files.filter((f) => f.kind === 'image').length; S.lightbox.i = (S.lightbox.i + +v + n) % n; paint(); break; }
+    case 'say': send(el.dataset.text); break;
+    case 'ins': { closeMenu(); const ta = root.querySelector('[data-input]'); ta.focus(); const p = ta.selectionStart, pre = ta.value.slice(0, p); ta.value = pre + (pre && !/\s$/.test(pre) ? ' ' : '') + el.dataset.ch + ta.value.slice(p); ta.selectionStart = ta.selectionEnd = ta.value.length; ta.dispatchEvent(new Event('input', { bubbles: true })); break; }
+    case 'pick': pickPop(el.closest('.composer').querySelector('[data-input]'), v); break;
+    case 'answer': {
+      const a = S.asks.find((x) => x.id === id); a.answer = el.dataset.opt;
+      const w = W(a.worker); w.status = 'working';
+      const it = itemOf(w.id); if (it) setItem(it, 'working', `You answered: ${a.answer}`);
+      if (S.reply?.ask === id) S.reply = null;
+      paint(); break;
+    }
+    case 'reply-to': setReply(el.dataset.own, el.dataset.mid); break;
+    case 'quote': { const o = owner(el.dataset.own), m = o.thread.find((x) => x.id === el.dataset.mid); setReply(el.dataset.own, el.dataset.mid, msgText(m)); break; }
+    case 'quote-sel': setReply(el.dataset.own, el.dataset.mid, el.dataset.text); hideSel(); break;
+    case 'cancel-reply': S.reply = null; paint(); break;
+    case 'copy-msg': { const m = owner(el.dataset.own).thread.find((x) => x.id === el.dataset.mid); copyText(msgText(m)); break; }
+    case 'copy': copyText(el.dataset.text); hideSel(); break;
+    case 'pin': { const o = owner(el.dataset.own), m = o.thread.find((x) => x.id === el.dataset.mid); m.pinned = !m.pinned; if (m.pinned) S.inspTab = 'library'; paint(); toast(m.pinned ? 'Pinned to Library' : 'Unpinned'); break; }
+    case 'insp-tab': S.inspTab = v; paint(); break;
+    case 'log': { const id2 = el.dataset.mid; S.logs.has(id2) ? S.logs.delete(id2) : S.logs.add(id2); paint(); break; }
+    case 'react-pick': openReact(el); break;
+    case 'react': { const o2 = owner(el.dataset.own), m = o2.thread.find((x) => x.id === el.dataset.mid), e2 = el.dataset.v; m.reacts ??= {}; const l = m.reacts[e2] ||= []; const at = l.indexOf('me'); if (at >= 0) l.splice(at, 1); else l.push('me'); if (!l.length) delete m.reacts[e2]; hideReact(); paint(); break; }
+    case 'stop-stream': stopStream(); root.querySelector('[data-input]').focus(); break;
+    case 'expand': { const id2 = el.dataset.mid; S.expanded.has(id2) ? S.expanded.delete(id2) : S.expanded.add(id2); paint(); break; }
+    case 'copy-code': { navigator.clipboard?.writeText(el.closest('.code').querySelector('pre').textContent).catch(() => {}); S.copied = k; paint(); setTimeout(() => { if (S.copied === k) { S.copied = null; paint(); } }, 1600); break; }
+    case 'open-tab': closeMenu(); open(id, v); break;
+    case 'sug-hide': S.hideSug[id] = true; paint(); break;
+    case 'to-bottom': { const sc = root.querySelector('[data-scroll=thread]'); sc.scrollTo({ top: sc.scrollHeight, behavior: 'smooth' }); break; }
+    case 'search': S.searching = true; paint(); root.querySelector('[data-search]').focus(); break;
+    case 'add-menu': { const r = el.getBoundingClientRect(); openMenu([mi('plus', 'New bot', 'new-bot', {}, '⌘ N'), mi('folder-plus', 'New group', 'new-group', {}, '⌘ ⇧ N'), '-', mi('replace', 'Import from another app…', 'imp-open')], r.left, r.bottom + 4, 'add'); break; }
+    case 'plus-menu': { const r = el.getBoundingClientRect(); openMenu([mi('comment', 'Mention a bot', 'ins', { ch: '@' }, '@'), mi('prompt', 'Commands', 'ins', { ch: '/' }, '/'), mi('file-plus', 'Attach files…', 'attach-pick'), '-', mi('clock', 'Add an automation', 'open-tab', { id: cur()?.id, v: 'automations' })], r.left, r.top - 8, 'plus'); break; }
+    case 'jump': jump(el.dataset.own, el.dataset.mid); break;
+    case 'msg-menu': { const r = el.getBoundingClientRect(); const o = owner(el.dataset.own); el.closest('.msg-tools').classList.add('show'); openMenu(msgMenu(o, o.thread.find((x) => x.id === el.dataset.mid)), r.right, r.bottom + 4, `m:${el.dataset.mid}`, true); break; }
+    case 'goto-ask': { const a = S.asks.find((x) => x.id === id); jump(a.th, a.id); break; }
+    case 'stop': { const w = W(id); w.status = 'stopped'; const sit = itemOf(id); if (sit && sit.workers.every((x) => x === id || W(x).status !== 'working')) setItem(sit, 'canceled', 'Stopped by you'); S.asks.forEach((a) => { if (a.worker === id && !a.answer) a.answer = 'Stopped'; }); push(owner(w.th) || B(w.bot), { kind: 'act', icon: 'stop', text: `Stopped \`${w.branch}\`. The worktree stays for you.` }); finishRun(w.run); paint(); break; }
+    case 'retry': {
+      b.thread.forEach((m) => { if (m.kind === 'fail') m.done = true; });
+      b.failed = null; push(b, { by: b.id, text: 'Running it on this Mac instead.' });
+      const fit = b.items.find((x) => x.fail && isOpen(x)); if (fit) { fit.fail = false; fit.events.push({ t: 'Retrying on this Mac', when: now() }); }
+      medicRun(b, b, ++uid, fit);
+      S.forceScroll = true; paint(); break;
+    }
+    case 'dismiss-fail': b.items.filter((x) => x.fail && isOpen(x)).forEach((x) => setItem(x, 'canceled', 'Dismissed by you')); b.failed = null; b.thread.forEach((m) => { if (m.kind === 'fail') m.done = true; }); paint(); break;
+    case 'view': S.view = v; S.sel = null; S.reply = null; S.resetPage = true; closeMenu(); paint(); break;
+    case 'open': open(id); break;
+    case 'tab': S.tab = v; S.resetPage = true; S.forceScroll = v === 'chat'; paint(); break;
+    case 'toggle-insp': S.insp = !S.insp; paint(); break;
+    case 'bot-menu': { const r = el.getBoundingClientRect(); el.classList.add('on'); openMenu(botMenu(b), r.right, r.bottom + 4, `b:${id}:${el.className}`, true); break; }
+    case 'settings': open(id, 'settings'); break;
+    case 'pause': setPause(b); break;
+    case 'duplicate': duplicate(id); break;
+    case 'ask-delete': S.confirm = { id }; openSheet('confirm'); break;
+    case 'delete': del(id); break;
+    case 'close': case 'scrim': closeSheet(); break;
+    case 'run': runTrigger(b, k); break;
+    case 'toggle-trigger': { const t = b.triggers.find((x) => x.k === k); t.on = !t.on; paint(); break; }
+    case 'remove-trigger': b.triggers = b.triggers.filter((x) => x.k !== k); paint(); break;
+    case 'add-trigger': b.triggers.push({ k, on: true, last: 'Never ran' }); paint(); toast(`${b.name} now listens for ${TRIG[k].title}`); break;
+    case 'auto-open': S.autoOpen = S.autoOpen === `${id}:${k}` ? null : `${id}:${k}`; paint(); break;
+    case 'ask-auto': { S.tab = 'chat'; S.forceScroll = true; paint(); requestAnimationFrame(() => { const ta = root.querySelector('[data-input]'); ta.value = el.dataset.text; ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true })); }); break; }
+    case 'hook-add': b.hooks.push({ id: `h${++uid}`, name: 'Webhook', url: hookUrl(b), calls: 0 }); paint(); toast('Webhook added. Copy its URL into your tool'); break;
+    case 'hook-rotate': { const h = b.hooks.find((x) => x.id === k); h.url = hookUrl(b); paint(); toast('New URL. The old one stops working now'); break; }
+    case 'hook-delete': b.hooks = b.hooks.filter((x) => x.id !== k); paint(); toast('Webhook deleted'); break;
+    case 'conn-on': { const c = CONNECTORS.find((x) => x.k === k); b.conn[k] = true; paint(); toast(`${c.name} connected for ${b.name}`); b.thread.forEach((m) => { if (m.kind === 'connect' && m.k === k) m.done = true; }); break; }
+    case 'conn-off': b.conn[k] = false; paint(); toast(`${CONNECTORS.find((x) => x.k === k).name} removed from ${b.name}`); break;
+    case 'set-upkeep': b.upkeep = v; paint(); break;
+    case 'tidy-undo': b.memory.push(...(b.tidy.removed || [])); b.tidy = null; paint(); toast('MEMORY.md restored to before the tidy-up'); break;
+    case 'tool-add': { const inp = root.querySelector(`[data-newtool="${id}"]`), src = inp.value.trim(); if (src) { b.tools.push({ name: /^https?:/.test(src) ? new URL(src).hostname.replace(/^mcp\./, '').split('.')[0].replace(/^./, (c) => c.toUpperCase()) : src.split(/\s+/)[0], src, ok: !/^https?:/.test(src) }); inp.value = ''; paint(); } break; }
+    case 'tool-sign': b.tools[+el.dataset.i].ok = true; paint(); toast('Signed in'); break;
+    case 'tool-remove': b.tools.splice(+el.dataset.i, 1); paint(); break;
+    case 'set-perm': b.perm = v; paint(); break;
+    case 'asker-add': { const inp = root.querySelector(`[data-newasker="${id}"]`), n2 = inp.value.trim(); if (n2) { b.askers.push({ name: n2.replace(/^@/, ''), src: /^@/.test(n2) ? 'GitHub' : 'Slack' }); inp.value = ''; paint(); } break; }
+    case 'asker-remove': b.askers.splice(+el.dataset.i, 1); paint(); break;
+    case 'askers-clear': b.askers = []; paint(); toast(`Only you can ask ${b.name} now`); break;
+    case 'look-toggle': b.look.on = !b.look.on; paint(); break;
+    case 'set-look': b.look.every = v; paint(); break;
+    case 'set-stale': b.stale = v === 'never' ? v : +v; paint(); break;
+    case 'notify': b.notify[k] = !b.notify[k]; paint(); break;
+    case 'toggle-skill': { const s = b.skills.find((x) => x.id === k); s.on = !s.on; paint(); break; }
+    case 'toggle-agent': b.agents[v] = !b.agents[v]; paint(); break;
+    case 'toggle-flag': b[k] = !b[k]; paint(); break;
+    case 'step': b[k] = Math.max(1, Math.min(k === 'max' ? 8 : 99, b[k] + +el.dataset.d)); paint(); break;
+    case 'set-project': b.project = v; paint(); break;
+    case 'set-machine': b.machine = v; paint(); break;
+    case 'engine-menu': { const r = el.getBoundingClientRect(); openMenu([{ head: 'Harness' }, ...HARNESSES.map(([h, , d]) => ({ ...mi('bot', h, 'set-engine', { id: b.id, v: h }), lead: agentDot(h), tick: b.engine === h }))], r.right, r.bottom + 4, `eng:${b.id}`, true); break; }
+    case 'set-engine': { closeMenu(); if (b.engine === v) break; const was = b.engine; b.engine = v; b.model = harness(v)[3][0]; b.agents[v] = true; push(b, { kind: 'act', icon: 'replace', text: `Switched from ${was} to **${v}**. The next chat starts on ${v}; memory, skills and connectors came along.` }); toast(`${b.name} now runs on ${v}`); paint(); break; }
+    case 'set-model': b.model = v; paint(); break;
+    case 'set-group': moveTo(b, v); break;
+    case 'move-to': moveTo(b, el.dataset.g); break;
+    case 'forget': b.memory.splice(+el.dataset.i, 1); paint(); break;
+    case 'remember': { const inp = root.querySelector(`[data-newmem="${id}"]`); if (inp.value.trim()) { b.memory.push(inp.value.trim()); inp.value = ''; inp.blur(); paint(); } break; }
+    case 'toast': toast(el.dataset.msg); break;
+    // items
+    case 'item': S.item = +v; openSheet('item'); break;
+    case 'item-status': { const [, it] = findItem(S.item); if (it.status !== v) { setItem(it, v, `Marked ${ST[v].toLowerCase()} by you`); if (v !== 'waiting') it.wait = ''; } paint(); break; }
+    case 'status-menu': { const r = el.getBoundingClientRect(), [, it] = findItem(+v); openMenu(Object.entries(ST).map(([k, l]) => ({ ...mi('', l, 'item-status', { v: k }), lead: itemIcon({ ...it, status: k, fail: false }), tick: it.status === k })), r.left, r.bottom + 4, `st:${v}`); break; }
+    case 'assign-menu': { const r = el.getBoundingClientRect(); openMenu(assignMenu(+v), r.left, r.bottom + 4, `as:${v}`); break; }
+    case 'assign': reassign(+v, el.dataset.to); break;
+    case 'item-note': { const inp = document.querySelector(`[data-item-note="${v}"]`), [nb, it] = findItem(v); if (inp.value.trim()) { it.events.push({ t: `You: ${inp.value.trim()}`, when: now() }); inp.value = ''; paint(); toast(`${it.assignee === 'me' ? 'Noted' : `${B(it.assignee)?.name || nb.name} reads it on its next step`}`); } break; }
+    case 'item-auto': S.sheet = null; open(findItem(v)[0].id, 'automations'); break;
+    // groups
+    case 'new-group': newGroup(el.dataset.with); break;
+    case 'gf-member': S.gform.members[v] = !S.gform.members[v]; paint(); break;
+    case 'gf-create': {
+      const f = S.gform, ng = makeGroup({ name: f.name.trim() });
+      S.groups.push(ng);
+      S.bots.filter((x) => f.members[x.id]).forEach((x) => { x.group = ng.id; });
+      S.sheet = null; paint(); toast(`${ng.name} created`); break;
+    }
+    case 'fold': { const gg = G(id); gg.collapsed = !gg.collapsed; paint(); break; }
+    case 'rename': S.renaming = id; paint(); requestAnimationFrame(() => { const i = root.querySelector(`[data-rename="${id}"]`); i?.focus(); i?.select(); }); break;
+    case 'ask-delete-group': S.confirm = { id, group: true }; openSheet('confirm'); break;
+    case 'delete-group': { members(g).forEach((x) => { x.group = null; }); S.groups = S.groups.filter((x) => x !== g); if (S.sel === id) { S.view = 'overview'; S.sel = null; } S.sheet = null; paint(); toast(`Deleted ${g.name}`); break; }
+    // look
+    case 'look': S.look = { id, name: b.name, body: b.body, light: b.light, acc: b.acc }; openSheet('look'); break;
+    case 'face-kind': L.acc = v; L.light = el.dataset.light; paint(); playKey(`${el.dataset.for}-prev`, 'hello'); break;
+    case 'face-color': L.body = v; paint(); playKey(`${el.dataset.for}-prev`, 'hello'); break;
+    case 'look-save': { const t = B(S.look.id); Object.assign(t, { body: S.look.body, light: S.look.light, acc: S.look.acc, name: S.look.name.trim() || t.name }); t.greet = Date.now() + 1900; closeSheet(); toast(`${t.name} has a new look`); break; }
+    // wizard
+    case 'new-bot': newWiz(el.dataset.group); openSheet('wizard'); break;
+    case 'wiz-create': createBot(); break;
+    case 'offer-create': { const m = owner(el.dataset.own).thread.find((x) => x.id === el.dataset.mid); S.wiz = { group: null, ...m.offer, offer: { own: el.dataset.own, mid: m.id } }; openSheet('wizard'); break; }
+    case 'offer-skip': { const m = owner(el.dataset.own).thread.find((x) => x.id === el.dataset.mid); m.done = 'Not now'; paint(); break; }
+    case 'sug-do': { const x = S.sugs.find((y) => y.id === v); S.sugs = S.sugs.filter((y) => y !== x); open(x.bot); send(x.ask); break; }
+    case 'sug-skip': S.sugs = S.sugs.filter((y) => y.id !== v); paint(); break;
+    case 'imp-open': S.imp = { pick: FOUND[0]?.id || null, plan: false }; S.sheet = 'import'; paint(); break;
+    case 'imp-pick': S.imp.pick = v; paint(); break;
+    case 'imp-plan': S.imp.plan = true; paint(); break;
+    case 'imp-back': S.imp.plan = false; paint(); break;
+    case 'imp-go': importBot(); break;
+  }
+});
+const playKey = (key, move) => document.querySelector(`zoe-bot[data-key="${key}"]`)?.play(move);
+
+/* right-click */
+document.addEventListener('contextmenu', (e) => {
+  if (e.target.closest('input,textarea')) return;
+  const el = e.target.closest('[data-ctx]');
+  const sel = getSelection().toString().trim();
+  if (sel && e.target.closest('.msg')) return;
+  e.preventDefault();
+  if (!el) return closeMenu();
+  const [kind, a, c] = el.dataset.ctx.split(':');
+  let items;
+  if (kind === 'bot' && B(a)) items = botMenu(B(a));
+  else if (kind === 'group' && G(a)) items = groupMenu(G(a));
+  else if (kind === 'msg') { const o = owner(a), m = o?.thread.find((x) => x.id === c); if (m) items = msgMenu(o, m); }
+  else if (kind === 'worker' && W(a)) { const w = W(a); items = [mi('terminal', 'Open session', 'toast', { msg: `Opening ${w.branch} in Sessions` }), mi('branch', 'Open worktree', 'toast', { msg: `Opening worktree ${w.branch}` }), mi('copy', 'Copy branch name', 'copy', { text: w.branch }), '-', mi('stop', 'Stop worker', 'stop', { id: w.id }, '', `danger ${w.status === 'working' || w.status === 'needs' ? '' : 'off'}`)]; }
+  if (items) openMenu(items, e.clientX, e.clientY, null);
+});
+
+/* selection → quote */
+let reactEl = null;
+function hideReact() { reactEl?.remove(); reactEl = null; document.querySelectorAll('.msg-tools.show').forEach((x) => x.classList.remove('show')); }
+function openReact(btn) {
+  hideReact();
+  const r = btn.getBoundingClientRect(), own = btn.dataset.own, mid = btn.dataset.mid;
+  btn.closest('.msg-tools')?.classList.add('show');
+  reactEl = document.createElement('div'); reactEl.className = 'react-pop'; reactEl.setAttribute('role', 'menu');
+  reactEl.innerHTML = EMOJI.map((e) => `<button data-act="react" data-own="${own}" data-mid="${mid}" data-v="${e}" aria-label="React ${e}">${e}</button>`).join('');
+  document.body.appendChild(reactEl);
+  const w = reactEl.getBoundingClientRect().width;
+  reactEl.style.left = `${Math.min(innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2))}px`; reactEl.style.top = `${r.top - 46 < 8 ? r.bottom + 6 : r.top - 46}px`;
+}
+document.addEventListener('mousedown', (e) => { if (reactEl && !e.target.closest('.react-pop') && !e.target.closest('[data-act=react-pick]')) hideReact(); });
+let selEl = null;
+function hideSel() { selEl?.remove(); selEl = null; }
+document.addEventListener('mouseup', (e) => {
+  if (e.target.closest('.sel-pop')) return;
+  setTimeout(() => {
+    const s = getSelection(), t = s.toString().trim();
+    hideSel();
+    if (!t || s.rangeCount === 0) return;
+    const msg = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement)?.closest('.msg');
+    if (!msg || !msg.contains(s.focusNode)) return;
+    const r = s.getRangeAt(0).getBoundingClientRect();
+    selEl = document.createElement('div'); selEl.className = 'sel-pop';
+    selEl.innerHTML = `<button class="btn ghost" data-act="quote-sel" data-own="${msg.dataset.own}" data-mid="${msg.dataset.mid}" data-text="${esc(t)}">${ic('quote', 13)}Quote</button><button class="btn ghost" data-act="copy" data-text="${esc(t)}">${ic('copy', 13)}Copy</button>`;
+    document.body.appendChild(selEl);
+    const w = selEl.getBoundingClientRect().width;
+    selEl.style.left = `${Math.max(8, r.left + r.width / 2 - w / 2)}px`; selEl.style.top = `${Math.max(8, r.top - 40)}px`;
+  }, 0);
+});
+document.addEventListener('mousedown', (e) => { if (!e.target.closest('.sel-pop')) hideSel(); });
+
+/* drag bots between groups */
+let dragId = null;
+document.addEventListener('dragstart', (e) => { const r = e.target.closest?.('[data-drag]'); if (!r) return; dragId = r.dataset.drag; r.classList.add('dragging'); root.classList.add('dnd'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', B(dragId).name); hideTip(); });
+document.addEventListener('dragend', () => { dragId = null; root.classList.remove('dnd'); document.querySelectorAll('.dragging,.drop').forEach((x) => x.classList.remove('dragging', 'drop')); });
+document.addEventListener('dragover', (e) => { if (!dragId) return; const t = e.target.closest('[data-drop]'); document.querySelectorAll('.drop').forEach((x) => x !== t && x.classList.remove('drop')); if (t) { e.preventDefault(); t.classList.add('drop'); } });
+document.addEventListener('drop', (e) => { const t = e.target.closest('[data-drop]'); if (!dragId || !t) return; e.preventDefault(); const b = B(dragId); if ((b.group || '') !== t.dataset.drop) moveTo(b, t.dataset.drop); });
+
+/* splitters */
+document.addEventListener('pointerdown', (e) => {
+  const sp = e.target.closest('[data-split]'); if (!sp) return;
+  e.preventDefault(); sp.setPointerCapture(e.pointerId); sp.classList.add('on');
+  const side = sp.dataset.split === 'side', start = e.clientX, w0 = side ? S.sideW : S.inspW;
+  const pane = side ? root.querySelector('.sidebar') : root.querySelector('[data-insp]');
+  const move = (ev) => { const w = Math.max(side ? 210 : 240, Math.min(side ? 380 : 420, w0 + (side ? 1 : -1) * (ev.clientX - start))); if (side) S.sideW = w; else S.inspW = w; pane.style.setProperty(side ? '--side-w' : '--insp-w', `${w}px`); };
+  const up = () => { sp.classList.remove('on'); sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up); };
+  sp.addEventListener('pointermove', move); sp.addEventListener('pointerup', up);
+});
+document.addEventListener('dblclick', (e) => {
+  const sp = e.target.closest('[data-split]');
+  if (sp) { const side = sp.dataset.split === 'side'; if (side) S.sideW = 260; else S.inspW = 288; (side ? root.querySelector('.sidebar') : root.querySelector('[data-insp]')).style.setProperty(side ? '--side-w' : '--insp-w', `${side ? 260 : 288}px`); return; }
+  const gr = e.target.closest('[data-group-head]'); if (gr && !e.target.closest('.chev,.end')) { S.renaming = gr.dataset.groupHead; paint(); requestAnimationFrame(() => { const i = root.querySelector(`[data-rename="${gr.dataset.groupHead}"]`); i?.focus(); i?.select(); }); }
+});
+
+/* inputs */
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.matches('[data-input]')) { syncSend(); popSel = 0; updatePop(t); }
+  else if (t.matches('[data-search]')) { S.q = t.value; const el = root.querySelector('[data-r=side]'); const h = sidebarHTML(); el._html = h; swap(el, h); }
+  else if (t.matches('[data-soul]')) B(t.dataset.soul).soul = t.value;
+  else if (t.matches('[data-item-done]')) findItem(t.dataset.itemDone)[1].doneMeans = t.value;
+  else if (t.matches('[data-gform]')) { S.gform.name = t.value; document.querySelector('[data-act=gf-create]').disabled = !t.value.trim(); }
+  else if (t.matches('[data-lename]')) {
+    const L = t.dataset.lename === 'wiz' ? S.wiz : S.look; L.name = t.value;
+    const go = document.querySelector('[data-act=wiz-create], [data-act=look-save]'); if (go) go.disabled = !t.value.trim();
+  }
+});
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.matches('[data-bind]')) { const v = t.value.trim(); if (v) B(t.dataset.id)[t.dataset.bind] = v; t.blur(); paint(); }
+  if (t.matches('[data-gbind]')) { const v = t.value.trim(); if (v) G(t.dataset.id).name = v; t.blur(); paint(); }
+});
+function commitRename(i, keep) { const g = G(i.dataset.rename); if (keep && i.value.trim()) g.name = i.value.trim(); S.renaming = null; i.blur(); paint(); }
+document.addEventListener('focusout', (e) => {
+  const t = e.target;
+  if (t.matches('[data-rename]') && S.renaming) commitRename(t, true);
+  if (t.matches('[data-input]')) setTimeout(() => { const c = t.closest('.composer'); if (c && !c.contains(document.activeElement)) { c.querySelector('[data-pop]').hidden = true; popItems = []; } }, 120);
+  if (t.matches('[data-bind],[data-gbind]')) setTimeout(paint, 0);
+});
+
+/* keyboard */
+const typing = (t) => /^(INPUT|TEXTAREA)$/.test(t.tagName);
+document.addEventListener('keydown', (e) => {
+  if (S.lightbox) {
+    if (e.key === 'Escape') { e.preventDefault(); S.lightbox = null; return paint(); }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); return root.parentElement.querySelector(`.lb-${e.key === 'ArrowLeft' ? 'prev' : 'next'}`)?.click(); }
+  }
+  const t = e.target, mod = e.metaKey || e.ctrlKey;
+  if (t.matches?.('[data-rename]')) { if (e.key === 'Enter') commitRename(t, true); if (e.key === 'Escape') commitRename(t, false); return; }
+  if (t.matches?.('[data-newmem]') && e.key === 'Enter') { e.preventDefault(); root.querySelector(`[data-act=remember][data-id="${t.dataset.newmem}"]`).click(); return; }
+  if (t.matches?.('[data-bind],[data-gbind]') && e.key === 'Enter') { t.blur(); return; }
+  if (t.matches?.('[data-input]')) {
+    const pop = t.closest('.composer').querySelector('[data-pop]');
+    if (!pop.hidden && popItems.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); popSel = (popSel + (e.key === 'ArrowDown' ? 1 : -1) + popItems.length) % popItems.length; pop.querySelectorAll('button').forEach((x, i) => x.classList.toggle('sel', i === popSel)); return; }
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickPop(t, popItems[popSel].v); return; }
+      if (e.key === 'Escape') { e.preventDefault(); pop.hidden = true; popItems = []; return; }
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); t.closest('.composer').querySelector('[data-act=send]').click(); return; }
+    if (e.key === 'Escape' && S.streaming) { e.preventDefault(); stopStream(); return; }
+    if (e.key === 'Escape' && S.reply) { e.preventDefault(); S.reply = null; paint(); return; }
+    if (e.key === 'Escape') { t.blur(); return; }
+  }
+  if (e.key === 'Escape') { if (reactEl) return hideReact(); if (menuEl) return closeMenu(); if (selEl) return hideSel(); if (S.sheet) return closeSheet(); if (S.reply) { S.reply = null; return paint(); } }
+  if (S.sheet) { if (e.key === 'Enter' && !e.isComposing && (t.tagName === 'INPUT' || (!typing(t) && !t.closest('button')))) { e.preventDefault(); const btn = document.querySelector('.dialog .btn.primary:not([disabled]),.dialog .btn.danger'); if (btn) { t.blur?.(); btn.click(); } } return; }
+  const o = cur(), bot = o;
+  const key = e.key.toLowerCase();
+  if (mod && e.shiftKey && key === 'l') { e.preventDefault(); return setTheme(theme === 'dark' ? 'light' : 'dark'); }
+  if (mod && e.shiftKey && key === 'n') { e.preventDefault(); return newGroup(); }
+  if (mod && !e.shiftKey && key === 'n') { e.preventDefault(); newWiz(o?.group || null); return openSheet('wizard'); }
+  if (mod && key === 'f') { e.preventDefault(); S.searching = true; paint(); const s = root.querySelector('[data-search]'); s.focus(); s.select(); return; }
+  if (mod && e.altKey && (key === '0' || e.code === 'Digit0')) { e.preventDefault(); S.insp = !S.insp; return paint(); }
+  if (mod && /^[1-6]$/.test(e.key) && o) { const tb = TABS[+e.key - 1]; if (tb) { e.preventDefault(); S.tab = tb[0]; S.resetPage = true; S.forceScroll = tb[0] === 'chat'; paint(); } return; }
+  if (mod && key === ',' && bot) { e.preventDefault(); return open(bot.id, 'settings'); }
+  if (mod && key === '.' && bot) { e.preventDefault(); return setPause(bot); }
+  if (mod && key === 'd' && bot && !typing(t)) { e.preventDefault(); return duplicate(bot.id); }
+  if (mod && e.key === 'Backspace' && bot && !typing(t)) { e.preventDefault(); S.confirm = { id: bot.id }; return openSheet('confirm'); }
+  if (typing(t)) return;
+  if (key === 'r' && !mod && o && S.tab === 'chat') { const m = [...o.thread].reverse().find((x) => x.who !== 'me' && quotable(x)); if (m) { e.preventDefault(); setReply(o.id, m.id); } return; }
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !mod) {
+    const items = [...root.querySelectorAll('[data-nav]')], curKey = S.view === 'overview' || S.view === 'inbox' ? S.view : S.sel;
+    const i = items.findIndex((x) => x.dataset.nav === curKey), nx = items[Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+    if (nx) { e.preventDefault(); const k2 = nx.dataset.nav; if (k2 === 'overview' || k2 === 'inbox') { S.view = k2; S.sel = null; S.resetPage = true; paint(); } else open(k2, S.tab); root.querySelector(`[data-nav="${k2}"]`)?.scrollIntoView({ block: 'nearest' }); }
+  }
+});
+/* the inspector folds away when the window gets too narrow for it, and comes back when it widens */
+let wide = innerWidth >= 1180;
+addEventListener('resize', () => { const w = innerWidth >= 1180; if (w !== wide) { wide = w; S.insp = w; paint(); } });
+addEventListener('blur', () => root?.classList.add('inactive'));
+addEventListener('focus', () => root?.classList.remove('inactive'));
+
+/* ── boot ──────────────────────────────────────────────────── */
+app.innerHTML = shellHTML();
+root = document.getElementById('win');
+const q = new URLSearchParams(location.search);
+if (q.get('bot')) open(q.get('bot'), q.get('tab') || 'chat');
+S.appearUntil = Date.now() + 900; S.forceScroll = true;
+paint();
+setTimeout(applyMoods, 950);
+root.querySelector('[data-scroll=thread]').addEventListener('scroll', newPill, { passive: true });
+root.querySelector('[data-file]').addEventListener('change', (e) => { addFiles([...e.target.files]); e.target.value = ''; });
+root.querySelector('[data-input]').addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
+const chatEl = root.querySelector('[data-chat]'), hasFiles = (e) => !dragId && [...(e.dataTransfer?.types || [])].includes('Files');
+chatEl.addEventListener('dragover', (e) => { if (!hasFiles(e) || !cur()) return; e.preventDefault(); chatEl.querySelector('[data-dropto]').textContent = `Drop to send to ${cur().name}`; chatEl.classList.add('dropping'); });
+chatEl.addEventListener('dragleave', (e) => { if (!chatEl.contains(e.relatedTarget)) chatEl.classList.remove('dropping'); });
+chatEl.addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); chatEl.classList.remove('dropping'); addFiles([...e.dataTransfer.files]); });
+root.querySelector('[data-search]').addEventListener('blur', (e) => { if (!e.target.value) { S.searching = false; paint(); } });
+</script>
+</body>
+</html>

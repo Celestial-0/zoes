@@ -23,6 +23,8 @@ pub struct Delegation {
     pub created_at: i64,
     /// Unix ms; 0 until it settles.
     pub settled_at: i64,
+    /// The pull request it opened.
+    pub pr: Option<crate::bots::PrRef>,
 }
 
 /// Where a delegation stands, as its row shows it.

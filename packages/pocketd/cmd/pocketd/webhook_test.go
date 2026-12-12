@@ -14,6 +14,7 @@ import (
 	"pocketd/internal/automation"
 	"pocketd/internal/launch"
 	"pocketd/internal/mcp"
+	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/statedb/dbtest"
@@ -27,6 +28,9 @@ type webhookHost struct {
 
 func (h webhookHost) SessionIn(string) (proto.AgentSummary, bool) { return h.parent, true }
 func (h webhookHost) Schedules() mcp.Schedules                    { return h.sched }
+
+// Engine is none: a plain session on a host with no orchestrator is no bot.
+func (h webhookHost) Engine() *orch.Engine { return nil }
 func (h webhookHost) Agents() []mcp.AgentKind {
 	return []mcp.AgentKind{{ID: "claude", Installed: true, Parent: true, Access: proto.Accesses}}
 }

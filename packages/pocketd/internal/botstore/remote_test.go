@@ -1,0 +1,184 @@
+package botstore
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+func TestAShippedBotRunsOnTheHostWithItsFolderMemorySkillsAndConnectorsButIsNoBotOfTheHost(t *testing.T) {
+	mac, host := newStore(t), newStore(t)
+	b := mac.bot(t, Bot{Name: "Builder", Project: "p1"})
+	if _, _, err := mac.s.Remember(b.ID, "CI uses Node 18", SourceChat, "home chat", 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := mac.s.SetConnector(b.ID, Connector{Name: "linear", Config: json.RawMessage(`{"type":"http","url":"https://mcp.linear.app","headers":{"Authorization":"{{secret:TOKEN}}"}}`)}); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(mac.s.Dir(b.ID), "memory"), 0o700)
+	os.WriteFile(filepath.Join(mac.s.Dir(b.ID), "memory", "notes.md"), []byte("deploys on Fridays"), 0o600)
+	sh, err := mac.s.Ship(b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := host.s.Receive(sh, "mac", "p2"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := host.s.Bot(b.ID)
+	if err != nil || got.Host != "mac" || got.Project != "p2" || got.Name != "Builder" {
+		t.Fatalf("host's copy = %+v, %v", got, err)
+	}
+	if all, _ := host.s.Bots(); len(all) != 0 {
+		t.Fatalf("the host lists %+v as its own", all)
+	}
+	if _, err := host.s.BotByName("Builder"); err == nil {
+		t.Fatal("the host's copy takes hand-offs by name")
+	}
+	if body, _ := os.ReadFile(filepath.Join(host.s.Dir(b.ID), "memory", "notes.md")); string(body) != "deploys on Fridays" {
+		t.Fatalf("notes = %q", body)
+	}
+	if body, _ := os.ReadFile(filepath.Join(host.s.Dir(b.ID), "MEMORY.md")); string(body) != "- CI uses Node 18\n" {
+		t.Fatalf("MEMORY.md = %q", body)
+	}
+	if cs, _ := host.s.Connectors(b.ID); len(cs) != 1 || cs[0].Name != "linear" {
+		t.Fatalf("connectors = %+v", cs)
+	}
+	if err := host.s.Receive(sh, "mac", "p2"); err != nil {
+		t.Fatalf("shipping again: %v", err)
+	}
+}
+
+func TestShippingABotOnAnotherHarnessMovesTheHostsCopyAndLeavesItsHomeChat(t *testing.T) {
+	mac, host := newStore(t), newStore(t)
+	b := mac.bot(t, Bot{Name: "Builder"})
+	sh, err := mac.s.Ship(b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.s.Receive(sh, "mac", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.s.SetBotTerminal(b.ID, "t-claude"); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.s.Receive(sh, "mac", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := host.s.Bot(b.ID); got.Terminal != "t-claude" {
+		t.Fatalf("on the same harness its Home chat is %q", got.Terminal)
+	}
+	sh.Bot.Agent = "codex"
+	if err := host.s.Receive(sh, "mac", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := host.s.Bot(b.ID); got.Agent != "codex" || got.Terminal != "" {
+		t.Fatalf("host's copy = %+v", got)
+	}
+}
+
+func TestTakingBackKeepsWhatTheHostChangedAndLosesNothingItDidNot(t *testing.T) {
+	mac, host := newStore(t), newStore(t)
+	b := mac.bot(t, Bot{Name: "Builder"})
+	sh, err := mac.s.Ship(b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := Revisions(sh.Files)
+	if err := host.s.Receive(sh, "mac", ""); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(host.s.Dir(b.ID), "memory", "learned.md"), []byte("the API is slow"), 0o600)
+	os.Remove(filepath.Join(host.s.Dir(b.ID), "SOUL.md"))
+	if _, _, err := host.s.Remember(b.ID, "Tests need Docker", SourceChat, "home chat", 3); err != nil {
+		t.Fatal(err)
+	}
+	// The owner edits the soul here meanwhile; the host never touched it.
+	os.WriteFile(filepath.Join(mac.s.Dir(b.ID), "SOUL.md"), []byte("edited here"), 0o600)
+	back, err := host.s.Ship(b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	taken, err := mac.s.TakeBack(b.ID, sent, back)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(taken, []string{"memory/learned.md"}) {
+		t.Fatalf("taken = %v", taken)
+	}
+	if body, _ := os.ReadFile(filepath.Join(mac.s.Dir(b.ID), "SOUL.md")); string(body) != "edited here" {
+		t.Fatalf("SOUL.md = %q", body)
+	}
+	facts, _, _ := mac.s.Memory(b.ID)
+	if len(facts) != 1 || facts[0].Text != "Tests need Docker" {
+		t.Fatalf("facts = %+v", facts)
+	}
+}
+
+func TestAShipmentNamingAPathOutsideTheFolderIsRefused(t *testing.T) {
+	host := newStore(t)
+	sh := Shipment{Bot: Bot{ID: "bot_x", Name: "X", Access: "ask", CodeWork: CodeTodo, OpenAtOnce: 1}, Files: map[string][]byte{"../escape": []byte("x")}}
+	if err := host.s.Receive(sh, "mac", ""); err == nil {
+		t.Fatal("a path out of the folder was written")
+	}
+	own := Shipment{Bot: Bot{ID: "bot_y", Name: "Y", Access: "ask", CodeWork: CodeTodo, OpenAtOnce: 1}}
+	mine, _ := host.s.CreateBot(Bot{Name: "Mine"}, nil, nil, 1)
+	own.Bot.ID = mine.ID
+	if err := host.s.Receive(own, "mac", ""); err == nil {
+		t.Fatal("a shipment overwrote the host's own bot")
+	}
+}
+
+func TestAFactTheOwnerArchivedWhileTheBotRanElsewhereStaysArchived(t *testing.T) {
+	mac, host := newStore(t), newStore(t)
+	b := mac.bot(t, Bot{Name: "Builder"})
+	f, _, err := mac.s.Remember(b.ID, "Node 16 is current", SourceChat, "home chat", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh, _ := mac.s.Ship(b.ID)
+	if err := host.s.Receive(sh, "mac", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := mac.s.SetFact(b.ID, f.ID, FactSet{State: FactArchived}, 3); err != nil {
+		t.Fatal(err)
+	}
+	back, _ := host.s.Ship(b.ID)
+	if _, err := mac.s.TakeBack(b.ID, Revisions(sh.Files), back); err != nil {
+		t.Fatal(err)
+	}
+	facts, _, _ := mac.s.Memory(b.ID)
+	if len(facts) != 1 || facts[0].State != FactArchived {
+		t.Fatalf("facts = %+v", facts)
+	}
+}
+
+func TestAFirstRunFinishedOnTheHostIsFinishedHere(t *testing.T) {
+	mac, host := newStore(t), newStore(t)
+	b, err := mac.s.CreateBot(Bot{Name: "Builder", FirstRun: true}, []byte("soul"), nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh, _ := mac.s.Ship(b.ID)
+	if err := host.s.Receive(sh, "mac", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(host.s.Dir(b.ID), "SOUL.md"), []byte("I build things.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.s.EndFirstRun(b.ID); err != nil {
+		t.Fatal(err)
+	}
+	back, _ := host.s.Ship(b.ID)
+	if _, err := mac.s.TakeBack(b.ID, Revisions(sh.Files), back); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := mac.s.Bot(b.ID)
+	soul, _ := os.ReadFile(filepath.Join(mac.s.Dir(b.ID), "SOUL.md"))
+	if got.FirstRun || string(soul) != "I build things.\n" {
+		t.Fatalf("bot = %+v, soul %q", got, soul)
+	}
+}

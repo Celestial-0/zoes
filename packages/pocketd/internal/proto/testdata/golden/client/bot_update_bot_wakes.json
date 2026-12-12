@@ -1,0 +1,1 @@
+{"type":"bot.update","id":"bw","botId":"bot-1","patch":{"botWakes":[{"from":"bot-2","about":"a test that fails after a bump","answerWithinHours":24,"enabled":true}]}}

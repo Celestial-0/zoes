@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/proto"
 )
 
@@ -24,9 +25,13 @@ const (
 	CmdQueueEdit       = "queue.edit"
 	CmdQueueCancel     = "queue.cancel"
 	CmdQueueCancelRefs = "queue.cancel_refs"
-	CmdQueueReorder    = "queue.reorder"
-	CmdQueueSendNow    = "queue.send_now"
-	CmdQueueDrain      = "queue.drain"
+	// CmdHomeMove moves what a Home chat that ends after its turn still has queued to the Home that follows it.
+	CmdHomeMove     = "home.move"
+	CmdQueueReorder = "queue.reorder"
+	CmdQueueSendNow = "queue.send_now"
+	CmdQueueDrain   = "queue.drain"
+	// CmdQueueRelease sends on what a paused bot's Home chat held, once the bot wakes.
+	CmdQueueRelease    = "queue.release"
 	CmdQueueSent       = "queue.sent"
 	CmdQueueUnsent     = "queue.unsent"
 	CmdRequestOpen     = "request.open"
@@ -68,6 +73,8 @@ const (
 	EffHold       = "background.hold"
 	EffStopTask   = "stop_task"
 	EffForkLaunch = "fork.launch"
+	// EffHandoff finds or opens a bot's Home chat for a hand-off (HandoffPayload); its result names the Home's agent.
+	EffHandoff = "handoff.home"
 	// EffFollow is a command a decision set off, kept with it so Recover runs it if pocketd died first; it is
 	// never claimed.
 	EffFollow = "command.follow"
@@ -144,7 +151,7 @@ type Session struct {
 	Conversation, Terminal, Error                                    string
 	Depth                                                            int
 	Chat, Pinned, Failed, Archived                                   bool
-	// Bot is the Software house role the session runs as; empty for one that is no Bot. Only a live session has it.
+	// Bot is the role the session runs as; empty for one that is no bot. Only a live session has it.
 	Bot                            string
 	ClosedAt, CreatedAt, UpdatedAt int64
 	Recap                          proto.Recap
@@ -199,10 +206,18 @@ type Delegation struct {
 	ClientRequestID string `json:"clientRequestId,omitempty"`
 	Environment     string `json:"environmentId,omitempty"`
 	HostProject     string `json:"hostProject,omitempty"`
-	// Bot is the Software house role the child was hired as; empty for one that is no Bot.
-	Bot       string `json:"bot,omitempty"`
-	CreatedAt int64  `json:"createdAt"`
-	SettledAt int64  `json:"settledAt,omitempty"`
+	// Bot is the member name the caller gave, or for a task from before bots had ids the role the
+	// child was hired as; empty for one that is no Bot.
+	Bot string `json:"bot,omitempty"`
+	// BotID is the bot the child runs as, by bots.id: the member a bot handed the job to. Empty for a worker (it
+	// runs as its parent's bot) and for a child that is no bot.
+	BotID string `json:"botId,omitempty"`
+	// Depth is how many hand-offs deep the job is: the depth of the hand-off behind the caller's turn (or the caller's
+	// session depth) plus one. Recorded, never capped.
+	Depth     int         `json:"depth,omitempty"`
+	CreatedAt int64       `json:"createdAt"`
+	SettledAt int64       `json:"settledAt,omitempty"`
+	PR        proto.PRRef `json:"pr,omitzero"`
 }
 
 func (d Delegation) Terminal() bool {
@@ -211,11 +226,25 @@ func (d Delegation) Terminal() bool {
 
 func (d Delegation) Running() bool { return d.Status == TaskStarting || d.Status == TaskWorking }
 
+// Home says the task is a hand-off to a bot's Home chat: its child is that long-lived chat, which is no child of the
+// caller, never closed or interrupted for the task, and settles it by the turn the hand-off started.
+func (d Delegation) Home() bool { return d.Isolation == IsolationHome }
+
+// IsolationHome is a hand-off's isolation: it runs in the receiving bot's Home chat.
+const IsolationHome = "home"
+
 const (
 	OriginUser     = "user"
 	OriginWake     = "wake"
 	OriginQuestion = "question"
 	OriginContext  = "context"
+	// OriginHandoff is a hand-off's turn in the receiving bot's Home chat; its refs name the task.
+	OriginHandoff = "handoff"
+	// OriginTicket is a bot's wake about a ticket it filed: a queued one, which a delegation's delivery leaves as it is.
+	OriginTicket = "ticket"
+
+	// RefPaused marks an entry held because the bot was paused, apart from one a Stop held.
+	RefPaused = "paused"
 
 	EntryPending   = "pending"
 	EntrySending   = "sending"
@@ -262,6 +291,22 @@ type Limits struct {
 }
 
 var DefaultLimits = Limits{Depth: 3, PerSession: 6, PerMac: 12}
+
+// Hop is the bot store's verdict on a delegate command's hand-off, which Engine.Bots loads.
+type Hop struct {
+	Caller *botstore.Run      // the calling session's run; nil: the session is no bot
+	Target string             // bot id the name resolved to; "" = a worker ("dev" or omitted)
+	Group  string             // the shared group the job comes through
+	Err    *botstore.HopError // the chain check's refusal; nil allows the hop
+	Root   string             // the chain root's agent id, where a refusal's Needs you goes
+	From   string             // the caller's bot name, which the hand-off's turn names; "" for a session that is no bot
+	// Project is the calling bot's project as the path of its main checkout, where its workers' worktrees are made;
+	// "" for a bot of no project (it must name one) and for a session that is no bot. The bot's own Home chat runs in
+	// its folder, so the session's project never says where its code work goes.
+	Project string
+	// Workers are the harnesses the calling bot's workers may run on; none for a session that is no bot.
+	Workers []string
+}
 
 // accessRank orders access from narrowest to broadest; settings is ask.
 var accessRank = map[string]int{"settings": 0, "ask": 0, "edits": 1, "auto": 2, "full": 3}

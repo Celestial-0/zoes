@@ -1,16 +1,27 @@
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
 use theme::*;
 
+mod bot_face;
 pub mod ease;
+pub mod mascot;
 mod morph;
 pub mod nested_scroll;
 mod scramble;
+mod segmented_control;
+mod source_chip;
 mod status_pill;
+mod switch;
+pub use bot_face::{Eyes, Face, FaceTone, Light, bot_face};
+pub use mascot::{Acc, Body, Look, Mood, mascot};
 pub use morph::{MORPH, morph};
 pub use scramble::{scramble, scramble_duration};
+pub use segmented_control::{segmented_control, segmented_control_with};
+pub use source_chip::source_chip;
 pub use status_pill::{StatusMark, status_pill};
+pub use switch::switch;
 
 pub fn shadow(color: impl Into<Hsla>, y: f32, blur: f32) -> BoxShadow {
     BoxShadow { color: color.into(), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false }
@@ -192,7 +203,7 @@ pub fn button(id: impl Into<ElementId>, v: Variant, icon_name: Option<&str>, lab
             .active(|s| s.opacity(0.85)),
         Variant::Secondary => d.bg(FILL_3).font_weight(FontWeight::MEDIUM).hover(|s| s.bg(FILL_4)).active(|s| s.opacity(0.85)),
         Variant::Ghost => d.font_weight(FontWeight::MEDIUM).hover(|s| s.bg(FILL_3)).active(|s| s.bg(FILL_4)),
-        Variant::Danger => d.bg(FAILED).font_weight(FontWeight::SEMIBOLD).active(|s| s.opacity(0.85)),
+        Variant::Danger => d.bg(DANGER).font_weight(FontWeight::SEMIBOLD).active(|s| s.opacity(0.85)),
     };
     d.children(icon_name.map(|n| icon(n, 14., v.fg()))).child(label)
 }
@@ -1476,10 +1487,22 @@ pub fn worktree_row(id: impl Into<ElementId>, icon_name: &str, label: impl IntoE
 
 /// A top-level sidebar destination: its icon sits in the project mark's column.
 pub fn nav_row(id: impl Into<ElementId>, icon_name: &str, label: &str, selected: bool) -> Stateful<Div> {
+    nav_row_with(id, icon_name, label.to_string(), selected)
+}
+
+/// A nav row whose label is any element, such as a rename field.
+pub fn nav_row_with(id: impl Into<ElementId>, icon_name: &str, label: impl IntoElement, selected: bool) -> Stateful<Div> {
+    nav_row_led(id, None, icon_name, label, selected)
+}
+
+/// A nav row led by an element before its icon, in the slot a bot row's chevron takes: a fold's chevron, so the row
+/// folds from its left.
+pub fn nav_row_led(id: impl Into<ElementId>, lead: Option<AnyElement>, icon_name: &str, label: impl IntoElement, selected: bool) -> Stateful<Div> {
     sidebar_row(id, selected)
         .text_color(if selected { TEXT } else { TEXT_2 })
+        .children(lead)
         .child(mark_slot(icon(icon_name, 15., if selected { TEXT } else { TEXT_3 })))
-        .child(div().flex_1().min_w_0().truncate().child(label.to_string()))
+        .child(div().flex_1().min_w_0().truncate().child(label))
 }
 
 pub fn menu_chip(id: &'static str, open: bool) -> Stateful<Div> {
@@ -1534,6 +1557,14 @@ pub fn failure(message: String, detail: String) -> Div {
         .when(!detail.is_empty(), |d| d.child(div().font_family(MONO).text_size(px(12.)).text_color(TEXT_2).child(detail)))
 }
 
+/// How round a bot proposal card is.
+pub const CARD_RADIUS: f32 = 9.;
+
+/// A bot proposal card's surface, before what it shows.
+pub fn card(id: impl Into<ElementId>) -> Stateful<Div> {
+    div().id(id).px(px(10.)).py(px(9.)).rounded(px(CARD_RADIUS)).bg(SURFACE).shadow(row_shadow())
+}
+
 /// A small outlined tag on a card: its PR, its diff.
 pub fn card_pill() -> Div {
     div()
@@ -1570,6 +1601,22 @@ pub fn empty_hint(hint: &'static str) -> Div {
         .line_height(px(18.))
         .text_color(TEXT_4)
         .child(hint)
+}
+
+/// The agent at work in Bot Home's Activity, where a person's avatar would go.
+pub fn agent_avatar(id: impl Into<ElementId>, provider: &str, name: String) -> Stateful<Div> {
+    let name = SharedString::from(name);
+    div()
+        .id(id)
+        .size(px(18.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(9.))
+        .bg(FILL_2)
+        .child(theme::provider_icon(provider, 11., TEXT_2))
+        .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
 }
 
 /// A card's small action button.

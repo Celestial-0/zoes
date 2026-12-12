@@ -16,6 +16,17 @@ const Mode = "ANYWHERE_BOTS_GITHUB"
 // Why is the env var that says why a Bot has no GitHub credentials, so its PM can tell the client.
 const Why = "ANYWHERE_BOTS_GITHUB_WHY"
 
+// IdentityVar tells a bot's skills whose GitHub identity it acts as: "app" for the bots' GitHub App (or no
+// credentials when there is none), "owner" for the host owner's own gh login under the guard's own-login rules.
+const IdentityVar = "ANYWHERE_BOTS_GITHUB_IDENTITY"
+
+// OwnerEnv is a bot that acts on GitHub as the host's owner: the owner's own gh login, as the launch's login
+// env already holds it, with no App token and no folder of pocketd's. It only says so, and drops the App mode's
+// vars a parent shell may have left. Its type is launch.Bots.Login's.
+func OwnerEnv(string) Env {
+	return Env{Unset: []string{Mode, Why}, Set: []string{IdentityVar + "=owner"}}
+}
+
 // Env is what a Bot's shell changes in its environment before claude starts: Unset first, then Set.
 type Env struct{ Unset, Set []string }
 
@@ -29,13 +40,13 @@ const nothing = "/dev/null"
 // one a token in the user's own .zshenv comes back through.
 var zshFiles = []string{".zshenv", ".zprofile", ".zshrc", ".zlogin"}
 
-// author is the commit author of a Bot with no App to be: its role, never a person.
-func author(role string) (string, string) {
-	name := strings.TrimSpace(role)
+// author is the commit author of a bot with no App to be: its name, never a person.
+func author(name string) (string, string) {
+	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "Bot"
 	}
-	return name + " (Zoes Software house)", "anywhere-bots@users.noreply.github.com"
+	return name + " (Zoes)", "anywhere-bots@users.noreply.github.com"
 }
 
 // NoCreds is a Bot with no GitHub credentials and no folder of its own to be isolated in: no token in its
@@ -43,17 +54,17 @@ func author(role string) (string, string) {
 // folder (Service.Env), so this is only the floor under a pocketd with no state folder for bots.
 func NoCreds(role, why string) Env {
 	name, email := author(role)
-	return Env{Unset: tokenVars, Set: []string{Mode + "=none", Why + "=" + why,
+	return Env{Unset: tokenVars, Set: []string{Mode + "=none", Why + "=" + why, IdentityVar + "=app",
 		"GIT_CONFIG_GLOBAL=" + nothing, "GIT_CONFIG_NOSYSTEM=1", "GH_CONFIG_DIR=" + nothing,
 		"GIT_SSH_COMMAND=false", "GIT_ASKPASS=false", "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=" + email,
 		"GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=" + email}}
 }
 
-// AppEnv runs a Bot's git and gh as the App's bot user, out of its own folder dir: git asks helper for its
-// credentials for github.com and only it, with the repository's path so the token is that repository's
-// installation's, even for an ssh remote, which it rewrites to https; gh reads the token from ghConfig; it
-// commits as the bot user.
-func AppEnv(dir, helper, ghConfig string, bot Bot) Env {
+// AppEnv runs a bot's git and gh as the App, out of its own folder dir: git asks helper for its credentials
+// for github.com and only it, with the repository's path so the token is that repository's, even for an ssh
+// remote, which it rewrites to https; gh reads the token from ghConfig; it commits as "<name> (Zoes)" with
+// the App's bot user's email, which GitHub links to the App.
+func AppEnv(dir, helper, ghConfig string, app Bot, name string) Env {
 	git := [][2]string{
 		// An empty helper first drops every helper the user's git config set, such as the Keychain's.
 		{"credential.https://github.com.helper", ""},
@@ -62,14 +73,18 @@ func AppEnv(dir, helper, ghConfig string, bot Bot) Env {
 		{"url.https://github.com/.insteadOf", "git@github.com:"},
 		{"url.https://github.com/.insteadOf", "ssh://git@github.com/"},
 	}
-	return botEnv(dir, ghConfig, git, bot.Login(), bot.Email(), Mode+"=app")
+	who := app.Login()
+	if n := strings.TrimSpace(name); n != "" {
+		who = n + " (Zoes)"
+	}
+	return botEnv(dir, ghConfig, git, who, app.Email(), Mode+"=app", IdentityVar+"=app")
 }
 
 // noCredsEnv is AppEnv's opposite out of the same kind of folder: the same isolation from the user's git,
 // gh and shell config, and nothing to act on GitHub with, so a push, a PR and a workflow run all fail.
 func noCredsEnv(dir, ghConfig, role, why string) Env {
 	name, email := author(role)
-	return botEnv(dir, ghConfig, nil, name, email, Mode+"=none", Why+"="+why)
+	return botEnv(dir, ghConfig, nil, name, email, Mode+"=none", Why+"="+why, IdentityVar+"=app")
 }
 
 // botEnv is the env of a Bot whose own config folder is dir. Its git reads dir's global config and these
@@ -106,7 +121,7 @@ func writeIdentity(dir string, env Env, why string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	const header = "# Zoes Software house: a bot's own config, written by pocketd at every launch.\n"
+	const header = "# Zoes: a bot's own config, written by pocketd at every launch.\n"
 	if _, err := os.Stat(filepath.Join(dir, "gitconfig")); os.IsNotExist(err) {
 		if err := atomicfile.Write(filepath.Join(dir, "gitconfig"), []byte(header), 0o600); err != nil {
 			return err

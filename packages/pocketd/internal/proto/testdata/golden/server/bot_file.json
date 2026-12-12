@@ -1,0 +1,8 @@
+{
+  "type": "bot.file",
+  "id": "r1",
+  "botId": "bot-1",
+  "path": "SOUL.md",
+  "content": "I watch rankings.\n",
+  "revision": "a1b2c3"
+}

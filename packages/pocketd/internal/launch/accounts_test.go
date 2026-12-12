@@ -46,3 +46,18 @@ func TestHomeIsAProjectOnceItIsOne(t *testing.T) {
 		t.Fatal("home stood for a project")
 	}
 }
+
+// A bot of no project runs in its own folder, so that folder (and no other under state/) stands for no project.
+func TestABotsOwnFolderStandsForNoProject(t *testing.T) {
+	l := launcher(t, `["/p"]`)
+	l.Bots.State = filepath.Join(t.TempDir(), "state")
+	if !l.Projectless(filepath.Join(l.Bots.State, "bots", "bot_seo")) {
+		t.Fatal("a bot's own folder was refused")
+	}
+	for _, other := range []string{l.Bots.State, filepath.Join(l.Bots.State, "bots"), filepath.Join(l.Bots.State, "mcp"),
+		filepath.Join(l.Bots.State, "bots", "bot_seo", "memory"), l.Bots.State + "/bots/..", "/etc"} {
+		if l.Projectless(other) {
+			t.Errorf("%s was taken for no project", other)
+		}
+	}
+}

@@ -926,7 +926,7 @@ func (a *Agent) SetOrigin(origin string) {
 
 func (a *Agent) SetChatOnly(chatOnly bool) { a.update(false, func() { a.chatOnly = chatOnly }) }
 
-// SetBot names the Software house Bot the agent runs as; nil for none.
+// SetBot names the bot the agent runs as; nil for none.
 func (a *Agent) SetBot(b *proto.Bot) { a.update(false, func() { a.bot = b }) }
 
 func (a *Agent) SetActivity(text string) { a.update(false, func() { a.activity = text }) }
@@ -953,7 +953,7 @@ func (a *Agent) Record(e timeline.Event) {
 	if e.Kind == "user" && !sub && !e.Steer {
 		a.Timeline.StartEpoch()
 		a.update(false, func() {
-			if a.title == "" {
+			if a.title == "" && strings.TrimSpace(e.Text) != proto.BotKickoff {
 				a.title = firstLine(e.Text)
 			}
 		})

@@ -1,0 +1,14 @@
+{
+  "type": "agent.stream",
+  "agentId": "a1",
+  "epoch": 1,
+  "item": {
+    "kind": "user",
+    "id": "i2",
+    "seq": 2,
+    "ts": 11,
+    "origin": "handoff",
+    "from": "PM",
+    "text": "Test the login form."
+  }
+}

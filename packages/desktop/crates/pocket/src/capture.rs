@@ -30,6 +30,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use workspace::{Doc, Tab};
 
+mod bots;
+
 type Step = fn(&mut Desktop, &mut Window, &mut Context<Desktop>);
 
 const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [the notes](https://example.com/notes):\n- [x] read `lexer.rs`\n- [ ] rewrite _tokenize_\n  1. keep ~~the old path~~\n  2. add tests\n> ship behind a flag\n```rust\nfn quiet() {}\n```";
@@ -39,10 +41,7 @@ const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com
 const BOT_COMMENT: &str = "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<a href=\"https://app.coderabbit.ai/change-stack\"><picture><img src=\"https://storage.googleapis.com/x/explain-change.svg\" alt=\"Explain Change →\" height=\"32\"></picture></a>\n\nNo actionable comments were generated in the recent review.\n\n<details>\n<summary><strong>Walkthrough</strong></summary>\n<dl>\n<dd>\n<br>\n\n**Changes: Host onboarding**\n\n|Layer / File(s)|Summary|\n|:---|:---|\n|**Host connection fallback** <br> `packages/pocketd/internal/hosts/*`|pocketd detects SSH socket-forward refusals and retries using TCP forwarding.|\n|**CLI host add** <br> `packages/pocketd/cmd/pocketd/*`|The CLI adds `host add` with alias lookup and a three-minute timeout.|\n\n</dd>\n</dl>\n</details>\n\n**Change:** Feature · **Severity of issue fixed:** Medium\n<details>\n<summary><strong>Merge Risk:</strong> <strong><picture><img src=\"https://storage.googleapis.com/x/risk-16.svg\" width=\"16\" height=\"16\" alt=\"\"></picture> Minimal</strong> · up to <code>83919</code></summary>\n\n[View Merge Risk details in Change Stack](https://app.coderabbit.ai/change-stack)\n</details>\n<details>\n<summary><strong>Finishing Touches</strong></summary>\n<details open>\n<summary><strong>Generate unit tests</strong></summary>\n\n- [ ] <!-- {\"checkboxId\": \"6ba7b810\"} --> Commit to this branch\n- [ ] <!-- {\"checkboxId\": \"f47ac10b\"} --> Create a new PR\n</details>\n</details>";
 const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 
-/// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
-const BOTS_TEAM: &str = "team-android";
-
-const STEPS: [(&str, Step); 477] = [
+const STEPS: &[(&str, Step)] = &[
     ("session", session),
     ("chat", chat_session),
     ("move-chat", |d, window, cx| {
@@ -466,7 +465,7 @@ const STEPS: [(&str, Step); 477] = [
             d.chat_queue_resume(&agent, cx);
         }
     }),
-    ("chat-slash", |d, _, cx| {
+    ("chat-compact", |d, _, cx| {
         if let Some(agent) = d.session().map(str::to_string) {
             d.chat_command(&agent, Command::Send("/compact".into()), cx);
         }
@@ -796,13 +795,9 @@ const STEPS: [(&str, Step); 477] = [
     }),
     ("automations-webhook-editor", |d, window, cx| d.edit_automation(Some("au5"), window, cx)),
     ("bots", |d, window, cx| d.open_bots(window, cx)),
-    // FIXTURE_BOTS's team on app-android: its PM waits on the user and two hired Bots are at work.
-    ("bots-menu", |d, _, cx| {
-        let menu = crate::bots::Menu::Team(BOTS_TEAM.into());
-        d.bots.update(cx, |b, cx| b.set_menu(Some(menu), cx));
-    }),
-    ("bots-delete", |d, _, cx| d.ask(Confirm::DeleteTeam(BOTS_TEAM.into()), cx)),
-    ("bots-create", |d, _, cx| d.bots.update(cx, |b, cx| b.set_menu(Some(crate::bots::Menu::Create), cx))),
+    // FIXTURE_FIRST_RUN's new bots: Scout's first message is running, Nova's got no reply.
+    ("bot-scout", |d, window, cx| d.open_bot("bot_scout", window, cx)),
+    ("bot-nova", |d, window, cx| d.open_bot("bot_nova", window, cx)),
     // The sidebar's Sessions panel, where a Bot's session row names the Bot beside its agent's logo.
     ("sessions-panel", |d, _, cx| {
         d.show_panel(workspace::Panel::Sessions, cx);
@@ -883,6 +878,8 @@ const STEPS: [(&str, Step); 477] = [
     ("bots-dev", |d, window, cx| d.delegated_open("fix-dev", window, cx)),
     // A plain session waiting on the user, alone on app-ios's Local worktree: the Sessions panel's rows without a Bot.
     ("focus-ios", |d, window, cx| d.focus_agent("ios", window, cx)),
+    // A plain Claude session (app-hook's), so the sidebar row and tab carry the Claude logo with no Bot anywhere.
+    ("focus-hook", |d, window, cx| d.focus_agent("hook", window, cx)),
     ("settings", |d, window, cx| d.open_settings(&crate::actions::OpenSettings, window, cx)),
     ("settings-appearance", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Appearance, cx))),
     ("settings-notifications", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Notifications, cx))),
@@ -1262,7 +1259,7 @@ const STEPS: [(&str, Step); 477] = [
         }
     }),
     ("model-menu", |d, _, cx| {
-        let overlay = d.overlay;
+        let overlay = d.overlay.clone();
         d.settings.update(cx, |s, cx| {
             s.set_menu(
                 Some(match (overlay, s.section()) {
@@ -1992,7 +1989,7 @@ const STEPS: [(&str, Step); 477] = [
 /// `CAPTURE_CLICKS` ("x,y;x,y" in window points), `move` from `CAPTURE_MOVES` (the same), `drop` from `CAPTURE_DROPS` ("x,y,file;…"), `drag` from `CAPTURE_DRAGS` (the same), `paste-image` from `CAPTURE_PASTE` (a PNG),
 /// `pan` from `CAPTURE_PANS` ("x,y,dx,dy;…", a left-button drag), `pinch` from `CAPTURE_PINCHES` ("x,y,delta;…"),
 /// `import-theme` from `CAPTURE_THEMES` ("file;file"), `right-click` from `CAPTURE_CLICKS`; `clipboard` prints the clipboard's text.
-const INPUT_STEPS: [(&str, Step); 25] = [
+const INPUT_STEPS: &[(&str, Step)] = &[
     ("key", |_, window, cx| {
         let Some(k) = next_arg("CAPTURE_KEYS", ';').and_then(|k| Keystroke::parse_with_os(&k, keys::OS).ok()) else { return };
         window.defer(cx, move |window, cx| {
@@ -2262,6 +2259,15 @@ thread_local! {
 }
 
 /// The next of `var`'s `sep`-separated arguments.
+/// Every named step: the screens', the input ones and the bots.v2 screens'.
+fn steps() -> impl Iterator<Item = &'static (&'static str, Step)> {
+    STEPS.iter().chain(INPUT_STEPS).chain(bots::STEPS)
+}
+
+fn step_names() -> impl Iterator<Item = &'static str> {
+    steps().map(|(n, _)| *n)
+}
+
 fn next_arg(var: &'static str, sep: char) -> Option<String> {
     let all = std::env::var(var).ok()?;
     let n = TAKEN.with(|t| {
@@ -2593,10 +2599,10 @@ impl Capture {
         let screens = specs
             .iter()
             .map(|spec| {
-                let (name, steps) = spec.split_once('=').unwrap_or((spec, ""));
-                let steps = steps.split(',').filter(|s| !s.is_empty()).map(|s| {
-                    STEPS.iter().chain(&INPUT_STEPS).find(|(n, _)| *n == s).map(|(_, f)| *f).or_else(|| provider_step(s)).unwrap_or_else(|| {
-                        let known: Vec<&str> = STEPS.iter().chain(&INPUT_STEPS).map(|(n, _)| *n).collect();
+                let (name, list) = spec.split_once('=').unwrap_or((spec, ""));
+                let steps = list.split(',').filter(|s| !s.is_empty()).map(|s| {
+                    steps().find(|(n, _)| *n == s).map(|(_, f)| *f).or_else(|| provider_step(s)).unwrap_or_else(|| {
+                        let known: Vec<&str> = step_names().collect();
                         fail(&format!("unknown step '{s}' in {spec}; known: {}, settings-<agent>, model-<agent>", known.join(", ")))
                     })
                 });
@@ -2697,7 +2703,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.set_chat_text("", window, cx);
     d.close_overlay(window, cx);
     d.automations.update(cx, |a, _| a.reset());
-    d.bots.update(cx, |b, _| b.reset());
+    (d.bot_screens.selected, d.bot_screens.tab, d.bot_screens.panel, d.bot_screens.menu) = (None, Default::default(), None, false);
     d.screen = Screen::Sessions;
     d.settings.update(cx, |s, cx| {
         s.reset(window, cx);
@@ -2955,4 +2961,24 @@ fn capture_one_form(d: &mut Desktop, name: &str, machine: &str, window: &mut Win
     d.new_place(project, window, cx);
     d.pick_machine(machine.into(), window, cx);
     d.new_form.read(cx).prompt.clone().update(cx, |p, cx| p.set_value("Search sessions on every machine", window, cx));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{step_names, steps};
+    use std::collections::HashSet;
+
+    #[test]
+    fn every_capture_step_has_a_name_of_its_own() {
+        let mut seen = HashSet::new();
+        let taken: Vec<&str> = step_names().filter(|n| !seen.insert(*n)).collect();
+        assert!(taken.is_empty(), "step names used twice: {taken:?}");
+    }
+
+    #[test]
+    fn the_bots_table_is_searched_with_the_others() {
+        assert!(steps().any(|(n, _)| *n == "session"));
+        assert!(steps().any(|(n, _)| *n == "key"));
+        assert!(steps().count() >= 435);
+    }
 }

@@ -324,68 +324,6 @@ func TestAHostChildPromptedOnItsHostOpensAFollowUpAndATurnOfItsOwnDoesNot(t *tes
 	}
 }
 
-func TestHiringABotLaunchesItOnClaudeAndKeepsItsRoleAcrossARestart(t *testing.T) {
-	st := parentState("working", 0)
-	st.Target = agents("claude")
-	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "build it", Bot: "dev"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := d.Delegations[0]; got.Bot != "dev" || got.Agent != "claude" {
-		t.Errorf("task = %+v, want a claude dev", got)
-	}
-	if p := launchPayload(t, d.Effects[0]); p.Bot != "dev" || p.Agent != "claude" || p.Parent != "p" {
-		t.Errorf("launch = %+v, want a claude dev under p", p)
-	}
-
-	dir := t.TempDir()
-	s, err := Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if err := s.Tx(func(tx *Tx) error { return putDelegation(tx, d.Delegations[0]) }); err != nil {
-		t.Fatal(err)
-	}
-	if ts, err := s.Delegations(`task_id = ?`, d.Delegations[0].TaskID); err != nil || len(ts) != 1 || ts[0].Bot != "dev" {
-		t.Fatalf("stored %+v, %v", ts, err)
-	}
-}
-
-func TestOnlyAHireableBotOnClaudeHereCanBeHired(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		p    DelegatePayload
-		code string
-	}{
-		{"the PM", DelegatePayload{Agent: "claude", Brief: "x", Bot: "pm"}, CodeInvalid},
-		{"a role there isn't", DelegatePayload{Agent: "claude", Brief: "x", Bot: "intern"}, CodeInvalid},
-		{"a bot on codex", DelegatePayload{Agent: "codex", Brief: "x", Bot: "dev"}, CodeInvalid},
-		{"a bot on a host", DelegatePayload{Agent: "claude", Brief: "x", Bot: "dev", Environment: "devbox"}, CodeUnsupported},
-	} {
-		st := parentState("working", 0)
-		st.Target = agents(c.p.Agent)
-		_, err := decide(st, NewCommand("c", CmdDelegate, "p", c.p))
-		if err == nil || AsFailure(err).Code != c.code {
-			t.Errorf("%s: %v, want %s", c.name, err, c.code)
-		}
-	}
-}
-
-func TestABotsDelegationThatHiresNoBotIsRefusedAndNamesTheBotsItMayHire(t *testing.T) {
-	st := parentState("working", 0)
-	st.Session.Bot = "pm"
-	st.Target = agents("claude")
-	_, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Implement the login form", Role: "implementation"}))
-	if f := AsFailure(err); f == nil || f.Code != CodeInvalid || !strings.Contains(f.Message, "tech-lead, dev, designer, qa, devops") {
-		t.Fatalf("a PM's delegation with no bot: %v", err)
-	}
-	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Implement the login form", Bot: "dev"}))
-	if err != nil || launchPayload(t, d.Effects[0]).Bot != "dev" {
-		t.Fatalf("a PM hiring a dev: %v", err)
-	}
-}
-
 func TestASessionThatIsNoBotStillDelegatesWithoutABot(t *testing.T) {
 	st := parentState("working", 0)
 	st.Target = agents("claude")

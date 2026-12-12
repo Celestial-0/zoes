@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"pocketd/internal/proto"
+	"pocketd/internal/providers"
 )
 
 type Event struct {
@@ -38,6 +39,11 @@ type Event struct {
 	Delivery *proto.Delivery
 	// HostLink is a host_link's: the card asking the user to link a host.
 	HostLink *proto.HostLink
+	// Switch is a notice's: the harness switch it tells of.
+	Switch *proto.HarnessSwitch
+
+	ConnectorRequest *proto.ConnectorRequest
+	File             *proto.SentFile
 	// Limit marks a result that the account's usage limit ended.
 	Limit bool
 	// Run is the workflow run a Workflow call's tool_background launched.
@@ -46,6 +52,18 @@ type Event struct {
 	Detached bool
 	// Steer marks a user item the agent took into the turn under way, which goes on with the calls it left open.
 	Steer bool
+}
+
+// SwitchNotice is what a bot's Home chat says first after its owner moved it from harness from to harness to, both
+// provider ids: the marker, and its words for a client that doesn't read it.
+func SwitchNotice(from, to string) Event {
+	name := func(id string) string {
+		if p := providers.Get(id); p != nil {
+			return p.Name
+		}
+		return id
+	}
+	return Event{Kind: "notice", Text: "Switched from " + name(from) + " to " + name(to), Switch: &proto.HarnessSwitch{From: from, To: to}}
 }
 
 type Timeline struct {
@@ -65,7 +83,7 @@ type Timeline struct {
 	// tasks maps a background call's task id to its index in items.
 	tasks map[string]int
 	// expected maps a message pocketd is sending the agent to the origins of its copies in flight, oldest first, until their user items show.
-	expected map[string][]string
+	expected map[string][]mark
 	// drafts holds, per kind, the items Claude's stream opened that its transcript hasn't written yet, oldest first.
 	drafts map[string][]int
 	// draft names the streamed block each open draft item grows from.
@@ -352,8 +370,14 @@ func (t *Timeline) Unanswered() bool {
 	return t.last().Kind == "user"
 }
 
+// mark is who wrote a message pocketd is sending: its origin, and for a hand-off the bot that handed it over.
+type mark struct{ origin, from string }
+
 // Expect marks the next user item that will say text as pocketd's own, of origin. An empty origin takes the newest mark back.
-func (t *Timeline) Expect(text, origin string) {
+func (t *Timeline) Expect(text, origin string) { t.ExpectFrom(text, origin, "") }
+
+// ExpectFrom is Expect for a message another bot (from) wrote, as a hand-off's turn.
+func (t *Timeline) ExpectFrom(text, origin, from string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	text = strings.TrimSpace(text)
@@ -362,9 +386,20 @@ func (t *Timeline) Expect(text, origin string) {
 		return
 	}
 	if t.expected == nil {
-		t.expected = map[string][]string{}
+		t.expected = map[string][]mark{}
 	}
-	t.expected[text] = append(t.expected[text], origin)
+	t.expected[text] = append(t.expected[text], mark{origin, from})
+}
+
+// Origin is the origin the next user item saying text will carry: the oldest mark Expect left for it, "" for the
+// owner's own prompt. It takes no mark back.
+func (t *Timeline) Origin(text string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if marks := t.expected[strings.TrimSpace(text)]; len(marks) > 0 {
+		return marks[0].origin
+	}
+	return ""
 }
 
 func (t *Timeline) unexpect(text string, i int) {
@@ -386,12 +421,15 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 	switch e.Kind {
 	case "user":
 		said := strings.TrimSpace(e.Text)
-		var origin string
+		var m mark
 		if marks := t.expected[said]; len(marks) > 0 {
-			origin = marks[0]
+			m = marks[0]
 		}
 		t.unexpect(said, 0)
-		return t.append(proto.Item{Kind: "user", Text: e.Text, Origin: origin}, e.ParentToolUseID, ts), true
+		if said == proto.BotKickoff {
+			return t.append(proto.Item{Kind: "notice", Text: "Bot created", Created: true}, e.ParentToolUseID, ts), true
+		}
+		return t.append(proto.Item{Kind: "user", Text: e.Text, Origin: m.origin, From: m.from}, e.ParentToolUseID, ts), true
 
 	case "user_images":
 		// Claude writes the images right after their prompt, so any other item before them means that prompt showed nothing.
@@ -610,13 +648,19 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 		return *last, true
 
 	case "notice":
-		return t.append(proto.Item{Kind: "notice", Text: e.Text, Origin: e.Origin}, e.ParentToolUseID, ts), true
+		return t.append(proto.Item{Kind: "notice", Text: e.Text, Switch: e.Switch, Origin: e.Origin}, e.ParentToolUseID, ts), true
 
 	case "delivery":
 		return t.append(proto.Item{Kind: "delivery", Delivery: e.Delivery}, "", ts), true
 
 	case "host_link":
 		return t.append(proto.Item{Kind: "host_link", HostLink: e.HostLink}, "", ts), true
+
+	case "connector_request":
+		return t.append(proto.Item{Kind: "connector_request", ConnectorRequest: e.ConnectorRequest}, "", ts), true
+
+	case "file":
+		return t.append(proto.Item{Kind: "file", File: e.File}, "", ts), true
 
 	case "compacted":
 		return t.append(proto.Item{Kind: "compact", Trigger: e.Trigger}, e.ParentToolUseID, ts), true

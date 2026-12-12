@@ -4,6 +4,7 @@
 package ghapp
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -69,7 +70,9 @@ type Client struct {
 	mu     sync.Mutex
 	repos  map[string]int64
 	tokens map[int64]Token
-	bot    Bot
+	// repoTokens are tokens narrowed to one repository, by "owner/name".
+	repoTokens map[string]Token
+	bot        Bot
 }
 
 func (c *Client) now() time.Time {
@@ -136,7 +139,7 @@ func (c *Client) Installation(ctx context.Context, repo string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := c.do(ctx, http.MethodGet, "/repos/"+repo+"/installation", auth, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/repos/"+repo+"/installation", auth, nil, &out); err != nil {
 		return 0, err
 	}
 	c.mu.Lock()
@@ -148,7 +151,8 @@ func (c *Client) Installation(ctx context.Context, repo string) (int64, error) {
 	return out.ID, nil
 }
 
-// Token is installation's access token: the cached one while it is fresh, else a new one.
+// Token is installation's access token: the cached one while it is fresh, else a new one. It reaches every
+// repository the App is installed on, so only the gh config folders of 0.1.81 bot terminals still use it.
 func (c *Client) Token(ctx context.Context, installation int64) (Token, error) {
 	c.mu.Lock()
 	t := c.tokens[installation]
@@ -156,6 +160,48 @@ func (c *Client) Token(ctx context.Context, installation int64) (Token, error) {
 	if t.fresh(c.now()) {
 		return t, nil
 	}
+	t, err := c.mint(ctx, installation, nil)
+	if err != nil {
+		return Token{}, err
+	}
+	c.mu.Lock()
+	if c.tokens == nil {
+		c.tokens = map[int64]Token{}
+	}
+	c.tokens[installation] = t
+	c.mu.Unlock()
+	return t, nil
+}
+
+// RepoToken is a token of installation's that reaches repo ("owner/name") and no other repository: the cached
+// one while it is fresh, else a new one. A bot works in one repository, so a token that leaks from it reaches
+// no further.
+func (c *Client) RepoToken(ctx context.Context, installation int64, repo string) (Token, error) {
+	c.mu.Lock()
+	t := c.repoTokens[repo]
+	c.mu.Unlock()
+	if t.fresh(c.now()) {
+		return t, nil
+	}
+	_, name, ok := strings.Cut(repo, "/")
+	if !ok || name == "" {
+		return Token{}, fmt.Errorf("%q isn't an owner/name repository", repo)
+	}
+	t, err := c.mint(ctx, installation, map[string][]string{"repositories": {name}})
+	if err != nil {
+		return Token{}, err
+	}
+	c.mu.Lock()
+	if c.repoTokens == nil {
+		c.repoTokens = map[string]Token{}
+	}
+	c.repoTokens[repo] = t
+	c.mu.Unlock()
+	return t, nil
+}
+
+// mint asks GitHub for a new token of installation's, with body narrowing it (nil for none).
+func (c *Client) mint(ctx context.Context, installation int64, body any) (Token, error) {
 	auth, err := c.jwt()
 	if err != nil {
 		return Token{}, err
@@ -164,20 +210,13 @@ func (c *Client) Token(ctx context.Context, installation int64) (Token, error) {
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
-	if err := c.do(ctx, http.MethodPost, "/app/installations/"+strconv.FormatInt(installation, 10)+"/access_tokens", auth, &out); err != nil {
+	if err := c.do(ctx, http.MethodPost, "/app/installations/"+strconv.FormatInt(installation, 10)+"/access_tokens", auth, body, &out); err != nil {
 		return Token{}, err
 	}
 	if out.Token == "" {
 		return Token{}, errors.New("GitHub sent no installation token")
 	}
-	t = Token{Value: out.Token, Expires: out.ExpiresAt}
-	c.mu.Lock()
-	if c.tokens == nil {
-		c.tokens = map[int64]Token{}
-	}
-	c.tokens[installation] = t
-	c.mu.Unlock()
-	return t, nil
+	return Token{Value: out.Token, Expires: out.ExpiresAt}, nil
 }
 
 // Bot is the App's bot user, looked up once: the App's slug, then that login's user id.
@@ -195,7 +234,7 @@ func (c *Client) Bot(ctx context.Context) (Bot, error) {
 	var app struct {
 		Slug string `json:"slug"`
 	}
-	if err := c.do(ctx, http.MethodGet, "/app", auth, &app); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/app", auth, nil, &app); err != nil {
 		return Bot{}, err
 	}
 	if app.Slug == "" {
@@ -204,7 +243,7 @@ func (c *Client) Bot(ctx context.Context) (Bot, error) {
 	var user struct {
 		ID int64 `json:"id"`
 	}
-	if err := c.do(ctx, http.MethodGet, "/users/"+app.Slug+"%5Bbot%5D", "", &user); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/users/"+app.Slug+"%5Bbot%5D", "", nil, &user); err != nil {
 		return Bot{}, err
 	}
 	b = Bot{Slug: app.Slug, ID: user.ID}
@@ -226,19 +265,30 @@ func (c *Client) jwt() (string, error) {
 	return "Bearer " + t, nil
 }
 
-// do sends one API request with auth, when set, and decodes a 2xx answer into out. A 404 is ErrNotInstalled,
-// the one GitHub answers for a repository the App can't see.
-func (c *Client) do(ctx context.Context, method, path, auth string, out any) error {
+// do sends one API request with auth, when set, and body as JSON, when not nil, and decodes a 2xx answer into
+// out. A 404 is ErrNotInstalled, the one GitHub answers for a repository the App can't see.
+func (c *Client) do(ctx context.Context, method, path, auth string, body, out any) error {
 	api := c.API
 	if api == "" {
 		api = DefaultAPI
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(api, "/")+path, nil)
+	var payload io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		payload = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(api, "/")+path, payload)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	if auth != "" {
 		req.Header.Set("Authorization", auth)
 	}
@@ -251,7 +301,7 @@ func (c *Client) do(ctx context.Context, method, path, auth string, out any) err
 		return err
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	resBody, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
 		return err
 	}
@@ -259,7 +309,7 @@ func (c *Client) do(ctx context.Context, method, path, auth string, out any) err
 	case res.StatusCode == http.StatusNotFound:
 		return ErrNotInstalled
 	case res.StatusCode/100 != 2:
-		return fmt.Errorf("GitHub answered %s %s with %d: %.200s", method, path, res.StatusCode, body)
+		return fmt.Errorf("GitHub answered %s %s with %d: %.200s", method, path, res.StatusCode, resBody)
 	}
-	return json.Unmarshal(body, out)
+	return json.Unmarshal(resBody, out)
 }

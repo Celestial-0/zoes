@@ -203,6 +203,9 @@ func (d *Daemon) cleared(pr *presence) {
 
 func (d *Daemon) turnEnded(pr *presence, failed bool) {
 	pr.a.TurnEnded(failed)
+	if d.OnTurnEnded != nil {
+		d.OnTurnEnded(pr.t.Info().ID, pr.a)
+	}
 	d.place(pr)
 	go d.switchPending(pr)
 }

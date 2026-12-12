@@ -22,7 +22,8 @@ func (a *appServer) useMCP(config map[string]any) {
 	os.WriteFile(filepath.Join(threadsDir(), "mcp.json"), b, 0o600)
 	var keys []string
 	for k := range config {
-		if strings.HasPrefix(k, "mcp_servers.") {
+		// mcp_servers.<name>.enabled turns a server off.
+		if name, ok := strings.CutPrefix(k, "mcp_servers."); ok && !strings.Contains(name, ".") {
 			keys = append(keys, k)
 		}
 	}

@@ -16,7 +16,7 @@ const SOUND: &str = "Notification sound";
 
 fn show_badge(d: &mut Desktop, _: &mut Context<Desktop>) {
     if !d.capturing {
-        d.alerts.badge.show(&d.agents.list, d.store.notifications.badge);
+        d.alerts.badge.show(&d.agents.list, d.store.notifications.badge, &crate::bots::origin::quiet_done(&d.agents));
     }
 }
 

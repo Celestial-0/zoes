@@ -1,5 +1,9 @@
 # CLAUDE.md
 
+## Name
+
+The product is **Zoes**. "Anywhere" is the legacy name: never use it in anything a person reads (UI, bot rules and prompts, errors, docs). The identifiers that keep it on purpose are under "The old name" below.
+
 ## Where state lives
 
 pocketd is the backend. Anything another device sees (projects and their settings, tracked worktrees, sessions and which project each is in) is stored by pocketd in `state/pocketd.db` and changed only through messages to it. Clients render what it sends and never write its files, nor another host's.

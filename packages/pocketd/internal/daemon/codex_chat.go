@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -213,6 +215,17 @@ func (d *Daemon) chatCodex(x *codexChat, saved string) {
 	if d.MCPCodex != nil {
 		if config := d.MCPCodex(pr.t.Info().ID); config != nil {
 			params["config"] = config
+		}
+	}
+	if d.BotCodex != nil {
+		if bot := d.BotCodex(pr.t.Info().ID); bot != nil {
+			config, _ := params["config"].(map[string]any)
+			if params["config"], err = botThread(ctx, c, pr.t.Info().Cwd, config, bot); err != nil {
+				c.Close()
+				x.fail(err)
+				return
+			}
+			params["developerInstructions"] = bot.Instructions
 		}
 	}
 	res, err := c.Call(ctx, method, params)
@@ -720,4 +733,47 @@ func (d *Daemon) codexStatus(pr *presence, typ string, flags []string) {
 	case typ == "systemError":
 		d.turnEnded(pr, true)
 	}
+}
+
+// CodexBot is what a bot's Codex chat starts and resumes its thread with: Instructions as its developer
+// instructions, Config merged into the thread config, and Skills as extra skills roots. The chat runs only the MCP
+// servers Config and MCPCodex name: every server of the owner's own codex config, as seen from the chat's folder, is
+// turned off for it.
+type CodexBot struct {
+	Instructions string
+	Config       map[string]any
+	Skills       []string
+}
+
+// botThread is the thread config of bot's chat in cwd over c: config, then bot's, then each of the owner's own
+// servers turned off. It fails rather than let a bot run with the owner's servers.
+func botThread(ctx context.Context, c *codex.Client, cwd string, config map[string]any, bot *CodexBot) (map[string]any, error) {
+	out := maps.Clone(config)
+	if out == nil {
+		out = map[string]any{}
+	}
+	maps.Copy(out, bot.Config)
+	res, err := c.Call(ctx, "config/read", map[string]any{"includeLayers": false, "cwd": cwd})
+	if err != nil {
+		return nil, fmt.Errorf("reading codex's config for a bot: %w", err)
+	}
+	var r struct {
+		Config struct {
+			Servers map[string]json.RawMessage `json:"mcp_servers"`
+		} `json:"config"`
+	}
+	if err := json.Unmarshal(res, &r); err != nil {
+		return nil, fmt.Errorf("reading codex's config for a bot: %w", err)
+	}
+	for name := range r.Config.Servers {
+		if _, ours := out["mcp_servers."+name]; !ours {
+			out["mcp_servers."+name+".enabled"] = false
+		}
+	}
+	if len(bot.Skills) > 0 {
+		if _, err := c.Call(ctx, "skills/extraRoots/set", map[string]any{"extraRoots": bot.Skills}); err != nil {
+			return nil, fmt.Errorf("giving a bot its skills: %w", err)
+		}
+	}
+	return out, nil
 }

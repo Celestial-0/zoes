@@ -2,6 +2,7 @@
 package broker
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -14,7 +15,11 @@ import (
 	"pocketd/internal/proto"
 )
 
+// Timeout is how long a watched session's request waits for an answer before it is denied.
 var Timeout = 10 * time.Minute
+
+// UnattendedTimeout is how long a request from a run nobody watches (an automation's) waits before it is denied.
+var UnattendedTimeout = 24 * time.Hour
 
 type pending struct {
 	seq    int
@@ -56,8 +61,13 @@ func New(h *hub.Hub) *Broker { return &Broker{hub: h, open: map[string]*pending{
 // Ask shows req on every phone and returns its answer, whose Decision is
 // "allow" or "deny", or "" when the desktop answered first (see Dismiss).
 // key identifies the same request as seen by the provider, so Dismiss can
-// find it. Ask assigns req.RequestID.
+// find it. Ask assigns req.RequestID. It is denied after Timeout.
 func (b *Broker) Ask(ctx context.Context, req proto.PermissionRequest, key string) Answer {
+	return b.AskFor(ctx, req, key, Timeout)
+}
+
+// AskFor is Ask with its own deadline, after which the request is denied.
+func (b *Broker) AskFor(ctx context.Context, req proto.PermissionRequest, key string, timeout time.Duration) Answer {
 	b.mu.Lock()
 	b.seq++
 	req.RequestID = newRequestID()
@@ -71,7 +81,7 @@ func (b *Broker) Ask(ctx context.Context, req proto.PermissionRequest, key strin
 		b.OnAsk(p.req)
 	}
 
-	timer := time.NewTimer(Timeout)
+	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
 	case d := <-p.answer:
@@ -125,10 +135,17 @@ func (b *Broker) Dismiss(key, decision string) {
 	}
 }
 
+// DenyAll denies every open request agentID asked or that shows on agentID's chat.
 func (b *Broker) DenyAll(agentID string) {
-	for _, id := range b.match(func(p *pending) bool { return p.req.AgentID == agentID }) {
+	for _, id := range b.match(func(p *pending) bool { return p.req.AgentID == agentID || p.req.FromAgentID == agentID }) {
 		b.Resolve(id, Answer{Decision: "deny"})
 	}
+}
+
+// Asker is the session that asked req: the member for a request re-published on its chain root, else the
+// session it shows on.
+func Asker(req proto.PermissionRequest) string {
+	return cmp.Or(req.FromAgentID, req.AgentID)
 }
 
 func (b *Broker) match(ok func(*pending) bool) []string {

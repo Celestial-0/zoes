@@ -2,13 +2,18 @@ package launch
 
 import (
 	"errors"
+	"log"
+	"path/filepath"
 	"pocketd/internal/machine"
 	"slices"
+	"strings"
 
 	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
 	"pocketd/internal/ghapp"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
+	"pocketd/internal/secrets"
 	"pocketd/internal/state"
 )
 
@@ -33,44 +38,144 @@ const allowBypass = "--allow-dangerously-skip-permissions"
 // streams, which the transcript holds only once a block is whole.
 var chatFlags = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio", allowBypass}
 
-// Bots is where a Bot's claude finds the Software house: the plugin pocketd extracted, and the folder that
-// holds every Team's folder. GitHub is whom a Bot of a role in a folder acts as on GitHub; nil leaves every
-// Bot with no GitHub credentials, because a Bot is never the user.
+// Bots is where a bot's claude finds what it runs as: the plugin pocketd extracted (skills and the guard hook),
+// pocketd's state folder, and the store of bots, groups and run records. GitHub is the App env a bot acts in from a
+// folder (App mode); Login the host's own gh env (own-login mode), nil for ghapp.OwnerEnv. A nil GitHub leaves
+// every App-mode bot with no GitHub credentials, because a bot is never the user.
 type Bots struct {
-	Plugin, Teams string
-	GitHub        func(cwd, role string) ghapp.Env
+	Plugin, State string // State = <home>/state
+	Store         *botstore.Store
+	GitHub        func(cwd, bot string) ghapp.Env
+	Login         func(cwd string) ghapp.Env
+	Repo          func(cwd string) string // the github.com repository cwd's origin names; "" when pocketd can't tell
+	Secrets       secrets.Store           // connector secrets (decision 25); nil = no connector gets its secret
 }
 
-// github is the env b runs in from cwd: nothing for a session that is no Bot, so it runs as it always has.
-func (bs Bots) github(b *bots.Bot, cwd string) ghapp.Env {
+// appEnv is the App identity for run from cwd. Its first launch records the repository cwd's origin names; a
+// later launch (a restore) whose origin names another gets no credentials, so a bot that repointed origin never
+// gets a token for another repository (decision 7).
+func (bs Bots) appEnv(run botstore.Run, cwd, bot string) ghapp.Env {
+	repo := ""
+	if bs.Repo != nil {
+		repo = bs.Repo(cwd)
+	}
 	switch {
-	case b == nil:
+	case repo == "":
+		// ghapp says why: no github.com origin, or one it can't read. The token check refuses a run with no repository.
+	case run.Repo == "":
+		if err := bs.Store.RecordRepo(run.ID, repo); err != nil {
+			return ghapp.NoCreds(bot, "pocketd couldn't record which repository this bot's run is for: "+err.Error())
+		}
+	case !strings.EqualFold(run.Repo, repo):
+		return ghapp.NoCreds(bot, "this bot's run was started for "+run.Repo+", but this folder's origin now names "+repo+
+			"; set origin back to "+run.Repo+", or start a new run for "+repo)
+	}
+	return bs.GitHub(cwd, bot)
+}
+
+// env is the env b's run works in from cwd: nothing for a session that is no bot, so it runs as it always has.
+// Every run is told its run id, which the guard looks its record up by, and its GitHub identity.
+func (bs Bots) env(b *bots.Bot, cwd string) ghapp.Env {
+	if b == nil {
 		return ghapp.Env{}
+	}
+	if bs.Store == nil {
+		return ghapp.NoCreds(b.Name, "pocketd couldn't find this bot's run")
+	}
+	run, err := bs.Store.Run(b.Run)
+	if err != nil {
+		// No ANYWHERE_RUN: the guard fails closed.
+		return ghapp.NoCreds(b.Name, "pocketd couldn't find this bot's run")
+	}
+	var e ghapp.Env
+	switch {
+	case run.Identity == botstore.IdentityOwner:
+		login := bs.Login
+		if login == nil {
+			login = ghapp.OwnerEnv
+		}
+		e = login(cwd)
+		for _, v := range []string{ghapp.Mode, ghapp.Why} {
+			if !slices.Contains(e.Unset, v) {
+				e.Unset = append(e.Unset, v)
+			}
+		}
 	case bs.GitHub == nil:
-		return ghapp.NoCreds(b.Role.Spec().Name, "pocketd couldn't set up the bots' GitHub identity")
+		e = ghapp.NoCreds(b.Name, "pocketd couldn't set up the bots' GitHub identity")
+	default:
+		e = bs.appEnv(run, cwd, b.Name)
 	}
-	return bs.GitHub(cwd, b.Role.Spec().Name)
+	e.Set = append(e.Set, "ANYWHERE_RUN="+run.ID)
+	if !slices.ContainsFunc(e.Set, func(kv string) bool { return strings.HasPrefix(kv, ghapp.IdentityVar+"=") }) {
+		e.Set = append(e.Set, ghapp.IdentityVar+"="+run.Identity)
+	}
+	return e
 }
 
-// flags run claude as b, when it starts and when it resumes: its role's agent from the plugin, which brings
-// the agent's prompt, model and skills, and in a Team the team folder and the line that names it.
-func (bs Bots) flags(b bots.Bot) []string {
-	argv := []string{"--plugin-dir", bs.Plugin, "--agent", b.Role.Agent()}
-	if b.Team != "" {
-		dir := bots.TeamDir(bs.Teams, b.Team)
-		argv = append(argv, "--add-dir", dir, "--append-system-prompt", bots.TeamPrompt(b.Team, dir))
+// flags are what b's run adds to its harness's argv on a launch or resume (botAdapter.argv). Before it, the
+// bot's and its groups' folders lose any .claude folder, and the run's plugin of approved skills is rebuilt.
+func (bs Bots) flags(provider string, b bots.Bot, resume bool) ([]string, *Failure) {
+	r, f := bs.botRun(b)
+	if f != nil {
+		return nil, f
 	}
-	return argv
+	return botAdapters[provider].argv(r, resume), nil
 }
 
-// bot refuses a Bot anywhere but on claude, and one pocketd has no plugin to run.
-func (bs Bots) bot(provider string, b *bots.Bot) *Failure {
+// botRun reads b's run, bot and groups, clears their folders' settings and rebuilds the run's skills plugin.
+func (bs Bots) botRun(b bots.Bot) (botRun, *Failure) {
+	run, err := bs.Store.Run(b.Run)
+	if err != nil {
+		return botRun{}, fail("bots_unavailable", "pocketd couldn't find this bot's run")
+	}
+	bot, err := bs.Store.Bot(run.BotID)
+	if err != nil {
+		return botRun{}, fail("bots_unavailable", "This bot is gone")
+	}
+	groups, err := bs.Store.GroupsOf(bot.ID)
+	if err != nil {
+		return botRun{}, fail("bots_unavailable", "pocketd couldn't read this bot's groups")
+	}
+	if f := bs.clearSettings(run.ID, bot, groups); f != nil {
+		return botRun{}, f
+	}
+	own, err := skillsPlugin(bs.State, bs.Store, run.ID, bot.ID)
+	if err != nil {
+		return botRun{}, fail("bots_unavailable", "pocketd couldn't give this bot its skills")
+	}
+	return botRun{plugin: bs.Plugin, state: bs.State, run: run, bot: bot, groups: groups, skills: own}, nil
+}
+
+// clearSettings moves the .claude folder out of the bot's and its groups' folders before claude gets them with
+// --add-dir, on every start and resume: a bot may have written one, and claude would load what it holds unapproved.
+func (bs Bots) clearSettings(runID string, bot botstore.Bot, groups []botstore.Group) *Failure {
+	dirs := []string{botstore.BotDir(bs.State, bot.ID)}
+	for _, g := range groups {
+		dirs = append(dirs, botstore.GroupDir(bs.State, g))
+	}
+	for _, dir := range dirs {
+		moved, err := bs.Store.TrashClaudeSettings(dir)
+		if err != nil {
+			return fail("bots_unavailable", "pocketd couldn't move the .claude folder out of "+filepath.Base(dir))
+		}
+		if moved {
+			log.Printf("bots: run %s: moved the .claude folder in %s to the trash; a bot's skills come only from its owner", runID, dir)
+		}
+	}
+	return nil
+}
+
+// bot refuses a bot on a harness with no bot adapter, one outside the chat on a harness that carries a bot only
+// there, and one pocketd has no plugin or store to run.
+func (bs Bots) bot(provider string, chat bool, b *bots.Bot) *Failure {
 	switch {
 	case b == nil:
 		return nil
-	case provider != providers.Claude.ID:
-		return fail("invalid_spec", "Only Claude runs bots")
-	case bs.Plugin == "" || bs.Teams == "":
+	case botAdapters[provider] == nil:
+		return fail("invalid_spec", botsNotYet(provider))
+	case botAdapters[provider].chatOnly() && !chat:
+		return fail("invalid_spec", providers.Get(provider).Name+" runs a bot only as a chat")
+	case bs.Plugin == "" || bs.State == "" || bs.Store == nil:
 		return fail("bots_unavailable", "pocketd couldn't set up the bots")
 	}
 	return nil

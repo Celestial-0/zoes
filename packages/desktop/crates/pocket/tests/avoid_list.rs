@@ -1,12 +1,14 @@
 use std::path::{Path, PathBuf};
 
 const AVOID: [&str; 10] = ["workspace", "waiting", "attention", "blocked", "unread", "acknowledged", "finished", "running", "busy", "mark all read"];
-const ALLOWED: [&str; 6] = [
+const ALLOWED: [&str; 8] = [
     "This session is not running.",
     "Waiting for you · expires in {}",
     "Its sessions keep running",
     "Waiting for a new machine…",
     "Waiting for your browser…",
+    "Waiting on you",
+    "Finished",
     "Waiting for gh auth login in {}'s terminal…",
 ];
 

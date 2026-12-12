@@ -1,5 +1,5 @@
 use super::card::DragTicket;
-use super::logic::{Choice, Col, Slot, Tab, col_note, drag_moved, drop_note, set_away};
+use super::logic::{Choice, Col, Slot, Tab, col_note, drag_moved, drop_note, empty_text, set_away};
 use super::parts::{col_heading, status_glyph};
 use super::{Board, BoardEvent, Menu};
 use agents::tickets::Status;
@@ -101,7 +101,7 @@ impl Board {
         let drag = self.drag;
         let lifted = drag.map(|d| d.from);
         let message = drag.filter(|d| d.over == Some(col)).and_then(|d| drop_note(d.from, col)).map(|(ok, text)| drop_message(ok, text));
-        let empty = self.columns[col as usize].is_empty().then(|| empty_hint(col.hint()));
+        let empty = self.columns[col as usize].is_empty().then(|| empty_hint(empty_text(col, &self.filters)));
         let cards = list(
             self.lists[col as usize].clone(),
             cx.processor(move |this, ix, _, cx| {

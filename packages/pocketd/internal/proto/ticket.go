@@ -153,6 +153,11 @@ type Ticket struct {
 	Run      *TicketRun `json:"-"`
 	// Picked is the column the owner put it in by hand, shown in place of the one its state gives; any start or close drops it.
 	Picked string `json:"picked,omitempty"`
+	// FiledBy is the bot that filed it, "" for the owner. FiledByName is the bot's name when it filed, kept after the
+	// bot is deleted; FiledRunAt is when the run that filed it started, unix ms, 0 when it was no run.
+	FiledBy     string `json:"filedBy,omitempty"`
+	FiledByName string `json:"filedByName,omitempty"`
+	FiledRunAt  int64  `json:"filedRunAt,omitempty"`
 }
 
 // TicketRun is the launch reviewed for a ticket, independent of its editable description.

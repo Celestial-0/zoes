@@ -1,0 +1,43 @@
+{
+  "type": "automations",
+  "automations": [
+    {
+      "id": "au4",
+      "name": "Weekdays at 09:00",
+      "prompt": "Do your job.",
+      "provider": "claude",
+      "folder": "/Users/me/app",
+      "schedule": {
+        "kind": "days",
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "time": "09:00"
+      },
+      "resultsTo": "home",
+      "onlyWhenFound": true,
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "enabled": true,
+      "nextRunAt": 1791450000000,
+      "botId": "bot-1",
+      "enabledBy": "owner",
+      "enabledAt": 1791360000000
+    }
+  ],
+  "runs": [
+    {
+      "id": "r9",
+      "automationId": "au4",
+      "status": "succeeded",
+      "trigger": "schedule",
+      "summary": "Main was green, nothing to file",
+      "startedAt": 1791363600000,
+      "finishedAt": 1791363631000,
+      "quiet": true
+    }
+  ]
+}

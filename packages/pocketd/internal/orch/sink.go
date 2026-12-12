@@ -22,6 +22,9 @@ type Sink struct {
 	store *Store
 	// OnTurn hears each turn that started or ended, after its rows commit.
 	OnTurn func(TurnChange)
+	// OnSaid hears each session that wrote an item ending a turn or a card, after it commits. A turn's items land after
+	// its status says it ended, so this, not OnTurn, is when its reply can be read.
+	OnSaid func(session string)
 	// Mirrored says a session id belongs to a host's pocketd; such a session may have finished while pocketd was down.
 	Mirrored func(id string) bool
 
@@ -173,6 +176,13 @@ func (k *Sink) run() {
 		}
 		for _, d := range dones {
 			close(d)
+		}
+		if k.OnSaid != nil && err == nil {
+			for _, op := range batch {
+				if op.item != nil && op.item.ParentToolUseID == "" && slices.Contains([]string{"result", "delivery", "host_link", "connector_request", "file"}, op.item.Kind) {
+					k.OnSaid(op.session)
+				}
+			}
 		}
 		if k.OnTurn != nil {
 			for _, c := range changes {
@@ -437,7 +447,11 @@ func (s *Store) History(session string) ([]proto.Item, bool) {
 
 // Items reads session's stored timeline, oldest first.
 func (s *Store) Items(session string) ([]proto.Item, error) {
-	rows, err := s.db.Query(`SELECT body FROM items WHERE session_id = ? ORDER BY seq`, session)
+	return s.queryItems(`SELECT body FROM items WHERE session_id = ? ORDER BY seq`, session)
+}
+
+func (s *Store) queryItems(query string, args ...any) ([]proto.Item, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

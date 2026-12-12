@@ -46,8 +46,7 @@ type LaunchSpec struct {
 	Account string `json:"account,omitempty"`
 	// Chat runs the agent for the chat where its provider can; without it, in its TUI.
 	Chat bool `json:"chat,omitempty"`
-	// Bot runs the session as a Software house Bot; only claude can. pocketd sets it, for a Team's PM and a
-	// Bot another hires: decodeSpec refuses it from a client.
+	// Bot runs the session as a bot. pocketd sets it: decodeSpec refuses it from a client.
 	Bot *bots.Bot `json:"bot,omitempty"`
 }
 
@@ -146,7 +145,16 @@ type ProviderInfo struct {
 	Plan      bool           `json:"plan"`
 	NeverAsks bool           `json:"neverAsks,omitempty"` // it runs every tool without asking, so its only access is full
 	Chat      providers.Chat `json:"chat"`
+	// Bots is how a bot runs on it: GuardHook, GuardAsk, or "" when it runs no bots yet.
+	Bots string `json:"bots,omitempty"`
 }
+
+// How pocketd's guard reaches a harness's bot runs: through its pre-tool hook, or not at all, and a bot on it then
+// runs at ask at most, so the owner approves every call.
+const (
+	GuardHook = "hook"
+	GuardAsk  = "ask"
+)
 
 type AgentProviders struct {
 	Type           string         `json:"type"`

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/proto"
 )
 
@@ -285,6 +286,27 @@ func (r *remote) track(theirs string, start proto.AgentSummary) {
 	}
 }
 
+// adopt mirrors a session the host opened for this Mac without a turn of its own, as a bot's Home chat may be: it
+// shows as the host last said, idle until then. What the host already wrote in it, as a harness switch's notice, is
+// stored now: an idle chat may send no update to prompt it.
+func (r *remote) adopt(theirs string, start proto.AgentSummary) {
+	r.tracked[theirs] = true
+	if a, heard := r.latest[theirs]; heard {
+		start = a
+	}
+	r.catchUp(theirs, false)
+	if busy(start.Status) {
+		r.started[theirs], r.ended[theirs] = true, false
+	}
+	r.feed(start)
+	for id, req := range r.early {
+		if req.AgentID == theirs {
+			delete(r.early, id)
+			r.ask(req)
+		}
+	}
+}
+
 func (r *remote) ask(req proto.PermissionRequest) {
 	if r.kept[req.RequestID] {
 		// Its parent heard of it before this link.
@@ -486,6 +508,76 @@ func (m *Manager) launch(ctx context.Context, id string, spec proto.LaunchSpec, 
 	case <-r.client.Done():
 	}
 	return Tag(id, created.AgentID), nil
+}
+
+// botConn is a conn of its own to host id's pocketd for the bot verbs; a pocketd without bots.host.v1 runs no bot
+// of this computer.
+func (m *Manager) botConn(ctx context.Context, id string) (*remote, *Client, error) {
+	r, err := m.connected(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	socket, token, _ := m.Endpoint(id)
+	c, err := Dial(ctx, socket, token, func(string, []byte) {}, proto.CapBotsHost)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !slices.Contains(c.Caps, proto.CapBotsHost) {
+		c.Close()
+		h, _ := m.host(id)
+		return nil, nil, Refusal{proto.NewErrorCode("", proto.CodeHostOutdated, "Can't run bots on "+h.Name+": Zoes there is out of date. Update it on "+h.Name+", then try again.")}
+	}
+	return r, c, nil
+}
+
+// OpenBot sends host id msg, a bot.host.open, and mirrors the bot's Home chat there: its tagged session id.
+func (m *Manager) OpenBot(ctx context.Context, id string, msg map[string]any) (string, error) {
+	r, c, err := m.botConn(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	raw, err := c.Call(ctx, "bot.host.opened", msg)
+	if err != nil {
+		return "", err
+	}
+	var opened proto.BotHostOpened
+	json.Unmarshal(raw, &opened)
+	if !safe(opened.AgentID) {
+		return "", errInvalidID
+	}
+	done := make(chan struct{})
+	r.push(func() {
+		r.adopt(opened.AgentID, proto.AgentSummary{ID: opened.AgentID, Status: "idle", ChatOnly: true})
+		close(done)
+	})
+	select {
+	case <-done:
+	case <-r.client.Done():
+	}
+	return Tag(id, opened.AgentID), nil
+}
+
+// PullBot is bot botID as host id has it now: its folder and facts after a run there.
+func (m *Manager) PullBot(ctx context.Context, id, botID string) (botstore.Shipment, error) {
+	_, c, err := m.botConn(ctx, id)
+	if err != nil {
+		return botstore.Shipment{}, err
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	raw, err := c.Call(ctx, "bot.host.shipment", map[string]any{"type": "bot.host.pull", "botId": botID})
+	if err != nil {
+		return botstore.Shipment{}, err
+	}
+	var sh proto.BotHostShipment
+	if err := json.Unmarshal(raw, &sh); err != nil {
+		return botstore.Shipment{}, err
+	}
+	return sh.Shipment, nil
 }
 
 func (m *Manager) Send(ctx context.Context, id string, msg map[string]any) error {

@@ -1063,6 +1063,26 @@ func delegateTwo(t *testing.T, s *Store, f *fakeEffector) (*Engine, []Delegation
 	return e, tasks
 }
 
+func TestStoppingABotMidTurnNeverStartsTheWorkerStillQueued(t *testing.T) {
+	s := openTest(t)
+	f := &fakeEffector{}
+	e, tasks := delegateTwo(t, s, f)
+	defer e.Close()
+	if err := s.MarkHome("p", "bot", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Dispatch(NewCommand("stop", CmdSessionStop, "p", nil)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		ts, _ := s.Delegations(`parent_id = ? AND status = ?`, "p", TaskCancelled)
+		return len(ts) == 2 && slices.Contains(f.kinds(), EffInterrupt+"@child-1")
+	})
+	if slices.Contains(f.kinds(), EffLaunch+"@launch:"+tasks[1].TaskID) {
+		t.Fatal("the queued worker launched after the stop")
+	}
+}
+
 func TestClosingASessionClosesTheSessionsItDelegatedToAndCancelsItsQueue(t *testing.T) {
 	s := openTest(t)
 	f := &fakeEffector{}

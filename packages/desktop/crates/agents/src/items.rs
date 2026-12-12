@@ -35,14 +35,40 @@ pub struct Item {
     pub reason: String,
     /// The tool-use id of the sub-agent call this item belongs to.
     pub parent_tool_use_id: Option<String>,
-    /// Who wrote a user item pocketd sent itself: "wake", "question" or "context". Empty on the user's own.
+    /// Who wrote a user item pocketd sent itself: "wake", "question", "context", "handoff" or "ticket". Empty on the user's own.
     pub origin: String,
+    /// A hand-off's: the name of the bot that handed the work over.
+    pub from: String,
+    /// A delivery's: the pull requests its workers opened.
+    pub prs: Vec<DeliveredPr>,
+    /// A connector_request's connector, or a file's name.
+    pub name: String,
+    /// A file's: the bot that sent it and its id, which `bot.attachment` takes, and its size in bytes.
+    pub bot_id: String,
+    pub file_id: String,
+    pub size: u64,
+    /// A notice's: it stands for a new bot's hidden kickoff turn.
+    pub created: bool,
+}
+
+/// A pull request a delivered worker opened.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DeliveredPr {
+    pub task_id: String,
+    pub repo: String,
+    pub number: u32,
 }
 
 impl Item {
     /// Whether this is a prompt to show: a wake is told by the delivery before it instead.
     pub fn is_prompt(&self) -> bool {
         self.kind == "user" && self.origin != "wake"
+    }
+
+    /// Whether this is work another bot handed over, arriving as a turn of this chat.
+    pub fn is_handoff(&self) -> bool {
+        self.kind == "user" && self.origin == "handoff"
     }
 }
 
@@ -192,5 +218,27 @@ mod tests {
         let detail = item.call.unwrap().detail;
         assert_eq!(detail.questions()[0].question, "Which color?");
         assert_eq!(detail.input["questions"][0]["header"], "Color");
+    }
+
+    #[test]
+    fn a_delivery_names_its_prs_and_a_file_and_connector_request_carry_what_their_cards_need() {
+        let prs = streamed(golden!("server/stream_delivery_pr.json")).prs;
+        assert_eq!(prs, vec![DeliveredPr { task_id: "task1".into(), repo: "acme/site".into(), number: 7 }]);
+        let file = streamed(golden!("server/stream_file.json"));
+        assert_eq!(
+            (file.kind.as_str(), file.bot_id.as_str(), file.file_id.as_str(), file.name.as_str(), file.size),
+            ("file", "bot-1", "F4K2", "report.pdf", 5)
+        );
+        let ask = streamed(golden!("server/stream_connector_request.json"));
+        assert_eq!((ask.name.as_str(), ask.reason.as_str()), ("jira", "Read the sprint's tickets."));
+    }
+
+    #[test]
+    fn a_hand_off_names_the_bot_that_sent_it() {
+        let it: Item = serde_json::from_value(json!({"kind": "user", "origin": "handoff", "from": "Release captain", "text": "Ship 2.4."})).unwrap();
+        assert!(it.is_handoff());
+        assert_eq!(it.from, "Release captain");
+        let own: Item = serde_json::from_value(json!({"kind": "user", "text": "go"})).unwrap();
+        assert!(own.is_prompt() && !own.is_handoff());
     }
 }

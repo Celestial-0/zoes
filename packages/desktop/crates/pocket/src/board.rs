@@ -30,6 +30,7 @@ mod top_bar;
 mod values;
 mod views;
 
+use crate::bots::origin::Filer;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Confirm, Overlay, Screen, popup_closing};
 use crate::git_ui::pull_requests::glyph as pr_glyph;
@@ -45,10 +46,11 @@ use logic::{
     busy, closed_note, column, drawn_rows, escape, hidden_by, opens, page_ids, rows, tab_count, ticket_key,
 };
 use selection::{Selection, walk};
-use side::{Extra, Pr, Project, Side};
+use side::{BotChoice, Extra, Pr, Project, Side};
 use std::collections::HashSet;
 use std::sync::Arc;
 use toast::Toast;
+use ui::Face;
 
 const OVERDRAW: f32 = 400.;
 /// Lower bounds on a card's and a list row's height, so the drawn range errs wide.
@@ -67,6 +69,7 @@ pub(crate) enum Layout {
 pub(crate) enum Menu {
     Card { id: String, at: Point<Pixels>, sub: Option<Field> },
     Status { id: String, at: Point<Pixels> },
+    AskBot { id: String, at: Point<Pixels> },
     Display,
     Filter,
     FilterIn(FilterCat),
@@ -130,6 +133,10 @@ pub(crate) enum BoardEvent {
     Action {
         action: Action,
         id: String,
+    },
+    AskBot {
+        ticket: String,
+        bot: String,
     },
     Close(Vec<String>),
     Undo(toast::Undo),
@@ -443,7 +450,7 @@ impl Board {
                 .collect()
         };
         let menu = match &self.menu {
-            Some(Menu::Card { id, .. } | Menu::Status { id, .. }) => Some(id.as_str()),
+            Some(Menu::Card { id, .. } | Menu::Status { id, .. } | Menu::AskBot { id, .. }) => Some(id.as_str()),
             _ => None,
         };
         let page = self.page.as_ref().and(self.form.picks.values.id.as_deref());
@@ -578,6 +585,11 @@ impl Board {
 impl Desktop {
     pub(crate) fn board_projects(&self, cx: &App) -> Vec<String> {
         self.store.without_scratch(self.projects(cx))
+    }
+
+    pub(crate) fn show_ticket_on_board(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_board(window, cx);
+        self.open_ticket_detail(id, window, cx);
     }
 
     pub(crate) fn open_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -823,9 +835,18 @@ impl Desktop {
                 self.open_pr_composer(window, cx);
             }
             Action::Select | Action::Deselect => self.board.update(cx, |b, _| b.toggle_picked(id)),
-            Action::Priority | Action::Labels | Action::Agent | Action::Project | Action::SetStatus | Action::Separator => {}
+            Action::Priority | Action::Labels | Action::Agent | Action::Project | Action::AskBot | Action::SetStatus | Action::Separator => {}
         }
         cx.notify();
+    }
+
+    /// Hands the ticket to the bot; a refusal comes back as an error toast.
+    fn ask_bot(&mut self, ticket: &str, bot: &str, cx: &mut Context<Self>) {
+        self.close_menus(cx);
+        let (Some(t), Some(b)) = (self.ticket(ticket), self.agents.bots.bot(bot)) else { return };
+        let message = logic::handed_note(t.number, &b.name);
+        self.outbox.local.bot_ticket_hand(bot, ticket);
+        self.board.update(cx, |b, cx| b.toast(message, Vec::new(), cx));
     }
 
     fn ask_delete_ticket(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -884,6 +905,7 @@ impl Desktop {
             BoardEvent::Peek(id) => self.peek_ticket(id.clone(), window, cx),
             BoardEvent::Open(id) => self.open_ticket_detail(id, window, cx),
             BoardEvent::Action { action, id } => self.run_action(*action, id, window, cx),
+            BoardEvent::AskBot { ticket, bot } => self.ask_bot(ticket, bot, cx),
             BoardEvent::Pick { id, col } => {
                 self.outbox.local.board_pick(id, col.key());
                 self.close_menus(cx);
@@ -936,6 +958,7 @@ impl Desktop {
                         green: pr.checks.failed == 0 && pr.checks.pending == 0 && pr.checks.passed > 0,
                     }),
                     diff: self.repos.get(&t.worktree).filter(|r| !r.files.is_empty()).map(|r| r.totals),
+                    filer: Filer::of(t, &self.agents.bots.bots),
                     branch: self.board_tree(t).map(|tree| tree.branch.clone()),
                 };
                 (t.id.clone(), extra)
@@ -959,6 +982,13 @@ impl Desktop {
             labels: self.store.agents.providers.keys().filter_map(|p| Some((p.clone(), self.store.agents.label(p)?))).collect(),
             installed: agents::providers::IDS.into_iter().filter(|p| self.installed(p)).collect(),
             offered: self.offered(),
+            bots: self
+                .agents
+                .bots
+                .bots
+                .iter()
+                .map(|b| BotChoice { id: b.id.clone(), name: b.name.clone(), face: Face::decode(&b.avatar), paused: b.paused })
+                .collect(),
             views: views.iter().map(|v| v.name.clone()).collect(),
             view_on: b.active_view().or_else(|| views.iter().position(|v| views::view_is_on(v, &b.filters, b.tab))),
             can_save_view: views::can_save_view(views, &b.filters),

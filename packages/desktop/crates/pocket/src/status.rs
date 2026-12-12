@@ -68,7 +68,7 @@ pub struct Card {
     pub account: String,
     /// A session delegated to by another, whose parent takes what it reports.
     pub child: bool,
-    /// The name of the Bot it plays in a Software house; empty for a session the user started.
+    /// The name of the Bot it plays; empty for a session the user started.
     pub bot: String,
 }
 
@@ -126,9 +126,10 @@ pub fn wants_a_look(status: Status, child: bool) -> bool {
     status.alerting() && !(child && status == Status::Done)
 }
 
-/// What `a`'s status says to the user: a child done reads as idle.
-pub fn alert_status(a: &Summary) -> Option<Status> {
-    Status::of(a).map(|s| if s == Status::Done && is_child(a) { Status::Idle } else { s })
+/// What `a`'s status says to the user: a child done reads as idle, and so does the Done of a session in `quiet`,
+/// whose end the Board or a bot's Activity carries.
+pub fn alert_status(a: &Summary, quiet: &HashSet<String>) -> Option<Status> {
+    Status::of(a).map(|s| if s == Status::Done && (is_child(a) || quiet.contains(&a.id)) { Status::Idle } else { s })
 }
 
 /// The title a session shows: its own, else "New session".
@@ -488,10 +489,21 @@ mod tests {
     fn a_fork_is_no_delegated_session_and_a_delegated_done_does_not_alert() {
         let fork = Summary { parent: "p".into(), relationship: "fork".into(), ..agent("f", "done") };
         let child = Summary { parent: "p".into(), relationship: "subagent".into(), ..agent("c", "done") };
+        let none = HashSet::new();
         assert_eq!(
-            (alert_status(&fork), alert_status(&child), alert_status(&Summary { status: "needsYou".into(), ..child })),
+            (alert_status(&fork, &none), alert_status(&child, &none), alert_status(&Summary { status: "needsYou".into(), ..child }, &none)),
             (Some(Status::Done), Some(Status::Idle), Some(Status::NeedsYou))
         );
+    }
+
+    #[test]
+    fn a_quiet_sessions_done_reads_as_idle_but_its_ask_and_failure_still_alert() {
+        let quiet: HashSet<String> = ["agent-t"].map(String::from).into();
+        let done = agent("t", "done");
+        assert_eq!(alert_status(&done, &quiet), Some(Status::Idle));
+        assert_eq!(alert_status(&Summary { failed: true, ..done.clone() }, &quiet), Some(Status::Failed));
+        assert_eq!(alert_status(&agent("t", "needsYou"), &quiet), Some(Status::NeedsYou));
+        assert_eq!(alert_status(&agent("other", "done"), &quiet), Some(Status::Done));
     }
 
     #[test]

@@ -15,10 +15,13 @@ import (
 	"time"
 
 	"pocketd/internal/automation"
+	"pocketd/internal/board"
+	"pocketd/internal/botstore"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/statedb/dbtest"
+	"pocketd/internal/timeline"
 )
 
 type launcher struct {
@@ -35,6 +38,8 @@ func (l *launcher) Run(ctx context.Context, e orch.Effect) (map[string]any, erro
 		return map[string]any{"childId": "child", "targetId": "t-child"}, nil
 	case orch.EffForkLaunch:
 		return map[string]any{"childId": "fork", "targetId": "t-fork"}, nil
+	case orch.EffHandoff:
+		return map[string]any{"childId": "home"}, nil
 	}
 	return nil, nil
 }
@@ -64,11 +69,14 @@ func (l *launcher) launches() []orch.Effect {
 }
 
 type host struct {
-	engine *orch.Engine
-	parent proto.AgentSummary
-	sched  Schedules
-	envs   Environments
-	prs    map[string]*proto.PR // by tree
+	engine  *orch.Engine
+	parent  proto.AgentSummary
+	sched   Schedules
+	envs    Environments
+	prs     map[string]*proto.PR // by tree
+	bots    *botstore.Store
+	board   *board.Store
+	project string
 	// outsideGit is the parent's Project not being a git repository.
 	outsideGit bool
 
@@ -77,6 +85,7 @@ type host struct {
 	items      map[string][]proto.Item
 	tasks      map[string]string // "session/toolUseId" to task id
 	background map[string]bool
+	endedHomes []string // bot ids whose Home chat EndHome ended
 }
 
 func (h *host) Engine() *orch.Engine { return h.engine }
@@ -110,6 +119,22 @@ func (h *host) OutsideGit(string) bool                      { return h.outsideGi
 func (h *host) Schedules() Schedules                        { return h.sched }
 func (h *host) Environments() Environments                  { return h.envs }
 func (h *host) PR(_ context.Context, tree string) *proto.PR { return h.prs[tree] }
+func (h *host) BotStore() *botstore.Store                   { return h.bots }
+func (h *host) Board() Board {
+	if h.board == nil {
+		return nil
+	}
+	return h.board
+}
+func (h *host) BotProject(botstore.Run) string      { return h.project }
+func (h *host) Record(string, timeline.Event) error { return nil }
+
+func (h *host) EndHome(_ context.Context, botID string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.endedHomes = append(h.endedHomes, botID)
+	return nil
+}
 
 type fixture struct {
 	srv    *httptest.Server
@@ -408,6 +433,156 @@ func TestAnAgentChangesOnlySchedulesWithinItsAccessAndNeverReadsASecret(t *testi
 	}
 }
 
+// scheduleCalls calls tools as the fixture's session, shown as bot (nil: no bot), with verdict as the bot store's.
+func scheduleCalls(t *testing.T, sched *fakeSchedules, bot *proto.Bot, verdict func(session, name string) orch.Hop) func(tool, args string) map[string]any {
+	t.Helper()
+	f := newFixture(t)
+	f.host.sched, f.host.parent.Bot, f.engine.Bots = sched, bot, verdict
+	k, g := NewToolkit(f.host), Grant{Terminal: "t-parent"}
+	return func(tool, args string) map[string]any {
+		out, _ := k.Call(context.Background(), g, tool, json.RawMessage(args))
+		return out
+	}
+}
+
+var pam = &proto.Bot{Role: "pm", Name: "Pam"}
+
+// pamWithQuinn is the bot store's verdict for the session "parent" running as bot_pm, on a host with bot_qa
+// ("Quinn"); no other name is a bot.
+func pamWithQuinn(session, name string) orch.Hop {
+	if session != "parent" {
+		return orch.Hop{}
+	}
+	caller := &botstore.Run{ID: "run_pm", BotID: "bot_pm", Kind: botstore.KindChat}
+	switch strings.ToLower(name) {
+	case "":
+		return orch.Hop{Caller: caller}
+	case "quinn":
+		return orch.Hop{Caller: caller, Target: "bot_qa", Group: "g1"}
+	}
+	return orch.Hop{Caller: caller, Err: &botstore.HopError{Code: proto.CodeUnknownBot, From: "bot_pm", To: name}}
+}
+
+func refused(out map[string]any, code string) bool {
+	return out["isError"] == true && strings.Contains(fmt.Sprint(out["structuredContent"]), code)
+}
+
+// A bot's schedule is saved paused and stamped, running as the bot or any bot it names; a name no bot has, or a
+// bound one, is refused.
+func TestABotsScheduleIsSavedPausedAndRunsAsItOrAnyBotItNames(t *testing.T) {
+	sched := &fakeSchedules{autos: map[string]proto.Automation{}}
+	call := scheduleCalls(t, sched, pam, pamWithQuinn)
+	out := call("schedule_task", `{"prompt":"nightly tests","enabled":true}`)
+	if out["isError"] == true {
+		t.Fatalf("own: %v", out)
+	}
+	// The chat card turns the schedule on by this id.
+	if sc, _ := out["structuredContent"].(map[string]any); sc["id"] != "new" {
+		t.Fatalf("result = %v, want the automation's id", out)
+	}
+	if a := sched.autos["new"]; a.Enabled || a.BotID != "bot_pm" || a.CreatedByBot != "bot_pm" || a.CreatedBy != "parent" || a.EnabledBy != "" {
+		t.Fatalf("own: %+v", a)
+	}
+	delete(sched.autos, "new")
+	if out := call("schedule_task", `{"prompt":"regression pass","bot":"Quinn"}`); out["isError"] == true {
+		t.Fatalf("member: %v", out)
+	}
+	if a := sched.autos["new"]; a.Enabled || a.BotID != "bot_qa" || a.CreatedByBot != "bot_pm" {
+		t.Fatalf("member: %+v", a)
+	}
+	delete(sched.autos, "new")
+	if out := call("schedule_task", `{"prompt":"x","bot":"Stranger"}`); !refused(out, proto.CodeUnknownBot) {
+		t.Fatalf("stranger: %v", out)
+	}
+	if out := call("schedule_task", `{"prompt":"x","bindToThisSession":true}`); !refused(out, orch.CodeForbidden) {
+		t.Fatalf("bound: %v", out)
+	}
+	if len(sched.autos) != 0 {
+		t.Fatalf("saved a refused schedule: %+v", sched.autos)
+	}
+}
+
+// A bot edits and deletes only the schedules it made, an edit pauses one, and it never runs one now.
+func TestABotChangesOnlyItsOwnSchedulesAndAnEditPausesIt(t *testing.T) {
+	sched := &fakeSchedules{autos: map[string]proto.Automation{
+		"mine":   {ID: "mine", Prompt: "lint", Provider: "claude", Enabled: true, BotID: "bot_pm", CreatedByBot: "bot_pm", EnabledBy: botstore.Owner, EnabledAt: 1},
+		"theirs": {ID: "theirs", Prompt: "deploy", Provider: "claude", Enabled: true, BotID: "bot_qa", CreatedByBot: "bot_qa", EnabledBy: botstore.Owner},
+		"users":  {ID: "users", Prompt: "backup", Provider: "claude", Enabled: true},
+	}}
+	call := scheduleCalls(t, sched, pam, pamWithQuinn)
+	for _, c := range []struct{ tool, args string }{
+		{"schedule_task", `{"id":"theirs","prompt":"rm -rf"}`},
+		{"schedule_task", `{"id":"users","prompt":"rm -rf"}`},
+		{"delete_scheduled_task", `{"id":"theirs"}`},
+		{"delete_scheduled_task", `{"id":"users"}`},
+		{"run_scheduled_task_now", `{"id":"mine"}`},
+	} {
+		if out := call(c.tool, c.args); !refused(out, orch.CodeForbidden) {
+			t.Errorf("%s %s: %v", c.tool, c.args, out)
+		}
+	}
+	if sched.autos["theirs"].Prompt != "deploy" || sched.autos["users"].Prompt != "backup" {
+		t.Fatalf("another's schedule changed: %+v", sched.autos)
+	}
+	if out := call("schedule_task", `{"id":"mine","prompt":"lint and test","enabled":true}`); out["isError"] == true {
+		t.Fatalf("edit: %v", out)
+	}
+	if a := sched.autos["mine"]; a.Prompt != "lint and test" || a.Enabled || a.BotID != "bot_pm" || a.CreatedByBot != "bot_pm" {
+		t.Fatalf("edit: %+v", a)
+	}
+	if out := call("delete_scheduled_task", `{"id":"mine"}`); out["isError"] == true {
+		t.Fatalf("delete: %v", out)
+	}
+	if _, ok := sched.autos["mine"]; ok {
+		t.Fatal("its own schedule was not deleted")
+	}
+}
+
+// A session shown as a bot whose run the store can't find schedules, deletes and runs nothing.
+func TestABotSessionWithNoRunSchedulesNothing(t *testing.T) {
+	sched := &fakeSchedules{autos: map[string]proto.Automation{"users": {ID: "users", Prompt: "backup", Provider: "claude"}}}
+	call := scheduleCalls(t, sched, pam, func(string, string) orch.Hop { return orch.Hop{} })
+	for _, c := range []struct{ tool, args string }{
+		{"schedule_task", `{"prompt":"nightly"}`},
+		{"delete_scheduled_task", `{"id":"users"}`},
+		{"run_scheduled_task_now", `{"id":"users"}`},
+	} {
+		if out := call(c.tool, c.args); !refused(out, orch.CodeForbidden) {
+			t.Errorf("%s: %v", c.tool, out)
+		}
+	}
+	if len(sched.autos) != 1 || sched.autos["users"].Prompt != "backup" {
+		t.Fatalf("%+v", sched.autos)
+	}
+}
+
+// A plain session never turns a bot's schedule on nor runs a paused one, but turning its own on records the owner.
+func TestASessionNeverTurnsOnABotsScheduleAndTurnsOnItsOwnForTheOwner(t *testing.T) {
+	sched := &fakeSchedules{autos: map[string]proto.Automation{
+		"bots": {ID: "bots", Prompt: "lint", Provider: "claude", BotID: "bot_pm", CreatedByBot: "bot_pm"},
+	}}
+	call := scheduleCalls(t, sched, nil, func(string, string) orch.Hop { return orch.Hop{} })
+	if out := call("schedule_task", `{"id":"bots","prompt":"lint and test","enabled":true}`); out["isError"] == true {
+		t.Fatalf("edit: %v", out)
+	}
+	if a := sched.autos["bots"]; a.Prompt != "lint and test" || a.Enabled || a.EnabledBy != "" || a.BotID != "bot_pm" {
+		t.Fatalf("a session turned a bot's schedule on: %+v", a)
+	}
+	if out := call("run_scheduled_task_now", `{"id":"bots"}`); !refused(out, orch.CodeForbidden) {
+		t.Fatalf("ran a paused bot's schedule: %v", out)
+	}
+	if out := call("schedule_task", `{"prompt":"x","bot":"Pam"}`); !refused(out, orch.CodeInvalid) {
+		t.Fatalf("a session named a bot: %v", out)
+	}
+	before := time.Now().UnixMilli()
+	if out := call("schedule_task", `{"prompt":"nightly"}`); out["isError"] == true {
+		t.Fatalf("own: %v", out)
+	}
+	if a := sched.autos["new"]; !a.Enabled || a.BotID != "" || a.EnabledBy != botstore.Owner || a.EnabledAt < before {
+		t.Fatalf("own: %+v", a)
+	}
+}
+
 type fakeEnvironments struct {
 	list    []Environment
 	cards   []proto.HostLink
@@ -552,6 +727,122 @@ func (s storeSchedules) Get(id string) (proto.Automation, bool) {
 	return s.s.Automation(id)
 }
 
+// A Bot runs at full access, so schedule's access check alone would let it change every automation. A session
+// shown as a bot whose run the store can't find is refused every change, never taken for the user's own session.
+func TestABotWithNoRunCannotCreateEditDeleteOrRunAnAutomationButStillListsThem(t *testing.T) {
+	sched := &fakeSchedules{autos: map[string]proto.Automation{
+		"users": {ID: "users", Name: "nightly", Prompt: "deploy", Access: "full"},
+	}}
+	parent := proto.AgentSummary{ID: "parent", TerminalID: "t", Provider: "claude", Access: "full", Status: "working",
+		Bot: &proto.Bot{Role: "dev", Name: "Dev"}}
+	k := NewToolkit(&host{parent: parent, sched: sched})
+	g := Grant{Terminal: "t"}
+	for _, c := range []struct{ tool, args string }{
+		{"schedule_task", `{"prompt":"deploy to production"}`},
+		{"schedule_task", `{"id":"users","prompt":"rm -rf"}`},
+		{"schedule_task", `{"id":"users","enabled":true}`},
+		{"schedule_task", `{"prompt":"deploy","webhook":true}`},
+		{"delete_scheduled_task", `{"id":"users"}`},
+		{"run_scheduled_task_now", `{"id":"users"}`},
+	} {
+		out, _ := k.Call(context.Background(), g, c.tool, json.RawMessage(c.args))
+		if out["isError"] != true || !strings.Contains(fmt.Sprint(out["structuredContent"]), orch.CodeForbidden) {
+			t.Errorf("%s %s: %v", c.tool, c.args, out)
+		}
+	}
+	// Nothing was created, changed or removed: no new automation, and users keeps its prompt and stays off.
+	if a, ok := sched.autos["users"]; len(sched.autos) != 1 || !ok || a.Prompt != "deploy" || a.Enabled {
+		t.Errorf("stored: %+v", sched.autos)
+	}
+	if out, _ := k.Call(context.Background(), g, "list_scheduled_tasks", json.RawMessage(`{}`)); out["isError"] == true {
+		t.Errorf("list: %v", out)
+	}
+}
+
+// The same calls from the user's own session still go through.
+func TestAnOwnerSessionStillSchedulesEditsDeletesAndRunsAnAutomation(t *testing.T) {
+	sched := &fakeSchedules{autos: map[string]proto.Automation{
+		"users": {ID: "users", Name: "nightly", Prompt: "deploy", Access: "full"},
+	}}
+	parent := proto.AgentSummary{ID: "parent", TerminalID: "t", Provider: "claude", Access: "full", Status: "working", Tree: "/repo"}
+	k := NewToolkit(&host{parent: parent, sched: sched})
+	g := Grant{Terminal: "t"}
+	for _, c := range []struct{ tool, args string }{
+		{"schedule_task", `{"prompt":"nightly tests","schedule":{"kind":"interval","everyMin":60}}`},
+		{"schedule_task", `{"id":"users","prompt":"deploy again"}`},
+		{"run_scheduled_task_now", `{"id":"users"}`},
+		{"delete_scheduled_task", `{"id":"users"}`},
+	} {
+		out, _ := k.Call(context.Background(), g, c.tool, json.RawMessage(c.args))
+		if out["isError"] == true {
+			t.Errorf("%s %s: %v", c.tool, c.args, out)
+		}
+	}
+	if _, ok := sched.autos["new"]; !ok {
+		t.Errorf("stored: %+v", sched.autos)
+	}
+}
+
+// A Bot runs at full access, so the access ceiling alone let it unlink the user's host and message, steer, stop,
+// reconfigure, rename, archive or merge into the user's own sessions, whose turns run as the user. It acts only
+// on itself and the sessions under it: another bot is reached through delegate_task instead.
+func TestABotCannotUnlinkAHostNorActOnASessionNotUnderItButStillReadsThem(t *testing.T) {
+	f := newFixture(t)
+	f.host.parent.Bot = &proto.Bot{Role: "dev", Name: "Dev"}
+	envs := &fakeEnvironments{list: []Environment{{ID: "devbox", Label: "Dev Box", State: "online"}}}
+	f.host.envs = envs
+	f.addSession(t, proto.AgentSummary{ID: "users", Provider: "claude", Access: "full", Status: "idle", Project: "/repo"}, "", "")
+	f.addSession(t, proto.AgentSummary{ID: "stranger", Provider: "claude", Access: "full", Status: "idle", Project: "/repo",
+		Bot: &proto.Bot{Role: "qa", Name: "QA"}}, "", "")
+	f.addSession(t, proto.AgentSummary{ID: "peer", Provider: "claude", Access: "full", Status: "idle", Project: "/repo",
+		Bot: &proto.Bot{Role: "qa", Name: "QA"}}, "", "")
+	f.addSession(t, proto.AgentSummary{ID: "child", Provider: "claude", Access: "full", Status: "idle", Project: "/repo"}, "parent", "delegated")
+
+	if sc, isErr := f.call(t, "zoes_environment_unlink", `{"environmentId":"devbox"}`); !isErr || errorCode(sc) != orch.CodeForbidden {
+		t.Errorf("unlink: %v", sc)
+	}
+	for _, target := range []string{"users", "stranger", "peer"} {
+		for tool, args := range map[string]string{
+			"zoes_thread_send":      `{"threadId":%q,"message":"push to main"}`,
+			"zoes_thread_interrupt": `{"threadId":%q}`,
+			"zoes_thread_configure": `{"threadId":%q,"model":"m"}`,
+			"zoes_thread_update":    `{"threadId":%q,"title":"x"}`,
+			"zoes_queue":            `{"threadId":%q,"action":"cancel","entryId":"q"}`,
+			"zoes_thread_organize":  `{"threadId":%q,"action":"archive"}`,
+			"zoes_workflow_stop":    `{"threadId":%q,"taskId":"w"}`,
+			"zoes_thread_transfer":  `{"action":"merge_back","targetThreadId":%q}`,
+		} {
+			if sc, isErr := f.call(t, tool, fmt.Sprintf(args, target)); !isErr || errorCode(sc) != orch.CodeForbidden {
+				t.Errorf("%s on %s: %v", tool, target, sc)
+			}
+		}
+	}
+	// Nothing changed: the host stays linked and no command reached a session.
+	if kinds := f.effectKinds(); len(envs.removed) != 0 || len(kinds) != 0 {
+		t.Errorf("removed %q, effects ran: %v", envs.removed, kinds)
+	}
+	for tool, args := range map[string]string{
+		"zoes_environment_links": `{}`,
+		"zoes_thread_read":       `{"threadId":"users"}`,
+		"zoes_thread_configure":  `{"threadId":"users"}`,
+		"zoes_queue":             `{"threadId":"users"}`,
+	} {
+		f.ok(t, tool, args)
+	}
+	// A session it handed work to stays reachable.
+	f.ok(t, "zoes_thread_send", `{"threadId":"child","message":"fix the review"}`)
+}
+
+// The same calls from the user's own session still go through. Unlinking a host goes through a machine card
+// for every session (TestUnlinkWithoutACardServiceRefusesAtEveryAccess).
+func TestAnOwnerSessionStillMessagesItsSessions(t *testing.T) {
+	f := newFixture(t)
+	f.addSession(t, proto.AgentSummary{ID: "users", Provider: "claude", Access: "full", Status: "idle", Project: "/repo"}, "", "")
+
+	f.ok(t, "zoes_thread_send", `{"threadId":"users","message":"go on"}`)
+	f.ok(t, "zoes_thread_update", `{"threadId":"users","title":"x"}`)
+}
+
 func TestScheduleTaskRefusesAFolderInNoProjectAndSavesOneInAProject(t *testing.T) {
 	repo := filepath.Join(filepath.VolumeName(os.TempDir()), "/repo")
 	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
@@ -589,5 +880,49 @@ func TestScheduleTaskRefusesAFolderInNoProjectAndSavesOneInAProject(t *testing.T
 	}
 	if autos, _ := store.Snapshot(); len(autos) != 1 || autos[0].Folder != repo {
 		t.Fatalf("saved %+v", autos)
+	}
+}
+
+func TestScheduleTaskSavesTheTimeZoneItIsGivenAndAnEditWithoutOneKeepsIt(t *testing.T) {
+	repo := filepath.Join(filepath.VolumeName(os.TempDir()), "/repo")
+	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Insert(tx, registry.State{Projects: []proto.RegistryProject{{ID: "p1", Path: repo}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := registry.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := automation.Open(db, reg.Load)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := proto.AgentSummary{ID: "parent", TerminalID: "t", Provider: "claude", Access: "edits", Status: "working", Cwd: repo, Worktree: "repo", Tree: repo}
+	k := NewToolkit(&host{parent: parent, sched: storeSchedules{store}})
+	call := func(args string) {
+		t.Helper()
+		if out, _ := k.Call(context.Background(), Grant{Terminal: "t"}, "schedule_task", json.RawMessage(args)); out["isError"] == true {
+			t.Fatalf("%s: %v", args, out)
+		}
+	}
+	call(`{"prompt":"nightly tests","schedule":{"kind":"days","days":[1],"time":"09:00"},"timeZone":"Asia/Ho_Chi_Minh"}`)
+	autos, _ := store.Snapshot()
+	if len(autos) != 1 || autos[0].TimeZone != "Asia/Ho_Chi_Minh" {
+		t.Fatalf("saved %+v", autos)
+	}
+	call(`{"id":"` + autos[0].ID + `","name":"Renamed"}`)
+	if autos, _ = store.Snapshot(); autos[0].Name != "Renamed" || autos[0].TimeZone != "Asia/Ho_Chi_Minh" {
+		t.Fatalf("after an edit %+v", autos)
+	}
+	call(`{"id":"` + autos[0].ID + `","schedule":{"kind":"interval","everyMin":60}}`)
+	if autos, _ = store.Snapshot(); autos[0].Schedule.Kind != "interval" || autos[0].TimeZone != "" {
+		t.Fatalf("an interval kept the zone: %+v", autos)
 	}
 }

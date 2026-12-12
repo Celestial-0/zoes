@@ -17,6 +17,8 @@ pub struct Summary {
     pub access: Option<String>,
     pub status: String,
     pub failed: bool,
+    /// The first line of the failed turn's error; only with `failed`.
+    pub error: String,
     pub attached: bool,
     pub restore: String,
     pub compacting: bool,
@@ -48,20 +50,20 @@ pub struct Summary {
     pub project_id: String,
     /// The worktree it runs in, or the project's folder when that's no repository.
     pub tree: String,
-    /// The first line of the failed turn's error; only with `failed`.
-    pub error: String,
     pub recap: Recap,
-    /// The Bot it plays in a Software house; none for a session the user started.
+    /// The Bot it plays; none for a session the user started.
     pub bot: Option<Bot>,
 }
 
-/// A Software house Bot: its role id (`pm`, `dev`, ...), the role's name, and the team it works for.
+/// The bot a session runs for: its role id (`pm`, `dev`, ...), the role's name, and (bots.v2) its id in pocketd's
+/// bot store, empty from a pocketd that predates it.
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Bot {
     pub role: String,
     pub name: String,
-    pub team: String,
+    #[serde(rename = "botId")]
+    pub bot_id: String,
 }
 
 /// What a session's last turn did: the prompt the user last sent, how many files it read and edited, and the last

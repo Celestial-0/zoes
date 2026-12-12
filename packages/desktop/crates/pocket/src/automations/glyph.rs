@@ -11,6 +11,7 @@ pub fn label(status: RunStatus) -> &'static str {
         RunStatus::Failed => "Failed",
         RunStatus::Skipped => "Skipped",
         RunStatus::Cancelled => "Stopped",
+        RunStatus::Held => "Held",
         RunStatus::Unknown => "",
     }
 }
@@ -22,7 +23,7 @@ pub fn tone(status: RunStatus) -> Token {
         RunStatus::Running | RunStatus::Pending => WORKING,
         RunStatus::Succeeded => SUCCESS_TEXT,
         RunStatus::Failed => FAILED,
-        RunStatus::Skipped | RunStatus::Cancelled | RunStatus::Unknown => TEXT_4,
+        RunStatus::Skipped | RunStatus::Cancelled | RunStatus::Held | RunStatus::Unknown => TEXT_4,
     }
 }
 
@@ -47,5 +48,6 @@ pub fn glyph(status: RunStatus, size: f32, id: impl Into<ElementId>) -> AnyEleme
         RunStatus::Failed => icon("x-bold", size, color).into_any_element(),
         RunStatus::Skipped | RunStatus::Unknown => icon("run-skipped", size, color).into_any_element(),
         RunStatus::Cancelled => icon("run-cancelled", size, color).into_any_element(),
+        RunStatus::Held => icon("status-paused", size, color).into_any_element(),
     }
 }

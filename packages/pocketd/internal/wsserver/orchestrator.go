@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"pocketd/internal/events"
+	"pocketd/internal/hosts"
 	"pocketd/internal/launch"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
@@ -39,7 +40,7 @@ func Delegations(e *orch.Engine, parent string) []proto.Delegation {
 
 func WireDelegation(e *orch.Engine, t orch.Delegation) proto.Delegation {
 	d := proto.Delegation{MachineName: t.MachineName, PlacedAuto: t.PlacedAuto, ResultBranch: t.ResultBranch, TaskID: t.TaskID, ParentID: t.ParentID, ChildID: t.ChildID, Title: t.Title, Agent: t.Agent, Model: t.Model, Status: t.Status,
-		Summary: t.Summary, Error: t.Error, EnvironmentID: t.Environment, CreatedAt: t.CreatedAt, SettledAt: t.SettledAt}
+		Summary: t.Summary, Error: t.Error, EnvironmentID: t.Environment, CreatedAt: t.CreatedAt, SettledAt: t.SettledAt, PR: t.PR}
 	if t.PendingQuestion != "" && t.ChildID != "" {
 		open, _ := e.Store().Requests(t.ChildID, "open")
 		for _, r := range open {
@@ -164,7 +165,7 @@ func (c *conn) prompted(m proto.ClientMessage) (bool, error) {
 	if e == nil || m.Type != "agent.prompt" || m.ID == "" || !slices.Contains(c.caps, proto.CapDelivery) {
 		return false, nil
 	}
-	if _, err := c.s.Agents.Get(m.AgentID); err != nil {
+	if _, err := c.s.Agents.Get(m.AgentID); err != nil && !remoteHome(e, m) {
 		return false, nil
 	}
 	r, err := e.Dispatch(c.promptCommand(m))
@@ -213,6 +214,12 @@ func logRefused(session string, err error) {
 	log.Printf("prompt refused: session=%.8s code=%s reason=%s", session, f.Code, f.Message)
 }
 
+// remoteHome says m sends to a bot's Home chat on a linked host, which takes the owner's messages here so that what
+// is sent while its host is away waits for it.
+func remoteHome(e *orch.Engine, m proto.ClientMessage) bool {
+	return m.Type == "agent.prompt" && hosts.Tagged(m.AgentID) && e.Store().IsHome(m.AgentID)
+}
+
 // orchestrated answers the verbs the orchestrator owns; false leaves m to dispatch.
 func (c *conn) orchestrated(m proto.ClientMessage) (bool, error) {
 	e := c.s.Orch
@@ -222,7 +229,7 @@ func (c *conn) orchestrated(m proto.ClientMessage) (bool, error) {
 	if m.Type == "permission.resolve" {
 		return true, c.resolve(e, m)
 	}
-	if _, err := c.s.Agents.Get(m.AgentID); err != nil && m.Type != "agent.delegations" && m.Type != "queue.list" {
+	if _, err := c.s.Agents.Get(m.AgentID); err != nil && m.Type != "agent.delegations" && m.Type != "queue.list" && !remoteHome(e, m) {
 		return false, nil
 	}
 	switch m.Type {
@@ -244,6 +251,9 @@ func (c *conn) orchestrated(m proto.ClientMessage) (bool, error) {
 		return true, failureReply(err)
 	case "agent.close":
 		_, err := e.DispatchWait(orch.Command{Kind: orch.CmdSessionClose, Session: m.AgentID}, promptWait)
+		return true, failureReply(err)
+	case "agent.rename":
+		_, err := e.DispatchWait(orch.NewCommand("", orch.CmdSessionRename, m.AgentID, orch.TitlePayload{Title: m.Title}), promptWait)
 		return true, failureReply(err)
 	case "agent.pin":
 		action := "unpin"

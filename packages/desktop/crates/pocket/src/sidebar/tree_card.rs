@@ -133,7 +133,7 @@ fn eyebrow(label: &'static str) -> Div {
 }
 
 /// A tree row's card: its name, branch and PR, and how long since its sessions last moved.
-fn card(title: String, branch: String, pr: Option<&Pr>, when: Option<String>) -> Div {
+fn card(title: String, branch: String, pr: Option<&Pr>, when: Option<String>, ticket: Option<String>) -> Div {
     let pr = pr.map(|pr| {
         let (name, color) = glyph(pr);
         let (bg, fg) = badge(pr);
@@ -167,6 +167,7 @@ fn card(title: String, branch: String, pr: Option<&Pr>, when: Option<String>) ->
         .text_size(px(12.))
         .text_color(TEXT_2)
         .child(div().text_size(px(13.)).line_height(rems(1.35)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(title))
+        .when_some(ticket, |d, ticket| d.child(div().mt(px(2.)).text_color(TEXT_2).child(ticket)))
         .child(eyebrow("BRANCH"))
         .child(div().mt(px(4.)).font_family(MONO).text_size(px(12.)).text_color(TEXT_BODY).truncate().child(branch))
         .when_some(pr, |d, pr| d.child(eyebrow("PULL REQUEST")).child(pr))
@@ -175,8 +176,16 @@ fn card(title: String, branch: String, pr: Option<&Pr>, when: Option<String>) ->
 
 /// The card hung right of its `relative` row, past the column's edge, painted above the panes and kept inside the window.
 /// `slide` moves a swapped-in card from the previous row's height to its own.
-pub(crate) fn hung(title: String, branch: String, pr: Option<&Pr>, when: Option<String>, fades: bool, slide: Option<(f32, usize)>) -> Div {
-    let card = card(title, branch, pr, when);
+pub(crate) fn hung(
+    title: String,
+    branch: String,
+    pr: Option<&Pr>,
+    when: Option<String>,
+    ticket: Option<String>,
+    fades: bool,
+    slide: Option<(f32, usize)>,
+) -> Div {
+    let card = card(title, branch, pr, when, ticket);
     let card = match (fades, slide) {
         (true, _) => card
             .with_animation("aside-tree-card-in", Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()), |c, t| c.opacity(t))

@@ -1,9 +1,16 @@
 import { MachineRequest } from "./machine-policy.js";
 import { Schema } from "effect";
-import { DelegationRef, DeliveryBody } from "./orchestrator.js";
+import { ConnectorRequestBody, DelegationRef, DeliveryBody, SentFileBody } from "./orchestrator.js";
 import { HostLinkBody } from "./hosts.js";
 import { Recap } from "./delivery.js";
-import { Bot } from "./teams.js";
+
+/** A session's bot: its role, the name a client shows for it, and its bot id (absent for a session saved before bots had ids). */
+export const Bot = Schema.Struct({
+  role: Schema.String,
+  name: Schema.String,
+  botId: Schema.optional(Schema.String),
+});
+export type Bot = typeof Bot.Type;
 
 export const AgentStatus = Schema.Literal("needsYou", "done", "working", "idle", "closed");
 export type AgentStatus = typeof AgentStatus.Type;
@@ -91,9 +98,19 @@ export const TimelineBody = Schema.Union(
     usage: Schema.optional(TurnUsage),
   }),
   /** Why the agent went on without a prompt, or an error it went on after. */
-  Schema.Struct({ kind: Schema.Literal("notice"), text: Schema.optional(Schema.String), error: Schema.optional(Schema.String) }),
+  Schema.Struct({
+    kind: Schema.Literal("notice"),
+    text: Schema.optional(Schema.String),
+    error: Schema.optional(Schema.String),
+    /** Set on the notice that opens a bot's Home chat on another harness; `from` and `to` are provider ids. */
+    switch: Schema.optional(Schema.Struct({ from: Schema.String, to: Schema.String })),
+    /** Set on the notice that stands for a new bot's hidden kickoff turn ("Bot created"). */
+    created: Schema.optional(Schema.Boolean),
+  }),
   DeliveryBody,
   HostLinkBody,
+  ConnectorRequestBody,
+  SentFileBody,
 );
 export type TimelineBody = typeof TimelineBody.Type;
 
@@ -106,7 +123,9 @@ export const TimelineItem = Schema.extend(
     /** The tool call that spawned the sub-agent this item belongs to. */
     parentToolUseId: Schema.optional(Schema.String),
     /** Who wrote a user item pocketd sent itself. Absent on the user's own. */
-    origin: Schema.optional(Schema.Union(Schema.Literal("wake", "question", "context"), Schema.String.pipe(Schema.pattern(/^machine-grant:/)))),
+    origin: Schema.optional(Schema.Union(Schema.Literal("wake", "question", "context", "handoff", "ticket"), Schema.String.pipe(Schema.pattern(/^machine-grant:/)))),
+    /** The bot that handed this turn over, on an item of origin "handoff". */
+    from: Schema.optional(Schema.String),
   }),
 );
 export type TimelineItem = typeof TimelineItem.Type;
@@ -164,7 +183,7 @@ export const AgentSummary = Schema.Struct({
   createdBy: Schema.optional(Schema.String),
   delegation: Schema.optional(DelegationRef),
   recap: Schema.optional(Recap),
-  /** The Software house Bot the session runs as. */
+  /** The Bot the session runs as. */
   bot: Schema.optional(Bot),
 });
 export type AgentSummary = typeof AgentSummary.Type;
@@ -174,6 +193,7 @@ export type RestoreOutcome = (typeof RESTORE)[number];
 export const PermissionOption = Schema.Struct({ id: Schema.String, label: Schema.String });
 export type PermissionOption = typeof PermissionOption.Type;
 
+/** `fromAgentId` and `fromBot` are set when a member's request shows on its chain root: `agentId` is the root's session, `fromAgentId` the member that asked. */
 export const PermissionRequest = Schema.Struct({
  machine: Schema.optional(MachineRequest),
   requestId: Schema.String,
@@ -182,5 +202,7 @@ export const PermissionRequest = Schema.Struct({
   detail: ToolDetail,
   options: Schema.optional(Schema.Array(PermissionOption)),
   feedback: Schema.optional(Schema.Boolean),
+  fromAgentId: Schema.optional(Schema.String),
+  fromBot: Schema.optional(Schema.String),
 });
 export type PermissionRequest = typeof PermissionRequest.Type;

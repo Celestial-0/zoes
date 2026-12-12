@@ -169,6 +169,10 @@ func (c *chatter) turn(text string) {
 		c.s.write(user("<local-command-stdout>Set model to `" + m + "`</local-command-stdout>"))
 	}
 	c.s.write(user(text))
+	// A note pocketd put before the prompt is context, as a model reads it: the command is what follows it.
+	if _, prompt, ok := strings.Cut(text, "</zoes-note>\n\n"); ok && strings.HasPrefix(text, "<zoes-note>") {
+		text = prompt
+	}
 	history := c.s.history
 	c.s.history = append(c.s.history, text)
 	c.next++
@@ -232,6 +236,9 @@ func (c *chatter) turn(text string) {
 		c.reply(model, strings.Join(history, " | "))
 	case strings.HasPrefix(text, "mcp "):
 		c.reply(model, callMCP(strings.TrimPrefix(text, "mcp ")))
+	case strings.Contains(text, "\nmcp "):
+		// A bot's turn can open with rules Zoes puts before the owner's words.
+		c.reply(model, callMCP(text[strings.LastIndex(text, "\nmcp ")+len("\nmcp "):]))
 	case strings.HasPrefix(text, "env "):
 		c.reply(model, os.Getenv(strings.TrimPrefix(text, "env ")))
 	case strings.HasPrefix(text, "narrate "):

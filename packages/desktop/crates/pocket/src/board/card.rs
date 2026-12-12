@@ -1,9 +1,11 @@
 use super::logic::{Action, Col, Field, Landing, Quick, Slot, Tone, action_field, activity, column, landing, note, quick, reorders_nothing};
 use super::parts::{agent_mark, note_kind, priority_glyph, project_mark, status_glyph};
 use super::{Board, BoardEvent, Menu, Message};
+use crate::bots::origin::Filer;
 use crate::desktop::alerts::answer_row;
 use crate::util::{ago, now_ms};
 use agents::tickets::{ClosedWhy, Ticket};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
@@ -61,6 +63,11 @@ impl Board {
     }
 
     pub(super) fn act(&mut self, action: Action, id: &str, cx: &mut Context<Self>) {
+        if let (Action::AskBot, Some(Menu::Card { at, .. })) = (action, self.menu.as_ref()) {
+            self.menu = Some(Menu::AskBot { id: id.to_string(), at: *at });
+            cx.notify();
+            return;
+        }
         if let (Some(field), Some(Menu::Card { sub, .. })) = (action_field(action), self.menu.as_mut()) {
             *sub = Some(field);
             cx.notify();
@@ -194,7 +201,8 @@ impl Board {
             .line_clamp(2)
             .child(self.mark_search(&t.title));
         let agent = props.agent.then(|| agent_mark(&t.provider, self.agent_name(&t.provider)).text_color(meta_ink));
-        let key = self.extra(t).key.clone().filter(|_| props.id).map(|k| div().font_family(MONO).text_size(px(11.5)).text_color(meta_ink).child(k));
+        let key = self.extra(t).key.clone().filter(|_| props.id).map(|k| div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(meta_ink).child(k));
+        let filer = self.extra(t).filer.as_ref().map(|f| filer_mark(f, meta_ink));
         let at_cursor = self.selection.cursor.as_ref() == Some(&t.id);
         let menu_id = t.id.clone();
         let open = matches!(&self.menu, Some(Menu::Card { id, .. }) if id == &t.id);
@@ -214,6 +222,7 @@ impl Board {
             .items_center()
             .gap(px(6.))
             .children(key)
+            .children(filer)
             .children(self.groups.active().then(|| status_glyph(slot.col, t.status)))
             .child(div().flex_1())
             .children(agent)
@@ -304,6 +313,24 @@ impl Board {
 }
 
 const CARD_RADIUS: f32 = 12.;
+
+/// The bot that filed a card, after its number: its face and name, cut short before the agent's logo is.
+pub(super) fn filer_mark(filer: &Filer, ink: Token) -> Stateful<Div> {
+    let label = filer.label();
+    let tip = format!("Filed by {label}");
+    div()
+        .id(SharedString::from(format!("ticket-filer-{label}")))
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .overflow_hidden()
+        .text_size(px(12.))
+        .text_color(ink)
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .child(ui::bot_face(filer.face, 16., ui::Light::Off, filer.deleted))
+        .child(div().min_w_0().truncate().child(label))
+}
 
 fn card_shadow(edge: Token, width: f32) -> Vec<BoxShadow> {
     vec![ui::ring(edge, width), ui::shadow(SHADOW, 1., 1.)]

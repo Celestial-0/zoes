@@ -84,7 +84,8 @@ func (e *Engine) followUp(child string, turn int64) {
 	if e.store.db.QueryRow(prompted, child, turn).Scan(&brief) != nil {
 		return
 	}
-	ts, err := e.store.Delegations(`child_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, child)
+	// The owner's message to a Home chat after it answered a hand-off is the owner's, no follow-up of the task.
+	ts, err := e.store.Delegations(`child_id = ? AND isolation != '`+IsolationHome+`' ORDER BY created_at DESC, rowid DESC LIMIT 1`, child)
 	if err != nil || len(ts) == 0 || !ts[0].Terminal() {
 		return
 	}
@@ -95,7 +96,10 @@ func (e *Engine) settleChild(c TurnChange) {
 	if c.Restarted {
 		return
 	}
-	ts, err := e.store.Delegations(`child_id = ? AND status IN ('starting', 'working') ORDER BY created_at DESC LIMIT 1`, c.Session)
+	if e.settleHandoffs(c) {
+		return
+	}
+	ts, err := e.store.Delegations(`child_id = ? AND isolation != '`+IsolationHome+`' AND status IN ('starting', 'working') ORDER BY created_at DESC LIMIT 1`, c.Session)
 	if err != nil {
 		return
 	}
@@ -126,6 +130,9 @@ func (e *Engine) settleChild(c TurnChange) {
 		defer e.running.Done()
 		e.awaitTurnEnd(c.Session)
 		p.Summary, p.Turn = e.store.LatestReply(c.Session), c.Turn
+		if e.PR != nil && t.Isolation == "worktree" && t.Environment == "" {
+			p.PR = e.PR(c.Session)
+		}
 		e.settleTask(t, p)
 	}()
 }
@@ -139,6 +146,97 @@ func (e *Engine) settleTask(t Delegation, p TaskPayload) {
 		}
 	}
 	e.dispatch(NewCommand("", CmdDelegateSettle, t.ParentID, p))
+}
+
+// handedIn are the tasks of the hand-off whose turn started turn in session: the turn start pocketd sent it with
+// origin handoff, after the turn before began and before this one did. None for a turn anything else started.
+const handedIn = `SELECT COALESCE(json_extract(payload, '$.refs'), '[]') FROM outbox WHERE session_id = ?1 AND kind = '` + EffTurnStart + `'
+	AND json_extract(payload, '$.origin') = '` + OriginHandoff + `'
+	AND CASE WHEN state = 'running' THEN 1 WHEN state = 'done' AND json_valid(result) THEN COALESCE(json_extract(result, '$.started'), 0) ELSE 0 END
+	AND created_at <= (SELECT started_at FROM turns WHERE id = ?2)
+	AND created_at > COALESCE((SELECT MAX(started_at) FROM turns WHERE session_id = ?1 AND id < ?2), 0)
+	ORDER BY id DESC LIMIT 1`
+
+func handoffTasks(q querier, session string, turn int64) []string {
+	var refs string
+	if turn == 0 || q.QueryRow(handedIn, session, turn).Scan(&refs) != nil {
+		return nil
+	}
+	var ids []string
+	json.Unmarshal([]byte(refs), &ids)
+	return ids
+}
+
+// handedDepth is the depth of the hand-off whose turn session is in now; 0 when its latest turn is no hand-off's.
+func handedDepth(q querier, session string) (int, error) {
+	var turn int64
+	if err := q.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM turns WHERE session_id = ?`, session).Scan(&turn); err != nil {
+		return 0, err
+	}
+	ids := handoffTasks(q, session, turn)
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	ts, err := loadDelegations(q, `task_id = ?`, ids[0])
+	if err != nil || len(ts) == 0 {
+		return 0, err
+	}
+	return ts[0].Depth, nil
+}
+
+// settleHandoffs settles the hand-offs a Home chat's ended turn was for, with that turn's reply, and on the chat's
+// close every hand-off it had not answered. Any other turn of a Home chat (its owner's) settles none. It says whether
+// the turn was a hand-off's, so no other task settles by it.
+func (e *Engine) settleHandoffs(c TurnChange) bool {
+	if c.To == "closed" {
+		ts, err := e.store.Delegations(`child_id = ? AND isolation = '`+IsolationHome+`' AND status IN ('starting', 'working')`, c.Session)
+		if err != nil {
+			log.Printf("orch: hand-offs of %s: %v", c.Session, err)
+		}
+		for _, t := range ts {
+			e.dispatch(NewCommand("", CmdDelegateSettle, t.ParentID, TaskPayload{TaskID: t.TaskID, Status: TaskFailed, Error: "The bot's chat closed before it answered this hand-off; hand it again"}))
+		}
+		return false
+	}
+	ids := handoffTasks(e.store.db, c.Session, c.Turn)
+	if len(ids) == 0 {
+		return false
+	}
+	var ts []Delegation
+	for _, id := range ids {
+		t, err := e.store.Delegations(`task_id = ? AND isolation = '`+IsolationHome+`' AND status IN ('starting', 'working')`, id)
+		if err == nil {
+			ts = append(ts, t...)
+		}
+	}
+	settle := func(summary string, t Delegation) {
+		p := TaskPayload{TaskID: t.TaskID, Status: TaskCompleted, Summary: summary}
+		switch {
+		case c.Stopped:
+			p.Status, p.Summary, p.Stopped = TaskCancelled, "Stopped by the user", true
+		case c.Failed:
+			p.Status, p.Error = TaskFailed, c.Error
+		}
+		// No turn is named: the Home chat's next turn, queued or not, is its owner's or another hand-off's.
+		e.dispatch(NewCommand("", CmdDelegateSettle, t.ParentID, p))
+	}
+	if c.Stopped || c.Failed {
+		for _, t := range ts {
+			settle(e.store.LatestReply(c.Session), t)
+		}
+		return true
+	}
+	// OnTurn runs on the sink's writer, which the reply still has to pass through.
+	e.running.Add(1)
+	go func() {
+		defer e.running.Done()
+		e.awaitTurnEnd(c.Session)
+		reply := e.store.LatestReply(c.Session)
+		for _, t := range ts {
+			settle(reply, t)
+		}
+	}()
+	return true
 }
 
 // promptedThere is the text of a prompt or wake in the timeline of a session's turn: a host takes a prompt sent to it

@@ -324,7 +324,7 @@ impl Desktop {
         cx.notify();
     }
 
-    fn answer_question(&mut self, request: &str, question: &str, label: &str, cx: &mut Context<Self>) {
+    pub(crate) fn answer_question(&mut self, request: &str, question: &str, label: &str, cx: &mut Context<Self>) {
         if self.agents.pending.iter().any(|p| p.request_id == request) {
             self.outbox.answer(request, &[(question.to_string(), label.to_string())].into());
         }

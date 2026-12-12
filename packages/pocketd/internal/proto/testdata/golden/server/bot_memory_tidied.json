@@ -1,0 +1,60 @@
+{
+  "type": "bot.memory",
+  "botId": "bot-1",
+  "facts": [
+    {
+      "id": "mem-4",
+      "text": "Never merge, even when CI is green; ask first",
+      "state": "kept",
+      "source": {
+        "kind": "chat",
+        "label": "home chat"
+      },
+      "createdAt": 1,
+      "changedAt": 9
+    },
+    {
+      "id": "mem-3",
+      "text": "CI uses Node 18",
+      "state": "archived",
+      "source": {
+        "kind": "run",
+        "label": "run Nov 27 9:00"
+      },
+      "createdAt": 3,
+      "changedAt": 9
+    }
+  ],
+  "history": [
+    {
+      "id": "tdy-1",
+      "factId": "",
+      "change": "tidied",
+      "actor": "tidy",
+      "text": "Tidied 2 lines: 1 merged, 1 moved to archive",
+      "at": 9,
+      "undoable": true,
+      "merged": [
+        {
+          "from": [
+            "Never merge without asking",
+            "Don't merge even when CI is green"
+          ],
+          "into": "Never merge, even when CI is green; ask first"
+        }
+      ],
+      "archived": [
+        "CI uses Node 18"
+      ]
+    },
+    {
+      "id": "mch-1",
+      "factId": "mem-3",
+      "change": "added",
+      "actor": "bot",
+      "text": "CI uses Node 18",
+      "at": 3,
+      "undoable": false
+    }
+  ]
+}

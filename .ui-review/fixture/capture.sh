@@ -42,7 +42,16 @@ for spec in "$@"; do
     machines*) scenario=sessions extra="FIXTURE_CLOUD=in FIXTURE_MACHINES=1" ;;
     settings-projects*|settings-hosts*|settings-accounts*) scenario=sessions extra=FIXTURE_HOST_FILES=1 ;;
     automations-empty*) scenario=sessions extra=FIXTURE_NO_AUTOMATIONS=1 ;;
-    bots-empty*) scenario=sessions extra=FIXTURE_NO_TEAMS=1 ;;
+    botlist-empty*) scenario=sessions extra=FIXTURE_BOTS_V2=1 ;;
+    botlist-stale*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_FILE_STALE=1" ;;
+    botlist-first*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_FIRST_RUN=1" ;;
+    botlist-handoff*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_HANDOFF=1" ;;
+    botlist-host*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_HOST=1" ;;
+    botlist-p4*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_P4=1" ;;
+    botproto*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1" ;;
+    botlist-chat*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_CHAT=1 FIXTURE_CHAT=long-markdown" ;;
+    botlist*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1" ;;
+    bots-empty*) scenario=sessions extra=FIXTURE_BOTS_V2=1 ;;
     bots*) scenario=sessions extra=FIXTURE_BOTS=1 ;;
     settings-cloud-signed-in*) scenario=sessions extra=FIXTURE_CLOUD=in ;;
     sign-in*) scenario=sessions extra=FIXTURE_CLOUD=out ;;

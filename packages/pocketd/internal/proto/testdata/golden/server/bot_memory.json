@@ -1,0 +1,58 @@
+{
+  "type": "bot.memory",
+  "id": "m1",
+  "botId": "bot-1",
+  "facts": [
+    {
+      "id": "mem-2",
+      "text": "login.spec.ts is flaky: about 1 run in 6 on main",
+      "state": "new",
+      "source": {
+        "kind": "run",
+        "label": "run Dec 1 9:00"
+      },
+      "createdAt": 3,
+      "changedAt": 3
+    },
+    {
+      "id": "mem-1",
+      "text": "Never merge without asking",
+      "state": "kept",
+      "source": {
+        "kind": "chat",
+        "label": "home chat"
+      },
+      "createdAt": 1,
+      "changedAt": 2
+    }
+  ],
+  "history": [
+    {
+      "id": "mch-3",
+      "factId": "mem-2",
+      "change": "added",
+      "actor": "bot",
+      "text": "login.spec.ts is flaky: about 1 run in 6 on main",
+      "at": 3,
+      "undoable": true
+    },
+    {
+      "id": "mch-2",
+      "factId": "mem-1",
+      "change": "kept",
+      "actor": "owner",
+      "text": "Never merge without asking",
+      "at": 2,
+      "undoable": true
+    },
+    {
+      "id": "mch-1",
+      "factId": "mem-1",
+      "change": "added",
+      "actor": "bot",
+      "text": "Never merge without asking",
+      "at": 1,
+      "undoable": false
+    }
+  ]
+}

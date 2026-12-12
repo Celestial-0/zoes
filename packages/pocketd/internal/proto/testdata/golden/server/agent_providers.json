@@ -19,7 +19,8 @@
         "sendWhileWorking": true,
         "subAgents": true,
         "sendNow": true
-      }
+      },
+      "bots": "hook"
     },
     {
       "id": "codex",
@@ -32,7 +33,8 @@
         "sendWhileWorking": true,
         "subAgents": false,
         "sendNow": false
-      }
+      },
+      "bots": "ask"
     },
     {
       "id": "cursor",

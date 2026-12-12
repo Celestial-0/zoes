@@ -37,6 +37,8 @@ pub struct Values {
     pub effort: String,
     /// The trigger is the webhook alone, which has nothing to edit.
     pub webhook_only: bool,
+    /// The IANA zone a days schedule's time is in; the form has no field for it, so an edit keeps the one it opened with.
+    pub time_zone: String,
 }
 
 impl Values {
@@ -67,6 +69,7 @@ impl Values {
             model: String::new(),
             effort: String::new(),
             webhook_only: false,
+            time_zone: String::new(),
         }
     }
 
@@ -90,6 +93,7 @@ impl Values {
             base: a.base.clone(),
             model: a.model.clone(),
             effort: a.effort.clone(),
+            time_zone: a.time_zone.clone(),
             ..Self::new(String::new())
         };
         match &a.schedule {
@@ -134,6 +138,7 @@ impl Values {
             return Err("Write instructions");
         }
         let schedule = self.schedule().ok_or("Add a trigger")?;
+        let time_zone = if matches!(schedule, Schedule::Days { .. }) { self.time_zone.clone() } else { String::new() };
         let title = self.title.trim();
         let name = if title.is_empty() { fallback_name(prompt) } else { title.to_string() };
         let draft = AutomationDraft {
@@ -149,6 +154,10 @@ impl Values {
             base: if self.new_worktree { self.base.clone() } else { String::new() },
             model: self.model.clone(),
             effort: self.effort.clone(),
+            bot_id: String::new(),
+            time_zone,
+            results_to: String::new(),
+            only_when_found: false,
         };
         draft.problem().map_or(Ok(draft), Err)
     }
@@ -239,6 +248,10 @@ mod tests {
             bound: String::new(),
             webhook: false,
             webhook_url: String::new(),
+            bot_id: String::new(),
+            time_zone: String::new(),
+            results_to: String::new(),
+            only_when_found: false,
         }
     }
 
@@ -268,9 +281,27 @@ mod tests {
                 base: String::new(),
                 model: String::new(),
                 effort: String::new(),
+                bot_id: String::new(),
+                time_zone: String::new(),
+                results_to: String::new(),
+                only_when_found: false,
             }
         );
         assert_eq!(Values { title: " Mine ".into(), ..ready() }.draft().unwrap().name, "Mine");
+    }
+
+    #[test]
+    fn editing_an_automation_keeps_its_time_zone() {
+        let json = r#"{"id": "au1", "name": "n", "prompt": "p", "provider": "claude", "folder": "/app", "schedule": {"kind": "days", "days": [1], "time": "09:00"}, "enabled": true, "timeZone": "Asia/Ho_Chi_Minh"}"#;
+        let a: Automation = serde_json::from_str(json).unwrap();
+        let v = Values { prompt: "Changed".into(), ..Values::of(&a) };
+        assert_eq!(v.draft().unwrap().time_zone, "Asia/Ho_Chi_Minh");
+    }
+
+    #[test]
+    fn switching_a_zoned_automation_to_repeat_sends_no_zone() {
+        let v = Values { prompt: "Look".into(), time_zone: "Asia/Ho_Chi_Minh".into(), repeat: true, every: "60".into(), ..ready() };
+        assert_eq!(v.draft().unwrap().time_zone, "");
     }
 
     #[test]

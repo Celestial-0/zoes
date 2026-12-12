@@ -182,7 +182,7 @@ func (c *conn) putChunk(m proto.ClientMessage) (string, error) {
 	if m.Index == 0 {
 		f.drop(id, false)
 		if len(f.uploads) >= fsUploads {
-			return "", &fsview.Refusal{Code: proto.CodeAttachInvalid, Message: "Too many images uploading at once"}
+			return "", &fsview.Refusal{Code: proto.CodeAttachInvalid, Message: "Too many files uploading at once"}
 		}
 		started, err := c.s.Files.StartUpload(id, m.Name)
 		if err != nil {

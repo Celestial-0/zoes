@@ -1909,6 +1909,32 @@ func TestAChatAskWithdrawnAfterTheTurnEndedLeavesItEnded(t *testing.T) {
 	}
 }
 
+// A turn the daemon sends a chat tells TurnPrefix its origin: the mark Expect left for its text (a hand-off's
+// turn is "handoff"), or "" for the owner's own prompt.
+func TestTurnPrefixHearsTheTurnsOrigin(t *testing.T) {
+	d := newDaemon(t)
+	pr := chatIn(t, d)
+	var mu sync.Mutex
+	var heard []string
+	d.TurnPrefix = func(terminalID, origin string) string {
+		mu.Lock()
+		defer mu.Unlock()
+		heard = append(heard, origin)
+		return ""
+	}
+	pr.a.Timeline.ExpectFrom("Test the login form", "handoff", "PM")
+	for _, text := range []string{"Test the login form", "fix the login"} {
+		if err := pr.a.Driver().Prompt(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(heard, []string{"handoff", ""}) {
+		t.Fatalf("origins %q", heard)
+	}
+}
+
 func TestAHookNeverBorrowsAClaudesPipeOutsideItsTerminal(t *testing.T) {
 	chain := []proc.Proc{{Pid: 30, Argv: []string{"claude"}}, {Pid: 20, Argv: []string{"sh"}}, {Pid: 10, Argv: []string{"pocketd", "pipe", "claude", "-p"}}}
 	if got := nearestClaudeIn(chain, 20); got != 30 {

@@ -1,0 +1,293 @@
+//! The bots.v2 verbs: making, changing, opening and deleting bots, their files and skills, and the drafts bots
+//! proposed. Each returns the request id pocketd's reply carries.
+
+use super::Outbox;
+use crate::bots::{BotPatch, FactChange, NewBot};
+use crate::ids::bot_request_id;
+use serde_json::{Value, json};
+
+/// How many items a `bot.timeline` page asks for.
+const PAGE: u32 = 200;
+
+impl Outbox {
+    /// Sends `m` of type `kind` under a new bot request id, which it returns.
+    fn bot_verb(&self, kind: &str, mut m: Value) -> String {
+        let id = bot_request_id();
+        m["type"] = json!(kind);
+        m["id"] = json!(id);
+        self.send(m);
+        id
+    }
+
+    pub fn bot_create(&self, new: &NewBot) -> String {
+        self.bot_verb("bot.create", json!(new))
+    }
+
+    pub fn bot_update(&self, bot_id: &str, patch: &BotPatch) -> String {
+        self.bot_verb("bot.update", json!({"botId": bot_id, "patch": patch}))
+    }
+
+    /// pocketd moves the bot's folder to the Trash; its chats stay as ordinary sessions.
+    pub fn bot_delete(&self, bot_id: &str) -> String {
+        self.bot_verb("bot.delete", json!({"botId": bot_id}))
+    }
+
+    /// Makes a folder holding `members`; pocketd takes each out of the folder it was in.
+    pub fn group_create(&self, name: &str, members: &[String]) -> String {
+        self.bot_verb("group.create", json!({"name": name, "members": members, "githubIdentity": "app"}))
+    }
+
+    pub fn group_rename(&self, group_id: &str, name: &str) -> String {
+        self.bot_verb("group.update", json!({"groupId": group_id, "patch": {"name": name}}))
+    }
+
+    /// Deletes the folder; its bots stay, in no folder.
+    pub fn group_delete(&self, group_id: &str) -> String {
+        self.bot_verb("group.delete", json!({"groupId": group_id}))
+    }
+
+    /// Moves the bot into folder `group_id`, or out of every folder for `None`.
+    pub fn group_move(&self, bot_id: &str, group_id: Option<&str>) -> String {
+        match group_id {
+            Some(g) => self.bot_verb("group.move", json!({"botId": bot_id, "groupId": g})),
+            None => self.bot_verb("group.move", json!({"botId": bot_id})),
+        }
+    }
+
+    /// Starts the bot's home chat if it has none running.
+    pub fn bot_open(&self, bot_id: &str) -> String {
+        self.bot_verb("bot.open", json!({"botId": bot_id}))
+    }
+
+    /// Runs the bot's failed kickoff again, in a new Home chat.
+    pub fn bot_kickoff_retry(&self, bot_id: &str) -> String {
+        self.bot_verb("bot.kickoff.retry", json!({"botId": bot_id}))
+    }
+
+    pub fn bot_file_read(&self, bot_id: &str, path: &str) -> String {
+        self.bot_verb("bot.file.read", json!({"botId": bot_id, "path": path}))
+    }
+
+    /// Writes the file only if it is still at `base_revision`; else pocketd refuses with `stale_file`.
+    pub fn bot_file_write(&self, bot_id: &str, path: &str, content: &str, base_revision: &str) -> String {
+        self.bot_verb("bot.file.write", json!({"botId": bot_id, "path": path, "content": content, "baseRevision": base_revision}))
+    }
+
+    pub fn bot_skill_approve(&self, bot_id: &str, name: &str, sha: &str) -> String {
+        self.bot_verb("bot.skill.approve", json!({"botId": bot_id, "name": name, "sha": sha}))
+    }
+
+    pub fn bot_skill_reject(&self, bot_id: &str, name: &str) -> String {
+        self.bot_verb("bot.skill.reject", json!({"botId": bot_id, "name": name}))
+    }
+
+    /// Accepts the draft, with the owner's `edits` (a whole `{bot}` or `{skill}` body) when given; null or
+    /// `{}` accepts it as it stands.
+    pub fn draft_accept(&self, draft_id: &str, edits: Value) -> String {
+        let mut m = json!({"draftId": draft_id});
+        if edits.as_object().is_some_and(|e| !e.is_empty()) {
+            m["edits"] = edits;
+        }
+        self.bot_verb("draft.accept", m)
+    }
+
+    pub fn draft_dismiss(&self, draft_id: &str) -> String {
+        self.bot_verb("draft.dismiss", json!({"draftId": draft_id}))
+    }
+
+    /// Asks for the bot's memory; pocketd sends it again on each change.
+    pub fn bot_memory(&self, bot_id: &str) -> String {
+        self.bot_verb("bot.memory", json!({"botId": bot_id}))
+    }
+
+    pub fn bot_memory_set(&self, bot_id: &str, fact_id: &str, change: &FactChange) -> String {
+        let mut m = json!({"botId": bot_id, "factId": fact_id});
+        match change {
+            FactChange::Keep => m["state"] = json!("kept"),
+            FactChange::Archive => m["state"] = json!("archived"),
+            FactChange::Text(text) => m["text"] = json!(text),
+            FactChange::Forget => m["forget"] = json!(true),
+        }
+        self.bot_verb("bot.memory.set", m)
+    }
+
+    pub fn bot_memory_undo(&self, bot_id: &str, entry_id: &str) -> String {
+        self.bot_verb("bot.memory.undo", json!({"botId": bot_id, "entryId": entry_id}))
+    }
+
+    /// Asks for the bot's activity; pocketd sends it again on each change.
+    pub fn bot_activity(&self, bot_id: &str) -> String {
+        self.bot_verb("bot.activity", json!({"botId": bot_id}))
+    }
+
+    /// Asks for a page of the bot's chat across its home chats: the newest, or what comes before item `seq` of home chat
+    /// `agent`.
+    pub fn bot_timeline(&self, bot_id: &str, before: Option<(&str, i64)>) -> String {
+        let mut m = json!({"botId": bot_id, "limit": PAGE});
+        if let Some((agent, seq)) = before {
+            m["agentId"] = json!(agent);
+            m["beforeSeq"] = json!(seq);
+        }
+        self.bot_verb("bot.timeline", m)
+    }
+
+    /// Moves the owner's read mark of the bot's chat up to item `seq` of home chat `agent`.
+    pub fn bot_read(&self, bot_id: &str, agent: &str, seq: i64) -> String {
+        self.bot_verb("bot.read", json!({"botId": bot_id, "agentId": agent, "seq": seq}))
+    }
+
+    /// Gives the bot MCP server `name` with `config`; `secrets` fill its `{{secret:KEY}}` slots and stay on pocketd.
+    pub fn bot_connector_set(&self, bot_id: &str, name: &str, config: &Value, secrets: &Value) -> String {
+        self.bot_verb("bot.connector.set", json!({"botId": bot_id, "name": name, "config": config, "secrets": secrets}))
+    }
+
+    pub fn bot_connector_delete(&self, bot_id: &str, name: &str) -> String {
+        self.bot_verb("bot.connector.delete", json!({"botId": bot_id, "name": name}))
+    }
+
+    /// Asks for a file the bot sent.
+    pub fn bot_attachment(&self, bot_id: &str, file_id: &str) -> String {
+        self.bot_verb("bot.attachment", json!({"botId": bot_id, "fileId": file_id}))
+    }
+
+    /// Hands a To do or Queued ticket to the bot: it reads the ticket in its home chat, adds what it knows and starts it.
+    pub fn bot_ticket_hand(&self, bot_id: &str, ticket_id: &str) -> String {
+        self.bot_verb("bot.ticket.hand", json!({"botId": bot_id, "ticketId": ticket_id}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Outbox;
+    use crate::bots::{BotPatch, FactChange, NewBot};
+    use serde_json::{Value, json};
+    use std::sync::mpsc::channel;
+
+    /// What `send` sent, and the id it returned, which must be the frame's.
+    fn sent(send: impl FnOnce(&Outbox) -> String) -> Value {
+        let (tx, rx) = channel();
+        let id = send(&Outbox(tx));
+        let mut sent = rx.try_iter().next().unwrap();
+        assert_eq!(sent["id"], json!(id));
+        assert!(id.starts_with("botreq-"));
+        sent.as_object_mut().unwrap().remove("id");
+        sent
+    }
+
+    #[test]
+    fn a_bot_create_sends_only_what_the_owner_gave() {
+        let new = NewBot { name: "SEO watcher".into(), job: Some("Watch our rankings".into()), ..Default::default() };
+        assert_eq!(sent(|o| o.bot_create(&new)), json!({"type": "bot.create", "name": "SEO watcher", "job": "Watch our rankings"}));
+        let full = NewBot {
+            name: "Dev".into(),
+            host_id: Some("devbox".into()),
+            project: Some("/w/app".into()),
+            template: Some("tpl_abcdefghijklmnop".into()),
+            job: None,
+            avatar: Some("🛠".into()),
+            github_identity: Some("owner".into()),
+            ack_own_login: true,
+            automation_id: Some("auto-1".into()),
+        };
+        assert_eq!(
+            sent(|o| o.bot_create(&full)),
+            json!({"type": "bot.create", "name": "Dev", "hostId": "devbox", "project": "/w/app", "template": "tpl_abcdefghijklmnop", "avatar": "🛠", "githubIdentity": "owner", "ackOwnLogin": true, "automationId": "auto-1"})
+        );
+    }
+
+    #[test]
+    fn a_bot_update_patches_only_the_fields_set() {
+        let patch = BotPatch { paused: Some(true), ..Default::default() };
+        assert_eq!(sent(|o| o.bot_update("bot-1", &patch)), json!({"type": "bot.update", "botId": "bot-1", "patch": {"paused": true}}));
+    }
+
+    #[test]
+    fn the_bot_verbs_name_the_bot() {
+        assert_eq!(sent(|o| o.bot_delete("bot-1")), json!({"type": "bot.delete", "botId": "bot-1"}));
+        assert_eq!(sent(|o| o.bot_open("bot-1")), json!({"type": "bot.open", "botId": "bot-1"}));
+        assert_eq!(sent(|o| o.bot_file_read("bot-1", "SOUL.md")), json!({"type": "bot.file.read", "botId": "bot-1", "path": "SOUL.md"}));
+        assert_eq!(
+            sent(|o| o.bot_file_write("bot-1", "SOUL.md", "# Soul", "r2")),
+            json!({"type": "bot.file.write", "botId": "bot-1", "path": "SOUL.md", "content": "# Soul", "baseRevision": "r2"})
+        );
+        assert_eq!(
+            sent(|o| o.bot_skill_approve("bot-1", "deploy", "ab12")),
+            json!({"type": "bot.skill.approve", "botId": "bot-1", "name": "deploy", "sha": "ab12"})
+        );
+        assert_eq!(sent(|o| o.bot_skill_reject("bot-1", "deploy")), json!({"type": "bot.skill.reject", "botId": "bot-1", "name": "deploy"}));
+    }
+
+    #[test]
+    fn the_folder_verbs_make_rename_delete_and_move() {
+        assert_eq!(
+            sent(|o| o.group_create("Quality", &["bot-1".into()])),
+            json!({"type": "group.create", "name": "Quality", "members": ["bot-1"], "githubIdentity": "app"})
+        );
+        assert_eq!(sent(|o| o.group_rename("g1", "QA")), json!({"type": "group.update", "groupId": "g1", "patch": {"name": "QA"}}));
+        assert_eq!(sent(|o| o.group_delete("g1")), json!({"type": "group.delete", "groupId": "g1"}));
+        assert_eq!(sent(|o| o.group_move("bot-1", Some("g1"))), json!({"type": "group.move", "botId": "bot-1", "groupId": "g1"}));
+        assert_eq!(sent(|o| o.group_move("bot-1", None)), json!({"type": "group.move", "botId": "bot-1"}));
+    }
+
+    /// pocketd's client golden `name` but its id.
+    fn client(name: &str) -> Value {
+        let raw = match name {
+            "bot_timeline" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_timeline.json"),
+            "bot_timeline_before" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_timeline_before.json"),
+            "bot_read" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_read.json"),
+            _ => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_attachment.json"),
+        };
+        let mut v: Value = serde_json::from_str(raw).unwrap();
+        v.as_object_mut().unwrap().remove("id");
+        v
+    }
+
+    #[test]
+    fn the_chat_verbs_send_what_the_goldens_do_but_the_page_size() {
+        let mut page = sent(|o| o.bot_timeline("bot-1", Some(("a1", 12))));
+        assert_eq!(page.as_object_mut().unwrap().remove("limit"), Some(json!(200)));
+        let mut want = client("bot_timeline_before");
+        want.as_object_mut().unwrap().remove("limit");
+        assert_eq!(page, want);
+        let mut newest = sent(|o| o.bot_timeline("bot-1", None));
+        newest.as_object_mut().unwrap().remove("limit");
+        assert_eq!(newest, client("bot_timeline"));
+        assert_eq!(sent(|o| o.bot_read("bot-1", "a1", 12)), client("bot_read"));
+        assert_eq!(sent(|o| o.bot_attachment("bot-1", "F4K2")), client("bot_attachment"));
+    }
+
+    #[test]
+    fn the_draft_verbs_name_the_draft() {
+        assert_eq!(
+            sent(|o| o.draft_accept("drf_1", json!({"skill": {"name": "seo", "body": "# SEO"}}))),
+            json!({"type": "draft.accept", "draftId": "drf_1", "edits": {"skill": {"name": "seo", "body": "# SEO"}}})
+        );
+        assert_eq!(sent(|o| o.draft_accept("drf_1", Value::Null)), json!({"type": "draft.accept", "draftId": "drf_1"}));
+        assert_eq!(sent(|o| o.draft_accept("drf_1", json!({}))), json!({"type": "draft.accept", "draftId": "drf_1"}));
+        assert_eq!(sent(|o| o.draft_dismiss("drf_1")), json!({"type": "draft.dismiss", "draftId": "drf_1"}));
+    }
+
+    #[test]
+    fn a_memory_change_carries_exactly_one_of_state_text_or_forget() {
+        assert_eq!(sent(|o| o.bot_memory("bot-1")), json!({"type": "bot.memory", "botId": "bot-1"}));
+        let set = |c: FactChange| sent(move |o| o.bot_memory_set("bot-1", "mem-1", &c));
+        assert_eq!(set(FactChange::Keep), json!({"type": "bot.memory.set", "botId": "bot-1", "factId": "mem-1", "state": "kept"}));
+        assert_eq!(set(FactChange::Archive)["state"], json!("archived"));
+        assert_eq!(set(FactChange::Text("Ask first".into()))["text"], json!("Ask first"));
+        assert_eq!(set(FactChange::Forget), json!({"type": "bot.memory.set", "botId": "bot-1", "factId": "mem-1", "forget": true}));
+        assert_eq!(sent(|o| o.bot_memory_undo("bot-1", "mch-2")), json!({"type": "bot.memory.undo", "botId": "bot-1", "entryId": "mch-2"}));
+    }
+
+    #[test]
+    fn asking_for_a_bots_activity_names_the_bot() {
+        assert_eq!(sent(|o| o.bot_activity("bot-1")), json!({"type": "bot.activity", "botId": "bot-1"}));
+    }
+
+    #[test]
+    fn handing_a_ticket_names_the_bot_and_the_ticket_like_the_golden() {
+        let golden: Value = serde_json::from_str(include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_ticket_hand.json")).unwrap();
+        let mut frame = sent(|o| o.bot_ticket_hand("bot-1", "tk-7"));
+        frame["id"] = golden["id"].clone();
+        assert_eq!(frame, golden);
+    }
+}

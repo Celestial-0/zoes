@@ -142,6 +142,10 @@ func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPaylo
 		return map[string]any{"relayed": true, "status": orch.TaskCompleted, "summary": result.Summary, "resultBranch": result.Branch, "access": result.Access, "environmentId": result.MachineID, "machineName": result.MachineName}, nil
 	}
 	source, err := h.TaskRuntime.Source(ctx, p.Parent)
+	if err != nil && p.FromBot && p.Env == "" {
+		// A bot's chat runs in the bot's own folder, outside every project; its worker names the project it works in.
+		source, err = sessionmove.Source{Project: p.Project}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

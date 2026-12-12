@@ -63,7 +63,7 @@ func TestARepoTheAppIsNotInstalledOnGetsNoGitHubCredentials(t *testing.T) {
 		if v, _ := lookup(env.Set, Mode); v != "none" {
 			t.Errorf("%s: %s = %q, env = %+v", origin, Mode, v, env)
 		}
-		if name, _ := lookup(env.Set, "GIT_AUTHOR_NAME"); name != "Dev (Zoes Software house)" {
+		if name, _ := lookup(env.Set, "GIT_AUTHOR_NAME"); name != "Dev (Zoes)" {
 			t.Errorf("%s: GIT_AUTHOR_NAME = %q", origin, name)
 		}
 	}
@@ -91,7 +91,7 @@ func TestABotOnARepoTheAppIsInstalledOnActsAsTheApp(t *testing.T) {
 	for _, k := range []string{"GIT_AUTHOR", "GIT_COMMITTER"} {
 		name, _ := lookup(env.Set, k+"_NAME")
 		email, _ := lookup(env.Set, k+"_EMAIL")
-		if name != "crew[bot]" || email != "7+crew[bot]@users.noreply.github.com" {
+		if name != "Dev (Zoes)" || email != "7+crew[bot]@users.noreply.github.com" {
 			t.Errorf("%s = %s <%s>", k, name, email)
 		}
 	}
@@ -99,7 +99,7 @@ func TestABotOnARepoTheAppIsInstalledOnActsAsTheApp(t *testing.T) {
 		t.Errorf("unset = %q", env.Unset)
 	}
 	dir, _ := lookup(env.Set, "GH_CONFIG_DIR")
-	if dir != filepath.Join(s.Dir, "42") {
+	if dir != filepath.Join(s.Dir, "gh", "o", "r") {
 		t.Errorf("GH_CONFIG_DIR = %q", dir)
 	}
 	hosts, err := os.ReadFile(filepath.Join(dir, "hosts.yml"))
@@ -129,9 +129,12 @@ func TestRefreshRewritesHostsOnlyOnceTheTokenIsDue(t *testing.T) {
 }
 
 func TestTokenIsTheInstallationTokenOfTheRepo(t *testing.T) {
-	s, _, _ := service(t, "123", "")
+	s, f, _ := service(t, "123", "")
 	if tok, err := s.Token(context.Background(), "o/r"); err != nil || tok != "ghs_1" {
 		t.Errorf("Token = %q, %v", tok, err)
+	}
+	if got := f.mintBodies(); !slices.Equal(got, []string{`{"repositories":["r"]}`}) {
+		t.Errorf("mint bodies = %q, want the token narrowed to r", got)
 	}
 	if _, err := s.Token(context.Background(), "o/elsewhere"); err == nil {
 		t.Error("a token for a repo the App isn't on")
@@ -159,5 +162,98 @@ func TestRepoReadsGitHubRemotesOnly(t *testing.T) {
 		if got, _ := Repo(url); got != want {
 			t.Errorf("Repo(%q) = %q, want %q", url, got, want)
 		}
+	}
+}
+
+// Two bots in one repo share the repo's narrowed token but each has its own folder, and commits under its name.
+func TestEachBotInARepoHasItsOwnFolderAndCommitsUnderItsName(t *testing.T) {
+	s, f, _ := service(t, "123", "git@github.com:o/r.git")
+	ctx := context.Background()
+	pm := s.Env(ctx, "/repo", "PM")
+	qa := s.Env(ctx, "/repo", "QA")
+	pmDir, _ := lookup(pm.Set, "ZDOTDIR")
+	qaDir, _ := lookup(qa.Set, "ZDOTDIR")
+	if pmDir == qaDir || filepath.Dir(pmDir) != filepath.Join(s.Dir, "app", "o", "r") || filepath.Dir(qaDir) != filepath.Join(s.Dir, "app", "o", "r") {
+		t.Fatalf("ZDOTDIR: PM %q, QA %q; want two folders under app/o/r", pmDir, qaDir)
+	}
+	for dir, name := range map[string]string{pmDir: "PM (Zoes)", qaDir: "QA (Zoes)"} {
+		zsh, err := os.ReadFile(filepath.Join(dir, "identity.zsh"))
+		if err != nil || !strings.Contains(string(zsh), "export GIT_AUTHOR_NAME='"+name+"'") {
+			t.Errorf("%s/identity.zsh = %q, %v; want the author %q", dir, zsh, err, name)
+		}
+	}
+	pmGh, _ := lookup(pm.Set, "GH_CONFIG_DIR")
+	qaGh, _ := lookup(qa.Set, "GH_CONFIG_DIR")
+	if pmGh != qaGh {
+		t.Errorf("GH_CONFIG_DIR: PM %q, QA %q; want the repo's one folder", pmGh, qaGh)
+	}
+	if got := f.mintBodies(); !slices.Equal(got, []string{`{"repositories":["r"]}`}) {
+		t.Errorf("mint bodies = %q, want one token narrowed to r", got)
+	}
+}
+
+// With no App, each bot still gets a folder of its own, so one bot's author never lands in another's shells.
+func TestEachBotWithNoAppHasItsOwnFolder(t *testing.T) {
+	s, _, _ := service(t, "", "git@github.com:o/r.git")
+	pm := s.Env(context.Background(), "/repo", "PM")
+	qa := s.Env(context.Background(), "/repo", "QA")
+	pmDir, _ := lookup(pm.Set, "ZDOTDIR")
+	qaDir, _ := lookup(qa.Set, "ZDOTDIR")
+	if pmDir == qaDir || filepath.Dir(pmDir) != filepath.Join(s.Dir, "none") {
+		t.Fatalf("ZDOTDIR: PM %q, QA %q; want two folders under none", pmDir, qaDir)
+	}
+	zsh, err := os.ReadFile(filepath.Join(pmDir, "identity.zsh"))
+	if err != nil || !strings.Contains(string(zsh), "export GIT_AUTHOR_NAME='PM (Zoes)'") {
+		t.Errorf("PM's identity.zsh = %q, %v", zsh, err)
+	}
+}
+
+// No bot name, however odd, makes a folder outside Dir.
+func TestABotsFolderStaysInsideDirWhateverItsName(t *testing.T) {
+	for _, name := range []string{"../../x", "PM", "pm!", "", "QA / Design"} {
+		got := slug(name)
+		if got == "" || strings.ContainsAny(got, `/\.`) {
+			t.Errorf("slug(%q) = %q", name, got)
+		}
+	}
+	if slug("PM") == slug("pm!") {
+		t.Error("two names share a folder")
+	}
+}
+
+// A repo whose owner or name is . or .. is no repo pocketd names a folder after.
+func TestARepoNamedDotOrDotDotIsNotAGitHubRepo(t *testing.T) {
+	for _, url := range []string{"https://github.com/o/..", "https://github.com/../r", "git@github.com:o/.", "https://github.com/./r.git"} {
+		if repo, ok := Repo(url); ok {
+			t.Errorf("Repo(%q) = %q", url, repo)
+		}
+	}
+}
+
+// Refresh keeps a 0.1.81 installation folder on the wide token and each repo folder on its narrowed one.
+func TestRefreshKeepsLegacyAndRepoFoldersCurrent(t *testing.T) {
+	s, f, c := service(t, "123", "https://github.com/o/r")
+	ctx := context.Background()
+	if err := WriteConfig(filepath.Join(s.Dir, "42"), "ghs_old", "crew[bot]"); err != nil {
+		t.Fatal(err)
+	}
+	env := s.Env(ctx, "/repo", "Dev")
+	repoDir, _ := lookup(env.Set, "GH_CONFIG_DIR")
+	c.pass(56 * time.Minute)
+	s.Refresh(ctx)
+	legacy, _ := os.ReadFile(filepath.Join(s.Dir, "42", "hosts.yml"))
+	repo, _ := os.ReadFile(filepath.Join(repoDir, "hosts.yml"))
+	if strings.Contains(string(legacy), "ghs_old") || strings.Contains(string(repo), `"ghs_1"`) {
+		t.Errorf("after 56 minutes: legacy hosts.yml = %q, repo hosts.yml = %q", legacy, repo)
+	}
+	bodies := f.mintBodies()
+	narrowed := 0
+	for _, b := range bodies {
+		if b == `{"repositories":["r"]}` {
+			narrowed++
+		}
+	}
+	if !slices.Contains(bodies, ``) || narrowed < 2 {
+		t.Errorf("mint bodies = %q; want the legacy folder's wide mint and a second narrowed mint", bodies)
 	}
 }

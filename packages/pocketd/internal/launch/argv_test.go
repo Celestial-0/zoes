@@ -1,12 +1,12 @@
 package launch
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
 	"pocketd/internal/config"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -241,32 +241,11 @@ func TestEveryProviderHasACLI(t *testing.T) {
 	}
 }
 
-var teamBots = Bots{Plugin: "/s/bots/software-house-1", Teams: "/s/teams"}
-
-func TestABotLaunchRunsItsAgentFromThePluginWithItsTeamFolder(t *testing.T) {
-	s := spec("claude", "auto", false)
-	s.Chat = true
-	s.Bot = &bots.Bot{Role: bots.PM, Team: "team-a1"}
-	argv, f := Argv(s, "", config.DefaultArgs("claude"), teamBots)
-	if f != nil {
-		t.Fatal(f)
-	}
-	dir := filepath.Join("/s/teams", "team-a1")
-	want := slices.Concat([]string{"claude", "--permission-mode", "auto"}, chatFlags,
-		[]string{"--plugin-dir", "/s/bots/software-house-1", "--agent", "software-house:pm", "--add-dir", dir, "--append-system-prompt", bots.TeamPrompt("team-a1", dir)})
-	if !slices.Equal(argv, want) {
-		t.Fatalf("got  %q\nwant %q", argv, want)
-	}
-	s.Bot, s.Chat, s.Prompt = &bots.Bot{Role: bots.QA}, false, "test the login"
-	argv, _ = Argv(s, "", config.DefaultArgs("claude"), teamBots)
-	if got := strings.Join(argv[len(argv)-6:], " "); got != "--plugin-dir /s/bots/software-house-1 --agent software-house:qa -- test the login" {
-		t.Fatalf("a bot outside a team: %q", argv)
-	}
-}
+var teamBots = Bots{Plugin: "/s/bots/zoes-1", State: "/s", Store: new(botstore.Store)}
 
 func TestABotOnlyRunsOnClaudeAndOnlyWithThePlugin(t *testing.T) {
 	s := spec("codex", "auto", false)
-	s.Bot = &bots.Bot{Role: bots.Dev}
+	s.Bot = &bots.Bot{Role: "dev"}
 	if _, f := Argv(s, "", config.DefaultArgs("codex"), teamBots); f == nil || f.Code != "invalid_spec" {
 		t.Fatalf("codex ran a bot: %v", f)
 	}

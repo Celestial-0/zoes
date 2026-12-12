@@ -6,6 +6,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+
+	"pocketd/internal/botstore"
 )
 
 type ClientMessage struct {
@@ -133,8 +135,29 @@ type ClientMessage struct {
 	Uninstall  bool
 	ArchiveDir string
 
-	// TeamID names a Team in the bots.v1 verbs.
-	TeamID string
+	// The bots.v2 verbs' fields (generic bots, Phase 1). They also read Name, HostID, Project (a path), Path and
+	// Sha. Content is bot.file.write's file text.
+	// Edits is nil when draft.accept takes the draft as it stands.
+	BotID, GroupID, DraftID, TemplateID   string
+	Template, Job, Avatar, GitHubIdentity string
+	Members, Omit                         []string
+	// BotAgent is the harness bot.create makes its bot on, Workers those its workers may run on.
+	BotAgent              string
+	Workers               []string
+	AckOwnLogin           bool
+	Content, BaseRevision string
+	BotPatch              *BotPatch
+	GroupPatch            *GroupPatch
+	Edits                 *DraftBody
+	// bot.connector.set's server entry (a JSON object, {{secret:KEY}} where a secret goes) and its secrets by KEY;
+	// Name is the connector's name.
+	Config  json.RawMessage
+	Secrets map[string]string
+	// bot.host.open's bot; From names the computer it comes from.
+	Shipment *botstore.Shipment
+	// bot.memory.set's fact and its one change: FactState, Text or Forget. bot.memory.undo names its change in EntryID.
+	FactID, FactState string
+	Forget            bool
 
 	// cloud.login's optional api base URL.
 	API string
@@ -149,6 +172,9 @@ type ClientMessage struct {
 	Trash        bool
 	TeardownSecs int
 	Teardown     *bool
+	// Seq is the last item of Home chat AgentID the owner read, on bot.read.
+	Seq    int
+	FileID string
 	// Pid is the listener port.stop ends.
 	Pid int
 
@@ -283,6 +309,8 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 		ok = get("requestId", &m.RequestID) && m.RequestID != "" && len(m.RequestID) <= 64 && decodeSpec(f["spec"], &m.Spec)
 	case m.Type == "config.set":
 		ok = get("key", &m.Key) && get("value", &m.Value) && validConfig(m.Key, m.Value)
+	case m.Type == "agent.rename":
+		ok = get("agentId", &m.AgentID) && get("title", &m.Title) && m.Title != ""
 	case m.Type == "worktree.rename":
 		ok = get("path", &m.Path) && m.Path != "" && get("title", &m.Title)
 	case m.Type == "local.create":
@@ -347,7 +375,11 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			ok = good
 			break
 		}
-		if handled, good := teamVerb(f, &m); handled {
+		if handled, good := botVerb(f, &m); handled {
+			ok = good
+			break
+		}
+		if handled, good := botHostVerb(f, &m); handled {
 			ok = good
 			break
 		}

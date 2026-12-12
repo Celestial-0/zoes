@@ -1,0 +1,1 @@
+{"type":"automation.save","id":"p4","automation":{"name":"Weekdays at 9:00","prompt":"Check CI on main.","provider":"claude","folder":"/Users/me/app","schedule":{"kind":"days","days":[1,2,3,4,5],"time":"09:00"},"enabled":true,"botId":"bot-1"}}

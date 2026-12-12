@@ -113,8 +113,16 @@ impl Inbox {
             .min_w_0()
             .text_size(px(12.))
             .text_color(TEXT_2)
-            .child(ui::repo_tile(&c.mark, 20., false))
+            .child(match c.bot {
+                Some(face) => ui::bot_face(face, 16., ui::Light::Off, false).into_any_element(),
+                None => ui::repo_tile(&c.mark, 20., false).into_any_element(),
+            })
             .child(div().truncate().text_size(px(13.)).text_color(TEXT).child(c.project.clone()))
+            .children(
+                c.via
+                    .clone()
+                    .map(|bot| div().flex().flex_none().items_center().gap(px(8.)).child(div().text_color(TEXT_6).child("·")).child(format!("via {bot}"))),
+            )
             .child(div().text_color(TEXT_6).child("·"))
             .child(
                 div()

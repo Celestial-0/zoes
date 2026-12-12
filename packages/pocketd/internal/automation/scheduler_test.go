@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/launch"
 	"pocketd/internal/proto"
 )
@@ -75,6 +76,46 @@ func TestAnAutomationThatIsNotDueYetDoesNotStart(t *testing.T) {
 	scheduler(s, at(9, 8, 59), refuse("no"), nil).check()
 	if _, runs := s.Snapshot(); len(runs) != 0 {
 		t.Fatalf("%+v", runs)
+	}
+}
+
+// A paused bot's schedule wake doesn't start: however often it falls due, one run is held, and it runs once the bot
+// wakes.
+func TestAPausedBotsScheduleWakeIsHeldOnceAndRunsOnWake(t *testing.T) {
+	s := openNew(t)
+	wake := morning
+	wake.BotID, wake.EnabledBy = "bot_pm", botstore.Owner
+	a, err := s.Save(wake, at(9, 8, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var starts atomic.Int32
+	start := func(string, proto.Automation) launch.Result {
+		starts.Add(1)
+		return launch.Result{Err: &launch.Failure{Message: "stop here"}}
+	}
+	var paused atomic.Bool
+	paused.Store(true)
+	sched := scheduler(s, at(9, 9, 0), start, nil)
+	sched.Paused = func(bot string) bool { return bot == "bot_pm" && paused.Load() }
+	sched.check()
+	got, _ := s.Automation(a.ID)
+	if got.NextRunAt <= at(9, 9, 0).UnixMilli() {
+		t.Fatalf("next run %v", time.UnixMilli(got.NextRunAt))
+	}
+	sched.Now = func() time.Time { return at(10, 9, 0) }
+	sched.check()
+	_, runs := s.Snapshot()
+	if len(runs) != 1 || runs[0].Status != "held" || starts.Load() != 0 {
+		t.Fatalf("starts %d, runs %+v", starts.Load(), runs)
+	}
+	paused.Store(false)
+	sched.Release("bot_pm")
+	eventually(t, "the held run to start", func() bool { return starts.Load() == 1 })
+	sched.Release("bot_pm")
+	time.Sleep(50 * time.Millisecond)
+	if _, runs := s.Snapshot(); len(runs) != 1 || starts.Load() != 1 {
+		t.Fatalf("starts %d, runs %+v", starts.Load(), runs)
 	}
 }
 
@@ -388,4 +429,59 @@ func TestABoundRunResumedAfterARestartIsNotEndedByTheSessionsEarlierDone(t *test
 	if got := runOf(t, s, run.ID).Summary; got != "Mine." || resumedAfter.Load() != 7 || resumedPrompt.Load() != morning.Prompt || resumedEntry.Load() != "q_1" {
 		t.Fatalf("summary %q after seq %d for prompt %q in entry %q", got, resumedAfter.Load(), resumedPrompt.Load(), resumedEntry.Load())
 	}
+}
+
+// A bot's automation bound to a session still starts a new run of its bot instead of posting a turn there.
+func TestABotsBoundAutomationStartsANewRunInsteadOfPostingIntoTheSession(t *testing.T) {
+	s := openNew(t)
+	bound := morning
+	bound.Bound, bound.BotID, bound.EnabledBy = "ag1", "bot_pm", botstore.Owner
+	a, err := s.Save(bound, at(9, 8, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func(string, proto.Automation) launch.Result { return launch.Result{AgentID: "fresh", TerminalID: "t2"} }
+	watch := func(string) (Seen, bool) { return Seen{Status: "done", Summary: "Ok."}, true }
+	sched := scheduler(s, at(9, 8, 30), start, watch)
+	var posted atomic.Int32
+	sched.Post = func(string, proto.Automation) (launch.Result, int64, string, bool) {
+		posted.Add(1)
+		return launch.Result{AgentID: "ag1", TerminalID: "t1"}, 7, "", true
+	}
+	run, _ := sched.RunNow(a.ID)
+	eventually(t, "succeeded", func() bool { return runOf(t, s, run.ID).Status == "succeeded" })
+	if got := runOf(t, s, run.ID).AgentID; got != "fresh" || posted.Load() != 0 {
+		t.Fatalf("ran in %q, posted %d times", got, posted.Load())
+	}
+}
+
+func TestAPausedBotsRunNowOrWebhookIsHeldOnceAndRunsOnWake(t *testing.T) {
+	s := openNew(t)
+	wake := morning
+	wake.BotID, wake.EnabledBy = "bot_pm", botstore.Owner
+	a, err := s.Save(wake, at(9, 8, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var starts atomic.Int32
+	sched := scheduler(s, at(9, 8, 0), func(string, proto.Automation) launch.Result {
+		starts.Add(1)
+		return launch.Result{Err: &launch.Failure{Message: "stop here"}}
+	}, nil)
+	var asleep atomic.Bool
+	asleep.Store(true)
+	sched.Paused = func(string) bool { return asleep.Load() }
+	first, err := sched.RunNow(a.ID)
+	if err != nil || first.Status != "held" {
+		t.Fatalf("RunNow = %+v, %v", first, err)
+	}
+	if again, err := sched.RunNow(a.ID); err != nil || again.ID != first.ID {
+		t.Fatalf("a second RunNow = %+v, %v", again, err)
+	}
+	if _, runs := s.Snapshot(); len(runs) != 1 || starts.Load() != 0 {
+		t.Fatalf("starts %d, runs %+v", starts.Load(), runs)
+	}
+	asleep.Store(false)
+	sched.Release("bot_pm")
+	eventually(t, "the held run to start", func() bool { return starts.Load() == 1 && runOf(t, s, first.ID).Status == "failed" })
 }

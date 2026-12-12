@@ -346,6 +346,9 @@ pub struct BoardView {
     pub project: Vec<String>,
     pub priority: Vec<u8>,
     pub label: Vec<String>,
+    /// Who filed: `you`, `bots` or `bot:<id>`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub filer: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub base: Vec<String>,
     /// The fields, by name, that rule their values out.
@@ -503,6 +506,8 @@ pub struct Store {
     #[serde(deserialize_with = "lenient")]
     pub sidebar: prefs::Sidebar,
     #[serde(deserialize_with = "lenient")]
+    pub bots: prefs::Bots,
+    #[serde(deserialize_with = "lenient")]
     pub terminal: prefs::Terminal,
     #[serde(deserialize_with = "lenient")]
     pub files: prefs::Files,
@@ -642,6 +647,18 @@ impl Store {
     pub fn without_scratch(&self, mut projects: Vec<String>) -> Vec<String> {
         projects.retain(|p| !self.is_scratch(p));
         projects
+    }
+
+    /// The projects the sidebar lists on `host` (this Mac's for `None`), in its order, as (path on that host, name): the
+    /// ones its pocketd sent, not the Scratch folders, whether or not this desktop saved settings for them.
+    pub fn projects_on(&self, host: Option<&str>) -> Vec<(String, String)> {
+        self.without_scratch(self.projects.clone())
+            .into_iter()
+            .filter_map(|key| {
+                let (on, path) = hosts::split(&key);
+                (on == host).then(|| (path.to_string(), self.repo_name(&key)))
+            })
+            .collect()
     }
 
     pub fn add_scratch(&mut self, path: &str) {
@@ -1415,5 +1432,15 @@ mod tests {
         let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("desktop.json")).unwrap()).unwrap();
         assert_eq!(saved["hosts"], sample["hosts"]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_project_menu_lists_the_hosts_projects_pocketd_sent_in_sidebar_order_even_without_saved_settings() {
+        let mut s = Store { projects: ["/b", "/a", "/scratch/t1", "//mini/c"].map(String::from).to_vec(), ..Default::default() };
+        s.scratch.insert("/scratch/t1".into());
+        s.repos.insert("/a".into(), RepoConfig { name: "Alpha".into(), ..RepoConfig::default() });
+        let pair = |p: &str, n: &str| (p.to_string(), n.to_string());
+        assert_eq!(s.projects_on(None), [pair("/b", "b"), pair("/a", "Alpha")]);
+        assert_eq!(s.projects_on(Some("mini")), [pair("/c", "c")]);
     }
 }

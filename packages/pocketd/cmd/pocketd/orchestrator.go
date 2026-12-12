@@ -94,6 +94,7 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 	o.host.SetEngine(e)
 	o.engine = e
 	e.Agent = orchhost.AgentInfo
+	e.Bots, e.Refused = o.host.Hop, o.host.HopRefused
 	e.Limits = func() orch.Limits {
 		d, s, m := settings.Limits()
 		return orch.Limits{Depth: d, PerSession: s, PerMac: m}
@@ -106,8 +107,12 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 		s := a.Summary()
 		o := orch.Session{ID: s.ID, Agent: s.Provider, Access: s.Access, Status: s.Status, Project: s.Project, Cwd: s.Cwd, Worktree: s.Worktree, Title: s.Title,
 			Conversation: s.ProviderSessionID, Terminal: s.TerminalID, CreatedAt: s.CreatedAt}
+		// Every bot session is a Bot to the rules, with a template role or none, and so is a bot's worker.
 		if s.Bot != nil {
 			o.Bot = s.Bot.Role
+			if o.Bot == "" {
+				o.Bot = "bot"
+			}
 		}
 		return o, true
 	}

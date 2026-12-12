@@ -31,6 +31,18 @@ type Delegation struct {
 
 	// EnvironmentID is the host a task runs on; its ChildID then carries that host's tag.
 	EnvironmentID string `json:"environmentId,omitempty"`
+	// PR is the pull request a worker had opened when its task completed.
+	PR PRRef `json:"pr,omitzero"`
+}
+
+type PRRef struct {
+	Repo   string `json:"repo"` // owner/name
+	Number int    `json:"number"`
+}
+
+type DeliveryPR struct {
+	TaskID string `json:"taskId"`
+	PRRef
 }
 
 type AgentDelegations struct {
@@ -65,6 +77,34 @@ type Delivery struct {
 	Agents   []string `json:"agents"`
 	Outcome  string   `json:"outcome"` // done failed asks
 	Question string   `json:"question,omitempty"`
+	// PRs are the tasks above that opened a pull request.
+	PRs []DeliveryPR `json:"prs,omitempty"`
+}
+
+// ConnectorRequest is a timeline item: a card where a bot asks its owner for a connector.
+type ConnectorRequest struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+// MaxSentFile is the most a file a bot sends may hold.
+const MaxSentFile = 8 << 20
+
+// SentFile is a timeline item: a file a bot sent its owner, read with bot.attachment.
+type SentFile struct {
+	BotID  string `json:"botId"`
+	FileID string `json:"fileId"`
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+}
+
+type BotAttachment struct {
+	Type   string `json:"type"`
+	ID     string `json:"id"`
+	BotID  string `json:"botId"`
+	FileID string `json:"fileId"`
+	Name   string `json:"name"`
+	Data   []byte `json:"data"`
 }
 
 // QueueEntry is a message waiting for its session's turn to end.

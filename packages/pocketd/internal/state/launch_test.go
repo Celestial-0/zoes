@@ -52,22 +52,14 @@ func TestParseReadsBackWhatEveryLaunchArgvAsksFor(t *testing.T) {
 	}
 }
 
-func TestParseReadsABotAndItsTeamBackFromClaudesFlags(t *testing.T) {
-	team := filepath.Join("/s", "state", bots.TeamsDir, "team-a1")
-	for _, c := range []struct {
-		argv []string
-		want *bots.Bot
-	}{
-		{[]string{"claude", "--plugin-dir", "/p", "--agent", "software-house:pm", "--add-dir", team, "--append-system-prompt", "x"}, &bots.Bot{Role: bots.PM, Team: "team-a1"}},
-		{[]string{"claude", "-r", "c1", "--agent=software-house:dev", "--add-dir=/w/other", "--add-dir", team}, &bots.Bot{Role: bots.Dev, Team: "team-a1"}},
-		{[]string{"claude", "--agent", "software-house:qa"}, &bots.Bot{Role: bots.QA}},
-		{[]string{"claude", "--agent", "software-house:intern", "--add-dir", team}, nil},
-		{[]string{"claude", "--agent", "reviewer", "--add-dir", team}, nil},
-		{[]string{"claude", "--add-dir", team}, nil},
-		{[]string{"claude", "--", "--agent", "software-house:pm"}, nil},
+// A bot is read back only from its preamble file: an --agent, a 0.1.81 one included, is no bot.
+func TestParseReadsNoBotFromAnAgentFlag(t *testing.T) {
+	for _, argv := range [][]string{
+		{"claude", "--plugin-dir", "/p", "--agent", "software-house:pm", "--add-dir", "/s/state/teams/team-a1"},
+		{"claude", "--agent=zoes:dev"},
 	} {
-		if got := Parse("claude", c.argv).Bot; !reflect.DeepEqual(got, c.want) {
-			t.Errorf("Parse(%q).Bot = %+v, want %+v", c.argv, got, c.want)
+		if got := Parse("claude", argv).Bot; got != nil {
+			t.Errorf("Parse(%q).Bot = %+v, want none", argv, got)
 		}
 	}
 }
@@ -163,5 +155,24 @@ func TestAnAgentThatNeverAsksIsFullWhateverItsArgvSays(t *testing.T) {
 		if got := Parse(provider, []string{provider}); got.Access != "full" {
 			t.Errorf("%s TUI: %+v", provider, got)
 		}
+	}
+}
+
+// A bot run is read back from its preamble file in claude's argv; the store fills who it is once serve sets RunBot.
+func TestParseReadsABotRunBackFromItsPreambleFile(t *testing.T) {
+	argv := []string{"claude", "--resume", "c1", "--plugin-dir", "/p", "--append-system-prompt-file", filepath.Join("/s", "state", "bot-runs", "run_abc", "preamble.md")}
+	if got := Parse("claude", argv).Bot; !reflect.DeepEqual(got, &bots.Bot{Run: "run_abc"}) {
+		t.Fatalf("without a store: %+v", got)
+	}
+	RunBot = func(run string) *bots.Bot {
+		return &bots.Bot{Role: "pm", Name: "PM", ID: "bot_x", Run: run}
+	}
+	t.Cleanup(func() { RunBot = nil })
+	if got := Parse("claude", argv).Bot; got == nil || got.Name != "PM" || got.Run != "run_abc" {
+		t.Fatalf("with a store: %+v", got)
+	}
+	other := []string{"claude", "--append-system-prompt-file", "/home/me/prompt.md"}
+	if got := Parse("claude", other).Bot; got != nil {
+		t.Fatalf("a plain prompt file read as a bot: %+v", got)
 	}
 }

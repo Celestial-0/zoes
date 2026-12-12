@@ -1,0 +1,1844 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Zoes · Bots prototype</title>
+<style>
+:root{
+  --text:#ebebeb;--body:#c4c4c4;--t2:#a1a1a1;--t3:#818181;--t4:#6c6c6c;--t6:#414141;
+  --fill1:rgba(235,235,235,.04);--fill2:rgba(235,235,235,.07);--fill3:rgba(235,235,235,.10);--fill4:rgba(235,235,235,.14);
+  --hair:rgba(235,235,235,.07);--sep:rgba(235,235,235,.08);--sep2:rgba(235,235,235,.14);
+  --well:rgba(235,235,235,.04);--popover:#232323;--pane:#151515;--win:#0e0e0e;
+  --primary:#cf3f93;--on-primary:#fff;--action:#7c85e3;
+  --waiting:#ffb224;--waiting-text:#ffca16;--waiting-bg:rgba(255,178,36,.16);
+  --failed:#e5484d;--failed-text:#ff9592;--failed-bg:rgba(229,72,77,.11);
+  --success:#30a46c;--success-text:#3dd68c;--success-bg:rgba(48,164,108,.13);
+  --claude:#d97757;--codex:#ebebeb;
+  --mono:"Geist Mono","SF Mono",ui-monospace,Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;
+  --out:cubic-bezier(.23,1,.32,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#000}
+body{font:13px/1.35 var(--sans);-webkit-font-smoothing:antialiased;color:var(--text)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:default;text-align:inherit}
+input,textarea,select{font:inherit;color:inherit}
+svg{display:block;flex:none}
+h2,h3,h4,p{margin:0}
+zoe-bot{flex:none}
+code{font:11.5px/1 var(--mono);background:var(--fill2);padding:2px 5px;border-radius:5px;color:var(--text);white-space:nowrap}
+.mono{font-family:var(--mono);font-size:11.5px}
+.muted{color:var(--t3)}
+.spin{animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── window shell ─────────────────────────────────────────── */
+#win{position:absolute;inset:0;display:flex;overflow:hidden;background:var(--win)}
+.lights{position:absolute;left:16px;top:15px;display:flex;gap:8px;z-index:5}
+.lights i{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.2)}
+.lights i:nth-child(1){background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.rail{position:relative;z-index:1;width:62px;flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;padding:52px 0 14px}
+.slot{position:relative;width:40px;height:40px;border-radius:11px;display:grid;place-items:center;color:var(--t2);transition:background-color 120ms ease-out,transform 120ms var(--out)}
+.slot:hover{background:var(--fill2)}
+.slot:active{transform:scale(.95)}
+.slot.on{background:var(--fill3);color:var(--text)}
+.slot.on::before{content:"";position:absolute;left:-11px;top:12px;width:3px;height:16px;border-radius:2px;background:var(--text)}
+.slot .dot{position:absolute;right:3px;bottom:3px}
+.dot{width:9px;height:9px;border-radius:50%;box-shadow:0 0 0 2px var(--win);display:inline-block;flex:none}
+.slot.on .dot{box-shadow:0 0 0 2px #2a2a2a}
+.dot.waiting{background:var(--waiting)}.dot.running{background:var(--action)}.dot.ok{background:var(--success)}.dot.paused{background:var(--t4)}.dot.failed{background:var(--failed)}
+.dot.flat{box-shadow:none;width:7px;height:7px}
+.rail hr{width:24px;border:0;height:1px;background:var(--sep2);margin:6px 0}
+.rail .grow{flex:1}
+.main{position:relative;z-index:1;flex:1;min-width:0;margin:8px 8px 8px 0;border-radius:12px;background:var(--pane);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 0 0 .5px rgba(255,255,255,.07)}
+
+/* ── shared pieces ───────────────────────────────────────── */
+.bar{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px 0 18px;border-bottom:.5px solid var(--sep);min-width:0}
+.bar .r{margin-left:auto;display:flex;align-items:center;gap:8px}
+.bar b{font-size:14px;font-weight:600;white-space:nowrap}
+.bar .sub{color:var(--t3);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:calc(50% - 330px)}
+.btn{height:30px;padding:0 12px;border-radius:15px;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;white-space:nowrap;transition:transform 120ms var(--out),background-color 120ms ease-out,filter 120ms ease-out}
+.btn:active{transform:scale(.97)}
+.btn.pri{background:var(--primary);color:var(--on-primary)}
+.btn.pri:hover{filter:brightness(1.1)}
+.btn.sec{background:var(--fill3)}
+.btn.sec:hover{background:var(--fill4)}
+.btn.ghost{color:var(--t2)}
+.btn.ghost:hover{background:var(--fill2);color:var(--text)}
+.btn.danger{background:var(--failed-bg);color:var(--failed-text)}
+.btn.danger:hover{background:rgba(229,72,77,.2)}
+.btn.sm{height:26px;padding:0 10px;font-size:12.5px;border-radius:13px}
+.btn[disabled]{opacity:.4;pointer-events:none}
+.ib{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--t2);transition:background-color 120ms ease-out,transform 120ms var(--out);flex:none}
+.ib:hover{background:var(--fill3);color:var(--text)}
+.ib:active{transform:scale(.94)}
+.sw{width:32px;height:19px;border-radius:10px;background:var(--fill4);position:relative;flex:none;transition:background-color 160ms ease-out}
+.sw i{position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.35);transition:transform 200ms var(--out)}
+.sw.on{background:var(--success)}
+.sw.on i{transform:translateX(13px)}
+.tag{height:20px;padding:0 7px;border-radius:6px;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;white-space:nowrap;flex:none}
+.tag.waiting{background:var(--waiting-bg);color:var(--waiting-text)}
+.tag.running{background:rgba(124,133,227,.16);color:#a9b0ff}
+.tag.failed{background:var(--failed-bg);color:var(--failed-text)}
+.tag.paused{background:var(--fill3);color:var(--t2)}
+.tag.ok{background:var(--success-bg);color:var(--success-text)}
+.pill{height:24px;padding:0 9px;border-radius:12px;display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;background:var(--fill2);color:var(--t2);white-space:nowrap;flex:none}
+.adot{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block}
+.adot.claude{background:var(--claude)}.adot.codex{background:var(--codex)}
+.seg{display:inline-flex;padding:2px;border-radius:9px;background:var(--fill2);flex-wrap:wrap}
+.seg button{height:26px;padding:0 12px;border-radius:7px;font-size:12.5px;font-weight:500;color:var(--t2);transition:background-color 120ms ease-out}
+.seg button.on{background:var(--fill4);color:var(--text)}
+.stepper{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:9px;background:var(--fill2)}
+.stepper b{min-width:26px;text-align:center;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.stepper .ib{width:26px;height:26px}
+.chip{height:28px;padding:0 11px;border-radius:14px;background:var(--fill2);color:var(--t2);font-size:12.5px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;transition:background-color 120ms ease-out,color 120ms ease-out,transform 120ms var(--out)}
+.chip:hover{background:var(--fill3);color:var(--text)}
+.chip:active{transform:scale(.97)}
+.chip.on{background:var(--fill4);color:var(--text)}
+.chip.waiting{background:var(--waiting-bg);color:var(--waiting-text)}
+.chip.sm{height:22px;padding:0 8px;font-size:11.5px;border-radius:11px}
+.tabs{display:flex;gap:2px;padding:0 14px;border-bottom:.5px solid var(--sep);flex:none;overflow-x:auto}
+.tabs button{position:relative;height:40px;padding:0 10px;font-size:13px;color:var(--t2);display:inline-flex;align-items:center;gap:6px;white-space:nowrap;transition:color 120ms ease-out}
+.tabs button:hover{color:var(--text)}
+.tabs button.on{color:var(--text);font-weight:500}
+.tabs button.on::after{content:"";position:absolute;left:10px;right:10px;bottom:-.5px;height:2px;border-radius:1px;background:var(--text)}
+.tabs .n{font-size:11.5px;color:var(--t4);font-weight:400}
+
+/* messages */
+.thread{display:flex;flex-direction:column;gap:16px;padding:22px 0 18px}
+.msg{display:flex;gap:10px;width:100%;max-width:700px;margin:0 auto;padding:0 24px}
+.msg .col{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.who{font-size:12px;color:var(--t3);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.who b{color:var(--text);font-weight:600}
+.who .sched{display:inline-flex;align-items:center;gap:4px;color:var(--t2)}
+.txt{font-size:13.5px;line-height:1.55;color:var(--body)}
+.txt b{color:var(--text);font-weight:600}
+.msg.me{justify-content:flex-end}
+.msg.me .bub{background:var(--fill3);color:var(--text);font-size:13.5px;line-height:1.5;padding:8px 13px;border-radius:16px 16px 5px 16px;max-width:78%}
+.act{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--t3);max-width:700px;width:100%;margin:-6px auto 0;padding:0 24px 0 66px}
+.act svg{color:var(--t4)}
+.card{border-radius:12px;background:var(--well);box-shadow:inset 0 0 0 .5px var(--sep2);padding:12px 14px;display:flex;flex-direction:column;gap:9px;min-width:0}
+.card.ask{background:linear-gradient(rgba(255,178,36,.07),rgba(255,178,36,.02));box-shadow:inset 0 0 0 .5px rgba(255,178,36,.32)}
+.card.ask.done{background:var(--well);box-shadow:inset 0 0 0 .5px var(--sep2)}
+.card.fail{background:var(--failed-bg);box-shadow:inset 0 0 0 .5px rgba(229,72,77,.3)}
+.card.report{box-shadow:inset 0 0 0 .5px rgba(48,164,108,.35);background:linear-gradient(rgba(48,164,108,.07),rgba(48,164,108,.015))}
+.card.draft{box-shadow:inset 0 0 0 .5px rgba(124,133,227,.35);background:linear-gradient(rgba(124,133,227,.07),rgba(124,133,227,.015))}
+.card-h{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--t2);min-width:0}
+.card-h b{font-size:13.5px;color:var(--text);font-weight:600}
+.card .q{font-size:13.5px;line-height:1.5;color:var(--text)}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.chose{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--t2)}
+.chose b{color:var(--text)}
+.card .meta{font-size:12px;color:var(--t3)}
+.from{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--t2);margin-bottom:-2px}
+.from b{color:var(--text);font-weight:600}
+.typing{display:inline-flex;gap:4px;padding:9px 0}
+.typing i{width:6px;height:6px;border-radius:50%;background:var(--t3);animation:blinkdot 1s ease-in-out infinite}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes blinkdot{0%,100%{opacity:.25}50%{opacity:1}}
+
+/* worker rows */
+.workers{display:flex;flex-direction:column;border-radius:12px;background:var(--well);box-shadow:inset 0 0 0 .5px var(--sep2);overflow:hidden}
+.wrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:10px;align-items:start;padding:10px 12px}
+.wrow+.wrow{border-top:.5px solid var(--hair)}
+.wrow .adot{margin-top:5px}
+.wt{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--text);min-width:0}
+.wt span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wsub{display:flex;align-items:center;gap:7px;margin-top:4px;font-size:12px;color:var(--t3);min-width:0}
+.wsub span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wtime{color:var(--t3);font-size:11.5px;margin-top:2px;font-variant-numeric:tabular-nums}
+.prog{grid-column:2/4;height:3px;border-radius:2px;background:var(--fill3);overflow:hidden;margin-top:8px}
+.prog i{display:block;height:100%;width:100%;background:var(--action);transform-origin:left;transition:transform 500ms linear}
+.prog.needs i{background:var(--waiting)}.prog.done i{background:var(--success)}.prog.stopped i{background:var(--t4)}
+
+/* composer */
+.composer{position:relative;width:100%;max-width:700px;margin:0 auto;padding:0 24px 18px}
+.suggest{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+.cbox{border-radius:16px;background:#1d1d1d;box-shadow:inset 0 0 0 .5px var(--sep2),0 10px 28px rgba(0,0,0,.28);padding:10px 10px 8px 14px;transition:box-shadow 150ms ease-out}
+.cbox:focus-within{box-shadow:inset 0 0 0 .5px rgba(235,235,235,.26),0 10px 28px rgba(0,0,0,.28)}
+.cbox textarea{display:block;width:100%;resize:none;background:none;border:0;outline:0;color:var(--text);font:13.5px/1.45 var(--sans);height:40px;padding:2px 0}
+.cbox textarea::placeholder{color:var(--t4)}
+.crow{display:flex;align-items:center;gap:2px;margin-top:4px}
+.crow .ib{width:26px;height:26px;color:var(--t3)}
+.crow .cmeta{margin-left:8px;font-size:12px;color:var(--t4);display:flex;align-items:center;gap:6px}
+.send{margin-left:auto;width:28px;height:28px;border-radius:50%;background:var(--text);color:#111;display:grid;place-items:center;transition:transform 120ms var(--out),opacity 120ms ease-out}
+.send:active{transform:scale(.92)}
+.send[disabled]{opacity:.25}
+.pop{position:absolute;left:24px;bottom:calc(100% - 8px);z-index:30;width:340px;padding:5px;border-radius:12px;background:var(--popover);box-shadow:0 0 0 .5px rgba(235,235,235,.14),0 16px 40px rgba(0,0,0,.5);transform-origin:bottom left;animation:pop 150ms var(--out) both}
+.pop .ph{padding:6px 9px 4px;font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--t4);text-transform:uppercase}
+.pop button{width:100%;height:32px;padding:0 9px;border-radius:7px;display:flex;align-items:center;gap:9px;font-size:13px;text-align:left}
+.pop button span{color:var(--t3);font-size:12px;margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px}
+.pop button.sel{background:var(--fill3)}
+.pop button svg{color:var(--t3)}
+
+/* panels */
+.pn{display:flex;flex-direction:column;gap:18px}
+.pn-h h2{font-size:20px;font-weight:700;letter-spacing:-.015em}
+.pn-h p{margin-top:5px;color:var(--t3);font-size:13px;line-height:1.45}
+.pn h3{font-size:11.5px;font-weight:600;letter-spacing:.04em;color:var(--t3);text-transform:uppercase;margin-bottom:-8px}
+.list{border-radius:12px;background:var(--well);box-shadow:inset 0 0 0 .5px var(--hair)}
+.row{display:flex;align-items:center;gap:11px;min-height:50px;padding:9px 12px}
+.row+.row{border-top:.5px solid var(--hair)}
+.row .rmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.row .rmain b{font-size:13px;font-weight:500;color:var(--text)}
+.row .rmain span{font-size:12px;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .ctl{flex:none;display:flex;align-items:center;gap:8px}
+.src{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--fill3);color:var(--t2);flex:none}
+.soul{width:100%;min-height:118px;resize:vertical;border-radius:12px;background:var(--well);border:0;outline:0;box-shadow:inset 0 0 0 .5px var(--hair);padding:12px 14px;font:12.5px/1.6 var(--mono);color:var(--body)}
+.soul:focus{box-shadow:inset 0 0 0 .5px rgba(235,235,235,.26)}
+.inp{height:34px;border-radius:9px;background:var(--well);border:0;outline:0;box-shadow:inset 0 0 0 .5px var(--sep2);padding:0 11px;font-size:13.5px;width:100%}
+.inp:focus{box-shadow:inset 0 0 0 .5px rgba(235,235,235,.3)}
+.addmem{display:flex;gap:8px}
+.tg{display:flex;flex-direction:column;gap:6px}
+.tg-h{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:var(--t2);padding:0 2px}
+.tg-h .n{color:var(--t4);font-weight:500}
+.trow{width:100%;text-align:left;display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:9px;font-size:13px;color:var(--body);transition:background-color 120ms ease-out}
+.trow:hover{background:var(--fill2)}
+.trow>span:not(.src){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trow em{font-style:normal;font-size:11.5px;color:var(--t4);white-space:nowrap}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-size:12px;color:var(--t3)}
+.kv{display:grid;grid-template-columns:130px 1fr;gap:10px 14px;align-items:center;font-size:13px}
+.kv>span{color:var(--t3)}
+.empty{padding:26px;text-align:center;color:var(--t4);font-size:13px}
+
+/* overlays */
+@keyframes pop{from{opacity:0;transform:scale(.96)}}
+@keyframes popout{to{opacity:0;transform:scale(.96)}}
+@keyframes fadein{from{opacity:0}}
+@keyframes fadeout{to{opacity:0}}
+@keyframes fromright{from{opacity:.4;transform:translateX(24px)}}
+@keyframes toright{to{opacity:0;transform:translateX(24px)}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+.enter{animation:rise 240ms var(--out) both}
+.scrim{position:absolute;inset:0;z-index:50;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:24px;animation:fadein 180ms ease-out both}
+.scrim.out{animation:fadeout 150ms ease-out both}
+.dialog{width:min(720px,100%);max-height:calc(100% - 20px);display:flex;flex-direction:column;border-radius:16px;background:#1b1b1b;box-shadow:0 0 0 .5px rgba(235,235,235,.14),0 30px 80px rgba(0,0,0,.6);animation:pop 220ms var(--out) both;overflow:hidden}
+.scrim.out .dialog{animation:popout 150ms ease-out both}
+.scrim.still,.scrim.still .dialog,.side.still{animation:none}
+.side{position:absolute;top:8px;right:8px;bottom:8px;z-index:45;width:400px;display:flex;flex-direction:column;border-radius:14px;
+  background:rgba(30,30,30,.86);-webkit-backdrop-filter:blur(24px) saturate(1.5);backdrop-filter:blur(24px) saturate(1.5);
+  box-shadow:0 0 0 .5px rgba(235,235,235,.14),0 24px 60px rgba(0,0,0,.55);animation:fromright 240ms var(--out) both}
+.side.out{animation:toright 180ms ease-out both}
+.side-h{min-height:56px;flex:none;display:flex;align-items:center;gap:10px;padding:8px 10px 8px 18px;border-bottom:.5px solid var(--sep)}
+.side-h b{font-size:14px;font-weight:600}
+.side-h .r{margin-left:auto;display:flex;align-items:center;gap:6px}
+.side-b{flex:1;min-height:0;overflow:auto;padding:18px}
+.side-b .pn-h{display:none}
+.side.wide{width:560px}
+.side.wide .tabs{padding:0 10px}
+.side .flush{padding:0}
+.menu{position:absolute;z-index:60;min-width:200px;padding:5px;border-radius:11px;background:var(--popover);box-shadow:0 0 0 .5px rgba(235,235,235,.14),0 16px 40px rgba(0,0,0,.5);animation:pop 150ms var(--out) both}
+.menu button{width:100%;height:32px;padding:0 9px;border-radius:7px;display:flex;align-items:center;gap:9px;font-size:13px;text-align:left}
+.menu button:hover{background:var(--fill3)}
+.menu button svg{color:var(--t3)}
+.menu .danger{color:var(--failed-text)}
+.menu .danger svg{color:var(--failed-text)}
+.menu hr{border:0;height:.5px;background:var(--sep2);margin:4px 2px}
+.menu .mh{padding:6px 9px 4px;font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--t4);text-transform:uppercase}
+.toast{position:absolute;right:24px;bottom:24px;z-index:70;height:38px;padding:0 6px 0 14px;border-radius:19px;background:var(--popover);box-shadow:0 0 0 .5px rgba(235,235,235,.14),0 10px 30px rgba(0,0,0,.5);display:flex;align-items:center;gap:8px;font-size:13px;animation:pop 200ms var(--out) both;transform-origin:bottom right}
+.toast>svg{color:var(--success-text)}
+.toast .btn{margin-left:4px}
+.toast:not(:has(.btn)){padding-right:14px}
+
+/* bot identity bits */
+.fig{position:relative;display:inline-grid;place-items:center;flex:none}
+.fig .dot{position:absolute;right:-2px;bottom:-1px}
+.glow{position:relative}
+.glow::before{content:"";position:absolute;inset:-30% -20% -10%;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--light) 26%,transparent),transparent);pointer-events:none}
+
+/* look editor + wizard */
+.le{display:flex;flex-direction:column;gap:16px}
+.le h4{font-size:12px;font-weight:600;color:var(--t3);margin-bottom:8px}
+.le-presets{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.le-p{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px 6px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 .5px var(--hair);font-size:11.5px;color:var(--t2);transition:background-color 120ms ease-out,box-shadow 150ms ease-out,transform 120ms var(--out)}
+.le-p:hover{background:var(--fill2);color:var(--text)}
+.le-p:active{transform:scale(.97)}
+.le-p.on{box-shadow:inset 0 0 0 1.5px var(--text);color:var(--text)}
+.sw-row{display:flex;gap:8px;flex-wrap:wrap}
+.swatch{width:28px;height:28px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);position:relative;transition:transform 120ms var(--out)}
+.swatch:active{transform:scale(.92)}
+.swatch.on::after{content:"";position:absolute;inset:-4px;border-radius:50%;box-shadow:0 0 0 1.5px var(--text)}
+.wiz{width:min(900px,100%);height:min(640px,100%);flex-direction:row}
+.wiz-side{width:250px;flex:none;border-right:.5px solid var(--sep);padding:20px 16px;display:flex;flex-direction:column;gap:4px;background:rgba(0,0,0,.14)}
+.wiz-side>b{font-size:15px;font-weight:700;padding:0 6px 10px}
+.wstep{display:flex;align-items:center;gap:10px;height:34px;padding:0 6px;border-radius:8px;font-size:13px;color:var(--t3)}
+.wstep i{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700;background:var(--fill3);color:var(--t2)}
+.wstep.done{color:var(--body)}.wstep.done:hover{background:var(--fill2)}
+.wstep.done i{background:var(--success-bg);color:var(--success-text)}
+.wstep.on{color:var(--text);background:var(--fill2);font-weight:500}
+.wstep.on i{background:var(--text);color:#111}
+.wiz-prev{margin-top:auto;display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding:16px 8px 6px;border-radius:14px;background:var(--well);box-shadow:inset 0 0 0 .5px var(--hair)}
+.wiz-prev b{font-size:15px;font-weight:700;margin-top:2px}
+.wiz-prev span{font-size:12px;color:var(--t3);line-height:1.4}
+.wiz-prev .moves{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:8px}
+.moves button{height:22px;padding:0 8px;border-radius:11px;font-size:11px;color:var(--t2);background:var(--fill2)}
+.moves button:hover{background:var(--fill3);color:var(--text)}
+.wiz-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.wiz-body{flex:1;min-height:0;overflow:auto;padding:24px 26px;display:flex;flex-direction:column;gap:18px}
+.wiz-body .pn-h h2{font-size:22px}
+.foot{display:flex;align-items:center;gap:8px;padding:14px 22px 18px;border-top:.5px solid var(--sep)}
+.foot .r{margin-left:auto;display:flex;gap:8px}
+.tpls{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tpl{display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:12px;background:var(--well);box-shadow:inset 0 0 0 .5px var(--hair);text-align:left;transition:background-color 120ms ease-out,box-shadow 150ms ease-out,transform 120ms var(--out)}
+.tpl:hover{background:var(--fill2)}
+.tpl:active{transform:scale(.985)}
+.tpl.on{box-shadow:inset 0 0 0 1.5px var(--text);background:var(--fill2)}
+.tpl b{display:block;font-size:13.5px;font-weight:600}
+.tpl span{display:block;font-size:12px;color:var(--t3);margin-top:3px;line-height:1.4}
+.tpl .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.tpl .chips span{display:inline-flex;margin:0;color:var(--t2)}
+.look{display:grid;grid-template-columns:230px 1fr;gap:20px;padding:20px 22px}
+.look-stage{border-radius:14px;background:var(--well);box-shadow:inset 0 0 0 .5px var(--hair);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px 10px}
+
+/* ── V1 Roster ────────────────────────────────────────────── */
+.r-body{flex:1;min-height:0;display:grid;grid-template-columns:252px minmax(0,1fr)}
+.r-list{display:flex;flex-direction:column;border-right:.5px solid var(--sep);min-height:0}
+.r-search{margin:10px 10px 4px;height:32px;border-radius:9px;background:var(--fill2);display:flex;align-items:center;gap:7px;padding:0 10px;color:var(--t3)}
+.r-search input{flex:1;min-width:0;background:none;border:0;outline:0;font-size:13px}
+.r-scroll{flex:1;min-height:0;overflow:auto;padding:6px 8px}
+.nv{width:100%;height:34px;padding:0 10px;border-radius:8px;display:flex;align-items:center;gap:9px;font-size:13px;color:var(--body);transition:background-color 120ms ease-out}
+.nv:hover{background:var(--fill2)}
+.nv.on{background:var(--fill3);color:var(--text);font-weight:500}
+.nv svg{color:var(--t3)}
+.cnt{margin-left:auto;font-size:11.5px;color:var(--t4)}
+.cnt.waiting{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--waiting);color:#1a1306;font-weight:700;display:grid;place-items:center}
+.nh{display:flex;align-items:center;padding:16px 4px 6px 10px;font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--t4);text-transform:uppercase}
+.nh .ib{margin-left:auto;width:24px;height:24px}
+.brow{width:100%;display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:10px;text-align:left;transition:background-color 120ms ease-out}
+.brow:hover{background:var(--fill2)}
+.brow.on{background:var(--fill3)}
+.brow .bm{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.brow b{font-size:13px;font-weight:500;display:flex;align-items:center;gap:6px}
+.brow .bm>span{font-size:11.5px;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brow .unread{width:7px;height:7px;border-radius:50%;background:var(--action)}
+.r-new{margin:8px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:7px;font-size:13px;color:var(--t2);box-shadow:inset 0 0 0 .5px var(--sep2);transition:background-color 120ms ease-out}
+.r-new:hover{background:var(--fill2);color:var(--text)}
+.r-main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.r-chat{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 290px}
+.r-thread{display:flex;flex-direction:column;min-height:0;min-width:0}
+.t-scroll{flex:1;min-height:0;overflow:auto}
+.t-tasks{border-left:.5px solid var(--sep);overflow:auto;padding:16px 12px;display:flex;flex-direction:column;gap:16px;min-height:0}
+.r-page{flex:1;min-height:0;overflow:auto;padding:24px 30px 60px}
+.r-page>div>.pn{max-width:720px;margin:0 auto}
+.ov{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:26px}
+.ov-h h2{font-size:24px;font-weight:700;letter-spacing:-.02em}
+.ov-h p{margin-top:4px;color:var(--t3);font-size:13.5px}
+.sec-h{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;margin-bottom:10px}
+.sec-h .n{font-size:12px;color:var(--t4);font-weight:500}
+.sec-h .r{margin-left:auto}
+.ov-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(228px,1fr));gap:12px}
+.bcard{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;gap:3px;padding:14px 14px 12px;border-radius:14px;background:var(--well);box-shadow:inset 0 0 0 .5px var(--sep2);transition:background-color 120ms ease-out,transform 120ms var(--out)}
+.bcard:hover{background:var(--fill2)}
+.bcard:active{transform:scale(.99)}
+.bcard .more{position:absolute;top:8px;right:8px}
+.bcard b{font-size:14.5px;font-weight:650;margin-top:2px}
+.bcard .role{font-size:12px;color:var(--t3);line-height:1.4;min-height:34px}
+.bcard .st{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--body);margin-top:6px}
+.bcard .stats{display:flex;gap:12px;margin-top:10px;padding-top:10px;border-top:.5px solid var(--hair);width:100%;justify-content:center;font-size:11.5px;color:var(--t3)}
+.bcard .stats b{font-size:11.5px;color:var(--text);font-weight:600;margin:0}
+.bcard.new{justify-content:center;gap:8px;color:var(--t2);box-shadow:inset 0 0 0 1px var(--sep2);background:transparent;min-height:230px}
+.bcard.new:hover{background:var(--fill1);color:var(--text)}
+.bcard.new .plus{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--fill2)}
+.inbox{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px}
+.feed .row{min-height:46px}
+
+/* ── V2 Team ─────────────────────────────────────────────── */
+.tm{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
+.stage{position:relative;flex:none;padding:14px 18px 0;border-bottom:.5px solid var(--sep);background:linear-gradient(rgba(255,255,255,.015),transparent)}
+.stage-h{display:flex;align-items:center;gap:10px;min-height:30px}
+.stage-h b{font-size:14px;font-weight:600}
+.stage-h .r{margin-left:auto;display:flex;gap:8px}
+.actors{display:flex;justify-content:center;align-items:flex-end;gap:4px;padding:2px 0 0;overflow-x:auto;overflow-y:hidden}
+.actor{position:relative;width:118px;flex:none;display:flex;flex-direction:column;align-items:center;padding:0 0 12px;border-radius:14px 14px 0 0}
+.actor::before{content:"";position:absolute;left:50%;bottom:28px;width:150px;height:120px;transform:translateX(-50%);border-radius:50%;pointer-events:none;
+  background:radial-gradient(closest-side,color-mix(in srgb,var(--light) 24%,transparent),transparent);opacity:0;transition:opacity 260ms ease-out}
+.actor.on::before{opacity:1}
+.actor .figw{transform:scale(.74) translateY(14px);transform-origin:50% 100%;opacity:.72;transition:transform 320ms var(--out),opacity 220ms ease-out}
+.actor:hover .figw{opacity:.92}
+.actor.on .figw{transform:none;opacity:1}
+.actor .nm{position:relative;font-size:13px;font-weight:600;margin-top:-4px;transition:color 150ms ease-out;color:var(--t2)}
+.actor.on .nm{color:var(--text)}
+.actor .stl{position:relative;display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--t3);margin-top:2px;white-space:nowrap}
+.actor.on::after{content:"";position:absolute;left:30%;right:30%;bottom:0;height:2px;border-radius:1px;background:var(--text)}
+.bubble{position:absolute;top:8px;right:12px;z-index:2;height:22px;min-width:22px;padding:0 7px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:11.5px;font-weight:700;
+  box-shadow:0 4px 12px rgba(0,0,0,.4);animation:pop 200ms var(--out) both;transform-origin:bottom left}
+.bubble.waiting{background:var(--waiting);color:#1a1306}
+.bubble.failed{background:var(--failed);color:#fff}
+.bubble.running{background:#2b2d48;color:#c3c8ff}
+.actor.hire .figw{transform:none;opacity:1;width:86px;height:86px;margin:28px 0 8px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 1.5px var(--sep2);color:var(--t3);transition:background-color 120ms ease-out}
+.actor.hire:hover .figw{background:var(--fill2);color:var(--text)}
+.c-scroll{flex:1;min-height:0;overflow:auto}
+.botbar{max-width:700px;margin:0 auto;padding:18px 24px 2px;display:flex;flex-direction:column;gap:6px}
+.botbar .t{display:flex;align-items:center;gap:8px}
+.botbar h2{font-size:21px;font-weight:700;letter-spacing:-.015em}
+.botbar p{font-size:13px;color:var(--t3);line-height:1.45}
+.botbar .line{font-size:13.5px;color:var(--body);display:flex;align-items:center;gap:7px}
+.botbar .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.c-dock{position:relative;flex:none;padding-top:6px}
+.c-dock::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:28px;background:linear-gradient(transparent,var(--pane));pointer-events:none}
+.c-live{width:100%;max-width:700px;margin:0 auto;padding:0 24px;display:flex;flex-direction:column;gap:8px}
+.c-live:not(:empty){margin-bottom:10px}
+.c-pills{display:flex;gap:6px;flex-wrap:wrap}
+.wpill{height:30px;padding:0 11px 0 9px;border-radius:15px;background:var(--fill2);display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--body);box-shadow:inset 0 0 0 .5px var(--hair)}
+.wpill .ring{width:14px;height:14px}
+.wpill .ring circle{fill:none;stroke-width:2.4}
+.wpill .ring .bg{stroke:var(--fill4)}
+.wpill .ring .fg{stroke:var(--action);transition:stroke-dashoffset 500ms linear;transform:rotate(-90deg);transform-origin:50% 50%}
+.wpill.needs .ring .fg{stroke:var(--waiting)}
+.wpill em{font-style:normal;color:var(--t4);font-variant-numeric:tabular-nums;font-size:11.5px}
+
+/* ── V3 Control room ─────────────────────────────────────── */
+.d-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 300px}
+.d-main{min-height:0;overflow:auto;padding:20px 24px 160px;display:flex;flex-direction:column;gap:24px}
+.d-side{border-left:.5px solid var(--sep);overflow:auto;padding:18px 14px 40px;display:flex;flex-direction:column;gap:22px;min-height:0}
+.btable{border-radius:12px;background:var(--well);box-shadow:inset 0 0 0 .5px var(--hair)}
+.bt-cols{display:grid;grid-template-columns:minmax(200px,1.6fr) 150px minmax(120px,1fr) minmax(130px,1fr) 96px 72px;align-items:center;column-gap:14px}
+.bt-head{height:36px;padding:0 12px 0 14px;font-size:12px;color:var(--t3);border-bottom:.5px solid var(--sep)}
+.bt-row{width:100%;min-height:60px;padding:8px 12px 8px 14px;text-align:left;transition:background-color 120ms ease-out}
+.bt-row+.bt-row{border-top:.5px solid var(--hair)}
+.bt-row:hover{background:var(--fill1)}
+.bt-row.off{opacity:.62}
+.bt-bot{display:flex;align-items:center;gap:10px;min-width:0}
+.bt-bot .bm{min-width:0;display:flex;flex-direction:column;gap:2px}
+.bt-bot b{font-size:13.5px;font-weight:600}
+.bt-bot span{font-size:12px;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.minis{display:flex;flex-direction:column;gap:5px}
+.mini{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--t3);min-width:0}
+.mini .bar2{flex:1;height:3px;border-radius:2px;background:var(--fill3);overflow:hidden;min-width:30px}
+.mini .bar2 i{display:block;height:100%;width:100%;background:var(--action);transform-origin:left;transition:transform 500ms linear}
+.mini.needs .bar2 i{background:var(--waiting)}
+.nxt{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--body);min-width:0}
+.nxt svg{color:var(--t3)}
+.nxt span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk{font-size:12px;color:var(--t3);line-height:1.4}
+.wk b{color:var(--text);font-weight:600}
+.bt-act{display:flex;align-items:center;justify-content:flex-end;gap:4px}
+.d-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.wcard{border-radius:12px;background:var(--well);box-shadow:inset 0 0 0 .5px var(--sep2);padding:12px;display:flex;flex-direction:column;gap:9px;min-width:0}
+.wcard.needs{box-shadow:inset 0 0 0 .5px rgba(255,178,36,.35)}
+.wc-h{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--t3);min-width:0}
+.wc-h .tag{margin-left:auto}
+.wc-t{font-size:14px;font-weight:600;letter-spacing:-.005em;line-height:1.3}
+.wc-log{border-radius:8px;background:rgba(0,0,0,.28);padding:8px 9px;font:11px/1.6 var(--mono);color:var(--t3);height:62px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.wc-log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wc-log div:last-child{color:var(--body)}
+.wc-f{display:flex;align-items:center;gap:6px}
+.wcard .prog{margin-top:0}
+.up{display:flex;flex-direction:column;gap:2px}
+.up .trow{gap:10px}
+.up .src{width:26px;height:26px;border-radius:7px}
+.up .when{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}
+.up .when b{font-size:12.5px;font-weight:500;color:var(--body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.up .when span{font-size:11.5px;color:var(--t4);display:flex;align-items:center;gap:5px}
+.d-cmd{position:absolute;left:calc((100% - 300px) / 2);bottom:16px;z-index:20;width:min(720px,calc(100% - 348px));transform:translateX(-50%)}
+.d-reply{display:flex;align-items:flex-start;gap:10px;margin:0 14px 8px 18px;padding:10px 13px;border-radius:14px 14px 14px 5px;
+  background:rgba(38,38,38,.86);-webkit-backdrop-filter:blur(20px) saturate(1.4);backdrop-filter:blur(20px) saturate(1.4);box-shadow:0 0 0 .5px rgba(235,235,235,.12),0 12px 30px rgba(0,0,0,.4);
+  font-size:13px;line-height:1.5;color:var(--body);animation:rise 240ms var(--out) both;transform-origin:bottom left}
+.d-reply .txt{flex:1;font-size:13px}
+.d-reply .btn{flex:none}
+.d-bar{display:flex;align-items:flex-end;gap:8px;padding:8px 10px 8px 8px;border-radius:20px;
+  background:rgba(30,30,30,.8);-webkit-backdrop-filter:blur(24px) saturate(1.5);backdrop-filter:blur(24px) saturate(1.5);
+  box-shadow:0 0 0 .5px rgba(235,235,235,.14),0 18px 50px rgba(0,0,0,.55)}
+.target{display:flex;flex-direction:column;align-items:center;gap:0;padding:0 4px 2px;border-radius:12px;transition:background-color 120ms ease-out}
+.target:hover{background:var(--fill2)}
+.target span{display:flex;align-items:center;gap:2px;font-size:11.5px;font-weight:600;color:var(--t2);margin-top:-2px}
+.d-bar .composer{padding:0;max-width:none}
+.d-bar .cbox{background:transparent;box-shadow:none;padding:4px 0 0}
+.d-bar .pop{left:0;bottom:calc(100% + 14px)}
+
+@media (max-height:780px){
+  .stage zoe-bot{width:78px!important}
+  .actor{width:96px}
+  .actor .stl{display:none}
+  .botbar{padding-top:12px}
+  .botbar p{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .enter,.d-reply,.toast,.pop,.dialog,.scrim,.side,.menu,.bubble{animation-duration:1ms!important}
+  .side{animation:fadein 160ms ease-out both!important}
+  .prog i,.wpill .ring .fg,.sw i,.actor .figw,.mini .bar2 i{transition:none}
+  .typing i{animation:none;opacity:.6}
+}
+@media (prefers-reduced-transparency:reduce){
+  .side,.d-bar,.d-reply{background:#1e1e1e;-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+
+/* ── picker (verbatim) ───────────────────────────────────────── */
+.proto-picker {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(10, 10, 10, 0.82);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  backdrop-filter: blur(12px) saturate(1.4);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08) inset,
+    0 8px 24px rgba(0, 0, 0, 0.24),
+    0 2px 6px rgba(0, 0, 0, 0.12);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.proto-picker-highlight {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  will-change: transform;
+}
+
+/* The slide is enabled only after first paint (data-ready), so load doesn't animate. */
+.proto-picker[data-ready] .proto-picker-highlight {
+  transition:
+    transform 250ms cubic-bezier(0.23, 1, 0.32, 1),
+    width 250ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .proto-picker[data-ready] .proto-picker-highlight { transition: none; }
+}
+
+.proto-picker-item {
+  position: relative; /* sits above the highlight */
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  font: inherit;
+  cursor: pointer;
+  transition: color 150ms ease-out;
+}
+
+.proto-picker-item:hover {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.proto-picker-item:active {
+  transform: scale(0.97);
+}
+
+.proto-picker-item:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.4);
+  outline-offset: 2px;
+}
+
+.proto-picker-item[data-active] {
+  color: #fff;
+}
+
+.proto-picker-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.proto-picker-replay {
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+.proto-picker[data-position="top"] {
+  bottom: auto;
+  top: 24px;
+}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<nav class="proto-picker" data-position="top" aria-label="Prototype variants">
+  <span class="proto-picker-highlight" aria-hidden="true"></span>
+  <button class="proto-picker-item" data-active aria-current="true">Roster</button>
+  <button class="proto-picker-item">Team</button>
+  <button class="proto-picker-item">Control room</button>
+  <span class="proto-picker-divider" aria-hidden="true"></span>
+  <button class="proto-picker-item proto-picker-replay" aria-label="Replay animation (R)">↻</button>
+</nav>
+
+<script type="module">
+import { BODIES, LIGHTS, ACCS } from './zoe-bot.js';
+
+/* ── icons ─────────────────────────────────────────────────── */
+const P = {
+  radar:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l5.5-5.5"/>',
+  blocks:'<rect x="3.5" y="11" width="9.5" height="9.5" rx="2"/><rect x="3.5" y="3.5" width="9.5" height="5" rx="2"/><rect x="15" y="3.5" width="5.5" height="5.5" rx="2"/><rect x="15" y="11" width="5.5" height="9.5" rx="2"/>',
+  bolt:'<path d="M13 2.5 4.5 13.5h7l-1 8 8.5-11h-7z"/>',
+  laptop:'<rect x="4.5" y="5" width="15" height="10.5" rx="2"/><path d="M2.5 19h19"/>',
+  face:'<circle cx="12" cy="12" r="8.5"/><path d="M10 9.5v2.5M14 9.5v2.5"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  minus:'<path d="M6 12h12"/>',
+  clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  branch:'<circle cx="6.5" cy="6" r="2"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="7" r="2"/><path d="M6.5 8v8M17.5 9c0 4.5-5 4-9.5 7.5"/>',
+  pr:'<circle cx="6.5" cy="6" r="2"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/><path d="M6.5 8v8M17.5 16V9.5a3 3 0 0 0-3-3H11M13 4l-2.5 2.5L13 9"/>',
+  hash:'<path d="M5 9h14M5 15h14M10.5 4 8.5 20M15.5 4l-2 16"/>',
+  linear:'<circle cx="12" cy="12" r="8.5"/><path d="M4.5 13.5l6 6M4 9.5l10.5 10.5M7 5.5 18.5 17"/>',
+  tag:'<path d="M4 12.5V5a1 1 0 0 1 1-1h7.5l8 8-8.5 8.5z"/><circle cx="8.5" cy="8.5" r="1.4"/>',
+  book:'<path d="M5 4.5h11a2 2 0 0 1 2 2V20H7a2 2 0 0 1-2-2z"/><path d="M5 18a2 2 0 0 1 2-2h11"/>',
+  spark:'<path d="M12 3.5l1.9 5.6 5.6 1.9-5.6 1.9-1.9 5.6-1.9-5.6-5.6-1.9 5.6-1.9z"/>',
+  pause:'<path d="M9 6v12M15 6v12"/>',
+  play:'<path d="M8 5.5v13l10.5-6.5z"/>',
+  up:'<path d="M12 19V5.5M6.5 11 12 5.5l5.5 5.5"/>',
+  check:'<path d="M5 12.5 9.5 17 19 7"/>',
+  x:'<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  term:'<path d="M5.5 7.5 10 12l-4.5 4.5M12.5 17H19"/>',
+  refresh:'<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>',
+  alert:'<circle cx="12" cy="12" r="8.5"/><path d="M12 8v5M12 16v.01"/>',
+  tasks:'<path d="M9.5 6.5h10M9.5 12h10M9.5 17.5h10"/><path d="M4.5 6.5l1 1 2-2M4.5 12h3M4.5 17.5h3"/>',
+  edit:'<path d="M4.5 19.5h4l10-10-4-4-10 10z"/>',
+  stop:'<rect x="7" y="7" width="10" height="10" rx="2"/>',
+  thread:'<path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4A2.5 2.5 0 0 1 5 13.5z"/>',
+  mention:'<circle cx="12" cy="12" r="3.5"/><path d="M15.5 12v1.5a2.5 2.5 0 0 0 5 0V12a8.5 8.5 0 1 0-3.4 6.8"/>',
+  folder:'<path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  file:'<path d="M7 3.5h6.5l4.5 4.5v12.5H7z"/><path d="M13.5 3.5V8H18"/>',
+  slash:'<path d="M15 4 9 20"/>',
+  more:'<circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
+  copy:'<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
+  trash:'<path d="M4.5 7h15M9.5 7V5h5v2M6.5 7l1 12.5h9l1-12.5"/>',
+  search:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  inbox:'<path d="M4 13.5 6.5 5h11l2.5 8.5V19H4z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/>',
+  grid:'<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.5M12 18v2.5M3.5 12H6M18 12h2.5M6 6l1.8 1.8M16.2 16.2 18 18M6 18l1.8-1.8M16.2 7.8 18 6"/>',
+  down:'<path d="M7 10l5 5 5-5"/>',
+  history:'<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9M12 8v4l3 2"/>',
+  users:'<circle cx="9" cy="9" r="3.5"/><path d="M3 19.5c.8-3 3.2-4.5 6-4.5s5.2 1.5 6 4.5"/><circle cx="17" cy="8" r="2.5"/><path d="M16 13.2c2.4 0 4.2 1.3 5 3.8"/>',
+  palette:'<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.8-.8 1.8-1.7 0-1.2-1-1.6-1-2.6 0-1 .8-1.7 1.8-1.7h2A3.9 3.9 0 0 0 20.5 11 8 7.5 0 0 0 12 3.5z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7.5" r="1.2"/><circle cx="14.5" cy="7.5" r="1.2"/>',
+};
+const ic = (n, s = 16, sw = 1.75) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+const spinner = (s = 11) => `<svg class="spin" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 3a9 9 0 1 1-9 9" /></svg>`;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+
+/* ── catalogue: looks, triggers, skills, templates ─────────── */
+const LOOKS = {
+  zoe:    { name: 'Zoe',    body: 'ink',   light: 'mint',  acc: 'none' },
+  scout:  { name: 'Scout',  body: 'ink',   light: 'amber', acc: 'monocle' },
+  specs:  { name: 'Specs',  body: 'plum',  light: 'lilac', acc: 'glasses' },
+  patch:  { name: 'Patch',  body: 'cream', light: 'coral', acc: 'band' },
+  sprout: { name: 'Sprout', body: 'moss',  light: 'leaf',  acc: 'sprout' },
+  quill:  { name: 'Quill',  body: 'sky',   light: 'amber', acc: 'feather' },
+  echo:   { name: 'Echo',   body: 'clay',  light: 'rose',  acc: 'headphones' },
+};
+const MOVES = { idle: 'Idle', think: 'Thinking', point: 'Needs you', celebrate: 'Done', oops: 'Failed', sleep: 'Paused' };
+const TRIG = {
+  digest: { icon: 'clock',  title: 'Morning bug digest',      when: 'Weekdays at 9:00',  src: 'Schedule', next: 'Tomorrow 9:00', order: 3 },
+  sentry: { icon: 'alert',  title: 'New Sentry issue',        when: 'zoes-desktop',      src: 'Sentry',   next: 'On next issue', order: 8 },
+  review: { icon: 'pr',     title: 'Review requested',        when: 'zoes repo',         src: 'GitHub',   next: 'On next request', order: 6 },
+  ci:     { icon: 'branch', title: 'A check fails on main',   when: 'zoes repo',         src: 'GitHub',   next: 'On next red check', order: 7 },
+  weekly: { icon: 'clock',  title: 'Weekly dependency sweep', when: 'Mondays at 9:00',   src: 'Schedule', next: 'Mon 9:00', order: 4 },
+  tag:    { icon: 'tag',    title: 'Release tag pushed',      when: 'Tags matching v*',  src: 'GitHub',   next: 'On next tag', order: 9 },
+  linear: { icon: 'linear', title: 'Issue labelled bot',      when: 'ZOE team',          src: 'Linear',   next: 'On next label', order: 10 },
+  slack:  { icon: 'hash',   title: 'Mentioned in #eng',       when: '#eng channel',      src: 'Slack',    next: 'On next mention', order: 11 },
+  evening:{ icon: 'clock',  title: 'End-of-day summary',      when: 'Weekdays at 18:00', src: 'Schedule', next: 'Today 18:00', order: 1 },
+};
+const SKILLS = {
+  digest: 'Summarize what agents did', review: 'Review a pull request and leave comments', 'fix-ci': 'Find why checks failed and fix them',
+  ship: 'Commit, push and open a PR', bump: 'Update dependencies and fix what breaks', changelog: 'Draft release notes from merged PRs',
+};
+const TEMPLATES = [
+  { id: 'triage',   title: 'Bug triager',         d: 'Reads Sentry every morning and fixes what is new',  look: 'scout',  trig: ['digest', 'sentry'], skills: ['digest', 'ship'], engine: 'Claude Code',
+    soul: 'Read new Sentry issues every morning.\nFix the ones the last release introduced; file the rest on Linear.\nKeep PRs under 300 lines.' },
+  { id: 'reviewer', title: 'PR reviewer',         d: 'Reviews pull requests that ask for it',             look: 'specs',  trig: ['review'], skills: ['review'], engine: 'Claude Code',
+    soul: 'Review a PR when your review is requested.\nLead with what blocks a merge. One comment per issue, no nits as blockers.' },
+  { id: 'medic',    title: 'CI medic',            d: 'Fixes main the moment a check goes red',            look: 'patch',  trig: ['ci'], skills: ['fix-ci', 'ship'], engine: 'Codex',
+    soul: 'When a check fails on main, find the cause and fix it.\nNever skip or weaken a test to make it pass.' },
+  { id: 'gardener', title: 'Dependency gardener', d: 'Bumps crates and packages every week',              look: 'sprout', trig: ['weekly'], skills: ['bump', 'ship'], engine: 'Codex',
+    soul: 'Every Monday, update dependencies one ecosystem at a time.\nOne PR per bump. Fix deprecations in the same PR.' },
+  { id: 'scribe',   title: 'Release scribe',      d: 'Drafts the changelog from merged PRs',              look: 'quill',  trig: ['tag'], skills: ['changelog'], engine: 'Claude Code',
+    soul: 'When a release tag is pushed, draft the changelog.\nGroup by Features, Fixes and Performance. Plain words, no PR jargon.' },
+  { id: 'picker',   title: 'Issue picker',        d: 'Takes Linear issues labelled bot and opens PRs',    look: 'echo',   trig: ['linear'], skills: ['ship'], engine: 'Claude Code',
+    soul: 'Pick up Linear issues labelled bot.\nAsk before starting anything bigger than a day of work.' },
+  { id: 'blank',    title: 'Start from scratch',  d: 'Pick its look, job and triggers yourself',          look: 'zoe',    trig: [], skills: [], engine: 'Claude Code', soul: '' },
+];
+const PROJECTS = ['zoes', 'zoes-ios', 'pocketd'];
+const MACHINES = ['This Mac', 'build-box', 'mini'];
+
+/* ── state ─────────────────────────────────────────────────── */
+let clock = 9 * 60 + 42;
+const now = () => `${Math.floor(clock / 60)}:${String(clock % 60).padStart(2, '0')}`;
+let nextPR = 713, uid = 0;
+
+const S = {
+  bots: [], workers: [], asks: [], runs: {}, feed: [],
+  view: 'overview', botId: 'scout', tab: 'chat', target: 'zoe', q: '',
+  sheet: null, fresh: false, menu: null, wiz: null, look: null, confirm: null, trash: null,
+  appearUntil: 0, forceScroll: false, resetPage: false,
+};
+const B = (id) => S.bots.find((b) => b.id === id);
+const W = (id) => S.workers.find((w) => w.id === id);
+const cur = () => B(S.botId) || S.bots[0];
+
+function makeBot(o) {
+  const tpl = TEMPLATES.find((t) => t.id === o.template) || TEMPLATES[6];
+  const look = LOOKS[tpl.look];
+  return {
+    id: o.id || `b${++uid}`, name: o.name || look.name, body: look.body, light: look.light, acc: look.acc, template: tpl.id,
+    blurb: tpl.d, project: 'zoes', machine: 'This Mac', engine: tpl.engine, agents: { 'Claude Code': true, Codex: true },
+    paused: false, failed: null, thinking: false, celebrate: 0, greet: 0, unread: 0, queued: null,
+    askPush: true, askPR: false, max: 3, cap: 20, created: 'Today',
+    soul: tpl.soul, memory: [], skills: Object.keys(SKILLS).map((k) => ({ id: k, on: tpl.skills.includes(k) })),
+    triggers: tpl.trig.map((k) => ({ k, on: true, last: 'Never ran' })), thread: [], runs: [], week: { runs: 0, prs: 0 },
+    ...o,
+  };
+}
+function addWorker(w) {
+  const x = { project: 'zoes', p: 0, secs: 0, status: 'working', speed: 0.05, log: [], asked: false, ...w };
+  if (!x.log.length) x.log = [`$ zoes worktree add ${x.branch}`];
+  S.workers.push(x);
+  return x;
+}
+function push(b, m) {
+  m.fresh = true; m.time ??= now(); b.thread.push(m);
+  if (m.who !== 'me' && !viewing(b)) b.unread++;
+}
+const viewing = (b) => V?.viewing?.(b);
+
+function seed() {
+  const zoe = makeBot({ id: 'zoe', name: 'Zoe', template: 'blank', blurb: 'Your general helper. Ask anything about your agents', created: 'Oct 2',
+    triggers: [{ k: 'evening', on: true, last: 'Ran yesterday 18:00' }], week: { runs: 11, prs: 2 },
+    memory: ['build-box is the Linux machine; it sleeps after 22:00', 'Never touch `state/pocketd.db` by hand'],
+    soul: 'You are Zoe, the first bot on this Mac.\nAnswer questions about sessions, worktrees and machines.\nHand work to the bot whose job it is.',
+    runs: [{ t: 'End-of-day summary', when: 'Yesterday 18:00', dur: '0m 48s', res: 'Summary posted', ok: true }],
+    thread: [
+      { who: 'bot', time: 'Yesterday', sched: 'End-of-day summary', text: '**9 sessions** finished today across 3 machines. 4 PRs opened, 2 merged. `build-box` is going to sleep at 22:00 with nothing running.' },
+      { who: 'me', time: '9:02', text: 'Who is on the title regen crash?' },
+      { who: 'bot', time: '9:02', text: 'Scout picked it up from the morning digest and has a question for you about shipping it behind a flag.' },
+    ] });
+  const scout = makeBot({ id: 'scout', template: 'triage', created: 'Oct 14', week: { runs: 7, prs: 3 },
+    triggers: [{ k: 'digest', on: true, last: 'Ran today 9:00' }, { k: 'sentry', on: true, last: 'Ran today 8:41' }],
+    memory: ['The flaky test owner is the checkout team', 'Run `cargo clippy -- -D warnings` before any desktop PR'],
+    runs: [{ t: 'Morning bug digest', when: 'Today 9:00', dur: '1m 40s', res: 'Started 1 worker', ok: true }, { t: 'Fix sidebar flicker on resize', when: 'Yesterday', dur: '6m 02s', res: 'PR #705 · merged', ok: true }, { t: 'Morning bug digest', when: 'Yesterday 9:00', dur: '1m 12s', res: 'Nothing new', ok: true }] });
+  const specs = makeBot({ id: 'specs', template: 'reviewer', created: 'Oct 20', week: { runs: 9, prs: 0 },
+    triggers: [{ k: 'review', on: true, last: 'Ran today 9:20' }],
+    memory: ['The repo wants `#[expect]`, never `#[allow]`', 'Virtualize lists that grow with the repo'],
+    runs: [{ t: 'Reviewed #709 · 1 issue', when: 'Today 8:12', dur: '4m 20s', res: '2 comments', ok: true }, { t: 'Reviewed #706 · approved', when: 'Yesterday', dur: '3m 05s', res: 'Approved', ok: true }] });
+  const patch = makeBot({ id: 'patch', template: 'medic', created: 'Nov 3', week: { runs: 3, prs: 1 },
+    triggers: [{ k: 'ci', on: true, last: 'Ran today 9:38' }], machine: 'build-box',
+    memory: ['build-box sleeps after 22:00; fall back to this Mac'],
+    runs: [{ t: 'Fix CI on main', when: 'Today 9:38', dur: '0m 20s', res: 'Couldn’t reach build-box', ok: false }, { t: 'Fix clippy on main', when: 'Dec 6', dur: '2m 51s', res: 'PR #698 · merged', ok: true }] });
+  const sprout = makeBot({ id: 'sprout', template: 'gardener', created: 'Nov 10', week: { runs: 2, prs: 1 },
+    triggers: [{ k: 'weekly', on: true, last: 'Ran Mon 9:00' }],
+    memory: ['Bump tokio, serde and gpui deps separately'],
+    runs: [{ t: 'Weekly dependency sweep', when: 'Mon 9:00', dur: '11m 30s', res: 'PR #702 · merged', ok: true }] });
+  const quill = makeBot({ id: 'quill', template: 'scribe', created: 'Nov 21', paused: true, week: { runs: 1, prs: 0 },
+    triggers: [{ k: 'tag', on: true, last: 'Ran Dec 8' }],
+    memory: ['Changelog goes in CHANGELOG.md, newest first'],
+    runs: [{ t: 'Changelog for 0.1.88', when: 'Dec 8', dur: '2m 14s', res: 'Draft · 12 PRs', ok: true }] });
+  S.bots = [zoe, scout, specs, patch, sprout, quill];
+
+  addWorker({ id: 'title', bot: 'scout', title: 'Fix title regen crash', branch: 'fix-title-regen', agent: 'Claude Code', p: 0.52, secs: 372, status: 'needs', asked: true, speed: 0.06, run: 'title',
+    steps: ['Reading the Sentry trace', 'Reproducing with an empty thread', 'Guarding regen on no assistant reply', 'cargo test -p agents', 'Pushing the branch'],
+    log: ['$ zoes worktree add fix-title-regen', 'Reading sentry issue ZOES-DESKTOP-3F1', 'Reproduced: thread with no assistant reply', 'Patched agents/src/titles.rs'] });
+  addWorker({ id: 'rv711', bot: 'specs', title: 'Review PR #711', branch: 'review-711', agent: 'Claude Code', p: 0.4, secs: 96, speed: 0.05, run: 'rv711',
+    steps: ['Fetching the PR', 'Reading 7 changed files', 'Running the tests locally', 'Writing comments'], log: ['$ gh pr checkout 711', 'Reading 7 changed files'] });
+  addWorker({ id: 'tokio', bot: 'sprout', title: 'Bump tokio to 1.48', branch: 'bump-tokio', agent: 'Codex', p: 0.3, secs: 140, speed: 0.045, run: 'tokio',
+    steps: ['cargo update -p tokio', 'Fixing 3 deprecations', 'cargo test --workspace', 'Pushing the branch'], log: ['$ zoes worktree add bump-tokio', '$ cargo update -p tokio', 'Updating tokio v1.44.2 -> v1.48.0'] });
+  S.runs.title = { bot: 'scout', workers: ['title'], report: () => ({ title: `PR #${nextPR++} · Guard title regen on empty threads`, meta: '2 files · +31 −4 · CI green', body: `The crash came from threads with no assistant reply yet. ${S.asks.find((a) => a.id === 'a1')?.answer === 'To everyone' ? 'Shipped to everyone.' : 'Shipped behind `title_regen`, off by default.'}`, branch: 'fix-title-regen' }) };
+  S.runs.rv711 = { bot: 'specs', workers: ['rv711'], report: () => ({ title: 'Reviewed #711 · 1 issue, 1 nit', meta: '2 comments on GitHub · tests pass', body: 'Dropping a project onto a collapsed space loses its order. The nit is a stray `#[allow]`.', branch: 'review-711', review: true }) };
+  S.runs.tokio = { bot: 'sprout', workers: ['tokio'], report: () => ({ title: `PR #${nextPR++} · Bump tokio to 1.48`, meta: '4 files · +12 −12 · CI green', body: 'Three deprecated `time::interval` calls replaced. Every crate builds and tests pass.', branch: 'bump-tokio' }) };
+  S.asks.push({ id: 'a1', bot: 'scout', worker: 'title', q: 'The fix changes title regen for everyone. Ship it behind the `title_regen` flag first, or to everyone?', opts: ['Behind a flag', 'To everyone'], answer: null });
+
+  scout.thread = [
+    { who: 'bot', time: '9:00', sched: 'Morning bug digest', text: '3 new Sentry issues overnight. One is new since #708: `TypeError: title is undefined` in title regen, 14 events from 6 people. I started a worker on it.' },
+    { kind: 'workers', ids: ['title'] },
+    { kind: 'ask', id: 'a1', time: '9:31' },
+  ];
+  specs.thread = [
+    { who: 'bot', time: '8:12', trig: 'Review requested', trigIcon: 'pr', kind: 'report', r: { title: 'Reviewed #709 · 1 issue', meta: '2 comments on GitHub', body: 'The new hover state redraws every row. Asked for it to go through `uniform_list`.', branch: 'review-709', review: true } },
+    { who: 'bot', time: '9:20', trig: 'Review requested', trigIcon: 'pr', text: 'Review requested on **#711 · Drag projects between spaces**. Reading it now.' },
+    { kind: 'workers', ids: ['rv711'] },
+  ];
+  patch.failed = { title: 'Couldn’t reach build-box', text: 'SSH timed out after 20s. It usually sleeps after 22:00; I can run the fix on this Mac instead.' };
+  patch.thread = [{ who: 'bot', time: '9:38', trig: 'A check fails on main', trigIcon: 'branch', kind: 'fail', id: 'f0', title: patch.failed.title, text: patch.failed.text }];
+  sprout.thread = [
+    { who: 'me', time: '9:14', text: 'Bump tokio to 1.48 across the workspace' },
+    { who: 'bot', time: '9:14', text: 'On it. One worker, one PR.' },
+    { kind: 'workers', ids: ['tokio'] },
+  ];
+  quill.thread = [
+    { who: 'bot', time: 'Dec 8', trig: 'Release tag pushed', trigIcon: 'tag', kind: 'draft', r: { title: 'Changelog for 0.1.88', meta: '12 PRs · Features, Fixes, Performance', body: '**Features** — Regenerate a worktree’s title from its latest conversation. **Fixes** — Read a terminal’s group from its own tree on Linux; sweep working labels again in dark glass.' } },
+    { kind: 'act', icon: 'pause', time: 'Dec 8', text: 'Paused by you · Dec 8 18:02' },
+  ];
+  S.feed = [
+    { bot: 'specs', t: 'Reviewed #709 · 1 issue', when: '8:12' },
+    { bot: 'zoe', t: 'End-of-day summary', when: 'Yesterday' },
+    { bot: 'scout', t: 'PR #705 · Fix sidebar flicker on resize', when: 'Yesterday' },
+    { bot: 'quill', t: 'Changelog for 0.1.88 drafted', when: 'Dec 8' },
+  ];
+}
+seed();
+
+/* ── derived ───────────────────────────────────────────────── */
+const openAsks = (b) => S.asks.filter((a) => !a.answer && (!b || a.bot === b.id) && B(a.bot));
+const working = (b) => S.workers.filter((w) => w.status === 'working' && (!b || w.bot === b.id) && B(w.bot));
+const live = (b) => S.workers.filter((w) => (w.status === 'working' || w.status === 'needs') && (!b || w.bot === b.id) && B(w.bot));
+const nextTrig = (b) => b.triggers.filter((t) => t.on).sort((x, y) => TRIG[x.k].order - TRIG[y.k].order)[0];
+function bstat(b) {
+  const n = openAsks(b).length, w = working(b).length;
+  if (b.paused) return { tone: 'paused', short: 'Paused', line: `Paused. ${b.name}’s triggers wait until you wake it.` };
+  if (b.failed) return { tone: 'failed', short: 'Last run failed', line: `${b.failed.title}. Retry or run it elsewhere.` };
+  if (n) return { tone: 'waiting', short: `${n} needs you${w ? ` · ${w} working` : ''}`, line: `${W(openAsks(b)[0].worker).branch} has a question for you.` };
+  if (w) return { tone: 'running', short: `${w} working`, line: `${w} worker${w > 1 ? 's are' : ' is'} on it. I’ll report back here.` };
+  const t = nextTrig(b);
+  return { tone: 'ok', short: t ? `Idle · ${TRIG[t.k].next}` : 'Idle', line: 'All clear. Anything for me?' };
+}
+function moodOf(b) {
+  const t = Date.now();
+  if (b.greet > t) return 'hello';
+  if (b.celebrate > t) return 'celebrate';
+  if (b.thinking) return 'think';
+  if (b.paused) return 'sleep';
+  if (b.failed) return 'oops';
+  if (openAsks(b).length) return 'point';
+  if (working(b).length) return 'think';
+  return 'idle';
+}
+const SEV = { waiting: 4, failed: 3, running: 2, ok: 1, paused: 0 };
+const leadBot = () => [...S.bots].sort((a, b) => SEV[bstat(b).tone] - SEV[bstat(a).tone])[0];
+function teamLine() {
+  const n = S.bots.filter((b) => !b.paused && (openAsks(b).length || b.failed)).length, w = working().length, p = S.bots.filter((b) => b.paused).length;
+  return [`${S.bots.length} bots`, n && `${n} need${n === 1 ? 's' : ''} you`, w && `${w} working`, p && `${p} paused`].filter(Boolean).join(' · ');
+}
+const needsCount = () => openAsks().length + S.bots.filter((b) => b.failed).length;
+
+/* ── shared renderers ──────────────────────────────────────── */
+const lightOf = (b) => LIGHTS[b.light];
+function fig(b, size, key, { tight = false, still = false, dot = false, state } = {}) {
+  const st = state || (Date.now() < S.appearUntil ? 'appear' : moodOf(b));
+  const el = `<zoe-bot ${still ? 'still' : `data-bot="${b.id}" data-mood="${st}"`} ${key ? `data-key="${key}"` : ''} ${tight ? 'tight' : ''} body="${b.body}" light="${b.light}" acc="${b.acc}" state="${still ? 'idle' : st}" style="width:${size}px" aria-label="${esc(b.name)}"></zoe-bot>`;
+  return dot ? `<span class="fig">${el}<span class="dot ${bstat(b).tone}"></span></span>` : el;
+}
+const lookFig = (l, size, key, state = 'idle') => `<zoe-bot ${key ? `data-key="${key}"` : 'still'} body="${l.body}" light="${l.light}" acc="${l.acc}" state="${state}" style="width:${size}px"></zoe-bot>`;
+const statusDot = (b) => `<i class="dot flat ${bstat(b).tone}"></i>`;
+const pill = (b) => `<span class="pill">${statusDot(b)}${esc(bstat(b).short)}</span>`;
+const dur = (s) => `${Math.floor(s / 60)}m ${String(Math.floor(s % 60)).padStart(2, '0')}s`;
+const agentDot = (a) => `<i class="adot ${a === 'Codex' ? 'codex' : 'claude'}" title="${a}"></i>`;
+const stepOf = (w) => w.status === 'needs' ? 'Waiting on you' : w.status === 'done' ? 'Finished' : w.status === 'stopped' ? 'Stopped by you' : w.steps[Math.min(w.steps.length - 1, Math.floor(w.p * w.steps.length))];
+function wtag(w) {
+  if (w.status === 'needs') return `<span class="tag waiting">Needs you</span>`;
+  if (w.status === 'done') return `<span class="tag ok">${ic('check', 11, 2.4)}Done</span>`;
+  if (w.status === 'stopped') return `<span class="tag paused">Stopped</span>`;
+  return B(w.bot)?.paused ? `<span class="tag paused">Paused</span>` : `<span class="tag running">${spinner()}Working</span>`;
+}
+const workerRow = (w) => `<div class="wrow">
+  ${agentDot(w.agent)}
+  <div style="min-width:0"><div class="wt"><span>${esc(w.title)}</span>${wtag(w)}</div>
+  <div class="wsub"><code>${w.branch}</code><span data-ws="${w.id}">${esc(stepOf(w))}</span></div></div>
+  <span class="wtime mono" data-wt="${w.id}">${dur(w.secs)}</span>
+  <div class="prog ${w.status}"><i data-wp="${w.id}" style="transform:scaleX(${w.p})"></i></div></div>`;
+const fromLine = (b) => `<div class="from">${fig(b, 20, null, { tight: true, still: true })}<b>${esc(b.name)}</b><span class="muted">${esc(B(b.id) ? TEMPLATES.find((t) => t.id === b.template)?.title || '' : '')}</span></div>`;
+function askCard(a, withBot) {
+  const w = W(a.worker), b = B(a.bot);
+  return `<div class="card ask ${a.answer ? 'done' : ''}" data-ask="${a.id}">
+    ${withBot ? fromLine(b) : ''}
+    <div class="card-h">${agentDot(w.agent)}<code>${w.branch}</code> asks</div>
+    <div class="q">${fmt(a.q)}</div>
+    ${a.answer
+      ? `<div class="chose">${a.answer === 'Stopped' ? `${ic('stop', 14)} Worker stopped` : `${ic('check', 14)} You chose <b>${esc(a.answer)}</b>`}</div>`
+      : `<div class="opts">${a.opts.map((o, i) => `<button class="btn ${i ? 'sec' : 'pri'} sm" data-act="answer" data-id="${a.id}" data-opt="${esc(o)}">${esc(o)}</button>`).join('')}<button class="btn ghost sm" data-act="toast" data-msg="Opening ${w.branch} in Sessions">Open session</button></div>`}
+  </div>`;
+}
+const failCard = (b, m, withBot) => `<div class="card fail">${withBot ? fromLine(b) : ''}<div class="card-h" style="color:var(--failed-text)">${ic('alert', 15)}<b style="color:var(--failed-text)">${esc(m.title)}</b></div><div class="txt">${fmt(m.text)}</div>
+  ${m.retried ? '' : `<div class="opts"><button class="btn sec sm" data-act="retry" data-id="${b.id}">${ic('refresh', 13)}Run on this Mac</button><button class="btn ghost sm" data-act="dismiss-fail" data-id="${b.id}">Dismiss</button></div>`}</div>`;
+const reportCard = (r) => `<div class="card report">
+  <div class="card-h">${ic(r.review ? 'check' : 'pr', 15)}<b>${esc(r.title)}</b></div>
+  <div class="meta">${esc(r.meta)}</div>
+  <div class="txt">${fmt(r.body)}</div>
+  <div class="opts">${r.review ? `<button class="btn sec sm" data-act="toast" data-msg="Opening the review on GitHub">Open review</button>` : `<button class="btn pri sm" data-act="toast" data-msg="Opening worktree ${r.branch}">Open worktree</button><button class="btn sec sm" data-act="toast" data-msg="Opening the diff for ${r.branch}">Review diff</button><button class="btn ghost sm" data-act="toast" data-msg="Opening the PR on GitHub">Open PR</button>`}</div></div>`;
+const draftCard = (r) => `<div class="card draft"><div class="card-h">${ic('book', 15)}<b>${esc(r.title)}</b></div><div class="meta">${esc(r.meta)}</div><div class="txt">${fmt(r.body)}</div>
+  <div class="opts"><button class="btn sec sm" data-act="toast" data-msg="Opening the draft in CHANGELOG.md">Open draft</button><button class="btn ghost sm" data-act="toast" data-msg="Copied to the clipboard">Copy</button></div></div>`;
+function msgHTML(m, b) {
+  const a = m.fresh ? ' enter' : '';
+  if (m.who === 'me') return `<div class="msg me${a}"><div class="bub">${fmt(m.text)}</div></div>`;
+  if (m.kind === 'act') return `<div class="act${a}">${ic(m.icon || 'term', 13)}<span>${fmt(m.text)}</span>${m.go && B(m.go) ? `<button class="btn ghost sm" data-act="open-bot" data-id="${m.go}">Open ${esc(B(m.go).name)}</button>` : ''}</div>`;
+  const head = `<div class="who"><b>${esc(b.name)}</b>${m.sched ? `<span class="sched">${ic('clock', 12)}Scheduled · ${esc(m.sched)}</span>` : ''}${m.trig ? `<span class="sched">${ic(m.trigIcon || 'bolt', 12)}${esc(m.trig)}</span>` : ''}<span>${m.time}</span></div>`;
+  let body;
+  if (m.kind === 'typing') body = `<div class="typing"><i></i><i></i><i></i></div>`;
+  else if (m.kind === 'workers') body = `<div class="workers">${m.ids.map((id) => W(id)).filter(Boolean).map(workerRow).join('')}</div>`;
+  else if (m.kind === 'ask') body = askCard(S.asks.find((x) => x.id === m.id));
+  else if (m.kind === 'report') body = reportCard(m.r);
+  else if (m.kind === 'draft') body = draftCard(m.r);
+  else if (m.kind === 'fail') body = failCard(b, m);
+  else body = `<div class="txt">${fmt(m.text)}</div>`;
+  const showHead = m.kind !== 'workers';
+  return `<div class="msg${a}">${showHead ? fig(b, 32, null, { tight: true, still: true }) : '<span style="width:32px;flex:none"></span>'}<div class="col">${showHead ? head : ''}${body}</div></div>`;
+}
+const threadHTML = (b = cur()) => b ? `<div class="thread">${b.thread.map((m) => msgHTML(m, b)).join('')}</div>` : '';
+
+const SUGGEST = {
+  triage: ['Fix the flaky checkout test', 'What came in overnight?'], reviewer: ['Review PR #712', 'What did you flag this week?'], medic: ['/fix-ci', 'Why did main go red?'],
+  gardener: ['Bump serde across the workspace', 'What is out of date?'], scribe: ['Draft the changelog for 0.1.89'], picker: ['Pick up ZOE-214'], blank: ['What did my agents do overnight?', 'Who is working on what?'],
+};
+function suggestHTML(b = composerBot()) {
+  if (!b || b.thinking) return '';
+  return `<div class="suggest">${(SUGGEST[b.template] || SUGGEST.blank).map((s) => `<button class="chip" data-act="say" data-text="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
+}
+const composer = (withSuggest = true) => `<div class="composer">${withSuggest ? '<div data-r="suggest"></div>' : ''}<div class="pop" data-pop hidden></div>
+  <div class="cbox"><textarea data-input rows="1"></textarea>
+  <div class="crow"><button class="ib" data-act="ins" data-ch="@" title="Mention a bot, project or file">${ic('mention', 15)}</button><button class="ib" data-act="ins" data-ch="/" title="Commands">${ic('slash', 15)}</button>
+  <span class="cmeta" data-r="engine"></span>
+  <button class="send" data-act="send" disabled aria-label="Send">${ic('up', 15, 2.2)}</button></div></div></div>`;
+const composerBot = () => V?.target?.() || cur();
+
+function tasksHTML(b = cur()) {
+  if (!b) return '';
+  const g = (title, n, rows, tone) => `<div class="tg"><div class="tg-h">${tone ? `<i class="adot" style="background:var(--${tone})"></i>` : ''}${title}<span class="n">${n}</span></div>${rows || '<div class="trow"><span class="muted">Nothing here</span></div>'}</div>`;
+  const needs = openAsks(b).map((a) => `<button class="trow" data-act="goto-ask" data-id="${a.id}">${agentDot(W(a.worker).agent)}<span>${esc(W(a.worker).title)}</span><em>question</em></button>`).join('')
+    + (b.failed ? `<button class="trow" data-act="goto-fail">${ic('alert', 13)}<span>${esc(b.failed.title)}</span><em>failed</em></button>` : '');
+  const prog = working(b).map((w) => `<button class="trow" data-act="toast" data-msg="Opening ${w.branch} in Sessions">${agentDot(w.agent)}<span>${esc(w.title)}</span><em data-wt="${w.id}">${dur(w.secs)}</em></button>`).join('');
+  const planned = b.triggers.filter((t) => t.on).map((t) => `<div class="trow">${ic(TRIG[t.k].icon, 13)}<span>${esc(TRIG[t.k].title)}</span><em>${esc(b.paused ? 'Paused' : TRIG[t.k].next)}</em></div>`).join('');
+  const closed = [...S.workers.filter((w) => w.bot === b.id && (w.status === 'done' || w.status === 'stopped')).map((w) => ({ t: w.title, m: w.status === 'done' ? (w.pr || 'Done') : 'Stopped' })), ...b.runs.slice(0, 3).map((r) => ({ t: r.t, m: r.when }))]
+    .map((c) => `<div class="trow">${ic('check', 13)}<span style="color:var(--t3)">${esc(c.t)}</span><em>${esc(c.m)}</em></div>`).join('');
+  return g('Needs you', openAsks(b).length + (b.failed ? 1 : 0), needs, 'waiting') + g('In progress', working(b).length, prog, 'action') + g('Coming up', b.triggers.filter((t) => t.on).length, planned) + g('Closed', closed ? closed.split('class="trow"').length - 1 : 0, closed);
+}
+const runsHTML = (b) => `<div class="pn"><div class="pn-h"><h2>Runs</h2><p>Every time ${esc(b.name)} worked: what started it, how long it took, what came out.</p></div>
+  <div class="list">${b.runs.length ? b.runs.map((r) => `<div class="row"><span class="src" style="${r.ok ? '' : 'color:var(--failed-text);background:var(--failed-bg)'}">${ic(r.ok ? 'check' : 'alert', 14)}</span><div class="rmain"><b>${esc(r.t)}</b><span>${esc(r.when)} · ${esc(r.dur)}</span></div><span class="tag ${r.ok ? 'ok' : 'failed'}">${esc(r.res)}</span></div>`).join('') : `<div class="empty">No runs yet.</div>`}</div></div>`;
+function triggersHTML(b) {
+  const offered = Object.keys(TRIG).filter((k) => !b.triggers.some((t) => t.k === k));
+  return `<div class="pn"><div class="pn-h"><h2>Triggers</h2><p>What starts ${esc(b.name)} without you asking. Each trigger is an Automation with ${esc(b.name)} as its runner, so it also shows on the Automations page.</p></div>
+  <div class="list">${b.triggers.length ? b.triggers.map((t) => `<div class="row"><span class="src">${ic(TRIG[t.k].icon, 15)}</span><div class="rmain"><b>${esc(TRIG[t.k].title)}</b><span>${esc(TRIG[t.k].when)} · ${esc(TRIG[t.k].src)} · ${esc(t.last)}</span></div>
+    <div class="ctl"><button class="btn sec sm" data-act="run" data-id="${b.id}" data-k="${t.k}" ${t.on && !b.paused ? '' : 'disabled'}>${ic('play', 11)}Run now</button><button class="sw ${t.on ? 'on' : ''}" data-act="toggle-trigger" data-id="${b.id}" data-k="${t.k}" aria-label="Turn ${esc(TRIG[t.k].title)} ${t.on ? 'off' : 'on'}"><i></i></button><button class="ib" data-act="remove-trigger" data-id="${b.id}" data-k="${t.k}" title="Remove">${ic('x', 14)}</button></div></div>`).join('') : `<div class="empty">No triggers. ${esc(b.name)} only works when you ask.</div>`}</div>
+  ${offered.length ? `<h3>Add a trigger</h3><div class="opts">${offered.map((k) => `<button class="chip" data-act="add-trigger" data-id="${b.id}" data-k="${k}">${ic(TRIG[k].icon, 13)}${esc(TRIG[k].title)}</button>`).join('')}</div>` : ''}</div>`;
+}
+const memoryHTML = (b) => `<div class="pn"><div class="pn-h"><h2>Memory</h2><p>Plain Markdown in <code>~/.zoes/bots/${b.id}/</code>. ${esc(b.name)} reads both files before every run; edit them like any file.</p></div>
+  <h3>soul.md</h3><textarea class="soul" data-soul="${b.id}" spellcheck="false">${esc(b.soul)}</textarea>
+  <h3>memory.md · ${b.memory.length} notes</h3>
+  <div class="list">${b.memory.length ? b.memory.map((m, i) => `<div class="row" style="min-height:42px"><div class="rmain"><span style="white-space:normal;color:var(--body);font-size:13px">${fmt(m)}</span></div><button class="ib" data-act="forget" data-id="${b.id}" data-i="${i}" title="Forget">${ic('x', 14)}</button></div>`).join('') : `<div class="empty">Nothing remembered yet.</div>`}</div>
+  <div class="addmem"><input class="inp" data-newmem="${b.id}" placeholder="Teach ${esc(b.name)} something…"><button class="btn sec" data-act="remember" data-id="${b.id}">Remember</button></div></div>`;
+const skillsHTML = (b) => `<div class="pn"><div class="pn-h"><h2>Skills</h2><p>The commands ${esc(b.name)} may run on its own.</p></div>
+  <div class="list">${b.skills.map((s) => `<div class="row" style="min-height:46px"><span class="src">${ic('spark', 14)}</span><div class="rmain"><b class="mono" style="font-size:12.5px">/${s.id}</b><span>${esc(SKILLS[s.id])}</span></div><button class="sw ${s.on ? 'on' : ''}" data-act="toggle-skill" data-id="${b.id}" data-k="${s.id}"><i></i></button></div>`).join('')}</div>
+  <h3>Connections</h3>
+  <div class="list">${[['GitHub', 'zoes repo · issues, PRs, checks', 'branch', true], ['Linear', 'ZOE team', 'linear', true], ['Sentry', 'MCP · zoes-desktop', 'alert', true], ['Slack', S.slack ? '#eng, #releases' : 'Not connected', 'hash', !!S.slack]].map(([t, d, i, on]) => `<div class="row" style="min-height:46px"><span class="src">${ic(i, 14)}</span><div class="rmain"><b>${t}</b><span>${d}</span></div>${on ? `<span class="tag ok">Connected</span>` : `<button class="btn sec sm" data-act="connect">Connect</button>`}</div>`).join('')}</div>
+  <p class="muted" style="font-size:12px">Connections are shared by every bot on this Mac.</p></div>`;
+const seg = (opts, val, act, id) => `<div class="seg">${opts.map((o) => `<button class="${o === val ? 'on' : ''}" data-act="${act}" data-id="${id}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
+const stepper = (val, act, id, k) => `<div class="stepper"><button class="ib" data-act="${act}" data-id="${id}" data-k="${k}" data-d="-1" aria-label="Fewer">${ic('minus', 13)}</button><b>${val}</b><button class="ib" data-act="${act}" data-id="${id}" data-k="${k}" data-d="1" aria-label="More">${ic('plus', 13)}</button></div>`;
+const settingsHTML = (b) => `<div class="pn"><div class="pn-h"><h2>Settings</h2><p>Who ${esc(b.name)} is, where it works, and what it may do without asking.</p></div>
+  <h3>Identity</h3>
+  <div class="list"><div class="row" style="gap:14px;align-items:flex-start;padding:14px">
+    <button class="glow" style="--light:${lightOf(b)}" data-act="look" data-id="${b.id}" title="Change look">${fig(b, 76, `set-${b.id}`)}</button>
+    <div style="flex:1;display:flex;flex-direction:column;gap:10px;min-width:0">
+      <div class="field"><label>Name</label><input class="inp" data-bind="name" data-id="${b.id}" value="${esc(b.name)}" maxlength="20"></div>
+      <div class="field"><label>What it does</label><input class="inp" data-bind="blurb" data-id="${b.id}" value="${esc(b.blurb)}"></div>
+      <div><button class="btn sec sm" data-act="look" data-id="${b.id}">${ic('palette', 13)}Change look</button></div>
+    </div></div></div>
+  <h3>Where it works</h3>
+  <div class="list"><div class="row"><div class="rmain"><b>Project</b><span>Workers open worktrees here</span></div>${seg(PROJECTS, b.project, 'set-project', b.id)}</div>
+    <div class="row"><div class="rmain"><b>Machine</b><span>${b.machine === 'build-box' ? 'Asleep after 22:00' : 'Where the bot and its workers run'}</span></div>${seg(MACHINES, b.machine, 'set-machine', b.id)}</div>
+    <div class="row"><div class="rmain"><b>Thinks with</b><span>The agent behind ${esc(b.name)} itself</span></div>${seg(['Claude Code', 'Codex'], b.engine, 'set-engine', b.id)}</div></div>
+  <h3>Workers it may start</h3>
+  <div class="list">${Object.keys(b.agents).map((a) => `<div class="row" style="min-height:46px">${agentDot(a)}<div class="rmain"><b>${a}</b><span>${a === 'Codex' ? 'Mechanical changes, bumps, audits' : 'Fixes, reviews, anything with judgment'}</span></div><button class="sw ${b.agents[a] ? 'on' : ''}" data-act="toggle-agent" data-id="${b.id}" data-v="${a}"><i></i></button></div>`).join('')}
+    <div class="row"><div class="rmain"><b>At most at once</b><span>More waits in line</span></div>${stepper(b.max, 'step', b.id, 'max')}</div></div>
+  <h3>Approvals</h3>
+  <div class="list"><div class="row"><div class="rmain"><b>Ask before pushing</b><span>A worker stops and asks before <code>git push</code></span></div><button class="sw ${b.askPush ? 'on' : ''}" data-act="toggle-flag" data-id="${b.id}" data-k="askPush"><i></i></button></div>
+    <div class="row"><div class="rmain"><b>Ask before opening a PR</b><span>Otherwise PRs open as soon as tests pass</span></div><button class="sw ${b.askPR ? 'on' : ''}" data-act="toggle-flag" data-id="${b.id}" data-k="askPR"><i></i></button></div>
+    <div class="row"><div class="rmain"><b>Runs per day</b><span>Triggers past this wait until tomorrow</span></div>${stepper(b.cap, 'step', b.id, 'cap')}</div></div>
+  <h3>Manage</h3>
+  <div class="opts"><button class="btn sec" data-act="pause" data-id="${b.id}">${ic(b.paused ? 'play' : 'pause', 13)}${b.paused ? 'Wake' : 'Pause'} ${esc(b.name)}</button><button class="btn sec" data-act="duplicate" data-id="${b.id}">${ic('copy', 13)}Duplicate</button><button class="btn danger" data-act="ask-delete" data-id="${b.id}">${ic('trash', 13)}Delete</button></div>
+  <p class="muted" style="font-size:12px">Made ${esc(b.created)} from the ${esc(TEMPLATES.find((t) => t.id === b.template)?.title || 'blank')} template.</p></div>`;
+const TABS = [['chat', 'Chat', 'thread'], ['runs', 'Runs', 'history'], ['triggers', 'Triggers', 'bolt'], ['memory', 'Memory', 'book'], ['skills', 'Skills', 'spark'], ['settings', 'Settings', 'gear']];
+const tabsHTML = (b) => `<div class="tabs">${TABS.map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-v="${k}">${l}${k === 'runs' ? `<span class="n">${b.runs.length}</span>` : k === 'triggers' ? `<span class="n">${b.triggers.filter((t) => t.on).length}</span>` : k === 'chat' && openAsks(b).length ? `<span class="n" style="color:var(--waiting-text)">●</span>` : ''}</button>`).join('')}</div>`;
+const tabBody = (b, tab) => ({ runs: runsHTML, triggers: triggersHTML, memory: memoryHTML, skills: skillsHTML, settings: settingsHTML }[tab] || (() => ''))(b);
+function inboxHTML(limit) {
+  const items = [...openAsks().map((a) => askCard(a, true)), ...S.bots.filter((b) => b.failed).map((b) => failCard(b, { ...b.failed }, true))];
+  if (!items.length) return `<div class="list"><div class="empty">${ic('check', 14)} Nothing waits on you.</div></div>`;
+  return `<div class="inbox">${items.slice(0, limit || 99).join('')}</div>`;
+}
+const feedHTML = (n = 6) => `<div class="list feed">${S.feed.slice(0, n).filter((f) => B(f.bot)).map((f) => `<button class="row trow" style="border-radius:0" data-act="open-bot" data-id="${f.bot}">${fig(B(f.bot), 26, null, { tight: true, still: true })}<span style="color:var(--body)"><b style="font-weight:600;color:var(--text)">${esc(B(f.bot).name)}</b> · ${esc(f.t)}</span><em>${esc(f.when)}</em></button>`).join('')}</div>`;
+
+/* rail */
+function railHTML() {
+  const lb = leadBot();
+  return `<nav class="rail">
+    <button class="slot" title="Activity">${ic('radar', 19)}</button>
+    <button class="slot" title="Board">${ic('blocks', 19)}</button>
+    <button class="slot" title="Automations">${ic('bolt', 19)}</button>
+    <button class="slot on" title="Bots · ${esc(teamLine())}" data-r="railbot"></button>
+    <hr>
+    <button class="slot" title="This Mac">${ic('laptop', 19)}</button>
+    <button class="slot" title="build-box">${ic('face', 19)}<span class="dot ok"></span></button>
+    <button class="slot" title="mini">${ic('face', 19)}<span class="dot ok"></span></button>
+    <button class="slot" title="Add a machine">${ic('plus', 19)}</button>
+    <div class="grow"></div>
+  </nav>`;
+}
+const shell = (main) => `<div id="win">${'<div class="lights"><i></i><i></i><i></i></div>'}${railHTML()}<section class="main">${main}</section><div data-r="layer"></div><div data-r="menu"></div><div data-r="toast"></div></div>`;
+
+/* ── management sheets: wizard, look, confirm, menu ────────── */
+function lookEditor(obj, f) {
+  const presetOn = (l) => l.body === obj.body && l.light === obj.light && l.acc === obj.acc;
+  return `<div class="le">
+    <div><h4>Start from</h4><div class="le-presets">${Object.entries(LOOKS).map(([id, l]) => `<button class="le-p ${presetOn(l) ? 'on' : ''}" data-act="le-preset" data-for="${f}" data-v="${id}">${lookFig(l, 44)}<span>${l.name}</span></button>`).join('')}</div></div>
+    <div><h4>Body</h4><div class="sw-row">${Object.entries(BODIES).map(([k, c]) => `<button class="swatch ${obj.body === k ? 'on' : ''}" style="--c:${c}" data-act="le-set" data-for="${f}" data-k="body" data-v="${k}" title="${k}" aria-label="${k} body"></button>`).join('')}</div></div>
+    <div><h4>Antenna light</h4><div class="sw-row">${Object.entries(LIGHTS).map(([k, c]) => `<button class="swatch ${obj.light === k ? 'on' : ''}" style="--c:${c}" data-act="le-set" data-for="${f}" data-k="light" data-v="${k}" title="${k}" aria-label="${k} light"></button>`).join('')}</div></div>
+    <div><h4>Accessory</h4><div class="opts">${Object.entries(ACCS).map(([k, l]) => `<button class="chip ${obj.acc === k ? 'on' : ''}" data-act="le-set" data-for="${f}" data-k="acc" data-v="${k}">${l}</button>`).join('')}</div></div>
+    <div class="field"><label>Name</label><input class="inp" data-lename="${f}" value="${esc(obj.name)}" maxlength="20" placeholder="Name your bot"></div>
+  </div>`;
+}
+const movesRow = (key) => `<div class="moves">${Object.entries(MOVES).map(([k, l]) => `<button data-act="preview-move" data-key="${key}" data-v="${k}">${l}</button>`).join('')}</div>`;
+const WSTEPS = ['Template', 'Look', 'Job', 'Triggers', 'Review'];
+function wizardHTML() {
+  const w = S.wiz, tpl = TEMPLATES.find((t) => t.id === w.tpl);
+  const body = [
+    () => `<div class="pn-h"><h2>Start from a template</h2><p>Each one comes with a look, a job and triggers. You can change all of it on the next steps.</p></div>
+      <div class="tpls">${TEMPLATES.map((t) => `<button class="tpl ${w.tpl === t.id ? 'on' : ''}" data-act="wiz-tpl" data-v="${t.id}">${lookFig(LOOKS[t.look], 52)}<div style="min-width:0"><b>${t.title}</b><span>${t.d}</span>${t.trig.length ? `<div class="chips">${t.trig.map((k) => `<span class="chip sm">${ic(TRIG[k].icon, 11)}${TRIG[k].title}</span>`).join('')}</div>` : ''}</div></button>`).join('')}</div>`,
+    () => `<div class="pn-h"><h2>Give it a face</h2><p>Every bot is one of the Zoes family. Mix a body, an antenna light and an accessory so you can tell bots apart on the rail.</p></div>${lookEditor(w, 'wiz')}`,
+    () => `<div class="pn-h"><h2>Its job</h2><p>What ${esc(w.name || 'it')} does, where, and with which agents.</p></div>
+      <div class="field"><label>What it does</label><input class="inp" data-wiz="blurb" value="${esc(w.blurb)}" placeholder="Reads Sentry every morning and fixes what is new"></div>
+      <div class="kv"><span>Project</span>${seg(PROJECTS, w.project, 'wiz-set', 'project')}<span>Machine</span>${seg(MACHINES, w.machine, 'wiz-set', 'machine')}<span>Thinks with</span>${seg(['Claude Code', 'Codex'], w.engine, 'wiz-set', 'engine')}
+        <span>Workers</span><div class="opts">${['Claude Code', 'Codex'].map((a) => `<button class="chip ${w.agents[a] ? 'on' : ''}" data-act="wiz-agent" data-v="${a}">${agentDot(a)}${a}${w.agents[a] ? ic('check', 12, 2.2) : ''}</button>`).join('')}</div></div>
+      <div class="field"><label>Instructions · soul.md</label><textarea class="soul" data-wiz="soul" spellcheck="false" placeholder="How should it work? What should it never do?">${esc(w.soul)}</textarea></div>`,
+    () => `<div class="pn-h"><h2>When it works</h2><p>Triggers start ${esc(w.name)} without you. You can always message it directly too.</p></div>
+      <div class="list">${Object.entries(TRIG).map(([k, t]) => `<div class="row"><span class="src">${ic(t.icon, 15)}</span><div class="rmain"><b>${t.title}</b><span>${t.when} · ${t.src}</span></div><button class="sw ${w.trig[k] ? 'on' : ''}" data-act="wiz-trig" data-v="${k}"><i></i></button></div>`).join('')}</div>
+      <h3 style="font-size:11.5px;font-weight:600;letter-spacing:.04em;color:var(--t3);text-transform:uppercase">Approvals</h3>
+      <div class="list"><div class="row"><div class="rmain"><b>Ask before pushing</b><span>A worker stops and asks before <code>git push</code></span></div><button class="sw ${w.askPush ? 'on' : ''}" data-act="wiz-flag" data-v="askPush"><i></i></button></div>
+        <div class="row"><div class="rmain"><b>At most at once</b><span>Workers it may run in parallel</span></div>${stepper(w.max, 'wiz-step', 'wiz', 'max')}</div></div>`,
+    () => {
+      const on = Object.keys(w.trig).filter((k) => w.trig[k]);
+      return `<div class="pn-h"><h2>Ready to meet ${esc(w.name)}?</h2><p>Check it over. Everything here can change later in Settings.</p></div>
+      <div class="list"><div class="row" style="padding:14px;gap:14px"><span class="glow" style="--light:${LIGHTS[w.light]}">${lookFig(w, 64, 'wiz-review', 'hello')}</span><div class="rmain"><b style="font-size:15px">${esc(w.name)}</b><span style="white-space:normal">${esc(w.blurb || 'No job description yet')}</span></div><button class="btn ghost sm" data-act="wiz-go" data-v="1">Edit</button></div>
+        <div class="row"><div class="rmain"><b>Works on</b><span>${esc(w.project)} · ${esc(w.machine)} · thinks with ${esc(w.engine)} · starts ${Object.keys(w.agents).filter((a) => w.agents[a]).join(' and ') || 'no workers'}</span></div><button class="btn ghost sm" data-act="wiz-go" data-v="2">Edit</button></div>
+        <div class="row"><div class="rmain"><b>Triggers</b><span>${on.length ? on.map((k) => TRIG[k].title).join(', ') : 'None, only when you ask'}</span></div><button class="btn ghost sm" data-act="wiz-go" data-v="3">Edit</button></div>
+        <div class="row"><div class="rmain"><b>Approvals</b><span>${w.askPush ? 'Asks before pushing' : 'Pushes on its own'} · up to ${w.max} workers at once</span></div><button class="btn ghost sm" data-act="wiz-go" data-v="3">Edit</button></div></div>`;
+    },
+  ][w.step]();
+  const ok = w.step === 0 ? !!w.tpl : w.step === 1 ? !!w.name.trim() : true;
+  return `<div class="scrim ${S.fresh ? '' : 'still'}" data-act="scrim"><div class="dialog wiz" role="dialog" aria-label="New bot">
+    <div class="wiz-side"><b>New bot</b>
+      ${WSTEPS.map((s, i) => `<button class="wstep ${i === w.step ? 'on' : i < w.step ? 'done' : ''}" ${i < w.step ? `data-act="wiz-go" data-v="${i}"` : ''}><i>${i < w.step ? ic('check', 11, 2.6) : i + 1}</i>${s}</button>`).join('')}
+      ${tpl ? `<div class="wiz-prev"><span class="glow" style="--light:${LIGHTS[w.light]}">${lookFig(w, 120, 'wiz-prev', 'hello')}</span><b>${esc(w.name || 'Unnamed')}</b><span>${esc(w.blurb)}</span>${movesRow('wiz-prev')}</div>` : ''}
+    </div>
+    <div class="wiz-main"><div class="wiz-body ${w.fresh ? 'enter' : ''}">${body}</div>
+      <div class="foot"><button class="btn ghost" data-act="${w.step ? 'wiz-back' : 'close'}">${w.step ? 'Back' : 'Cancel'}</button>
+        <div class="r">${w.step < 4 ? `<button class="btn pri" data-act="wiz-next" ${ok ? '' : 'disabled'}>Next</button>` : `<button class="btn pri" data-act="wiz-create">Create ${esc(w.name)}</button>`}</div></div></div>
+  </div></div>`;
+}
+function newWiz(tplId) {
+  S.wiz = { step: 0, tpl: null, name: '', blurb: '', project: 'zoes', machine: 'This Mac', engine: 'Claude Code', agents: { 'Claude Code': true, Codex: true }, soul: '', trig: {}, askPush: true, max: 3, fresh: true, ...LOOKS.zoe };
+  if (tplId) applyTpl(tplId);
+}
+function applyTpl(id) {
+  const t = TEMPLATES.find((x) => x.id === id), l = LOOKS[t.look], w = S.wiz;
+  const taken = S.bots.some((b) => b.name === l.name);
+  Object.assign(w, { tpl: id, body: l.body, light: l.light, acc: l.acc, name: taken ? freeName(l.name) : l.name, blurb: t.id === 'blank' ? '' : t.d, engine: t.engine, soul: t.soul, trig: Object.fromEntries(t.trig.map((k) => [k, true])) });
+}
+function lookHTML() {
+  const l = S.look, b = B(l.id);
+  return `<div class="scrim ${S.fresh ? '' : 'still'}" data-act="scrim"><div class="dialog" role="dialog" aria-label="Change look" style="width:min(780px,100%)">
+    <div style="padding:20px 22px 0"><h2 style="font-size:20px;font-weight:700;letter-spacing:-.015em">${esc(b.name)}’s look</h2><p style="margin-top:5px;font-size:13px;color:var(--t3)">Same family as the Zoes mascot. Try each move to see how it reads at a glance.</p></div>
+    <div class="look"><div class="look-stage"><span class="glow" style="--light:${LIGHTS[l.light]}">${lookFig(l, 168, 'look-prev', 'hello')}</span><b style="font-size:16px;margin-top:6px">${esc(l.name || b.name)}</b>${movesRow('look-prev')}</div>${lookEditor(l, 'look')}</div>
+    <div class="foot"><div class="r"><button class="btn sec" data-act="close">Cancel</button><button class="btn pri" data-act="look-save">Save</button></div></div>
+  </div></div>`;
+}
+function confirmHTML() {
+  const b = B(S.confirm.id), n = live(b).length;
+  return `<div class="scrim ${S.fresh ? '' : 'still'}" data-act="scrim"><div class="dialog" role="alertdialog" style="width:min(420px,100%)">
+    <div style="padding:22px 22px 6px;display:flex;gap:14px;align-items:flex-start">${fig(b, 56, null, { tight: true, still: true })}<div><h2 style="font-size:17px;font-weight:700">Delete ${esc(b.name)}?</h2>
+      <p style="margin-top:6px;font-size:13px;line-height:1.5;color:var(--t2)">Its ${b.triggers.length} trigger${b.triggers.length === 1 ? '' : 's'} stop and its memory is removed.${n ? ` ${n} running worker${n > 1 ? 's' : ''} will stop;` : ''} Worktrees and PRs it made stay.</p></div></div>
+    <div class="foot" style="border:0"><div class="r"><button class="btn sec" data-act="close">Cancel</button><button class="btn danger" data-act="delete" data-id="${b.id}" style="background:var(--failed);color:#fff">Delete</button></div></div>
+  </div></div>`;
+}
+function menuHTML() {
+  const m = S.menu;
+  if (!m) return '';
+  if (m.kind === 'target') return `<div class="menu" style="left:${m.x}px;bottom:${m.y}px;transform-origin:bottom left"><div class="mh">Send to</div>${S.bots.map((b) => `<button data-act="set-target" data-id="${b.id}">${fig(b, 22, null, { tight: true, still: true })}${esc(b.name)}<span style="margin-left:auto;font-size:12px;color:var(--t4)">${esc(bstat(b).short)}</span></button>`).join('')}</div>`;
+  const b = B(m.id);
+  if (!b) return '';
+  return `<div class="menu" style="left:${m.x}px;top:${m.y}px;transform-origin:top right">
+    <button data-act="look" data-id="${b.id}">${ic('palette', 15)}Change look…</button>
+    <button data-act="settings" data-id="${b.id}">${ic('gear', 15)}Settings</button>
+    <button data-act="pause" data-id="${b.id}">${ic(b.paused ? 'play' : 'pause', 15)}${b.paused ? 'Wake' : 'Pause'}</button>
+    <button data-act="duplicate" data-id="${b.id}">${ic('copy', 15)}Duplicate</button><hr>
+    <button class="danger" data-act="ask-delete" data-id="${b.id}">${ic('trash', 15)}Delete…</button></div>`;
+}
+function layerHTML() {
+  if (S.sheet === 'wizard') return wizardHTML();
+  if (S.sheet === 'look') return lookHTML();
+  if (S.sheet === 'confirm') return confirmHTML();
+  return S.sheet ? V.layer?.(S.sheet) || '' : '';
+}
+
+const COMMON = {
+  railbot: () => { const b = leadBot(); return b ? `${fig(b, 30, 'rail', { tight: true })}<span class="dot ${needsCount() ? (openAsks().length ? 'waiting' : 'failed') : working().length ? 'running' : 'ok'}"></span>` : ic('users', 19); },
+  layer: layerHTML,
+  menu: menuHTML,
+  thread: () => threadHTML(),
+  tasks: () => tasksHTML(),
+  suggest: () => suggestHTML(),
+  engine: () => { const b = composerBot(); return b ? `${agentDot(b.engine)}${esc(b.name)} · ${esc(b.engine)} · ${esc(b.machine)}` : ''; },
+};
+
+/* ── V1 Roster ─────────────────────────────────────────────── */
+const V1 = {
+  viewing: (b) => S.view === 'bot' && S.botId === b.id && S.tab === 'chat',
+  html: () => shell(`
+    <header class="bar" data-r="head"></header>
+    <div class="r-body">
+      <aside class="r-list">
+        <label class="r-search">${ic('search', 14)}<input data-search placeholder="Search bots" value="${esc(S.q)}"></label>
+        <div class="r-scroll" data-r="list"></div>
+        <button class="r-new" data-act="new-bot">${ic('plus', 14)}New bot</button>
+      </aside>
+      <div class="r-main">
+        <div data-r="tabs"></div>
+        <div class="r-chat" data-chat>
+          <div class="r-thread"><div class="t-scroll" data-scroll="thread" data-stick><div data-r="thread"></div></div>${composer()}</div>
+          <aside class="t-tasks"><div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px"><b style="font-size:13.5px">Tasks</b><button class="ib" data-act="toast" data-msg="Opening the Board filtered to this bot" title="Open on Board">${ic('blocks', 15)}</button></div><div data-r="tasks" style="display:flex;flex-direction:column;gap:16px"></div></aside>
+        </div>
+        <div class="r-page" data-scroll="page"><div data-r="page"></div></div>
+      </div>
+    </div>`),
+  regions: {
+    ...COMMON,
+    head: () => {
+      if (S.view === 'overview') return `<b>Bots</b><span class="sub">${esc(teamLine())}</span><div class="r"><button class="btn pri sm" data-act="new-bot">${ic('plus', 13)}New bot</button></div>`;
+      if (S.view === 'inbox') return `<b>Needs you</b><span class="sub">Questions and failures from every bot</span>`;
+      const b = cur();
+      return `${fig(b, 28, `head-${b.id}`, { tight: true })}<b>${esc(b.name)}</b>${pill(b)}<span class="sub">${esc(b.blurb)}</span>
+        <div class="r"><button class="btn sec sm" data-act="pause" data-id="${b.id}">${ic(b.paused ? 'play' : 'pause', 13)}${b.paused ? 'Wake' : 'Pause'}</button><button class="ib" data-act="bot-menu" data-id="${b.id}" title="More">${ic('more', 16)}</button></div>`;
+    },
+    list: () => {
+      const q = S.q.trim().toLowerCase();
+      const bots = S.bots.filter((b) => !q || b.name.toLowerCase().includes(q) || b.blurb.toLowerCase().includes(q));
+      return `<button class="nv ${S.view === 'overview' ? 'on' : ''}" data-act="view" data-v="overview">${ic('grid', 15)}Overview</button>
+        <button class="nv ${S.view === 'inbox' ? 'on' : ''}" data-act="view" data-v="inbox">${ic('inbox', 15)}Needs you${needsCount() ? `<span class="cnt waiting">${needsCount()}</span>` : ''}</button>
+        <div class="nh">Bots · ${S.bots.length}<button class="ib" data-act="new-bot" title="New bot">${ic('plus', 14)}</button></div>
+        ${bots.map((b) => `<button class="brow ${S.view === 'bot' && S.botId === b.id ? 'on' : ''}" data-act="open-bot" data-id="${b.id}">${fig(b, 32, `list-${b.id}`, { tight: true, dot: true })}<div class="bm"><b>${esc(b.name)}${b.unread ? '<i class="unread"></i>' : ''}</b><span>${esc(bstat(b).short)}</span></div></button>`).join('') || `<div class="empty">No bot matches “${esc(S.q)}”.</div>`}`;
+    },
+    tabs: () => S.view === 'bot' ? tabsHTML(cur()) : '',
+    page: () => {
+      if (S.view === 'overview') return `<div class="ov">
+        <div class="ov-h"><h2>Your bots</h2><p>${esc(teamLine())}. Each one is a Claude Code or Codex agent with its own job, triggers and memory.</p></div>
+        ${needsCount() ? `<section><div class="sec-h">${ic('alert', 15)}Needs you<span class="n">${needsCount()}</span>${needsCount() > 2 ? `<button class="btn ghost sm r" data-act="view" data-v="inbox">See all</button>` : ''}</div>${inboxHTML(2)}</section>` : ''}
+        <section><div class="sec-h">${ic('users', 15)}Team<span class="n">${S.bots.length}</span></div><div class="ov-grid">
+          ${S.bots.map((b) => `<div class="bcard" role="button" data-act="open-bot" data-id="${b.id}"><button class="ib more" data-act="bot-menu" data-id="${b.id}" title="More">${ic('more', 15)}</button>
+            <span class="glow" style="--light:${lightOf(b)}">${fig(b, 92, `ov-${b.id}`)}</span><b>${esc(b.name)}</b><span class="role">${esc(b.blurb)}</span>
+            <span class="st">${statusDot(b)}${esc(bstat(b).short)}</span>
+            <div class="stats"><span><b>${b.week.runs}</b> runs</span><span><b>${b.week.prs}</b> PRs</span><span><b>${b.triggers.filter((t) => t.on).length}</b> triggers</span></div></div>`).join('')}
+          <button class="bcard new" data-act="new-bot"><span class="plus">${ic('plus', 20)}</span><b>New bot</b><span class="role">Start from ${TEMPLATES.length} templates</span></button>
+        </div></section>
+        <section><div class="sec-h">${ic('history', 15)}Recent results</div>${feedHTML()}</section></div>`;
+      if (S.view === 'inbox') return `<div class="ov">${inboxHTML()}</div>`;
+      return tabBody(cur(), S.tab);
+    },
+  },
+  after(root) {
+    const chat = S.view === 'bot' && S.tab === 'chat';
+    root.querySelector('[data-chat]').style.display = chat ? '' : 'none';
+    root.querySelector('.r-page').style.display = chat ? 'none' : '';
+    if (S.resetPage) root.querySelector('.r-page').scrollTop = 0;
+  },
+  target: () => cur(),
+  open(id) { S.view = 'bot'; S.botId = id; S.tab = 'chat'; },
+  settings(id) { S.view = 'bot'; S.botId = id; S.tab = 'settings'; },
+};
+
+/* ── V2 Team ───────────────────────────────────────────────── */
+const V2 = {
+  viewing: (b) => S.botId === b.id,
+  html: () => shell(`
+    <div class="tm">
+      <div class="stage" data-stage></div>
+      <div class="c-scroll" data-scroll="thread" data-stick><div data-r="botbar"></div><div data-r="thread"></div></div>
+      <div class="c-dock"><div class="c-live" data-r="live"></div>${composer()}</div>
+    </div>`),
+  regions: {
+    ...COMMON,
+    thread: () => { const b = cur(); return `<div class="thread">${b.thread.filter((m) => !(m.kind === 'ask' && !S.asks.find((a) => a.id === m.id).answer)).map((m) => msgHTML(m, b)).join('')}</div>`; },
+    suggest: () => openAsks(cur()).length ? '' : suggestHTML(),
+    botbar: () => {
+      const b = cur(), st = bstat(b), n = openAsks(b).length;
+      return `<div class="botbar"><div class="t"><h2>${esc(b.name)}</h2>${pill(b)}<span style="flex:1"></span><button class="btn sec sm" data-act="pause" data-id="${b.id}">${ic(b.paused ? 'play' : 'pause', 13)}${b.paused ? 'Wake' : 'Pause'}</button><button class="ib" data-act="bot-menu" data-id="${b.id}" title="More">${ic('more', 16)}</button></div>
+        <p>${esc(b.blurb)}</p><div class="line">${esc(st.line)}</div>
+        <div class="chips"><button class="chip ${n ? 'waiting' : ''}" data-act="panel" data-v="tasks">${ic('tasks', 14)}Tasks${n ? ` · ${n} needs you` : ''}</button><button class="chip" data-act="panel" data-v="runs">${ic('history', 14)}Runs</button><button class="chip" data-act="panel" data-v="triggers">${ic('bolt', 14)}Triggers · ${b.triggers.filter((t) => t.on).length}</button><button class="chip" data-act="panel" data-v="memory">${ic('book', 14)}Memory</button><button class="chip" data-act="panel" data-v="skills">${ic('spark', 14)}Skills</button><button class="chip" data-act="panel" data-v="settings">${ic('gear', 14)}Settings</button></div></div>`;
+    },
+    live: () => {
+      const b = cur(), ws = live(b), C = 2 * Math.PI * 5;
+      const pills = ws.length ? `<div class="c-pills">${ws.map((w) => `<span class="wpill ${w.status}"><svg class="ring" viewBox="0 0 14 14"><circle class="bg" cx="7" cy="7" r="5"/><circle class="fg" data-ring="${w.id}" cx="7" cy="7" r="5" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - w.p)}"/></svg>${esc(w.branch)}<em data-wt="${w.id}">${dur(w.secs)}</em></span>`).join('')}</div>` : '';
+      const a = openAsks(b)[0], more = openAsks(b).length - 1;
+      return pills + (a ? `<div class="enter">${askCard(a)}${more > 0 ? `<div class="muted" style="font-size:12px;margin-top:6px;padding-left:4px">${more} more question${more > 1 ? 's' : ''} after this one</div>` : ''}</div>` : '');
+    },
+  },
+  after(root) { syncStage(root.querySelector('[data-stage]')); },
+  target: () => cur(),
+  open(id) { S.botId = id; },
+  settings(id) { S.botId = id; openSheet('p:settings'); },
+  layer(k) {
+    const b = cur();
+    if (k !== 'team' && !k.startsWith('p:')) return '';
+    if (k === 'team') return side('Manage bots', `<div class="pn"><div class="list">${S.bots.map((x) => `<div class="row">${fig(x, 34, null, { tight: true, still: true })}<div class="rmain"><b>${esc(x.name)}</b><span>${esc(x.blurb)}</span></div><div class="ctl"><button class="sw ${x.paused ? '' : 'on'}" data-act="pause" data-id="${x.id}" title="${x.paused ? 'Wake' : 'Pause'}"><i></i></button><button class="ib" data-act="bot-menu" data-id="${x.id}">${ic('more', 15)}</button></div></div>`).join('')}</div>
+      <button class="btn pri" data-act="new-bot" style="align-self:flex-start">${ic('plus', 13)}New bot</button><p class="muted" style="font-size:12px">The switch pauses a bot: its triggers wait and its workers hold.</p></div>`);
+    const tab = k.slice(2);
+    return side(`${b.name} · ${{ tasks: 'Tasks', runs: 'Runs', triggers: 'Triggers', memory: 'Memory', skills: 'Skills', settings: 'Settings' }[tab]}`, tab === 'tasks' ? `<div style="display:flex;flex-direction:column;gap:16px">${tasksHTML(b)}</div>` : tabBody(b, tab), fig(b, 26, null, { tight: true, still: true }));
+  },
+};
+function showDrawer() {
+  if (S.sheet !== 'drawer') { S.sheet = 'drawer'; S.fresh = true; }
+  S.resetPage = true;
+}
+function side(title, body, lead = '', wide = false) {
+  return `<div class="side ${wide ? 'wide' : ''} ${S.fresh ? '' : 'still'}" data-panel>
+    <div class="side-h">${lead}<b>${esc(title)}</b><div class="r"><button class="ib" data-act="close" title="Close (Esc)">${ic('x', 15)}</button></div></div>
+    <div class="side-b" data-scroll="side">${body}</div></div>`;
+}
+function syncStage(el) {
+  const sig = S.bots.map((b) => `${b.id}:${b.name}:${b.body}:${b.light}:${b.acc}`).join('|');
+  const head = `<div class="stage-h"><b>Team</b><span class="muted" style="font-size:12.5px">${esc(teamLine())}</span>
+    <div class="r">${needsCount() ? `<button class="chip waiting" data-act="next-needs">${ic('alert', 13)}${needsCount()} need${needsCount() === 1 ? 's' : ''} you</button>` : ''}<button class="btn sec sm" data-act="panel" data-v="team">${ic('users', 13)}Manage</button><button class="btn pri sm" data-act="new-bot">${ic('plus', 13)}New bot</button></div></div>`;
+  const bubble = (b) => {
+    const st = bstat(b).tone;
+    if (st === 'waiting') return `<span class="bubble waiting">${openAsks(b).length}?</span>`;
+    if (st === 'failed') return `<span class="bubble failed">!</span>`;
+    if (st === 'running') return `<span class="bubble running">${spinner(10)}${working(b).length}</span>`;
+    return '';
+  };
+  if (el.dataset.sig !== sig) {
+    el.dataset.sig = sig;
+    const keep = new Map([...el.querySelectorAll('zoe-bot[data-key]')].map((z) => [z.dataset.key, z]));
+    el.innerHTML = `<div data-sh>${head}</div><div class="actors">${S.bots.map((b) => `<button class="actor" data-act="focus" data-id="${b.id}" style="--light:${lightOf(b)}"><span data-bub>${bubble(b)}</span><span class="figw">${fig(b, 108, `stage-${b.id}`)}</span><span class="nm">${esc(b.name)}</span><span class="stl" data-stl>${statusDot(b)}${esc(bstat(b).short)}</span></button>`).join('')}
+      <button class="actor hire" data-act="new-bot"><span class="figw">${ic('plus', 22)}</span><span class="nm">Hire a bot</span><span class="stl">${TEMPLATES.length} templates</span></button></div>`;
+    reuseFigs(el, keep);
+  } else el.querySelector('[data-sh]').innerHTML = head;
+  el.querySelectorAll('.actor[data-id]').forEach((a) => {
+    const b = B(a.dataset.id);
+    a.classList.toggle('on', b.id === S.botId);
+    const bub = bubble(b), stl = `${statusDot(b)}${esc(bstat(b).short)}`;
+    const bw = a.querySelector('[data-bub]'), sw = a.querySelector('[data-stl]');
+    if (bw._h !== bub) { bw._h = bub; bw.innerHTML = bub; }
+    if (sw._h !== stl) { sw._h = stl; sw.innerHTML = stl; }
+  });
+}
+
+/* ── V3 Control room ──────────────────────────────────────── */
+function wcard(w) {
+  const b = B(w.bot);
+  return `<div class="wcard ${w.status}">
+    <div class="wc-h">${fig(b, 20, null, { tight: true, still: true })}<b style="color:var(--body);font-weight:600">${esc(b.name)}</b><span>·</span>${agentDot(w.agent)}${w.agent}${wtag(w)}</div>
+    <div class="wc-t">${esc(w.title)}</div>
+    <div class="wc-log" data-wl="${w.id}">${w.log.slice(-3).map((l) => `<div>${esc(l)}</div>`).join('')}</div>
+    <div class="prog ${w.status}" style="grid-column:auto"><i data-wp="${w.id}" style="transform:scaleX(${w.p})"></i></div>
+    <div class="wc-f"><code>${w.branch}</code><span class="wtime mono" data-wt="${w.id}" style="margin:0 0 0 6px">${dur(w.secs)}</span><span style="flex:1"></span>
+      <button class="ib" data-act="stop" data-id="${w.id}" title="Stop">${ic('stop', 14)}</button>
+      <button class="btn sec sm" data-act="toast" data-msg="Opening ${w.branch} in Sessions">Open</button></div></div>`;
+}
+const V3 = {
+  viewing: (b) => S.sheet === 'drawer' && S.botId === b.id && S.tab === 'chat',
+  html: () => shell(`
+    <header class="bar" data-r="head"></header>
+    <div class="d-body">
+      <div class="d-main">
+        <section><div class="sec-h">${ic('alert', 15)}Needs you<span class="n" data-r="needsn"></span></div><div data-r="inbox"></div></section>
+        <section><div class="sec-h">${ic('users', 15)}Bots<span class="n" data-r="botsn"></span><button class="btn ghost sm r" data-act="new-bot">${ic('plus', 13)}New bot</button></div><div class="btable" data-r="table"></div></section>
+        <section><div class="sec-h">${ic('term', 15)}Workers<span class="n" data-r="workn"></span></div><div class="d-grid" data-r="grid"></div></section>
+      </div>
+      <aside class="d-side">
+        <section><div class="sec-h" style="font-size:12.5px">Coming up</div><div class="up" data-r="up"></div></section>
+        <section><div class="sec-h" style="font-size:12.5px">Recent results</div><div data-r="recent"></div></section>
+      </aside>
+    </div>
+    <div class="d-cmd"><div data-r="reply"></div><div class="d-bar"><span data-r="target"></span>${composer(false)}</div></div>`),
+  regions: {
+    ...COMMON,
+    head: () => `<b>Bots</b><span class="sub">${esc(teamLine())}</span><div class="r"><button class="btn pri sm" data-act="new-bot">${ic('plus', 13)}New bot</button></div>`,
+    needsn: () => String(needsCount()),
+    botsn: () => String(S.bots.length),
+    workn: () => String(live().length),
+    inbox: () => inboxHTML(),
+    table: () => `<div class="bt-cols bt-head"><span>Bot</span><span>Status</span><span>Workers</span><span>Next</span><span>This week</span><span></span></div>
+      ${S.bots.map((b) => { const ws = live(b), t = nextTrig(b); return `<div class="bt-cols bt-row ${b.paused ? 'off' : ''}" role="button" data-act="open-bot" data-id="${b.id}">
+        <div class="bt-bot">${fig(b, 36, `tbl-${b.id}`, { tight: true })}<div class="bm"><b>${esc(b.name)}</b><span>${esc(b.blurb)}</span></div></div>
+        <div>${pill(b)}</div>
+        <div class="minis">${ws.length ? ws.slice(0, 3).map((w) => `<div class="mini ${w.status}">${agentDot(w.agent)}<span class="bar2"><i data-wp="${w.id}" style="transform:scaleX(${w.p})"></i></span></div>`).join('') : '<span class="muted" style="font-size:12px">—</span>'}</div>
+        <div class="nxt">${t ? `${ic(TRIG[t.k].icon, 13)}<span>${esc(b.paused ? 'Held while paused' : TRIG[t.k].next)}</span>` : '<span class="muted">Only when asked</span>'}</div>
+        <div class="wk"><b>${b.week.runs}</b> runs<br><b>${b.week.prs}</b> PRs</div>
+        <div class="bt-act"><button class="sw ${b.paused ? '' : 'on'}" data-act="pause" data-id="${b.id}" title="${b.paused ? 'Wake' : 'Pause'}"><i></i></button><button class="ib" data-act="bot-menu" data-id="${b.id}" title="More">${ic('more', 15)}</button></div></div>`; }).join('')}`,
+    grid: () => live().length ? live().map(wcard).join('') : `<div class="list" style="grid-column:1/-1"><div class="empty">No workers running.</div></div>`,
+    up: () => S.bots.flatMap((b) => b.triggers.filter((t) => t.on).map((t) => ({ b, t }))).sort((x, y) => TRIG[x.t.k].order - TRIG[y.t.k].order)
+      .map(({ b, t }) => `<div class="trow" style="${b.paused ? 'opacity:.55' : ''}"><span class="src">${ic(TRIG[t.k].icon, 13)}</span><div class="when"><b>${esc(TRIG[t.k].title)}</b><span>${fig(b, 14, null, { tight: true, still: true })}${esc(b.name)} · ${esc(b.paused ? 'held' : TRIG[t.k].next)}</span></div>${b.paused ? '' : `<button class="ib" data-act="run" data-id="${b.id}" data-k="${t.k}" title="Run now">${ic('play', 13)}</button>`}</div>`).join(''),
+    recent: () => feedHTML(5),
+    target: () => { const b = B(S.target) || S.bots[0]; return `<button class="target" data-act="target-menu" title="Send to">${fig(b, 46, 'target', { tight: true })}<span>${esc(b.name)}${ic('down', 11, 2.2)}</span></button>`; },
+    reply: () => {
+      const b = B(S.target) || S.bots[0];
+      const m = [...b.thread].reverse().find((x) => x.who === 'bot' && (x.text || ['typing', 'report', 'fail', 'draft'].includes(x.kind)));
+      if (!m || S.sheet === 'drawer') return '';
+      const body = m.kind === 'typing' ? '<div class="typing" style="padding:4px 0"><i></i><i></i><i></i></div>' : m.kind === 'report' || m.kind === 'draft' ? `<b>${esc(m.r.title)}</b> · ${esc(m.r.meta)}` : m.kind === 'fail' ? `<span style="color:var(--failed-text)">${esc(m.title)}</span>` : fmt(m.text);
+      return `<div class="d-reply" ${m.fresh ? '' : 'style="animation:none"'}><b style="color:var(--text);flex:none">${esc(b.name)}</b><div class="txt">${body}</div><button class="btn ghost sm" data-act="open-bot" data-id="${b.id}">Open</button></div>`;
+    },
+    dhead: () => { const b = cur(); return `${fig(b, 44, `drawer-${b.id}`, { tight: true })}<div style="min-width:0;flex:1"><b style="display:flex;align-items:center;gap:8px">${esc(b.name)}${pill(b)}</b><div class="muted" style="font-size:12px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(b.blurb)}</div></div>
+      <div class="r"><button class="btn sec sm" data-act="pause" data-id="${b.id}">${ic(b.paused ? 'play' : 'pause', 13)}${b.paused ? 'Wake' : 'Pause'}</button><button class="ib" data-act="bot-menu" data-id="${b.id}">${ic('more', 16)}</button><button class="ib" data-act="close" title="Close (Esc)">${ic('x', 15)}</button></div>`; },
+    dtabs: () => tabsHTML(cur()),
+    dbody: () => S.tab === 'chat' ? `<div style="display:flex;flex-direction:column;gap:14px">${live(cur()).length ? `<div style="padding:16px 18px 0">${tasksHTML(cur()).split('<div class="tg">').slice(0, 3).join('<div class="tg">')}</div>` : ''}${threadHTML()}</div>` : `<div style="padding:18px">${tabBody(cur(), S.tab)}</div>`,
+  },
+  target: () => B(S.target) || S.bots[0],
+  open(id) { S.botId = id; S.target = id; S.tab = 'chat'; showDrawer(); },
+  settings(id) { S.botId = id; S.target = id; S.tab = 'settings'; showDrawer(); },
+  layer: (k) => k === 'drawer' ? `<div class="side wide ${S.fresh ? '' : 'still'}" data-panel style="bottom:8px"><div class="side-h" data-r="dhead"></div><div data-r="dtabs"></div><div class="side-b flush" data-scroll="drawer"><div data-r="dbody"></div></div></div>` : '',
+  after(root) {
+    const d = root.querySelector('[data-scroll=drawer]');
+    if (!d) return;
+    d.toggleAttribute('data-stick', S.tab === 'chat');
+    if (S.resetPage && S.tab !== 'chat') d.scrollTop = 0;
+    if (S.resetPage && S.tab === 'chat') d.scrollTop = d.scrollHeight;
+  },
+};
+
+/* ── engine ────────────────────────────────────────────────── */
+const VARIANTS = [V1, V2, V3];
+let V = V1, root = null;
+
+function reuseFigs(el, keep) {
+  el.querySelectorAll('zoe-bot[data-key]').forEach((z) => {
+    const o = keep.get(z.dataset.key);
+    if (!o) return;
+    for (const a of ['body', 'light', 'acc']) if (o.getAttribute(a) !== z.getAttribute(a)) o.setAttribute(a, z.getAttribute(a));
+    if (z.hasAttribute('data-bot')) o.dataset.bot = z.dataset.bot; else o.removeAttribute('data-bot');
+    o.style.cssText = z.style.cssText;
+    z.replaceWith(o); keep.delete(z.dataset.key);
+  });
+}
+function swap(el, html) {
+  const keep = new Map(); el.querySelectorAll('zoe-bot[data-key]').forEach((z) => keep.set(z.dataset.key, z));
+  const sc = new Map(); el.querySelectorAll('[data-scroll]').forEach((s) => sc.set(s.dataset.scroll, { top: s.scrollTop, near: s.scrollHeight - s.scrollTop - s.clientHeight < 120 }));
+  const outer = el.parentElement?.closest('[data-scroll]');
+  const outerNear = outer && outer.scrollHeight - outer.scrollTop - outer.clientHeight < 120;
+  el.innerHTML = html;
+  reuseFigs(el, keep);
+  el.querySelectorAll('[data-scroll]').forEach((s) => { const r = sc.get(s.dataset.scroll); if ('stick' in s.dataset && (!r || r.near || S.forceScroll)) s.scrollTop = s.scrollHeight; else if (r) s.scrollTop = r.top; });
+  if (outer && 'stick' in outer.dataset && (outerNear || S.forceScroll)) outer.scrollTop = outer.scrollHeight;
+}
+function paint() {
+  if (!root) return;
+  const ae = document.activeElement;
+  const pin = [...root.querySelectorAll('[data-stick]')].filter((s) => S.forceScroll || s.scrollHeight - s.scrollTop - s.clientHeight < 120).map((s) => s.dataset.scroll);
+  for (const [k, fn] of Object.entries(V.regions)) {
+    root.querySelectorAll(`[data-r="${k}"]`).forEach((el) => {
+      if (ae && el.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+      const html = fn();
+      if (el._html === html) return;
+      el._html = html;
+      swap(el, html);
+    });
+  }
+  V.after?.(root);
+  pin.forEach((k) => { const s = root.querySelector(`[data-stick][data-scroll="${k}"]`); if (s) s.scrollTop = s.scrollHeight; });
+  const ph = `${composerBot() ? `Tell ${composerBot().name} what to do… @ to hand off, / for commands` : ''}`;
+  root.querySelectorAll('[data-input]').forEach((t) => { t.placeholder = ph; });
+  S.bots.forEach((b) => b.thread.forEach((m) => { m.fresh = false; }));
+  S.fresh = false; if (S.wiz) S.wiz.fresh = false; S.forceScroll = false; S.resetPage = false;
+  applyMoods();
+}
+function applyMoods() {
+  if (Date.now() < S.appearUntil) return;
+  document.querySelectorAll('zoe-bot[data-bot]').forEach((el) => {
+    const b = B(el.dataset.bot); if (!b) return;
+    const m = moodOf(b);
+    if (el.dataset.mood !== m) { el.dataset.mood = m; el.play(m); }
+  });
+}
+setInterval(applyMoods, 250);
+
+function liveTick() {
+  if (!root) return;
+  const C = 2 * Math.PI * 5;
+  for (const w of S.workers) {
+    root.querySelectorAll(`[data-wp="${w.id}"]`).forEach((el) => { el.style.transform = `scaleX(${w.p})`; });
+    root.querySelectorAll(`[data-ws="${w.id}"]`).forEach((el) => { el.textContent = stepOf(w); });
+    root.querySelectorAll(`[data-wt="${w.id}"]`).forEach((el) => { el.textContent = dur(w.secs); });
+    root.querySelectorAll(`[data-ring="${w.id}"]`).forEach((el) => { el.setAttribute('stroke-dashoffset', C * (1 - w.p)); });
+    root.querySelectorAll(`[data-wl="${w.id}"]`).forEach((el) => { el.innerHTML = w.log.slice(-3).map((l) => `<div>${esc(l)}</div>`).join(''); });
+  }
+}
+let ticks = 0;
+setInterval(() => {
+  ticks++;
+  if (ticks % 10 === 0) clock++;
+  let changed = false;
+  for (const w of S.workers) {
+    const b = B(w.bot);
+    if (!b || b.paused || w.status !== 'working') continue;
+    const before = stepOf(w);
+    w.p = Math.min(1, w.p + w.speed * (0.7 + 0.6 * ((Math.sin(ticks * 1.7 + w.secs) + 1) / 2)));
+    w.secs += 7;
+    if (stepOf(w) !== before) w.log.push(/^(cargo|pnpm|git|gh)/.test(stepOf(w)) ? `$ ${stepOf(w)}` : stepOf(w));
+    if (w.ask && !w.asked && w.p >= w.askAt) {
+      w.asked = true; w.status = 'needs'; w.log.push('Waiting on you');
+      const a = { id: `a${++uid}`, bot: b.id, worker: w.id, ...w.ask, answer: null };
+      S.asks.push(a); push(b, { kind: 'ask', id: a.id });
+      changed = true;
+    }
+    if (w.p >= 1) { w.status = 'done'; w.log.push('Pushed. Opened PR.'); changed = true; finishRun(w.run); }
+  }
+  liveTick();
+  if (changed) paint();
+}, 500);
+
+function finishRun(id) {
+  const run = S.runs[id];
+  if (!run || run.reported || !run.workers.every((x) => W(x).status === 'done' || W(x).status === 'stopped')) return;
+  run.reported = true;
+  const b = B(run.bot);
+  if (!b || run.workers.every((x) => W(x).status === 'stopped')) return;
+  const r = run.report();
+  const secs = run.workers.reduce((s, x) => Math.max(s, W(x).secs), 0);
+  run.workers.forEach((x) => { W(x).pr = r.title.split(' · ')[0]; });
+  push(b, { kind: 'act', icon: 'clock', text: `Worked for ${dur(secs)}` });
+  push(b, { who: 'bot', kind: 'report', r });
+  b.runs.unshift({ t: r.title, when: `Today ${now()}`, dur: dur(secs), res: r.review ? 'Reviewed' : r.title.split(' · ')[0], ok: true });
+  b.week.runs++; if (!r.review) b.week.prs++;
+  S.feed.unshift({ bot: b.id, t: r.title, when: now() });
+  b.celebrate = Date.now() + 2300;
+}
+function startRun(b, id, workers, report) {
+  S.runs[id] = { bot: b.id, workers: workers.map((w) => w.id), report };
+  workers.forEach((w) => { if (!b.agents[w.agent]) w.agent = b.agents['Claude Code'] ? 'Claude Code' : 'Codex'; addWorker({ ...w, bot: b.id, run: id }); });
+  workers.forEach((w) => push(b, { kind: 'act', icon: 'branch', text: `Started \`${w.branch}\` · ${w.agent} · ${b.machine}` }));
+  push(b, { kind: 'workers', ids: workers.map((w) => w.id) });
+}
+function think(b, after, ms = 1100) {
+  b.thinking = true;
+  const t = { who: 'bot', kind: 'typing' };
+  push(b, t); paint();
+  setTimeout(() => {
+    const i = b.thread.indexOf(t); if (i >= 0) b.thread.splice(i, 1);
+    b.thinking = false;
+    after();
+    paint();
+  }, ms);
+}
+function send(text) {
+  text = text.trim();
+  if (!text) return;
+  let b = composerBot();
+  const low = text.toLowerCase();
+  const to = [...S.bots].sort((x, y) => y.name.length - x.name.length).find((x) => low.includes(`@${x.name.toLowerCase()}`));
+  const m = to && [text.slice(low.indexOf(`@${to.name.toLowerCase()}`), low.indexOf(`@${to.name.toLowerCase()}`) + to.name.length + 1)];
+  S.forceScroll = true;
+  if (to && to !== b) {
+    push(b, { who: 'me', text });
+    push(b, { kind: 'act', icon: 'users', text: `Handed to **${to.name}**`, go: to.id });
+    b = to;
+    text = text.replace(m[0], '').trim() || text;
+  }
+  push(b, { who: 'me', text });
+  if (b.paused) { b.queued = text; push(b, { who: 'bot', text: `I’m paused, so I’ll hold this. Wake me and I’ll start on it.` }); paint(); return; }
+  paint();
+  think(b, () => scenario(b, text));
+}
+
+function scenario(b, text) {
+  const n = ++uid, tpl = b.template;
+  const say = (t) => push(b, { who: 'bot', text: t });
+  if (/^\/fix-ci\b/.test(text) || (tpl === 'medic' && !/why|digest|status|what/i.test(text))) {
+    say('Main went red 20 minutes ago on `clippy`. Fixing it here.');
+    return startRun(b, `c${n}`, [{ id: `ci${n}`, title: 'Fix CI on main', branch: 'fix-ci-main', agent: 'Codex', speed: 0.08, steps: ['Reading the failed check', 'clippy: unused import in git/status.rs', 'Removing it', 'cargo clippy --workspace', 'Pushing the branch'] }],
+      () => ({ title: `PR #${nextPR++} · Fix clippy on main`, meta: '1 file · +0 −1 · CI green', body: 'An unused import from #708 broke `clippy -D warnings`. Removed it; main is green once this merges.', branch: 'fix-ci-main' }));
+  }
+  if (/why did main/i.test(text)) return say('`clippy -D warnings` failed on an unused import that #708 left in `git/status.rs`. Nothing else is red.');
+  if (/overnight|what did|status|digest|came in|who is|working on/i.test(text)) {
+    if (tpl === 'blank') return say(S.bots.filter((x) => x !== b).map((x) => `**${x.name}**: ${bstat(x).short.toLowerCase()}`).join(' · ') + '.');
+    if (tpl === 'triage') return say('3 Sentry issues overnight. Only the title regen crash is new; the other two are known and filed as ZOE-198 and ZOE-201.');
+    return say(`This week: **${b.week.runs} runs**, ${b.week.prs} PRs, ${b.runs.filter((r) => !r.ok).length} failed.`);
+  }
+  if (/flag/i.test(text) && tpl === 'reviewer') return say('One flagged issue this week: #709 redrew every row on hover. Everything else was approved.');
+  if (/review|pr\s*#?\d+/i.test(text) || tpl === 'reviewer') {
+    const pr = (text.match(/#?(\d{3,})/) || [, '712'])[1];
+    say(`Reviewing #${pr} now. I’ll leave comments on GitHub and tell you what matters.`);
+    return startRun(b, `r${n}`, [{ id: `rv${n}`, title: `Review PR #${pr}`, branch: `review-${pr}`, agent: 'Claude Code', speed: 0.08, steps: ['Fetching the PR', 'Reading 9 changed files', 'Running the tests locally', 'Writing comments'] }],
+      () => ({ title: `Reviewed #${pr} · 2 issues, 1 nit`, meta: '3 comments on GitHub · tests pass', body: '`chat/transcript.rs` re-renders every row on scroll, and the new setting is never saved. The nit is a stray `#[allow]`.', branch: `review-${pr}`, review: true }));
+  }
+  if (tpl === 'scribe' || /changelog|release notes/i.test(text)) {
+    return push(b, { who: 'bot', kind: 'draft', r: { title: 'Changelog for 0.1.89', meta: '7 PRs since 0.1.88 · draft', body: '**Features** — Bots: a team of agents with their own jobs, triggers and memory. **Fixes** — Title regen no longer crashes on empty threads; clippy is green on main.' } });
+  }
+  if (tpl === 'gardener' || /bump|upgrade|out of date/i.test(text)) {
+    if (/out of date/i.test(text)) return say('`serde` 1.0.215 → 1.0.219, `gpui` deps 4 behind, `pnpm` lockfile 12 days old. Want me to start with serde?');
+    const dep = (text.match(/bump (\w+)/i) || [, 'serde'])[1];
+    say(`On it. One worker, one PR for \`${dep}\`.`);
+    return startRun(b, `d${n}`, [{ id: `dp${n}`, title: `Bump ${dep}`, branch: `bump-${dep}`, agent: 'Codex', speed: 0.08, steps: [`cargo update -p ${dep}`, 'Building every crate', 'cargo test --workspace', 'Pushing the branch'] }],
+      () => ({ title: `PR #${nextPR++} · Bump ${dep}`, meta: '2 files · +8 −8 · CI green', body: 'Nothing broke; no code changes needed.', branch: `bump-${dep}` }));
+  }
+  const title = text.replace(/^\/\S+\s*/, '').replace(/^(please |can you |could you )/i, '').replace(/[.?!]+$/, '').replace(/@/g, '') || 'Tidy up';
+  const Title = title.charAt(0).toUpperCase() + title.slice(1);
+  if (/flak|checkout|test/i.test(text)) {
+    say(`On it. Two workers on **${b.project}**: one to fix it, one to check nothing else has the same problem.`);
+    return startRun(b, `f${n}`, [
+      { id: `fx${n}`, title: Title, branch: 'fix-checkout-flake', agent: 'Claude Code', speed: 0.06,
+        steps: ['Reading checkout.spec.ts', 'Reproducing the flake 20×', 'Found it: tests share one database', 'Giving each test its own database', 'pnpm test:unit', 'Pushing the branch'],
+        askAt: 0.42, ask: { q: 'The flake comes from tests sharing one database. Give each test its own (slower, +8s) or retry the test (faster, hides the cause)?', opts: ['Its own database', 'Retry it'] } },
+      { id: `au${n}`, title: 'Audit tests that share the database', branch: 'audit-shared-db', agent: 'Codex', speed: 0.05, steps: ['Listing specs that touch the database', 'Checking 14 specs', 'Writing the report'] },
+    ], () => {
+      const own = S.asks.find((x) => x.worker === `fx${n}`)?.answer !== 'Retry it';
+      return { title: `PR #${nextPR++} · ${own ? 'Isolate checkout tests’ database' : 'Retry the flaky checkout test'}`, meta: own ? '3 files · +48 −12 · CI green' : '1 file · +6 −1 · CI green',
+        body: own ? 'Each test now gets its own database. Codex found **2 more specs** with the same pattern; they’re listed in the PR.' : 'Added one retry. The shared database is still the cause; Codex listed **2 more specs** at risk in the PR.', branch: 'fix-checkout-flake' };
+    });
+  }
+  const branch = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').split('-').slice(0, 4).join('-') || 'bot-task';
+  say(`On it. One worker on **${b.project}** should be enough.`);
+  startRun(b, `g${n}`, [{ id: `g${n}`, title: Title, branch, agent: b.engine, speed: 0.07, steps: ['Reading the code', 'Planning the change', 'Making the change', 'Running the tests', 'Pushing the branch'],
+    ...(b.askPush ? { askAt: 0.6, ask: { q: `\`${branch}\` is ready to push. Open a PR now, or keep it as a draft?`, opts: ['Open a PR', 'Keep as draft'] } } : {}) }],
+    () => { const draft = S.asks.find((x) => x.worker === `g${n}`)?.answer === 'Keep as draft';
+      return { title: `${draft ? 'Draft' : `PR #${nextPR++}`} · ${Title}`, meta: '3 files · +64 −18 · tests pass', body: draft ? 'Pushed as a draft. Nobody is asked to review yet.' : 'Opened and ready for review. Tests pass.', branch }; });
+}
+function runTrigger(b, k) {
+  const t = b.triggers.find((x) => x.k === k);
+  if (!t?.on || b.paused) return;
+  t.last = `Ran today ${now()}`;
+  S.forceScroll = true;
+  const tr = TRIG[k];
+  const meta = { trig: tr.title, trigIcon: tr.icon, ...(tr.src === 'Schedule' ? { sched: tr.title, trig: undefined } : {}) };
+  if (k === 'ci' && b.machine === 'build-box') {
+    think(b, () => { b.failed = { title: 'Couldn’t reach build-box', text: 'SSH timed out after 20s. It usually sleeps after 22:00; I can run the fix on this Mac instead.' }; push(b, { who: 'bot', kind: 'fail', id: `f${++uid}`, ...meta, ...b.failed }); b.runs.unshift({ t: tr.title, when: `Today ${now()}`, dur: '0m 20s', res: 'Couldn’t reach build-box', ok: false }); }, 1300);
+  } else if (['digest', 'evening', 'sentry'].includes(k)) {
+    think(b, () => { push(b, { who: 'bot', ...meta, text: k === 'evening' ? `Today so far: ${S.feed.filter((f) => /\d:\d\d$/.test(f.when)).length} results across the team, ${working().length} workers still going.` : 'Nothing new since 9:00. Sentry is quiet, CI is green on main.' }); b.runs.unshift({ t: tr.title, when: `Today ${now()}`, dur: '0m 52s', res: 'Nothing new', ok: true }); b.week.runs++; });
+  } else if (k === 'linear') {
+    think(b, () => {
+      push(b, { who: 'bot', ...meta, text: 'Picked up **ZOE-214 · Dragging a project drops it one row too low**.' });
+      startRun(b, `l${++uid}`, [{ id: `ln${uid}`, title: 'Fix project drop position', branch: 'fix-project-drop', agent: 'Claude Code', speed: 0.07, steps: ['Reading sidebar/reorder.rs', 'Writing a failing test', 'Fixing the off-by-one', 'cargo test -p pocket', 'Pushing the branch'] }],
+        () => ({ title: `PR #${nextPR++} · Drop projects where the pointer is`, meta: '2 files · +22 −3 · CI green', body: 'The drop index counted the dragged row twice. A test pins it. ZOE-214 is linked.', branch: 'fix-project-drop' }));
+    });
+  } else {
+    think(b, () => scenario(b, { review: 'Review PR #712', ci: '/fix-ci', weekly: 'Bump serde', tag: 'changelog', slack: 'What did my agents do overnight?' }[k] || tr.title));
+  }
+  paint();
+}
+
+/* ── overlays, toast ───────────────────────────────────────── */
+function openSheet(k) {
+  S.menu = null;
+  if (S.sheet === k) return closeSheet();
+  S.sheet = k; S.fresh = true;
+  paint();
+}
+function closeSheet() {
+  const host = root?.querySelector('[data-r=layer]');
+  const el = host?.firstElementChild;
+  const done = () => { S.sheet = null; paint(); };
+  if (!el) { S.sheet = null; return; }
+  el.classList.remove('still'); el.classList.add('out');
+  setTimeout(done, 160);
+}
+let toastT;
+function toast(msg, undo) {
+  const host = root.querySelector('[data-r="toast"]');
+  host.innerHTML = `<div class="toast">${ic('check', 15, 2.2)}<span>${esc(msg)}</span>${undo ? `<button class="btn sec sm" data-act="undo">Undo</button>` : ''}</div>`;
+  clearTimeout(toastT);
+  toastT = setTimeout(() => { host.innerHTML = ''; }, undo ? 6000 : 2400);
+}
+function openMenu(kind, el, id) {
+  const r = el.getBoundingClientRect(), w = root.getBoundingClientRect();
+  if (S.menu && S.menu.kind === kind && S.menu.id === id) { S.menu = null; paint(); return; }
+  S.menu = kind === 'target' ? { kind, x: r.left - w.left, y: w.bottom - r.top + 8 } : { kind, id, x: Math.max(8, r.right - w.left - 200), y: r.bottom - w.top + 6 };
+  paint();
+}
+
+/* ── bot management ────────────────────────────────────────── */
+function openBot(id) {
+  const b = B(id); if (!b) return;
+  b.unread = 0; S.menu = null; S.resetPage = true; S.forceScroll = true;
+  if (V !== V3 && S.sheet && S.sheet !== 'wizard') S.sheet = null;
+  V.open(id); paint();
+}
+function createBot() {
+  const w = S.wiz, tpl = TEMPLATES.find((t) => t.id === w.tpl);
+  const b = makeBot({ template: w.tpl, name: w.name.trim(), body: w.body, light: w.light, acc: w.acc, blurb: w.blurb.trim() || tpl.d, project: w.project, machine: w.machine, engine: w.engine,
+    agents: { ...w.agents }, soul: w.soul, askPush: w.askPush, max: w.max, triggers: Object.keys(w.trig).filter((k) => w.trig[k]).map((k) => ({ k, on: true, last: 'Never ran' })) });
+  b.thread = [
+    { who: 'bot', text: `Hi, I’m **${b.name}**. ${b.blurb}.` },
+    ...b.triggers.map((t) => ({ kind: 'act', icon: TRIG[t.k].icon, text: `Listening for **${TRIG[t.k].title}** · ${TRIG[t.k].when}` })),
+    { who: 'bot', text: b.triggers.length ? `I’ll start on my own when one of those fires. You can also just ask me.` : 'I only work when you ask. Give me something to do.' },
+  ].map((m) => ({ ...m, time: now(), fresh: true }));
+  S.bots.push(b);
+  b.greet = Date.now() + 1900;
+  S.feed.unshift({ bot: b.id, t: `Joined the team as ${tpl.title.toLowerCase()}`, when: now() });
+  S.sheet = null; S.wiz = null;
+  openBot(b.id);
+  toast(`${b.name} joined the team`);
+}
+function freeName(base) {
+  for (let i = 2; ; i++) if (!S.bots.some((b) => b.name === `${base} ${i}`)) return `${base} ${i}`;
+}
+function duplicate(id) {
+  const s = B(id);
+  const b = makeBot({ ...JSON.parse(JSON.stringify({ ...s, thread: [], runs: [] })), id: `b${++uid}`, name: freeName(s.name.replace(/ \d+$/, '')), created: 'Today', paused: false, failed: null, unread: 0, week: { runs: 0, prs: 0 } });
+  b.triggers.forEach((t) => { t.on = false; t.last = 'Never ran'; });
+  b.thread = [{ who: 'bot', time: now(), text: `I’m a copy of **${s.name}**: same look, job and memory. My triggers start off so we don’t both fire.`, fresh: true }];
+  S.bots.splice(S.bots.indexOf(s) + 1, 0, b);
+  b.greet = Date.now() + 1900;
+  S.menu = null;
+  openBot(b.id);
+  toast(`Made ${b.name} · triggers start off`);
+}
+function del(id) {
+  const b = B(id), i = S.bots.indexOf(b);
+  const stopped = live(b).map((w) => [w.id, w.status]);
+  stopped.forEach(([wid]) => { W(wid).status = 'stopped'; });
+  S.trash = { b, i, stopped };
+  S.bots.splice(i, 1);
+  if (S.botId === id) { S.botId = (S.bots[i] || S.bots[i - 1] || S.bots[0])?.id; if (V === V1) S.view = 'overview'; }
+  if (S.target === id) S.target = S.bots[0]?.id;
+  S.sheet = null; S.confirm = null;
+  paint();
+  toast(`Deleted ${b.name}`, true);
+}
+function undoDelete() {
+  const t = S.trash; if (!t) return;
+  S.bots.splice(t.i, 0, t.b);
+  t.stopped.forEach(([wid, st]) => { W(wid).status = st; });
+  S.trash = null;
+  root.querySelector('[data-r="toast"]').innerHTML = '';
+  openBot(t.b.id);
+  toast(`${t.b.name} is back`);
+}
+function setPause(b) {
+  b.paused = !b.paused;
+  paint();
+  toast(b.paused ? `${b.name} is paused` : `${b.name} is awake`);
+  if (!b.paused && b.queued) { const q = b.queued; b.queued = null; S.forceScroll = true; think(b, () => scenario(b, q)); }
+}
+
+/* ── composer popover ──────────────────────────────────────── */
+const MENTIONS = () => [
+  ...S.bots.map((b) => ({ i: 'users', v: `@${b.name}`, d: `Bot · ${TEMPLATES.find((t) => t.id === b.template)?.title || ''}` })),
+  { i: 'folder', v: '@zoes', d: 'Project' }, { i: 'file', v: '@pocket/src/bots.rs', d: 'File' }, { i: 'laptop', v: '@build-box', d: 'Machine · asleep' },
+];
+const COMMANDS = [
+  { i: 'branch', v: '/fix-ci', d: 'Fix the failing checks on main' }, { i: 'pr', v: '/review', d: 'Review a pull request' },
+  { i: 'clock', v: '/digest', d: 'What my agents did' }, { i: 'book', v: '/changelog', d: 'Draft release notes' },
+];
+let popSel = 0, popItems = [];
+function updatePop(ta) {
+  const pop = ta.closest('.composer').querySelector('[data-pop]');
+  const m = ta.value.slice(0, ta.selectionStart).match(/(^|\s)([@/])([\w.-]*)$/);
+  if (!m) { pop.hidden = true; popItems = []; return; }
+  popItems = (m[2] === '@' ? MENTIONS() : COMMANDS).filter((x) => x.v.slice(1).toLowerCase().includes(m[3].toLowerCase()));
+  if (!popItems.length) { pop.hidden = true; return; }
+  popSel = Math.min(popSel, popItems.length - 1);
+  const was = pop.hidden;
+  pop.innerHTML = `<div class="ph">${m[2] === '@' ? 'Hand off or mention' : 'Commands'}</div>` + popItems.map((x, i) => `<button class="${i === popSel ? 'sel' : ''}" data-act="pick" data-v="${x.v}">${ic(x.i, 14)}${x.v}<span>${esc(x.d)}</span></button>`).join('');
+  pop.hidden = false;
+  pop.style.animation = was ? '' : 'none';
+}
+function pickPop(ta, v) {
+  const pos = ta.selectionStart;
+  const head = ta.value.slice(0, pos).replace(/([@/])([\w.-]*)$/, `${v} `);
+  ta.value = head + ta.value.slice(pos);
+  ta.focus(); ta.selectionStart = ta.selectionEnd = head.length;
+  ta.closest('.composer').querySelector('[data-pop]').hidden = true;
+  popItems = [];
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/* ── events ────────────────────────────────────────────────── */
+const stage = document.getElementById('stage');
+stage.addEventListener('click', (e) => {
+  if (S.menu && !e.target.closest('.menu') && !e.target.closest('[data-act=bot-menu],[data-act=target-menu]')) { S.menu = null; paint(); }
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act, id = el.dataset.id, v = el.dataset.v, k = el.dataset.k;
+  if (act === 'scrim' && e.target !== el) return;
+  e.stopPropagation();
+  const b = id ? B(id) : null;
+  const L = el.dataset.for === 'wiz' ? S.wiz : S.look;
+  switch (act) {
+    case 'send': { const ta = el.closest('.composer').querySelector('[data-input]'); const t = ta.value; ta.value = ''; el.disabled = true; send(t); ta.focus(); break; }
+    case 'say': send(el.dataset.text); break;
+    case 'ins': { const ta = el.closest('.composer').querySelector('[data-input]'); ta.focus(); const p = ta.selectionStart; const pre = ta.value.slice(0, p); ta.value = pre + (pre && !/\s$/.test(pre) ? ' ' : '') + el.dataset.ch + ta.value.slice(p); ta.selectionStart = ta.selectionEnd = ta.value.length; ta.dispatchEvent(new Event('input', { bubbles: true })); break; }
+    case 'pick': pickPop(el.closest('.composer').querySelector('[data-input]'), v); break;
+    case 'answer': {
+      const a = S.asks.find((x) => x.id === id); a.answer = el.dataset.opt;
+      const w = W(a.worker); w.status = 'working'; w.log.push(`You chose: ${a.answer}`);
+      paint(); break;
+    }
+    case 'goto-ask': {
+      const c = root.querySelector(`.thread [data-ask="${id}"]`) || root.querySelector(`.c-live [data-ask="${id}"]`);
+      if (S.sheet && S.sheet.startsWith('p:')) closeSheet();
+      if (c) { c.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); c.animate([{ boxShadow: 'inset 0 0 0 1.5px #ffb224' }, { boxShadow: 'inset 0 0 0 .5px rgba(255,178,36,.32)' }], { duration: 900, easing: 'ease-out' }); }
+      break;
+    }
+    case 'goto-fail': { const c = root.querySelector('.thread .card.fail'); c?.scrollIntoView({ block: 'center' }); break; }
+    case 'stop': { const w = W(id); w.status = 'stopped'; S.asks.forEach((a) => { if (a.worker === id && !a.answer) a.answer = 'Stopped'; }); push(B(w.bot), { kind: 'act', icon: 'stop', text: `Stopped \`${w.branch}\`. The worktree stays for you.` }); finishRun(w.run); paint(); break; }
+    case 'retry': {
+      b.thread.forEach((m) => { if (m.kind === 'fail') m.retried = true; });
+      b.failed = null;
+      push(b, { who: 'bot', text: 'Running it on this Mac instead.' });
+      startRun(b, `c${++uid}`, [{ id: `ci${uid}`, title: 'Fix CI on main', branch: 'fix-ci-main', agent: 'Codex', speed: 0.08, steps: ['Reading the failed check', 'clippy: unused import in git/status.rs', 'Removing it', 'cargo clippy --workspace', 'Pushing the branch'] }],
+        () => ({ title: `PR #${nextPR++} · Fix clippy on main`, meta: '1 file · +0 −1 · CI green', body: 'An unused import from #708 broke `clippy -D warnings`. Removed it; main is green once this merges.', branch: 'fix-ci-main' }));
+      S.forceScroll = true; paint(); break;
+    }
+    case 'dismiss-fail': b.failed = null; b.thread.forEach((m) => { if (m.kind === 'fail') m.retried = true; }); paint(); break;
+    case 'view': S.view = v; S.resetPage = true; paint(); break;
+    case 'open-bot': openBot(id); break;
+    case 'focus': openBot(id); break;
+    case 'next-needs': { const nb = S.bots.find((x) => openAsks(x).length || x.failed); if (nb) openBot(nb.id); break; }
+    case 'tab': S.tab = v; S.resetPage = true; S.forceScroll = v === 'chat'; paint(); break;
+    case 'panel': openSheet(v === 'team' ? 'team' : `p:${v}`); break;
+    case 'bot-menu': openMenu('bot', el, id); break;
+    case 'target-menu': openMenu('target', el); break;
+    case 'set-target': S.target = id; S.menu = null; paint(); break;
+    case 'settings': S.menu = null; V.settings(id); paint(); break;
+    case 'pause': S.menu = null; setPause(b); break;
+    case 'duplicate': duplicate(id); break;
+    case 'ask-delete': S.menu = null; S.confirm = { id }; openSheet('confirm'); break;
+    case 'delete': del(id); break;
+    case 'undo': undoDelete(); break;
+    case 'close': case 'scrim': closeSheet(); break;
+    case 'run': runTrigger(b, k); if (V === V2 && S.sheet) closeSheet(); break;
+    case 'toggle-trigger': { const t = b.triggers.find((x) => x.k === k); t.on = !t.on; paint(); toast(`${TRIG[k].title} ${t.on ? 'on' : 'off'} for ${b.name}`); break; }
+    case 'remove-trigger': b.triggers = b.triggers.filter((x) => x.k !== k); paint(); break;
+    case 'add-trigger': b.triggers.push({ k, on: true, last: 'Never ran' }); paint(); toast(`${b.name} now listens for ${TRIG[k].title}`); break;
+    case 'toggle-skill': { const s = b.skills.find((x) => x.id === k); s.on = !s.on; paint(); break; }
+    case 'toggle-agent': b.agents[v] = !b.agents[v]; paint(); break;
+    case 'toggle-flag': b[k] = !b[k]; paint(); break;
+    case 'step': b[k] = Math.max(1, Math.min(k === 'max' ? 8 : 99, b[k] + +el.dataset.d)); paint(); break;
+    case 'set-project': b.project = v; paint(); break;
+    case 'set-machine': b.machine = v; paint(); toast(`${b.name} now runs on ${v}`); break;
+    case 'set-engine': b.engine = v; paint(); break;
+    case 'connect': S.slack = true; paint(); toast('Slack connected for every bot'); break;
+    case 'forget': b.memory.splice(+el.dataset.i, 1); paint(); break;
+    case 'remember': { const inp = root.querySelector(`[data-newmem="${id}"]`); if (inp.value.trim()) { b.memory.push(inp.value.trim()); inp.value = ''; inp.blur(); paint(); } break; }
+    case 'toast': toast(el.dataset.msg); break;
+    // look editing, for the wizard and the look sheet
+    case 'look': S.menu = null; S.look = { id, name: b.name, body: b.body, light: b.light, acc: b.acc }; openSheet('look'); break;
+    case 'le-preset': { const l = LOOKS[v]; const keepName = el.dataset.for === 'look' || (L.name && !Object.values(LOOKS).some((x) => x.name === L.name || `${x.name} 2` === L.name)); Object.assign(L, { body: l.body, light: l.light, acc: l.acc }); if (!keepName) L.name = S.bots.some((x) => x.name === l.name && x.id !== L.id) ? `${l.name} 2` : l.name; paint(); playKey(el.dataset.for === 'wiz' ? 'wiz-prev' : 'look-prev', 'hello'); break; }
+    case 'le-set': L[k] = v; paint(); playKey(el.dataset.for === 'wiz' ? 'wiz-prev' : 'look-prev', 'hello'); break;
+    case 'preview-move': playKey(el.dataset.key, v); break;
+    case 'look-save': { const t = B(S.look.id); Object.assign(t, { body: S.look.body, light: S.look.light, acc: S.look.acc, name: S.look.name.trim() || t.name }); t.greet = Date.now() + 1900; closeSheet(); toast(`${t.name} has a new look`); break; }
+    // wizard
+    case 'new-bot': S.menu = null; newWiz(); openSheet('wizard'); break;
+    case 'wiz-tpl': applyTpl(v); S.wiz.step = 1; S.wiz.fresh = true; paint(); break;
+    case 'wiz-next': S.wiz.step++; S.wiz.fresh = true; paint(); break;
+    case 'wiz-back': S.wiz.step--; S.wiz.fresh = true; paint(); break;
+    case 'wiz-go': S.wiz.step = +v; S.wiz.fresh = true; paint(); break;
+    case 'wiz-set': S.wiz[id] = v; paint(); break;
+    case 'wiz-agent': S.wiz.agents[v] = !S.wiz.agents[v]; paint(); break;
+    case 'wiz-trig': S.wiz.trig[v] = !S.wiz.trig[v]; paint(); break;
+    case 'wiz-flag': S.wiz[v] = !S.wiz[v]; paint(); break;
+    case 'wiz-step': S.wiz[k] = Math.max(1, Math.min(8, S.wiz[k] + +el.dataset.d)); paint(); break;
+    case 'wiz-create': createBot(); break;
+  }
+});
+const playKey = (key, move) => root.querySelector(`zoe-bot[data-key="${key}"]`)?.play(move);
+stage.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.matches('[data-input]')) { t.closest('.composer').querySelector('[data-act=send]').disabled = !t.value.trim(); popSel = 0; updatePop(t); }
+  else if (t.matches('[data-search]')) { S.q = t.value; const el = root.querySelector('[data-r=list]'); const h = V1.regions.list(); el._html = h; swap(el, h); }
+  else if (t.matches('[data-soul]')) B(t.dataset.soul).soul = t.value;
+  else if (t.matches('[data-wiz]')) S.wiz[t.dataset.wiz] = t.value;
+  else if (t.matches('[data-lename]')) {
+    const L = t.dataset.lename === 'wiz' ? S.wiz : S.look; L.name = t.value;
+    const nb = root.querySelector('.wiz-prev b'); if (nb && t.dataset.lename === 'wiz') nb.textContent = t.value || 'Unnamed';
+    const nx = root.querySelector('[data-act=wiz-next]'); if (nx) nx.disabled = !t.value.trim();
+  }
+});
+stage.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.matches('[data-bind]')) { const b = B(t.dataset.id); const v = t.value.trim(); if (v) b[t.dataset.bind] = v; t.blur(); paint(); }
+});
+stage.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if (t.matches('[data-newmem]') && e.key === 'Enter') { e.preventDefault(); root.querySelector(`[data-act=remember][data-id="${t.dataset.newmem}"]`).click(); return; }
+  if (t.matches('[data-bind]') && e.key === 'Enter') { t.blur(); return; }
+  if (!t.matches('[data-input]')) return;
+  const pop = t.closest('.composer').querySelector('[data-pop]');
+  if (!pop.hidden && popItems.length) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); popSel = (popSel + (e.key === 'ArrowDown' ? 1 : -1) + popItems.length) % popItems.length; pop.querySelectorAll('button').forEach((x, i) => x.classList.toggle('sel', i === popSel)); return; }
+    if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickPop(t, popItems[popSel].v); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); pop.hidden = true; popItems = []; return; }
+  }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); t.closest('.composer').querySelector('[data-act=send]').click(); }
+});
+stage.addEventListener('focusout', (e) => {
+  if (e.target.matches('[data-input]')) setTimeout(() => { const c = e.target.closest('.composer'); if (c && !c.contains(document.activeElement)) { c.querySelector('[data-pop]').hidden = true; popItems = []; } }, 120);
+  if (e.target.matches('[data-bind]')) setTimeout(paint, 0);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (S.menu) { S.menu = null; paint(); return; }
+  if (S.sheet) { e.preventDefault(); closeSheet(); }
+});
+
+/* ── variants for the picker ───────────────────────────────── */
+function afterMount(i) {
+  V = VARIANTS[i];
+  root = stage.querySelector('#win');
+  S.menu = null;
+  if (S.sheet && !['wizard', 'look', 'confirm'].includes(S.sheet) && !V.layer?.(S.sheet)) S.sheet = null;
+  S.appearUntil = Date.now() + 900;
+  S.forceScroll = true;
+  paint();
+  setTimeout(applyMoods, 950);
+}
+const variants = VARIANTS.map((v) => () => v.html());
+
+// picker wiring (reference, verbatim but for the afterMount hook)
+const picker = document.querySelector('.proto-picker');
+const highlight = picker.querySelector('.proto-picker-highlight');
+const items = [...picker.querySelectorAll('.proto-picker-item:not(.proto-picker-replay)')];
+const replay = picker.querySelector('.proto-picker-replay');
+let current = 0;
+
+function moveHighlight() {
+  const el = items[current];
+  highlight.style.width = el.offsetWidth + 'px';
+  highlight.style.transform = `translateX(${el.offsetLeft}px)`;
+}
+
+function mount(i) {
+  stage.innerHTML = '';
+  // Clear first, render next frame, so entrance animations re-run.
+  requestAnimationFrame(() => { stage.innerHTML = variants[i](); afterMount(i); });
+}
+
+function setActive(i) {
+  if (i < 0 || i >= variants.length) return;
+  current = i;
+  items.forEach((el, j) => {
+    el.toggleAttribute('data-active', j === i);
+    if (j === i) el.setAttribute('aria-current', 'true');
+    else el.removeAttribute('aria-current');
+  });
+  moveHighlight();
+  const url = new URL(location);
+  url.searchParams.set('v', i + 1);
+  history.replaceState(null, '', url);
+  mount(i);
+}
+
+items.forEach((el, i) => el.addEventListener('click', () => setActive(i)));
+replay?.addEventListener('click', () => mount(current));
+window.addEventListener('resize', moveHighlight);
+
+document.addEventListener('keydown', (e) => {
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const num = parseInt(e.key, 10);
+  if (num >= 1 && num <= variants.length) setActive(num - 1);
+  else if (e.key === 'ArrowRight') setActive((current + 1) % variants.length);
+  else if (e.key === 'ArrowLeft') setActive((current - 1 + variants.length) % variants.length);
+  else if (e.key === 'r' || e.key === 'R') mount(current);
+});
+
+setActive((parseInt(new URLSearchParams(location.search).get('v'), 10) || 1) - 1);
+// Enable the slide only after first paint, so load doesn't animate.
+requestAnimationFrame(() => requestAnimationFrame(() => picker.setAttribute('data-ready', '')));
+</script>
+</body>
+</html>

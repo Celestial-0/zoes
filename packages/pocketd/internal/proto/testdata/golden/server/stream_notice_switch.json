@@ -1,0 +1,16 @@
+{
+  "type": "agent.stream",
+  "agentId": "a1",
+  "epoch": 1,
+  "item": {
+    "kind": "notice",
+    "id": "i9",
+    "seq": 9,
+    "ts": 18,
+    "text": "Switched from Claude Code to Codex",
+    "switch": {
+      "from": "claude",
+      "to": "codex"
+    }
+  }
+}

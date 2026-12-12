@@ -1,0 +1,1 @@
+{"type":"bot.create","id":"bch","name":"Reviewer","agent":"codex","workers":["codex","claude"]}

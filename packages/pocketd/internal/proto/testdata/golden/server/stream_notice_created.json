@@ -1,0 +1,13 @@
+{
+  "type": "agent.stream",
+  "agentId": "a1",
+  "epoch": 1,
+  "item": {
+    "kind": "notice",
+    "id": "i6",
+    "seq": 6,
+    "ts": 15,
+    "text": "Bot created",
+    "created": true
+  }
+}

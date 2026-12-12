@@ -125,45 +125,6 @@ func TestCapabilitiesNameTheAgentsWhoCanDelegateTheLimitsAndTheCaller(t *testing
 	}
 }
 
-func TestCapabilitiesListTheBotsASessionCanHire(t *testing.T) {
-	f := newFixture(t)
-	var ids []string
-	for _, b := range f.ok(t, "orchestrator_capabilities", `{}`)["bots"].([]any) {
-		b := b.(map[string]any)
-		if b["name"] == "" || b["description"] == "" {
-			t.Errorf("bot %v", b)
-		}
-		ids = append(ids, b["id"].(string))
-	}
-	if !slices.Equal(ids, []string{"tech-lead", "dev", "designer", "qa", "devops"}) {
-		t.Fatalf("bots = %v", ids)
-	}
-}
-
-func TestHiringABotDelegatesToClaudeAsThatBot(t *testing.T) {
-	f := newFixture(t)
-	f.ok(t, "delegate_task", `{"task":"Build task 1 of requests/login/design.md","bot":"dev"}`)
-	eventually(t, "the bot to launch", func() bool { return len(f.eff.launches()) == 1 })
-	var p orch.LaunchPayload
-	json.Unmarshal(f.eff.launches()[0].Payload, &p)
-	if p.Agent != "claude" || p.Bot != "dev" || p.Parent != "parent" {
-		t.Fatalf("launch = %+v", p)
-	}
-	for args, code := range map[string]string{
-		`{"task":"x","bot":"pm"}`:                                   orch.CodeInvalid,
-		`{"task":"x","bot":"intern"}`:                               orch.CodeInvalid,
-		`{"task":"x","bot":"dev","target":{"agent":"codex"}}`:       orch.CodeInvalid,
-		`{"task":"x","bot":"dev","target":{"environmentId":"box"}}`: orch.CodeUnsupported,
-	} {
-		if sc, isErr := f.call(t, "delegate_task", args); !isErr || errorCode(sc) != code {
-			t.Errorf("%s: %v, want %s", args, sc, code)
-		}
-	}
-	if n := len(f.eff.launches()); n != 1 {
-		t.Fatalf("launches = %d", n)
-	}
-}
-
 func TestOnlyASessionInAnActiveTurnCanDelegate(t *testing.T) {
 	f := newFixtureAs(t, "idle", "full")
 	sc, isErr := f.call(t, "delegate_task", `{"task":"Write the tests"}`)

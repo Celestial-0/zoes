@@ -102,7 +102,7 @@ func Piped(exe string, argv []string) []string {
 // one, claude's session is named after the prompt. A fork's args come first,
 // since codex forks with a subcommand. A Bot runs from b.
 func Argv(s proto.LaunchSpec, name string, args config.AgentArgs, b Bots) ([]string, *Failure) {
-	if f := b.bot(s.Provider, s.Bot); f != nil {
+	if f := b.bot(s.Provider, Chat(s), s.Bot); f != nil {
 		return nil, f
 	}
 	if s.Model != "" && !model.MatchString(s.Model) {
@@ -131,12 +131,20 @@ func Argv(s proto.LaunchSpec, name string, args config.AgentArgs, b Bots) ([]str
 			return nil, f
 		}
 		if done {
+			// The bot of a harness driven over RPC is read back from what the chat argv carries.
+			if s.Bot != nil {
+				out = append(out, state.Launch{Access: s.Access, Plan: s.Plan, Model: s.Model, Effort: s.Effort, Bot: s.Bot}.Carried()...)
+			}
 			return out, nil
 		}
 		argv = out
 	}
 	if s.Bot != nil {
-		argv = append(argv, b.flags(*s.Bot)...)
+		flags, f := b.flags(s.Provider, *s.Bot, false)
+		if f != nil {
+			return nil, f
+		}
+		argv = append(argv, flags...)
 	}
 	if prompt != "" && !Chat(s) {
 		argv = append(append(argv, args.Prompt...), prompt)

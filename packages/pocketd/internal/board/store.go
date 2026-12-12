@@ -81,7 +81,8 @@ func load(db *sql.DB) (File, int64, error) {
 		}
 	}
 	rows, err := db.Query(`SELECT t.id, COALESCE(t.tree, p.path), t.title, t.prompt, t.provider, t.base, t.state, t.sort_order, t.status, t.why, t.agent_id,
-		t.terminal_id, t.worktree, t.created_at, t.changed_at, t.closed_at, t.closed_why, t.relaunch, t.number, t.priority, t.labels, t.run, t.close_from, t.position, t.picked
+		t.terminal_id, t.worktree, t.created_at, t.changed_at, t.closed_at, t.closed_why, t.relaunch, t.number, t.priority, t.labels, t.run, t.close_from, t.position, t.picked,
+		t.filed_by, t.filed_by_name, t.filed_run_at
 		FROM tickets t JOIN projects p ON p.id = t.project_id ORDER BY t.position`)
 	if err != nil {
 		return f, 0, err
@@ -93,7 +94,8 @@ func load(db *sql.DB) (File, int64, error) {
 		var labels, run string
 		var pos int64
 		if err := rows.Scan(&t.ID, &t.Folder, &t.Title, &t.Prompt, &t.Provider, &t.Base, &t.State, &t.Order, &t.Status, &t.Why, &t.AgentID,
-			&t.TerminalID, &t.Worktree, &t.CreatedAt, &t.ChangedAt, &t.ClosedAt, &t.ClosedWhy, &t.Relaunch, &t.Number, &t.Priority, &labels, &run, &t.CloseFrom, &pos, &t.Picked); err != nil {
+			&t.TerminalID, &t.Worktree, &t.CreatedAt, &t.ChangedAt, &t.ClosedAt, &t.ClosedWhy, &t.Relaunch, &t.Number, &t.Priority, &labels, &run, &t.CloseFrom, &pos, &t.Picked,
+			&t.FiledBy, &t.FiledByName, &t.FiledRunAt); err != nil {
 			return f, 0, err
 		}
 		if err := json.Unmarshal([]byte(labels), &t.Labels); err != nil {
@@ -258,10 +260,10 @@ func insert(tx *sql.Tx, files registry.File, t proto.Ticket, pos int64) error {
 		return err
 	}
 	_, err = tx.Exec(`INSERT INTO tickets (id, project_id, tree, title, prompt, provider, base, state, sort_order, status, why, agent_id, terminal_id,
-		worktree, created_at, changed_at, closed_at, closed_why, relaunch, number, priority, labels, run, close_from, position, picked)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		worktree, created_at, changed_at, closed_at, closed_why, relaunch, number, priority, labels, run, close_from, position, picked, filed_by, filed_by_name, filed_run_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.ID, id, tree, t.Title, t.Prompt, t.Provider, t.Base, t.State, t.Order, t.Status, t.Why, t.AgentID, t.TerminalID,
-		t.Worktree, t.CreatedAt, t.ChangedAt, t.ClosedAt, t.ClosedWhy, t.Relaunch, t.Number, t.Priority, labelsJSON(t.Labels), runJSON(t.Run), t.CloseFrom, pos, t.Picked)
+		t.Worktree, t.CreatedAt, t.ChangedAt, t.ClosedAt, t.ClosedWhy, t.Relaunch, t.Number, t.Priority, labelsJSON(t.Labels), runJSON(t.Run), t.CloseFrom, pos, t.Picked, t.FiledBy, t.FiledByName, t.FiledRunAt)
 	return err
 }
 

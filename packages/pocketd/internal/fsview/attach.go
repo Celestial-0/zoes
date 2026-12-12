@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -15,9 +16,9 @@ import (
 // AttachMax is the most one upload may hold.
 const AttachMax = 20 << 20
 
-// attachTypes are the image types a chat takes, by extension, each with the
+// imageTypes are the image types a chat shows, by extension, each with the
 // first bytes its file starts with.
-var attachTypes = map[string]func([]byte) bool{
+var imageTypes = map[string]func([]byte) bool{
 	".png":  func(b []byte) bool { return bytes.HasPrefix(b, []byte("\x89PNG\r\n\x1a\n")) },
 	".jpg":  isJPEG,
 	".jpeg": isJPEG,
@@ -32,11 +33,14 @@ var attachTypes = map[string]func([]byte) bool{
 
 func isJPEG(b []byte) bool { return bytes.HasPrefix(b, []byte{0xff, 0xd8, 0xff}) }
 
+// safeExt is the extension an upload keeps; any other lands without one.
+var safeExt = regexp.MustCompile(`^\.[a-z0-9_-]{1,16}$`)
+
 func invalid(format string, a ...any) error {
 	return &Refusal{proto.CodeAttachInvalid, fmt.Sprintf(format, a...)}
 }
 
-// Upload is one image arriving in chunks, written owner-only to a part file
+// Upload is one file arriving in chunks, written owner-only to a part file
 // beside where it lands, as the desktop saves a pasted image.
 type Upload struct {
 	ID, ext, dir string
@@ -48,8 +52,8 @@ type Upload struct {
 // StartUpload checks the first chunk's name and makes dir (0700) for it.
 func StartUpload(dir, id, name string) (*Upload, error) {
 	ext := strings.ToLower(path.Ext(name))
-	if attachTypes[ext] == nil {
-		return nil, invalid("Only PNG, JPEG, GIF, WebP and HEIC images can be attached")
+	if !safeExt.MatchString(ext) {
+		ext = ""
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -69,8 +73,8 @@ func (u *Upload) Put(index int, data []byte) error {
 	case index != u.next:
 		return invalid("Chunk %d came where %d was due", index, u.next)
 	case u.size+len(data) > AttachMax:
-		return invalid("Images over 20 MB can't be attached")
-	case index == 0 && !attachTypes[u.ext](data):
+		return invalid("Files over 20 MB can't be attached")
+	case index == 0 && imageTypes[u.ext] != nil && !imageTypes[u.ext](data):
 		return invalid("That file isn't the image its name says")
 	}
 	if _, err := u.file.Write(data); err != nil {

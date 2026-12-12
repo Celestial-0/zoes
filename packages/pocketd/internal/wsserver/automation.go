@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"pocketd/internal/automation"
+	"pocketd/internal/botstore"
 	"pocketd/internal/mcp"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
@@ -73,13 +74,34 @@ func (c *conn) automate(m proto.ClientMessage) error {
 			return err
 		}
 		a := *m.Automation
-		// The desktop's form doesn't carry what an agent set, so an edit keeps it and a new one has none.
+		// The desktop's form doesn't carry what an agent or a bot set, so an edit keeps it and a new one has none, but
+		// for the bot a new one is a wake of.
 		old, _ := store.Automation(a.ID)
+		bot := old.BotID
+		if old.ID == "" && a.BotID != "" {
+			if c.s.Bots == nil {
+				return errUnknownBot
+			}
+			if _, err := c.s.Bots.Bot(a.BotID); errors.Is(err, botstore.ErrUnknown) {
+				return errUnknownBot
+			} else if err != nil {
+				return err
+			}
+			bot = a.BotID
+		}
 		a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken = old.CreatedBy, old.Bound, old.Webhook, old.WebhookSecret, old.WebhookToken
+		a.BotID, a.CreatedByBot, a.EnabledBy, a.EnabledAt = bot, old.CreatedByBot, old.EnabledBy, old.EnabledAt
+		if old.ID == "" && a.Schedule.Kind == "webhook" {
+			a.Webhook = true
+		}
+		// Every client of this host is the owner's, so a save that turns it on is the owner turning it on.
+		if a.Enabled && !old.Enabled {
+			a.EnabledBy, a.EnabledAt = botstore.Owner, now.UnixMilli()
+		}
 		_, err := store.Save(a, now)
 		return err
 	case "automation.enable":
-		return store.Enable(m.AutomationID, m.Enabled, now)
+		return store.Enable(m.AutomationID, m.Enabled, botstore.Owner, now)
 	case "automation.delete":
 		return store.Delete(m.AutomationID)
 	}
@@ -90,6 +112,7 @@ func (c *conn) automate(m proto.ClientMessage) error {
 var (
 	errUnknownProject = registry.ErrUnknownProject
 	errFolderUnusable = errors.New("This folder can't be opened")
+	errUnknownBot     = errors.New("That bot isn't on this Mac anymore")
 )
 
 func (c *conn) usableFolder(folder string) error {
@@ -104,7 +127,7 @@ func (c *conn) usableFolder(folder string) error {
 
 func automationError(id string, err error) proto.Error {
 	switch {
-	case errors.Is(err, automation.ErrInvalid), errors.Is(err, errFolderUnusable):
+	case errors.Is(err, automation.ErrInvalid), errors.Is(err, errFolderUnusable), errors.Is(err, errUnknownBot):
 		return proto.NewCodedError(id, proto.CodeInvalidAutomation, err.Error(), "")
 	case errors.Is(err, automation.ErrUnknown):
 		return proto.NewCodedError(id, proto.CodeUnknownAutomation, err.Error(), "")

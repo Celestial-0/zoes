@@ -3,7 +3,7 @@ package proto
 // CapFiles gates fs.list, fs.read, fs.search and attach.put.
 const CapFiles = "fs.v1"
 
-// CodeAttachInvalid: not an image type the desktop pastes, or over its size.
+// CodeAttachInvalid: an image that isn't what its name says, a file over the size limit, or chunks out of order.
 const CodeAttachInvalid = "attach_invalid"
 
 const (

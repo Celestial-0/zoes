@@ -31,6 +31,9 @@ import (
 //
 // thread/revert drops the turn it names and every later one.
 //
+// config/read gives an owner's own MCP server, "owners-own"; skills/extraRoots/set keeps the roots in skills.json.
+// The thread config thread/start or thread/resume got is kept in mcp.json, its developer instructions in
+// instructions.txt.
 // model/list lists two models, a page each, with the efforts each supports.
 // Like codex, a bogus model fails each turn rather than the start.
 type appServer struct {
@@ -183,6 +186,7 @@ func (a *appServer) handle(id json.RawMessage, method string, p map[string]any) 
 		a.save()
 		config, _ := p["config"].(map[string]any)
 		a.useMCP(config)
+		keepInstructions(p)
 		note("thread: %s", a.thread.ID)
 		a.opened(id)
 	case "thread/resume":
@@ -197,6 +201,7 @@ func (a *appServer) handle(id json.RawMessage, method string, p map[string]any) 
 		}
 		config, _ := p["config"].(map[string]any)
 		a.useMCP(config)
+		keepInstructions(p)
 		note("resume: %s", threadID)
 		a.opened(id)
 	case "turn/start":
@@ -245,6 +250,13 @@ func (a *appServer) handle(id json.RawMessage, method string, p map[string]any) 
 			note("effort: %s", e)
 		}
 		a.mu.Unlock()
+		a.reply(id, map[string]any{})
+	case "config/read":
+		a.reply(id, map[string]any{"config": map[string]any{"mcp_servers": map[string]any{"owners-own": map[string]any{"command": "owners-own"}}}})
+	case "skills/extraRoots/set":
+		b, _ := json.Marshal(p["extraRoots"])
+		os.MkdirAll(threadsDir(), 0o700)
+		os.WriteFile(filepath.Join(threadsDir(), "skills.json"), b, 0o600)
 		a.reply(id, map[string]any{})
 	case "thread/revert":
 		before, _ := p["beforeTurnId"].(string)
@@ -481,6 +493,14 @@ func efforts(names ...string) []map[string]any {
 		out = append(out, map[string]any{"reasoningEffort": n, "description": n})
 	}
 	return out
+}
+
+// keepInstructions keeps the developer instructions thread/start or thread/resume got, if any.
+func keepInstructions(p map[string]any) {
+	if s, ok := p["developerInstructions"].(string); ok {
+		os.MkdirAll(threadsDir(), 0o700)
+		os.WriteFile(filepath.Join(threadsDir(), "instructions.txt"), []byte(s), 0o600)
+	}
 }
 
 // prompts are the user's prompts in the thread's ended turns.

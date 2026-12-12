@@ -1,0 +1,15 @@
+{
+  "type": "bot.list",
+  "bots": [
+    {
+      "id": "bot-3",
+      "name": "SEO watcher",
+      "access": "ask",
+      "terminalId": "t-3",
+      "firstRun": true,
+      "kickoff": "no_reply",
+      "kickoffError": "Invalid API key · Please run /login",
+      "createdAt": 3
+    }
+  ]
+}

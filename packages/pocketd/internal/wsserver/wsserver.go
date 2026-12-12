@@ -21,6 +21,7 @@ import (
 	"pocketd/internal/agent"
 	"pocketd/internal/automation"
 	"pocketd/internal/board"
+	"pocketd/internal/botstore"
 	"pocketd/internal/broker"
 	"pocketd/internal/cloud"
 	"pocketd/internal/config"
@@ -43,10 +44,10 @@ import (
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/rewind"
+	"pocketd/internal/secrets"
 	"pocketd/internal/sharework"
 	"pocketd/internal/sim"
 	"pocketd/internal/skills"
-	"pocketd/internal/teams"
 	"pocketd/internal/terminal"
 	"pocketd/internal/timeline"
 )
@@ -114,10 +115,24 @@ type Server struct {
 	Locals    *locals.Locals
 	Registry  *registry.Registry
 	Terminals *terminal.Manager
-	// Teams serve the bots.v1 verbs and feed; nil serves none. A Team made with no project gets a Scratch
-	// folder in Scratches.
-	Teams     *teams.Store
-	Scratches string
+	// Bots feed bot.list and group.list to owner conns that offer bots.v2; nil feeds none.
+	Bots *botstore.Store
+	// WakeBot queues a turn in a bot's Home chat, as bot.ticket.hand does; the same key is sent once. nil refuses the verb.
+	WakeBot func(botID, key, text string) error
+	// Wake releases what a paused bot held, once its owner wakes it; nil releases nothing.
+	Wake func(botID string)
+	// Switched starts a bot's next Home chat on the harness it was just switched to, from the one it ran on; nil
+	// leaves its chat until it next opens.
+	Switched func(botID, from, to string)
+	// Moved ends a bot's Home chat on the computer it was just moved from (old, "" for none) and sends what it held on
+	// to the next; nil leaves it.
+	Moved func(botID, old string)
+	// HostError is why the host bot b runs on can't be reached, "" while it can; nil says nothing.
+	HostError func(b botstore.Bot) string
+	// Lent holds the connector secrets another computer lends the bots it runs here; nil runs none of its bots.
+	Lent *secrets.Lent
+	// Secrets keep connector secrets (decision 25); nil refuses a connector that names one.
+	Secrets secrets.Store
 	// Retitle names the Claude conversations in the Terminals that match after
 	// a rename; nil names none.
 	Retitle func(match func(terminal.Info) bool, title string)
@@ -206,8 +221,18 @@ type conn struct {
 	stopMoves         func()
 	stopLocals        func()
 	stopRegistry      func()
-	stopTeams         func()
 	stopPorts         func()
+	stopBots          func()
+	// memoryBots are the bots whose bot.memory this conn asked for: the bots feed sends each again after a change.
+	memoryMu   sync.Mutex
+	memoryBots map[string]bool
+	memorySend sync.Mutex
+	// activityBots are the bots whose bot.activity this conn asked for, each with the entries it was last sent; the activity feed
+	// sends each again when it changed.
+	activityMu   sync.Mutex
+	activityBots map[string][]proto.ActivityEntry
+	activityOn   bool
+	activitySend sync.Mutex
 
 	stopAutomations func()
 	stopBoard       func()
@@ -299,8 +324,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if c.stopLocals != nil {
 			c.stopLocals()
 		}
-		if c.stopTeams != nil {
-			c.stopTeams()
+		if c.stopBots != nil {
+			c.stopBots()
 		}
 		c.closeAreas()
 	}()
@@ -459,11 +484,11 @@ func (c *conn) handle(raw []byte) {
 		hostMsgs := c.withHost(&ok)
 		nameMsgs := c.withNames(caps)
 		localMsgs := c.withLocals(caps)
-		teamMsgs := c.withTeams(caps)
 		registryMsgs := c.withRegistry(caps)
 		c.send(ok)
 		c.send(proto.NewAgentList("", c.s.agents()))
 		c.automations(caps)
+		c.botsFeed(caps)
 		c.boardFeed(caps)
 		c.hostsFeed(caps)
 		// A phone or the desktop saying hello means someone is logged in, so a key they hold may be in ssh-agent now.
@@ -480,9 +505,6 @@ func (c *conn) handle(raw []byte) {
 		}
 		if c.stopLocals != nil && slices.Contains(caps, proto.CapLocals) {
 			c.send(proto.NewLocalList(c.s.Locals.List()))
-		}
-		if c.stopTeams != nil && slices.Contains(caps, proto.CapBots) {
-			c.send(proto.NewTeamList(c.s.Teams.List()))
 		}
 		if c.stopRegistry != nil && slices.Contains(caps, proto.CapRegistryV2) {
 			c.send(c.s.Registry.List())
@@ -503,9 +525,6 @@ func (c *conn) handle(raw []byte) {
 		}
 		if localMsgs != nil {
 			go c.forward(localMsgs)
-		}
-		if teamMsgs != nil {
-			go c.forward(teamMsgs)
 		}
 		if registryMsgs != nil {
 			go c.forward(registryMsgs)
@@ -803,8 +822,32 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.boardVerb(m)
 	case "local.create", "local.rename", "local.delete":
 		return c.local(m)
-	case "team.create", "team.reset", "team.delete":
-		return c.teamVerb(m)
+	case "bot.skill.approve", "bot.skill.reject":
+		return c.botSkillVerb(m)
+	case "draft.accept", "draft.dismiss":
+		return c.draftVerb(m)
+	case "bot.create", "bot.update", "bot.delete", "bot.open", "bot.kickoff.retry", "bot.file.read", "bot.file.write":
+		return c.botVerb(m)
+	case "bot.connector.set", "bot.connector.delete":
+		return c.connectorVerb(m)
+	case "bot.memory", "bot.memory.set", "bot.memory.undo":
+		return c.memoryVerb(m)
+	case "bot.activity":
+		return c.activityVerb(m)
+	case "bot.timeline":
+		return c.botTimeline(m)
+	case "bot.read":
+		return c.botRead(m)
+	case "bot.attachment":
+		return c.botAttachment(m)
+	case "bot.ticket.hand":
+		return c.handTicket(m)
+	case "bot.host.open", "bot.host.pull":
+		return c.botHostVerb(m)
+	case "group.create", "group.update", "group.move", "group.delete":
+		return c.groupVerb(m)
+	case "template.list", "template.save", "template.delete":
+		return c.templateVerb(m)
 	case "project.add", "project.remove", "project.set", "worktree.track", "settings.shared":
 		return c.registryVerb(m)
 	case "project.setup", "project.unbundle", "project.setup.cancel", "project.setup.check":

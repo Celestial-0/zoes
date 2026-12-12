@@ -1,0 +1,24 @@
+{
+  "type": "group.list",
+  "groups": [
+    {
+      "id": "team-a1b2c3",
+      "name": "Crew",
+      "project": "/Users/me/dev/pocket",
+      "template": "tpl_abcdefghijklmnop",
+      "githubIdentity": "",
+      "members": [
+        "bot-1",
+        "bot-2"
+      ],
+      "createdAt": 1
+    },
+    {
+      "id": "group-2",
+      "name": "Scouts",
+      "githubIdentity": "owner",
+      "members": [],
+      "createdAt": 2
+    }
+  ]
+}

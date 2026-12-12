@@ -12,8 +12,10 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,10 +32,19 @@ var testKey = sync.OnceValue(func() *rsa.PrivateKey {
 })
 
 // fakeGitHub answers as GitHub for an App installed on "o/r" as installation 42, whose bot is "crew[bot]".
-// Each mint's token is numbered and runs for an hour from now().
+// Each mint's token is numbered and runs for an hour from now(); bodies holds each mint's request body.
 type fakeGitHub struct {
 	now   func() time.Time
 	mints atomic.Int32
+
+	mu     sync.Mutex
+	bodies []string
+}
+
+func (f *fakeGitHub) mintBodies() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.bodies)
 }
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -54,6 +65,10 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 	case r.Method == http.MethodPost && r.URL.Path == "/app/installations/42/access_tokens":
 		if jwtAuth() {
+			body, _ := io.ReadAll(r.Body)
+			f.mu.Lock()
+			f.bodies = append(f.bodies, string(body))
+			f.mu.Unlock()
 			n := f.mints.Add(1)
 			json.NewEncoder(w).Encode(map[string]any{"token": fmt.Sprintf("ghs_%d", n), "expires_at": f.now().Add(time.Hour).UTC().Format(time.RFC3339)})
 		}
@@ -200,5 +215,35 @@ func TestTheBotIsTheAppsSlugAndItsUserID(t *testing.T) {
 	}
 	if b.Login() != "crew[bot]" || b.Email() != "7+crew[bot]@users.noreply.github.com" {
 		t.Errorf("bot = %s <%s>", b.Login(), b.Email())
+	}
+}
+
+func TestARepoTokenIsNarrowedToThatRepoAndCachedPerRepo(t *testing.T) {
+	c := newClock()
+	f, api := serve(t, c)
+	cl := &Client{API: api, AppID: "123", Key: keyFunc, Now: c.now}
+	ctx := context.Background()
+	tok, err := cl.RepoToken(ctx, 42, "o/r")
+	if err != nil || tok.Value != "ghs_1" {
+		t.Fatalf("RepoToken(o/r) = %+v, %v", tok, err)
+	}
+	if again, err := cl.RepoToken(ctx, 42, "o/r"); err != nil || again.Value != "ghs_1" {
+		t.Errorf("a second RepoToken(o/r) = %+v, %v; want the cached ghs_1", again, err)
+	}
+	other, err := cl.RepoToken(ctx, 42, "o/other")
+	if err != nil || other.Value != "ghs_2" {
+		t.Errorf("RepoToken(o/other) = %+v, %v; want a token of its own", other, err)
+	}
+	wide, err := cl.Token(ctx, 42)
+	if err != nil || wide.Value != "ghs_3" {
+		t.Errorf("Token(42) = %+v, %v; want the installation-wide token minted apart", wide, err)
+	}
+	want := []string{`{"repositories":["r"]}`, `{"repositories":["other"]}`, ``}
+	if got := f.mintBodies(); !slices.Equal(got, want) {
+		t.Errorf("mint bodies = %q, want %q", got, want)
+	}
+	c.pass(56 * time.Minute)
+	if fresh, err := cl.RepoToken(ctx, 42, "o/r"); err != nil || fresh.Value != "ghs_4" {
+		t.Errorf("RepoToken(o/r) four minutes before expiry = %+v, %v; want a new mint", fresh, err)
 	}
 }

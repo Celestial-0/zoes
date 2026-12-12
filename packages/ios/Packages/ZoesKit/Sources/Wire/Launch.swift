@@ -137,14 +137,21 @@ public struct ProviderInfo: Codable, Hashable, Sendable, Identifiable {
     public var chat: ChatCaps?
     /// It runs every tool without asking, so its access is always Full. Sent only when true.
     public var neverAsks: Bool?
+    /// How a bot runs on it: "hook" (pocketd's guard runs before each tool call) or "ask" (no guard, so a bot on it
+    /// runs at Ask at most). Nil: it runs no bots yet.
+    public var bots: String?
 
-    public init(id: String, available: Bool, efforts: [String], plan: Bool, chat: ChatCaps? = nil, neverAsks: Bool? = nil) {
+    public init(
+        id: String, available: Bool, efforts: [String], plan: Bool, chat: ChatCaps? = nil, neverAsks: Bool? = nil,
+        bots: String? = nil
+    ) {
         self.id = id
         self.available = available
         self.efforts = efforts
         self.plan = plan
         self.chat = chat
         self.neverAsks = neverAsks
+        self.bots = bots
     }
 }
 

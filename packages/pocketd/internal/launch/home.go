@@ -1,0 +1,146 @@
+package launch
+
+import (
+	"errors"
+	"log"
+	"sync"
+
+	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
+	"pocketd/internal/proto"
+)
+
+// homeLocks holds a lock per bot id, so two opens of one bot start one home chat.
+var homeLocks sync.Map
+
+// HomeChat is a bot's Home chat: its agent and terminal, and whether this call started it.
+type HomeChat struct {
+	AgentID, TerminalID string
+	Started             bool
+}
+
+// RemoteHomes opens the Home chats of the bots that run on a linked host (Bot.RunsOn).
+type RemoteHomes interface {
+	// Open ships bot b to its host and opens its Home chat there, through group: the chat's tagged session id.
+	Open(b botstore.Bot, group string) (agent string, err error)
+	// Live says the Home chat agent opened on a host hasn't closed. A host that went offline keeps it live: its work
+	// waits there for the host.
+	Live(agent string) bool
+}
+
+var errNoHosts = errors.New("Linked hosts are off on this computer")
+
+// lockHome holds bot id's open lock until the returned func runs, so nothing else opens or ends its Home chat meanwhile.
+func lockHome(id string) func() {
+	lock, _ := homeLocks.LoadOrStore(id, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	return lock.(*sync.Mutex).Unlock
+}
+
+// Home is bot id's Home chat: a live one stays, else start runs a new chat that becomes the bot's Home chat. group
+// is the group it is opened through ("" for none), so the run's GitHub identity resolves through it.
+func (l *Launcher) Home(id, group string, start func(proto.LaunchSpec) Result) (HomeChat, error) {
+	defer lockHome(id)()
+	return l.home(id, group, start)
+}
+
+// home is Home with the bot's open lock held.
+func (l *Launcher) home(id, group string, start func(proto.LaunchSpec) Result) (HomeChat, error) {
+	b, err := l.Bots.Store.Bot(id)
+	if err != nil {
+		return HomeChat{}, err
+	}
+	if b.RunsOn != "" {
+		return l.remoteHome(b, group)
+	}
+	if l.LiveHome(b) {
+		a, _ := l.agentIn(b.Terminal)
+		return HomeChat{AgentID: a.ID, TerminalID: b.Terminal}, nil
+	}
+	spec := HomeSpec(b, l.BotFolder(b), group)
+	kicks := spec.Prompt == proto.BotKickoff
+	if kicks {
+		if err := l.Bots.Store.SetKickoff(b.ID, botstore.KickoffStarting, ""); err != nil {
+			return HomeChat{}, err
+		}
+	}
+	r := start(spec)
+	if r.Err != nil {
+		if kicks {
+			if err := l.Bots.Store.SetKickoff(b.ID, botstore.KickoffStartFailed, r.Err.Message); err != nil {
+				log.Printf("bots: recording %s's kickoff: %v", b.ID, err)
+			}
+		}
+		return HomeChat{}, r.Err
+	}
+	if err := l.Bots.Store.SetBotTerminal(b.ID, r.TerminalID); err != nil {
+		return HomeChat{}, err
+	}
+	if kicks {
+		if err := l.Bots.Store.KickoffSent(b.ID); err != nil {
+			return HomeChat{}, err
+		}
+	}
+	return HomeChat{AgentID: r.AgentID, TerminalID: r.TerminalID, Started: true}, nil
+}
+
+// remoteHome is home for bot b on the host it runs on.
+func (l *Launcher) remoteHome(b botstore.Bot, group string) (HomeChat, error) {
+	if l.Remote == nil {
+		return HomeChat{}, errNoHosts
+	}
+	if l.LiveHome(b) {
+		return HomeChat{AgentID: b.RemoteHome}, nil
+	}
+	agent, err := l.Remote.Open(b, group)
+	if err != nil {
+		return HomeChat{}, err
+	}
+	if err := l.Bots.Store.SetRemoteHome(b.ID, agent); err != nil {
+		return HomeChat{}, err
+	}
+	if homed := l.Bots.Store.Homed; homed != nil {
+		homed(b.ID, agent)
+	}
+	return HomeChat{AgentID: agent, Started: true}, nil
+}
+
+// LiveHome says bot b's Home chat is running: here, or on the host it runs on.
+func (l *Launcher) LiveHome(b botstore.Bot) bool {
+	if b.RunsOn != "" {
+		return b.RemoteHome != "" && l.Remote != nil && l.Remote.Live(b.RemoteHome)
+	}
+	return b.Terminal != "" && l.d != nil && l.d.Terminals != nil && l.d.Terminals.Get(b.Terminal) != nil
+}
+
+// Renew drops bot id's Home chat and starts the one that follows it at once, through group; the caller closes the old
+// one. It holds the bot's open lock, so no open in between finds the old chat.
+func (l *Launcher) Renew(id, group string, start func(proto.LaunchSpec) Result) (HomeChat, error) {
+	defer lockHome(id)()
+	if err := l.Bots.Store.SetBotTerminal(id, ""); err != nil {
+		return HomeChat{}, err
+	}
+	if err := l.Bots.Store.SetRemoteHome(id, ""); err != nil {
+		return HomeChat{}, err
+	}
+	return l.home(id, group, start)
+}
+
+// BotFolder is where bot b's home chat runs: always its own folder state/bots/<id>, with no checkout of a repo, so a
+// Home chat never edits the owner's working copy. Code work goes to a worker, which gets its own worktree.
+func (l *Launcher) BotFolder(b botstore.Bot) string {
+	return l.Bots.Store.Dir(b.ID)
+}
+
+// HomeSpec is the launch of bot b's home chat in folder, opened through group ("" for none): a chat on b's harness
+// that runs as b at b's access. A first-run bot whose kickoff wasn't answered opens with the kickoff turn; any other
+// waits for its owner.
+func HomeSpec(b botstore.Bot, folder, group string) proto.LaunchSpec {
+	prompt := ""
+	if b.FirstRun && b.Kickoff != botstore.KickoffReplied {
+		prompt = proto.BotKickoff
+	}
+	return proto.LaunchSpec{Project: folder, Checkout: proto.Checkout{Worktree: folder}, Provider: b.Harness(),
+		Access: b.Access, Prompt: prompt, Chat: true,
+		Bot: &bots.Bot{Role: b.TemplateKey, ID: b.ID, Name: b.Name, Kind: botstore.KindChat, Approver: botstore.Owner, Group: group}}
+}

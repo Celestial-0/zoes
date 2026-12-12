@@ -17,7 +17,7 @@ fn strip_color(status: RunStatus) -> Token {
         RunStatus::Waiting => WAITING,
         RunStatus::Running | RunStatus::Pending => ACCENT,
         RunStatus::Cancelled => TEXT_5,
-        RunStatus::Skipped | RunStatus::Unknown => TEXT_6,
+        RunStatus::Skipped | RunStatus::Held | RunStatus::Unknown => TEXT_6,
     }
 }
 
@@ -161,17 +161,25 @@ impl Automations {
     fn more_menu(&self, i: usize, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
         let open = self.menu == Some(Menu::More(i));
         let button = self.menu_toggle(ui::icon_button(("automation-more", i), "more"), Menu::More(i), open, cx);
-        let target = id.to_string();
+        let (target, turned) = (id.to_string(), id.to_string());
         let wrap = div().id(("automation-more-wrap", i)).relative().on_click(|_, _, cx| cx.stop_propagation());
         wrap.child(button).when(open, |d| {
+            // Only Claude runs bots.
+            let turnable = self.bots && self.data.items.get(i).is_some_and(|a| a.provider == "claude");
+            let turn = turnable.then(|| {
+                ui::menu_row("automation-turn-into-bot", "bot", "Turn into a bot\u{2026}", None).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(AutomationsEvent::TurnIntoBot(turned.clone()));
+                }))
+            });
             let menu = ui::menu_in(
                 "automation-more-in",
-                self.popup("automation-more-menu", 180., cx).child(ui::danger_row("automation-delete", "trash", "Delete").on_click(cx.listener(
-                    move |_, _: &ClickEvent, _, cx| {
+                self.popup("automation-more-menu", 180., cx).children(turn).when(turnable, |d| d.child(ui::menu_divider())).child(
+                    ui::danger_row("automation-delete", "trash", "Delete").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
                         cx.emit(AutomationsEvent::AskDelete(target.clone()));
-                    },
-                ))),
+                    })),
+                ),
             );
             d.child(ui::dropdown_right(32., menu))
         })

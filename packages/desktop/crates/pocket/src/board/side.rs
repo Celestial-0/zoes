@@ -1,7 +1,9 @@
 use super::logic::Reach;
+use crate::bots::origin::Filer;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use theme::Token;
+use ui::Face;
 
 pub(crate) struct Extra {
     pub(crate) reach: Reach,
@@ -13,6 +15,16 @@ pub(crate) struct Extra {
     pub(crate) question: bool,
     pub(crate) pr: Option<Pr>,
     pub(crate) diff: Option<(usize, usize)>,
+    pub(crate) filer: Option<Filer>,
+}
+
+/// A bot the Board can filter by and hand a ticket to.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct BotChoice {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) face: Face,
+    pub(crate) paused: bool,
 }
 
 pub(crate) struct Pr {
@@ -35,6 +47,7 @@ pub(crate) struct Side {
     pub(crate) labels: HashMap<String, String>,
     pub(crate) installed: HashSet<&'static str>,
     pub(crate) offered: Vec<&'static str>,
+    pub(crate) bots: Vec<BotChoice>,
     pub(crate) views: Vec<String>,
     pub(crate) view_on: Option<usize>,
     pub(crate) can_save_view: bool,
@@ -69,4 +82,5 @@ pub(super) static NO_EXTRA: Extra = Extra {
     question: false,
     pr: None,
     diff: None,
+    filer: None,
 };

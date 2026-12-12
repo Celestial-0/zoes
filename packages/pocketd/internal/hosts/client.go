@@ -2,6 +2,8 @@ package hosts
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net"
@@ -23,6 +25,9 @@ type Client struct {
 	Caps []string
 	done chan struct{}
 
+	// conn starts every id this conn makes: the host keys a delivery.v1 prompt by its id for good, so a count
+	// that starts over on each link would reuse an earlier link's.
+	conn  string
 	mu    sync.Mutex
 	next  int
 	waits map[string]waiter
@@ -71,7 +76,9 @@ func Dial(ctx context.Context, socket, token string, on func(kind string, raw []
 			return nil, err
 		}
 	}
-	c := &Client{ws: ws, Caps: ok.Caps, done: make(chan struct{}), waits: map[string]waiter{}}
+	nonce := make([]byte, 6)
+	rand.Read(nonce)
+	c := &Client{ws: ws, Caps: ok.Caps, conn: hex.EncodeToString(nonce), done: make(chan struct{}), waits: map[string]waiter{}}
 	go c.read(on)
 	return c, nil
 }
@@ -112,7 +119,7 @@ func (c *Client) call(ctx context.Context, id, want string, msg map[string]any) 
 	c.mu.Lock()
 	if id == "" {
 		c.next++
-		id = strconv.Itoa(c.next)
+		id = c.conn + "-" + strconv.Itoa(c.next)
 	}
 	w := waiter{want, make(chan []byte, 1)}
 	c.waits[id] = w

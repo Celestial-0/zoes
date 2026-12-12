@@ -1,4 +1,5 @@
-use super::logic::{Action, Col, Row, Slot, action_field, activity, change_reaches, col_note, column, stuck_head};
+use super::card::filer_mark;
+use super::logic::{Action, Col, Row, Slot, action_field, activity, change_reaches, col_note, column, empty_text, stuck_head};
 use super::parts::{agent_mark, col_heading, note_kind, project_mark};
 use super::{Board, BoardEvent};
 use crate::util::{ago, now_ms};
@@ -149,6 +150,7 @@ impl Board {
                     .filter(|_| props.id)
                     .map(|k| div().flex_none().min_w(px(52.)).font_family(MONO).text_size(px(11.5)).text_color(TEXT_3).child(k)),
             )
+            .children(self.extra(t).filer.as_ref().map(|f| filer_mark(f, TEXT_3).max_w(px(130.)).flex_none()))
             .child(self.ticket_status(t, slot, cx))
             .child(title)
             .children(note)
@@ -180,7 +182,7 @@ impl Board {
                     .border_color(HAIRLINE)
                     .text_size(px(12.))
                     .text_color(TEXT_3)
-                    .child(col.hint())
+                    .child(empty_text(col, &this.filters))
                     .into_any_element(),
                 Some(Row::Ticket(slot)) => this.ticket_row(slot, cx),
                 None => div().into_any_element(),

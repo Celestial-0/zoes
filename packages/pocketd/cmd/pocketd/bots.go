@@ -1,18 +1,25 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
+	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/config"
 	"pocketd/internal/daemon"
 	"pocketd/internal/ghapp"
+	"pocketd/internal/github"
+	"pocketd/internal/orch"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
 	"pocketd/internal/terminal"
@@ -69,16 +76,30 @@ func botsGitHub(home, exe string, settings *config.Settings, d *daemon.Daemon) *
 	}
 }
 
-// botSession is the session running in terminal, as a github-token request reads it: whether it runs as a
-// Software house Bot, and the github.com repository its checkout's origin names. repoOf answers for a
-// folder. An unknown terminal, and one running no Bot, come back empty, which refuses the request.
-func botSession(agents []proto.AgentSummary, terminal string, repoOf func(cwd string) string) peer.BotSession {
+// botSession is the bot running in terminal and the repository its run was launched for, as far as
+// a github-token request needs it. Only a run that acts on GitHub as the bots' App gets the App token: an
+// own-login run signs in as the owner (decision 22), and a terminal with no run record gets nothing. The
+// repository is the one recorded on the run at launch, never the checkout's live origin, which the bot can
+// repoint (decision 7); a run with none recorded gets no token.
+func botSession(agents []proto.AgentSummary, terminal string, runOf func(terminal string) (botstore.Run, bool)) peer.BotSession {
 	for _, a := range agents {
-		if a.TerminalID == terminal && a.Bot != nil {
-			return peer.BotSession{Bot: true, Repo: repoOf(a.Cwd)}
+		if a.TerminalID != terminal || a.Bot == nil {
+			continue
 		}
+		if r, ok := runOf(terminal); ok && r.Identity == botstore.IdentityApp {
+			return peer.BotSession{Bot: true, Repo: r.Repo}
+		}
+		return peer.BotSession{}
 	}
 	return peer.BotSession{}
+}
+
+// runOfTerminal is the bot run bound to a terminal; false when none is.
+func runOfTerminal(s *botstore.Store) func(terminal string) (botstore.Run, bool) {
+	return func(terminal string) (botstore.Run, bool) {
+		r, err := s.RunOfTerminal(terminal)
+		return r, err == nil
+	}
 }
 
 // originRepo is the github.com repository ("owner/name") a folder's origin names; "" when pocketd can't tell.
@@ -127,4 +148,75 @@ func botsGitHubAppCmd(flags *flag.FlagSet, args []string, w io.Writer) error {
 	fmt.Fprintf(w, "Bots act on GitHub as App %s, from their next start, in repositories it is installed on.\n"+
 		"The key is in your Keychain now; you can delete %s.\n", r.id, r.key)
 	return nil
+}
+
+// keepBotChats has the orchestrator's store keep each bot's Home chats as the bot's history, and takes in the ones
+// bound before it did.
+func keepBotChats(bots *botstore.Store, chats *orch.Store, sink *orch.Sink, engine *orch.Engine) {
+	engine.Asleep = func(session string) bool {
+		run, err := bots.RunOfAgent(session)
+		if err != nil || run.Kind != botstore.KindChat {
+			return false
+		}
+		b, err := bots.Bot(run.BotID)
+		return err == nil && b.Paused
+	}
+	// A reply in a Home chat may be unread, which only the bot list tells.
+	sink.OnSaid = func(session string) {
+		if chats.IsHome(session) {
+			bots.Touch()
+		}
+	}
+	bots.Homed = func(bot, agent string) {
+		if err := chats.MarkHome(agent, bot, time.Now().UnixMilli()); err != nil {
+			log.Printf("bots: keeping chat %s of %s: %v", agent, bot, err)
+		}
+	}
+	bots.Dropped = func(bot string) {
+		if err := chats.ForgetBot(bot); err != nil {
+			log.Printf("bots: dropping the chats of %s: %v", bot, err)
+		}
+	}
+	all, err := bots.Bots()
+	if err != nil {
+		log.Printf("bots: %v", err)
+		return
+	}
+	for _, b := range all {
+		agents, err := bots.HomeAgents(b.ID)
+		if err != nil {
+			log.Printf("bots: %v", err)
+			continue
+		}
+		for _, a := range agents {
+			if err := chats.AdoptHome(a, b.ID); err != nil {
+				log.Printf("bots: %v", err)
+			}
+		}
+	}
+}
+
+// workerPR is the pull request on the branch of session's own worktree; zero when it has none.
+func workerPR(chats *orch.Store, gh *github.Service, session string) proto.PRRef {
+	s, err := chats.Session(session)
+	if err != nil || s == nil || s.Cwd == "" {
+		return proto.PRRef{}
+	}
+	// The task's settle waits for this answer.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	pr, _ := gh.Fresh(ctx, s.Cwd)
+	if pr == nil {
+		return proto.PRRef{}
+	}
+	u, err := url.Parse(pr.URL)
+	if err != nil {
+		return proto.PRRef{}
+	}
+	owner, rest, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
+	name, _, _ := strings.Cut(rest, "/")
+	if owner == "" || name == "" {
+		return proto.PRRef{}
+	}
+	return proto.PRRef{Repo: owner + "/" + name, Number: pr.Number}
 }

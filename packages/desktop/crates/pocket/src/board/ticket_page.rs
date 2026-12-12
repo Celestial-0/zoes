@@ -3,6 +3,7 @@ use super::logic::{Action, Col, Field, Surface, column, opens, priority_name};
 use super::parts::{priority_glyph, status_glyph};
 use super::preview::DetailEvent;
 use super::{Board, BoardEvent, Menu};
+use crate::bots::origin::filed_line;
 use crate::util::{ago_long, now_ms};
 use agents::tickets::Ticket;
 use gpui_kit::component::input::Input;
@@ -194,6 +195,10 @@ impl Board {
         let editing = self.page_ticket() == Some(&ticket.id) && col.lifts();
         let shown = super::logic::shown(ticket);
         let status = property_value().child(status_glyph(shown, ticket.status)).child(shown.name());
+        let filed_by = extra
+            .filer
+            .as_ref()
+            .map(|filer| property_row("Filed by", property_value().child(ui::bot_face(filer.face, 16., ui::Light::Off, filer.deleted)).child(filer.label())));
         let priority = property_value().child(priority_glyph(ticket.priority)).child(priority_name(ticket.priority));
         let labels = property_value()
             .children(ticket.labels.is_empty().then(|| div().text_color(TEXT_3).child("Add label")))
@@ -230,6 +235,7 @@ impl Board {
             .flex()
             .flex_col()
             .child(property_row("Status", self.clickable_property(ticket, Property::Status, status, cx)))
+            .children(filed_by)
             .child(property_row("Priority", priority))
             .child(property_row("Labels", labels))
             .child(property_row("Agent", if editing { field(self, Field::Agent, cx) } else { live_agent }))
@@ -270,6 +276,7 @@ impl Board {
                 .flex()
                 .flex_col()
                 .gap(px(8.))
+                .children(self.filed_header(ticket))
                 .child(title)
                 .children(form.title_error.then(|| div().text_size(px(12.)).text_color(FAILED).child("A ticket needs a title — kept the previous one.")))
                 .child(description);
@@ -278,6 +285,7 @@ impl Board {
             .flex()
             .flex_col()
             .gap(px(8.))
+            .children(self.filed_header(ticket))
             .child(div().text_size(px(size)).line_height(px(line_height)).font_weight(FontWeight::SEMIBOLD).child(ticket.title.clone()))
             .child(if ticket.prompt.is_empty() || ticket.prompt == ticket.title {
                 div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_3).child("No description. The agent got the title alone.").into_any_element()
@@ -288,6 +296,21 @@ impl Board {
                 (!ticket.agent_id.is_empty())
                     .then(|| div().text_size(px(12.)).text_color(TEXT_3).child(format!("Sent to {} when it started.", self.agent_name(&ticket.provider)))),
             )
+    }
+
+    /// "Filed by CI Watch · run Dec 1 9:00", above the title of a ticket a bot filed.
+    fn filed_header(&self, ticket: &Ticket) -> Option<Div> {
+        let filer = self.extra(ticket).filer.as_ref()?;
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(12.))
+                .text_color(TEXT_3)
+                .child(ui::bot_face(filer.face, 16., ui::Light::Off, filer.deleted))
+                .child(div().min_w_0().truncate().child(filed_line(ticket, filer))),
+        )
     }
 
     /// The description as it reads; a double-click opens its editor.

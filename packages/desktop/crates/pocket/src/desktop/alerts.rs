@@ -1,3 +1,4 @@
+use crate::bots::origin::{alert_title, origin, quiet_done};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Confirm, Screen};
 use crate::desktop::dock::Badge;
@@ -79,16 +80,17 @@ impl Alerts {
     /// Shown ones stay until the user clears them or the agent's next one replaces them, as in Superset.
     pub fn sync(&mut self, agents: &Agents, place: impl Fn(&Summary) -> String, wanted: impl Fn(Status) -> bool, on_screen: bool) -> Vec<Notice> {
         let ask = |id: &str| agents.pending.iter().find(|p| p.agent_id == id).map(|p| p.request_id.clone());
+        let quiet = quiet_done(agents);
         let now: HashMap<String, Alert> =
-            agents.list.iter().filter_map(|a| Some((a.id.clone(), Alert { status: status::alert_status(a)?, ask: ask(&a.id) }))).collect();
+            agents.list.iter().filter_map(|a| Some((a.id.clone(), Alert { status: status::alert_status(a, &quiet)?, ask: ask(&a.id) }))).collect();
         let viewing = if on_screen { &[] } else { self.viewing.as_deref().unwrap_or_default() };
         let show = status::alerts(&self.statuses, &now, viewing);
         let mut notices = Vec::new();
         let fresh: Vec<String> = show.into_iter().filter(|id| now[id].ask.is_none() || self.asks.get(id) != now[id].ask.as_ref()).collect();
         for id in fresh.into_iter().filter(|id| wanted(now[id].status)) {
             let Some(a) = agents.get(&id) else { continue };
-            let title = who(a);
             let Alert { status, ask } = now[&id].clone();
+            let title = alert_title(&origin(a, agents), status, who(a));
             match &ask {
                 Some(q) => self.asks.insert(id.clone(), q.clone()),
                 None => self.asks.remove(&id),
@@ -159,6 +161,8 @@ impl Desktop {
             self.fail(message, cx);
         }
         let connected = matches!(ev, Event::Connected { .. });
+        let bots_came = host.is_none() && matches!(ev, Event::BotList(_) | Event::GroupList(_));
+        let bot_page = if let (Event::BotTimeline { bot, .. }, None) = (&ev, host) { Some(bot.clone()) } else { None };
         let automations = matches!(ev, Event::Automations { .. });
         let board = matches!(ev, Event::Board { .. });
         let locals = matches!(ev, Event::Locals(_));
@@ -205,9 +209,21 @@ impl Desktop {
         if connected {
             self.renames.connected(host);
             self.delegated_reconnected(host);
+            if host.is_none() {
+                self.bots_reconnected();
+            }
             self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);
+        if bots_came {
+            self.on_bot_list(window, cx);
+        } else if host.is_some() && listed.is_some() {
+            // A host listing a bot's home chat gives it a terminal to focus.
+            self.settle_shown_bot(window, cx);
+        }
+        if let Some(bot) = bot_page {
+            self.on_bot_page(&bot);
+        }
         self.sync_moves(window, cx);
         if let Some(host) = host_providers {
             self.host_agents_found(host);
@@ -282,7 +298,7 @@ impl Desktop {
         self.activity_changed(cx);
         self.sync_alerts(cx);
         if !self.capturing {
-            self.alerts.badge.show(&self.agents.list, self.store.notifications.badge);
+            self.alerts.badge.show(&self.agents.list, self.store.notifications.badge, &quiet_done(&self.agents));
             self.chime(connected, cx);
         }
         cx.notify();
@@ -291,6 +307,7 @@ impl Desktop {
     /// Handles an event that answers one request or feeds one feature and changes nothing else; gives back the rest.
     fn on_agent_reply(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) -> Option<Event> {
         match ev {
+            ev @ (Event::BotFile { .. } | Event::BotError(_)) if self.soul_owns(&ev, cx) => self.on_soul_reply(ev, window, cx),
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
             Event::Cloud(reply) => self.on_cloud(reply, cx),
             Event::Boat(reply) => self.on_boat(reply, window, cx),
@@ -298,6 +315,12 @@ impl Desktop {
                 self.on_hosts(ev, window, cx)
             }
             ev @ (Event::Creating { .. } | Event::Progress { .. } | Event::Created { .. } | Event::CreateFailed { .. }) => self.on_launch(ev, window, cx),
+            Event::BotDone(request) => self.on_bot_reply(&request, None, window, cx),
+            Event::BotAttachment { name, data, .. } => self.save_bot_file(name, data, cx),
+            Event::BotError(e) => {
+                let request = e.request.clone();
+                self.on_bot_reply(&request, Some(&e), window, cx);
+            }
             Event::BoardPrepared { request, result } => self.board_prepared(&request, result, window, cx),
             Event::BoardComments { ticket, comments, events } => self.receive_board_comments(&ticket, comments, events, cx),
             Event::BoardCommentFile { name, data } => self.save_board_comment_file(name, data, cx),
@@ -310,8 +333,7 @@ impl Desktop {
             | Event::AutomationError(message)
             | Event::BoardError(message)
             | Event::RegistryFailed(message)
-            | Event::MoveFailed(message)
-            | Event::TeamError(message) => {
+            | Event::MoveFailed(message) => {
                 self.fail(message, cx);
                 cx.notify();
             }
@@ -338,6 +360,7 @@ impl Desktop {
             Event::QueueFailed { agent, reason, text } => {
                 // Only pocketd's list says what the queue holds now.
                 self.outbox.queue_list(&agent);
+                self.agents.queues.refused(&agent);
                 if let Some(text) = text {
                     self.chat_add_text(&agent, &text, window, cx);
                 }
@@ -470,6 +493,11 @@ impl Desktop {
 
     /// The terminals on screen: those of the tabs the drawn panes show.
     fn visible_panes(&mut self, cx: &mut App) -> Vec<String> {
+        // A bot's home chat is on screen as a Sessions pane is, so it asks for its history and timeline too.
+        if self.screen == Screen::Bots {
+            let shown = self.shown_bot().map(|bot| bot.terminal_id).filter(|t| !t.is_empty());
+            return shown.map(|t| vec![self.delegated_term(&t)]).unwrap_or_default();
+        }
         let Some(tree) = self.place(cx).filter(|_| self.screen == Screen::Sessions) else { return Vec::new() };
         let shown: Vec<String> =
             self.workspace(&tree, cx, |w| w.shown().into_iter().filter_map(|(_, t)| if let Tab::Term(id) = t { Some(id.clone()) } else { None }).collect());

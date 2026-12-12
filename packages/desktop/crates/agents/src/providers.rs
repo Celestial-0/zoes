@@ -17,6 +17,8 @@ pub struct ProviderInfo {
     pub chat: Option<ChatCaps>,
     /// `None` when pocketd doesn't say: it leaves out a false, and one older than the field says nothing.
     pub never_asks: Option<bool>,
+    /// How a bot on it is guarded: "hook" in full, "ask" at most at Ask; empty when it runs no bots yet.
+    pub bots: String,
 }
 
 impl ProviderInfo {
@@ -517,6 +519,7 @@ static BUILTIN: LazyLock<Vec<ProviderInfo>> = LazyLock::new(|| {
             plan: b.plan,
             chat: None,
             never_asks: None,
+            bots: String::new(),
         })
         .collect()
 });

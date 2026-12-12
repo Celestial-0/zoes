@@ -1,0 +1,64 @@
+{
+  "type": "bot.activity",
+  "id": "a1",
+  "botId": "bot-1",
+  "entries": [
+    {
+      "id": "memory:mch-3",
+      "kind": "memory",
+      "at": 6,
+      "title": "Remembered “login.spec.ts is flaky”",
+      "state": "added",
+      "detail": "run Dec 1 9:00",
+      "undo": "mch-3"
+    },
+    {
+      "id": "run:run-2",
+      "kind": "run",
+      "at": 5,
+      "title": "Woke because #42 merged: main is green again",
+      "state": "done",
+      "trigger": "ticket",
+      "agentId": "a1",
+      "endedAt": 5
+    },
+    {
+      "id": "ticket:t-42",
+      "kind": "ticket",
+      "at": 4,
+      "title": "Fix flaky login test",
+      "state": "live",
+      "ticketId": "t-42",
+      "number": 42,
+      "status": "idle"
+    },
+    {
+      "id": "handoff:task-1",
+      "kind": "handoff",
+      "at": 3,
+      "title": "Asked Dep Review: did Renovate PR #417 touch login",
+      "state": "answered",
+      "detail": "only devDependencies changed"
+    },
+    {
+      "id": "run:run-1",
+      "kind": "run",
+      "at": 2,
+      "title": "Woke on schedule: gh isn't signed in",
+      "state": "failed",
+      "trigger": "schedule",
+      "automationId": "auto-1",
+      "endedAt": 2
+    },
+    {
+      "id": "ticket:t-38",
+      "kind": "ticket",
+      "at": 1,
+      "title": "Retry flaky websocket test",
+      "state": "closed",
+      "ticketId": "t-38",
+      "number": 38,
+      "closedWhy": "closed"
+    }
+  ]
+}

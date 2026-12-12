@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"pocketd/internal/acp"
 	"pocketd/internal/agent"
 	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
 	"pocketd/internal/broker"
 	"pocketd/internal/catalog"
 	"pocketd/internal/gitcmd"
@@ -68,6 +71,12 @@ type Host struct {
 	PRs func(ctx context.Context, tree string) *proto.PR
 	// CloseTerminal ends a terminal here and its processes; nil leaves terminals be.
 	CloseTerminal func(id string)
+	// Bots is the bot store, read for hand-offs; nil on a host with no bots.
+	Bots *botstore.Store
+	// Tickets is the Board bots file into; nil on a host with no Board.
+	Tickets mcp.Board
+	// NeedsYou raises Needs you on an agent with a text for the owner (the daemon's primitive).
+	NeedsYou func(agentID, text string)
 	// Checkpoints captures the work tree around each chat turn; nil captures nothing.
 	Checkpoints *rewind.Tracker
 
@@ -75,6 +84,10 @@ type Host struct {
 	models      sync.Map // kind -> func() listing
 	taskCancels sync.Map
 	linkLocks   sync.Map
+	// startHome starts a Home chat in place of Launcher.Create, and homeBusy says whether a session is in a turn in
+	// place of its summary; nil uses those (tests set them).
+	startHome func(proto.LaunchSpec) launch.Result
+	homeBusy  func(id string) bool
 }
 
 func (h *Host) SetEngine(e *orch.Engine) { h.engine = e }
@@ -123,6 +136,8 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 		return h.launch(e, p, bot)
 	case orch.EffCreate:
 		return h.create(e)
+	case orch.EffHandoff:
+		return h.handoff(e)
 	}
 	if e.Kind == orch.EffTurnStart {
 		if err := h.CheckTaskFollowUp(orch.Command{Kind: orch.CmdMessageSend, Session: e.Lane}); err != nil {
@@ -154,7 +169,7 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 		if t, ok := a.Driver().(agent.Turnless); !ok || !t.Turnless(p.Text) {
 			h.Checkpoints.Start(ctx, a)
 		}
-		started, err := prompt(ctx, a, p)
+		started, err := prompt(ctx, a, p, h.handoffFrom(p))
 		if err != nil {
 			h.Checkpoints.Forget(a.ID())
 			return nil, err
@@ -228,7 +243,7 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 	case orch.EffDelivery:
 		var p orch.DeliveryPayload
 		json.Unmarshal(e.Payload, &p)
-		a.Record(timeline.Event{Kind: "delivery", Delivery: &proto.Delivery{TaskIDs: p.TaskIDs, ChildIDs: p.ChildIDs, Titles: p.Titles, Agents: p.Agents, Outcome: p.Outcome, Question: p.Question}})
+		a.Record(timeline.Event{Kind: "delivery", Delivery: &proto.Delivery{TaskIDs: p.TaskIDs, ChildIDs: p.ChildIDs, Titles: p.Titles, Agents: p.Agents, Outcome: p.Outcome, Question: p.Question, PRs: p.PRs}})
 		return nil, nil
 	case orch.EffHold:
 		var p orch.HoldPayload
@@ -247,13 +262,13 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 	return nil, fmt.Errorf("unknown effect %s", e.Kind)
 }
 
-// prompt starts a turn with p. A wake or notice to a session still resuming
+// prompt starts a turn with p; from names the bot a hand-off's turn comes from. A wake or notice to a session still resuming
 // from a restart waits until it has, since nobody sends it again; the user's
 // own prompt is refused at once, as before.
-func prompt(ctx context.Context, a *agent.Agent, p orch.TurnPayload) (started bool, err error) {
+func prompt(ctx context.Context, a *agent.Agent, p orch.TurnPayload, from string) (started bool, err error) {
 	own := p.Origin != "" && p.Origin != orch.OriginUser
 	if own {
-		a.Timeline.Expect(p.Text, p.Origin)
+		a.Timeline.ExpectFrom(p.Text, p.Origin, from)
 	}
 	unsent := func(err error) error {
 		if own && err != nil {
@@ -376,7 +391,13 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload, bot *bots.Bot) (map[s
 		if name == "" {
 			name = "task"
 		}
-		base := h.head(p.Cwd)
+		// A task that names its project has no cwd: its worktree starts from that project's HEAD. A bot's worker
+		// shares no checkout with the owner, so it starts from the project's default branch instead, which Prepare
+		// fetches before it branches.
+		base := ""
+		if !p.FromBot {
+			base = h.head(cmp.Or(p.Cwd, project))
+		}
 		spec.Checkout = proto.Checkout{New: &proto.NewWorktree{Name: name, Base: base, AutoName: true, ForAgent: true}}
 	case "existing_worktree":
 		spec.Checkout = proto.Checkout{Worktree: p.Worktree}
@@ -399,24 +420,132 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload, bot *bots.Bot) (map[s
 	return map[string]any{"childId": r.AgentID, "targetId": r.AgentID}, nil
 }
 
-// bot is the Bot p hires, in its parent's Team when the parent is in one; nil when p hires none. A Bot's child
-// is always a Bot, so a launch under one that hires none is refused (the engine refuses it first).
+// Hop is the bot store's verdict on session handing work to name (orch.Engine.Bots): the session's run (none for a
+// session that is no bot), the bot on this host the name resolves to, and the chain check's refusal with bot names in
+// it. "dev" and no name start a worker. Any session may hand work to any bot but itself or a paused one; a worker
+// hands nothing on.
+func (h *Host) Hop(session, name string) orch.Hop {
+	worker := name == "" || name == "dev"
+	var hop orch.Hop
+	var run *botstore.Run
+	if h.Bots != nil {
+		if r, err := h.Bots.RunOfAgent(session); err == nil {
+			run = &r
+			hop.Caller, hop.Root = run, run.Agent
+			if root, err := h.Bots.Root(r); err == nil && root.Agent != "" {
+				hop.Root = root.Agent
+			}
+			hop.From = h.botName(run.BotID)
+			hop.Project = h.BotProject(*run)
+			if b, err := h.Bots.Bot(run.BotID); err == nil {
+				hop.Workers = b.WorkerHarnesses()
+			}
+		}
+	}
+	refuse := func(e *botstore.HopError, to string) orch.Hop {
+		e.From, e.To = hop.From, to
+		hop.Err = e
+		return hop
+	}
+	if worker {
+		if run == nil {
+			return orch.Hop{}
+		}
+		hop.Group = run.Group
+		if e := botstore.CheckHop(run, nil); e != nil {
+			return refuse(e, "")
+		}
+		return hop
+	}
+	// A worker hears that it is a leaf before it hears that no bot has the name.
+	if e := botstore.CheckHop(run, nil); e != nil {
+		return refuse(e, name)
+	}
+	if h.Bots == nil {
+		return refuse(&botstore.HopError{Code: botstore.CodeUnknownBot}, name)
+	}
+	target, err := h.Bots.FindAny(name)
+	if err != nil {
+		return refuse(&botstore.HopError{Code: botstore.CodeUnknownBot}, name)
+	}
+	if e := botstore.CheckHop(run, &target); e != nil {
+		hop.Target = target.ID
+		return refuse(e, target.Name)
+	}
+	hop.Target = target.ID
+	if run != nil {
+		if group, shares, err := h.Bots.Shares(run.BotID, target.ID); err == nil && shares {
+			hop.Group = group
+		}
+	}
+	return hop
+}
+
+// HopRefused raises Needs you on the chain's root, naming the hop the chain check refused (orch.Engine.Refused).
+func (h *Host) HopRefused(hop orch.Hop) {
+	if h.NeedsYou == nil || hop.Err == nil || hop.Root == "" {
+		return
+	}
+	h.NeedsYou(hop.Root, fmt.Sprintf("%s could not hand work to %s (%s): %s", hop.Err.From, cmp.Or(hop.Err.To, "a worker"), hop.Err.Code, hop.Err.Error()))
+}
+
+// botProject is the main checkout of the project run works in: the run's, else the bot's, by the path this Mac lists
+// that project at. "" when the bot has no project or this Mac no longer lists it, and the bot must then name the repo
+// its work runs in.
+func (h *Host) botProject(run botstore.Run) string {
+	id := run.Project
+	if id == "" && h.Bots != nil {
+		if b, err := h.Bots.Bot(run.BotID); err == nil {
+			id = b.Project
+		}
+	}
+	if id == "" || h.Projects == nil {
+		return ""
+	}
+	f := h.Projects.Load()
+	for _, p := range f.Projects {
+		if f.Repos[p].ID == id {
+			return p
+		}
+	}
+	return ""
+}
+
+// botName is a bot's name for a message; its id when the store has no such bot.
+func (h *Host) botName(id string) string {
+	if b, err := h.Bots.Bot(id); err == nil && b.Name != "" {
+		return b.Name
+	}
+	return id
+}
+
+// bot is the bot a launch runs as: a new delegated run of the member p.BotID under the parent's run, a worker of
+// the parent's run when it names no member, or nil when the parent is no bot. A launch under a bot always runs as
+// one, so a bot parent with no run launches nothing, and neither does a launch 0.1.81 queued to hire a role.
 func (h *Host) bot(p orch.LaunchPayload) (*bots.Bot, error) {
-	var parent *proto.Bot
+	var run *botstore.Run
+	if h.Bots != nil && p.Parent != "" {
+		if r, err := h.Bots.RunOfAgent(p.Parent); err == nil {
+			run = &r
+		}
+	}
+	parentBot := false
 	if p.Parent != "" {
 		if a, err := h.Registry.Get(p.Parent); err == nil {
-			parent = a.Summary().Bot
+			parentBot = a.Summary().Bot != nil
 		}
 	}
 	switch {
-	case p.Bot != "" && parent != nil:
-		return &bots.Bot{Role: bots.Role(p.Bot), Team: parent.Team}, nil
-	case p.Bot != "":
-		return &bots.Bot{Role: bots.Role(p.Bot)}, nil
-	case parent != nil:
-		return nil, &orch.Failure{Code: orch.CodeInvalid, Message: bots.Unhired().Error()}
+	case run == nil && (parentBot || p.BotID != ""):
+		return nil, &orch.Failure{Code: orch.CodeForbidden, Message: "This bot session has no run record, so it can't hand work on; tell the owner to restart it"}
+	case run == nil && p.Bot != "" && p.Bot != "dev":
+		return nil, &orch.Failure{Code: orch.CodeInvalid, Message: "This hand-off was asked for before bots had names; ask for it again by the member's name"}
+	case run == nil:
+		return nil, nil
+	case p.BotID == "":
+		return &bots.Bot{ID: run.BotID, Kind: botstore.KindWorker, Parent: run.ID, Group: run.Group}, nil
 	}
-	return nil, nil
+	return &bots.Bot{ID: p.BotID, Kind: botstore.KindDelegated, Parent: run.ID, Group: run.Group}, nil
 }
 
 // firstPrompt is what a session started from a context block is first told: the block, then the prompt.
@@ -605,6 +734,33 @@ func (h *Host) Schedules() mcp.Schedules { return h.Sched }
 
 func (h *Host) Environments() mcp.Environments { return h.Envs }
 
+// Record is mcp.Host.
+func (h *Host) Record(session string, e timeline.Event) error {
+	a, err := h.agent(session)
+	if err != nil {
+		return err
+	}
+	a.Record(e)
+	return nil
+}
+
+// BotStore is mcp.Host: the bot store, nil on a host with no bots.
+func (h *Host) BotStore() *botstore.Store { return h.Bots }
+
+func (h *Host) Board() mcp.Board { return h.Tickets }
+
+// BotProject takes run's Project as a listed project's path or id. It falls back to the bot's own project because a
+// Home run's Project is the bot's folder, which no project lists.
+func (h *Host) BotProject(run botstore.Run) string {
+	if h.Projects != nil && slices.Contains(h.Projects.Load().Projects, run.Project) {
+		return run.Project
+	}
+	if p := h.botProject(run); p != "" {
+		return p
+	}
+	return h.botProject(botstore.Run{BotID: run.BotID})
+}
+
 func (h *Host) PR(ctx context.Context, tree string) *proto.PR {
 	if h.PRs == nil {
 		return nil
@@ -620,6 +776,13 @@ func (h *Host) token(terminal, provider string) (string, error) {
 // gives the flags that load it. The token stays out of argv, which ps shows
 // and handoff.json keeps.
 func (h *Host) ClaudeFlags(terminal, provider string) []string {
+	return h.ClaudeFlagsWith(terminal, provider, nil)
+}
+
+// ClaudeFlagsWith is ClaudeFlags for a chat that also runs servers, a bot's connectors with their secrets filled
+// (decision 25). A non-nil servers, even empty, is a bot run: it gets --strict-mcp-config, so it runs only these
+// and anywhere, never the owner's own servers. anywhere is written last and always is pocketd's.
+func (h *Host) ClaudeFlagsWith(terminal, provider string, servers map[string]any) []string {
 	if provider != "claude" || h.URL == "" {
 		return nil
 	}
@@ -634,14 +797,20 @@ func (h *Host) ClaudeFlags(terminal, provider string) []string {
 		return nil
 	}
 	path := filepath.Join(dir, terminal+".json")
-	body, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"zoes": map[string]any{
-		"type": "http", "url": h.URL, "headers": map[string]string{"Authorization": "Bearer " + token}}}})
+	all := make(map[string]any, len(servers)+1)
+	maps.Copy(all, servers)
+	all["zoes"] = map[string]any{"type": "http", "url": h.URL, "headers": map[string]string{"Authorization": "Bearer " + token}}
+	body, _ := json.Marshal(map[string]any{"mcpServers": all})
 	if err := writePrivate(path, body); err != nil {
 		log.Printf("mcp: config for %s: %v", terminal, err)
 		return nil
 	}
 	log.Printf("mcp: %s launches with MCP config", terminal)
-	return []string{"--mcp-config=" + path, "--allowedTools=mcp__zoes__*"}
+	flags := []string{"--mcp-config=" + path, "--allowedTools=mcp__zoes__*"}
+	if servers != nil {
+		flags = append(flags, "--strict-mcp-config")
+	}
+	return flags
 }
 
 func writePrivate(path string, body []byte) error {

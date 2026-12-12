@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/config"
 	"pocketd/internal/daemon"
 	"pocketd/internal/events"
@@ -95,10 +96,16 @@ type Launcher struct {
 	// Locals are the Locals a create may start in; nil has none.
 	Locals *locals.Locals
 	// MCPFlags gives the flags that hand a chat agent in a terminal Zoes's
-	// MCP server; nil gives none.
-	MCPFlags func(terminalID, provider string) []string
-	// Bots is where a Bot's claude finds the Software house; without it no Bot runs.
-	Bots     Bots
+	// MCP server, and a bot's connectors (servers non-nil); nil gives none.
+	MCPFlags func(terminalID, provider string, servers map[string]any) []string
+	// Bots is where a bot's claude finds its plugin, rules and store; without it no bot runs.
+	Bots Bots
+	// Remote runs the Home chats of the bots set to run on a linked host; nil runs none of them.
+	Remote RemoteHomes
+	// botTerms holds the run of each bot terminal spawned and not yet bound, by terminal id.
+	botTerms sync.Map
+	// retried holds the bots whose failed kickoff an open retried.
+	retried  sync.Map
 	generate func(provider, exe, prompt string, env []string) (naming.Result, error)
 	trees    *receipts[built]
 	running  atomic.Int32
@@ -187,8 +194,17 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	}
 	s.Access, s.Chat = Access(s), Chats(s)
 	f := l.reg.Load()
-	if !slices.Contains(f.Projects, s.Project) {
+	// A bot's Home chat runs in the bot's own folder, which no project lists.
+	if !slices.Contains(f.Projects, s.Project) && !(s.Bot != nil && l.botFolder(s.Project)) {
 		return Result{Err: fail("unknown_project", "This project isn't on your "+machine.Word+" anymore")}
+	}
+	if s.Bot != nil {
+		if fl := l.Bots.bot(s.Provider, Chat(s), s.Bot); fl != nil {
+			return Result{Err: fl}
+		}
+		if fl := l.Bots.start(&s, time.Now().UnixMilli()); fl != nil {
+			return Result{Err: fl}
+		}
 	}
 	env := l.d.LoginEnv()
 	account, fl := l.account(s.Provider, l.pick(s.Provider, s.Account, f.Repos[s.Project].Accounts[s.Provider]))
@@ -205,15 +221,23 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	if s.Checkout.New != nil {
 		name = s.Checkout.New.Name
 	}
-	argv, fl := Argv(s, name, l.set.AgentArgs(s.Provider), l.Bots)
+	title := name
+	if s.Bot != nil {
+		title = l.botTitle(*s.Bot)
+	}
+	argv, fl := Argv(s, title, l.set.AgentArgs(s.Provider), l.Bots)
 	if fl != nil {
 		return Result{Err: fl}
 	}
 	argv[0] = exe
 	id := terminal.NewID()
+	if s.Bot != nil {
+		l.botTerms.Store(id, s.Bot.Run)
+		defer l.botTerms.Delete(id)
+	}
 	if Chat(s) {
 		if l.MCPFlags != nil {
-			argv = append(argv, l.MCPFlags(id, s.Provider)...)
+			argv = append(argv, l.MCPFlags(id, s.Provider, l.Bots.Servers(s.Bot))...)
 		}
 		argv = Piped(l.d.Exe, argv)
 	}
@@ -245,14 +269,26 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 		progress(proto.StepAgent, "")
 	}
 	local := s.Checkout.Local
-	t, err := l.d.Terminals.Spawn(terminal.Spec{ID: id, Cmd: shell, Args: wrap(shell, l.d.Exe, setup, argv, account, l.Bots.github(s.Bot, cwd)), Cwd: cwd,
+	t, err := l.d.Terminals.Spawn(terminal.Spec{ID: id, Cmd: shell, Args: wrap(shell, l.d.Exe, setup, argv, account, l.Bots.env(s.Bot, cwd)), Cwd: cwd,
 		Env: worktree.ScriptEnv(l.d.Env(l.d.GhEnv(env, cwd), id, local), s.Project, cwd), Cols: 100, Rows: 30, Origin: origin, Local: local})
 	if err != nil {
 		return Result{Err: &Failure{Code: "spawn_failed", Message: "Couldn't start a terminal", Detail: err.Error()}}
 	}
+	if s.Bot != nil && botAdapters[s.Provider].presetSession() {
+		go l.bindProcess(s.Bot.Run, t)
+	}
 	creating(Creating{Terminal: id, Cwd: cwd, Setup: setup != ""})
 	r := l.wait(t, id, exits, clis[s.Provider].attaches(s), progress)
 	r.Cwd = cwd
+	if s.Bot != nil && r.Err == nil {
+		if err := l.Bots.Store.Bind(s.Bot.Run, id, r.AgentID); err != nil {
+			log.Printf("bots: run %s: %v", s.Bot.Run, err)
+		}
+		// Named before naming could claim the session, so auto-titling leaves a bot's own title alone.
+		if a, err := l.d.Agents.Get(r.AgentID); err == nil && title != "" {
+			a.Rename(title)
+		}
+	}
 	if r.Err == nil && s.Prompt != "" && Chat(s) {
 		if a, err := l.d.Agents.Get(r.AgentID); err == nil {
 			if err := a.Driver().Prompt(s.Prompt); err != nil {
@@ -262,7 +298,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	}
 	if r.Err == nil && s.Prompt != "" {
 		// Argv named the claude after the prompt or a placeholder Worktree name, unless the user gave the name.
-		j := job{provider: s.Provider, exe: exe, env: env, prompt: s.Prompt, local: local, retitle: name == "" || s.Checkout.New.AutoName}
+		j := job{provider: s.Provider, exe: exe, env: env, prompt: s.Prompt, local: local, retitle: s.Bot == nil && (name == "" || s.Checkout.New.AutoName)}
 		if n := s.Checkout.New; n != nil && n.AutoName {
 			j.project, j.tree, j.branch = s.Project, cwd, n.Name
 		}
@@ -553,7 +589,7 @@ func (l *Launcher) Providers() []proto.ProviderInfo {
 	list := make([]proto.ProviderInfo, len(providers.All))
 	each(func(i int, p *providers.Spec) {
 		_, ok := l.find(p.ID, env)
-		list[i] = proto.ProviderInfo{ID: p.ID, Available: ok, Efforts: p.Efforts, Plan: p.Plan, NeverAsks: p.NeverAsks, Chat: p.Chat}
+		list[i] = proto.ProviderInfo{ID: p.ID, Available: ok, Efforts: p.Efforts, Plan: p.Plan, NeverAsks: p.NeverAsks, Chat: p.Chat, Bots: botGuard(p.ID)}
 	})
 	return list
 }
@@ -582,6 +618,7 @@ func each(f func(i int, p *providers.Spec)) {
 func (l *Launcher) SetPhoneMaxAccess(v string) error { return l.set.SetPhoneMaxAccess(v) }
 
 func (l *Launcher) ResumeCmd(saved state.Terminal) (string, []string, string) {
+	saved = plainIfNoRun(saved)
 	env := l.d.LoginEnv()
 	account := []string(nil)
 	if saved.Account != "" {
@@ -592,9 +629,32 @@ func (l *Launcher) ResumeCmd(saved state.Terminal) (string, []string, string) {
 	}
 	var mcp []string
 	if saved.Chat && l.MCPFlags != nil {
-		mcp = l.MCPFlags(saved.TerminalID, saved.Provider)
+		mcp = l.MCPFlags(saved.TerminalID, saved.Provider, l.Bots.Servers(savedBot(saved)))
 	}
-	return resumeCmd(saved, l.set.AgentArgs(saved.Provider), l.Bots, shellenv.LoginShell(), l.d.Exe, account, mcp, func(p string) (string, bool) { return l.find(p, env) })
+	shell, args, code := resumeCmd(saved, l.set.AgentArgs(saved.Provider), l.Bots, shellenv.LoginShell(), l.d.Exe, account, mcp, func(p string) (string, bool) { return l.find(p, env) })
+	if code == "" && saved.Launch != nil && saved.Launch.Bot != nil && saved.Launch.Bot.Run != "" {
+		l.botTerms.Store(saved.TerminalID, saved.Launch.Bot.Run)
+		go l.bindResumed(saved.Launch.Bot.Run, saved.TerminalID, botAdapters[saved.Provider].presetSession())
+	}
+	return shell, args, code
+}
+
+// plainIfNoRun is saved without a bot that has no run (a 0.1.81 Team's session), so it comes back as a plain session.
+func plainIfNoRun(saved state.Terminal) state.Terminal {
+	if saved.Launch != nil && saved.Launch.Bot != nil && saved.Launch.Bot.Run == "" {
+		l := *saved.Launch
+		l.Bot = nil
+		saved.Launch = &l
+	}
+	return saved
+}
+
+// savedBot is the bot a saved terminal ran as, or nil.
+func savedBot(saved state.Terminal) *bots.Bot {
+	if saved.Launch == nil {
+		return nil
+	}
+	return saved.Launch.Bot
 }
 
 // AgentTab is Daemon.AgentTab: argv wrapped as a launch wraps its agent,

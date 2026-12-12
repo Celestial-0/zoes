@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Zoes UI · Components</title>
+<link rel="stylesheet" href="./zoes-ui.css?v=bot-bubble-1">
+<style>
+.sidebar{width:236px}
+.page-in{max-width:1000px}
+.cs{scroll-margin-top:16px;display:flex;flex-direction:column;gap:14px}
+.cs>header{display:flex;flex-direction:column;gap:4px;padding-top:10px}
+.cs>header .eyebrow{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)}
+.cs>header h2{font-size:24px;font-weight:700;letter-spacing:-.02em}
+.cs>header p{font-size:13.5px;color:var(--text-2);line-height:1.55;max-width:640px}
+.demo{border-radius:14px;background:var(--card);box-shadow:0 0 0 .5px var(--sep-strong);overflow:hidden}
+.demo-h{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:.5px solid var(--sep);font-size:12.5px;font-weight:600}
+.demo-h span{font-weight:400;color:var(--text-3)}
+.demo-h .end{margin-left:auto;display:flex;gap:6px;align-items:center}
+.stage{padding:22px;display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.stage.col{flex-direction:column;flex-wrap:nowrap;align-items:stretch}
+.stage.center{justify-content:center}
+.stage.dots{background-image:radial-gradient(var(--dots) 1px,transparent 1.2px);background-size:16px 16px}
+.spec{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:1px;background:var(--sep);border-top:.5px solid var(--sep)}
+.spec div{background:var(--card);padding:9px 14px;font-size:12px;color:var(--text-3);display:flex;flex-direction:column;gap:2px}
+[data-theme=light] .spec div{background:#fff}
+.spec b{font:500 12px var(--mono);color:var(--text)}
+.lbl{font-size:11px;color:var(--text-3);text-align:center;margin-top:6px}
+.cell{display:flex;flex-direction:column;align-items:center;gap:4px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+a.side-row{text-decoration:none;color:inherit}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+/* tokens */
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.sw .t{border-radius:10px;overflow:hidden;box-shadow:0 0 0 .5px var(--sep-strong)}
+.sw .c{height:52px;background:var(--v);position:relative}
+.sw .c.alpha{background:linear-gradient(var(--v),var(--v)),repeating-conic-gradient(rgba(128,128,128,.18) 0 25%,transparent 0 50%) 0 0/12px 12px}
+.sw .n{padding:7px 9px;font:500 11.5px var(--mono);color:var(--text)}
+.sw .n span{display:block;color:var(--text-3);font-family:var(--sans);font-weight:400;font-size:11px;margin-top:1px}
+.type-row{display:grid;grid-template-columns:150px 1fr 170px;gap:16px;align-items:baseline;padding:10px 0;border-bottom:.5px solid var(--sep)}
+.type-row:last-child{border:0}
+.type-row code{font-size:11.5px;color:var(--text-3);background:none;padding:0}
+.ruler{display:flex;align-items:flex-end;gap:14px}
+.ruler i{display:block;background:var(--accent-tint);box-shadow:inset 0 0 0 .5px var(--accent-ring);border-radius:2px}
+.rad{width:76px;height:56px;background:var(--fill-3);box-shadow:inset 0 0 0 .5px var(--sep-strong)}
+.mat{width:180px;height:110px;border-radius:12px;display:grid;place-items:center;font-size:12px;color:var(--text-2);text-align:center;line-height:1.4}
+.mat-bg{background:var(--wall);border-radius:12px;padding:22px;display:flex;gap:14px;flex-wrap:wrap;position:relative;overflow:hidden}
+.mat-bg::before{content:"Zoes Zoes Zoes Zoes Zoes Zoes Zoes";position:absolute;inset:0;font-size:58px;font-weight:800;line-height:1;color:rgba(255,255,255,.12);word-break:break-all;pointer-events:none}
+.ease{display:flex;flex-direction:column;gap:10px;width:100%}
+.ease .track{position:relative;height:30px;border-radius:8px;background:var(--fill-1)}
+.ease .ball{position:absolute;left:6px;top:6px;width:18px;height:18px;border-radius:50%;background:var(--primary)}
+.ease.go .ball{transform:translateX(calc(var(--w) - 30px))}
+/* mascot */
+.fam{display:grid;grid-template-columns:repeat(7,1fr);gap:10px}
+.fam .bc{padding:14px 6px 10px;border-radius:12px;background:var(--fill-1);display:flex;flex-direction:column;align-items:center;gap:4px}
+.fam b{font-size:13px}
+.fam span{font-size:11px;color:var(--text-3)}
+.states{display:grid;grid-template-columns:repeat(8,1fr);gap:8px}
+.states .bc{padding:10px 4px 8px;border-radius:12px;background:var(--fill-1);display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11.5px;color:var(--text-2)}
+.states .bc:hover{background:var(--fill-2)}
+.anat{display:grid;grid-template-columns:220px 1fr;gap:24px;align-items:center}
+.anat ol{margin:0;padding-left:18px;font-size:13px;color:var(--text-body);line-height:1.9}
+.anat ol b{color:var(--text)}
+/* icons */
+.icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:4px}
+.icons button{display:flex;flex-direction:column;align-items:center;gap:7px;padding:12px 4px 9px;border-radius:9px;font:11px var(--mono);color:var(--text-3)}
+.icons button:hover{background:var(--fill-2);color:var(--text)}
+.icons .ico{color:var(--text)}
+/* specimen frames */
+.frame{position:relative;border-radius:12px;overflow:hidden;box-shadow:0 0 0 .5px var(--sep-strong);background:var(--window);display:flex;height:300px}
+.frame .rail{padding-top:40px}
+.frame .lights{position:absolute;top:14px;left:16px}
+.static-menu{position:relative;display:inline-block}
+.static-menu .menu{position:relative;animation:none}
+.static-dialog{position:relative;width:100%;border-radius:12px;padding:28px;display:flex;justify-content:center;background:var(--scrim)}
+.static-dialog .dialog{animation:none}
+.tip-demo{position:relative;display:inline-flex;flex-direction:column;align-items:center;gap:6px}
+.tip-demo .tooltip{position:relative;animation:none}
+.toast.static{position:relative;left:auto;bottom:auto;transform:none;animation:none}
+.sel-pop.static{position:relative;animation:none}
+.pop.static{position:relative;left:auto;bottom:auto;animation:none}
+.side-demo{width:260px;padding:8px;border-radius:12px;background:var(--fill-1);display:flex;flex-direction:column;gap:1px}
+.deflist{display:grid;grid-template-columns:150px 1fr;gap:6px 16px;font-size:13px;color:var(--text-body);line-height:1.5}
+.deflist b{color:var(--text);font-weight:600}
+.do{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.do>div{border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.55;color:var(--text-body)}
+.do .yes{background:var(--success-bg)}
+.do .no{background:var(--failed-bg)}
+.do b{display:flex;align-items:center;gap:6px;margin-bottom:4px;color:var(--text)}
+.react-pop.inline,.sel-pop.inline{position:static;animation:none}
+.stage .dropzone{inset:12px}
+.stage .lightbox img{max-width:72%;max-height:300px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+import { BODIES, LIGHTS, ACCS, PALETTE } from './zoe-bot.js';
+import { ICONS } from './icons.js';
+import { SNIP } from './snips.js';
+
+const qTheme = new URLSearchParams(location.search).get('theme');
+const osDark = matchMedia('(prefers-color-scheme: dark)');
+let mode = qTheme || 'auto';
+const applyTheme = () => { document.documentElement.dataset.theme = mode === 'auto' ? (osDark.matches ? 'dark' : 'light') : mode; };
+applyTheme(); osDark.addEventListener('change', applyTheme);
+
+const LOCAL = { smile: ['viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"', '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.9 1.2 2.1 1.8 3.5 1.8s2.6-.6 3.5-1.8"/><path d="M9 9.6h.01M15 9.6h.01" stroke-width="2.4"/>'], quote: ['viewBox="0 0 24 24" fill="currentColor"', '<path d="M4 17.5c0-4.6 2-8.4 5.6-10.5l.9 1.4C8.4 9.8 7.4 11.6 7.2 13.4c.3-.1.7-.2 1-.2 1.8 0 3.1 1.3 3.1 3.1S9.9 19.5 8 19.5 4 18.4 4 17.5Zm9 0c0-4.6 2-8.4 5.6-10.5l.9 1.4c-2.1 1.4-3.1 3.2-3.3 5 .3-.1.7-.2 1-.2 1.8 0 3.1 1.3 3.1 3.1s-1.4 3.2-3.3 3.2S13 18.4 13 17.5Z"/>'] };
+const ic = (n, s = 16, cls = '') => { const d = ICONS[n] || LOCAL[n]; return d ? `<svg class="ico ${cls}" width="${s}" height="${s}" ${d[0]} aria-hidden="true">${d[1]}</svg>` : ''; };
+const spin = (s = 12) => ic('spinner-ring', s, 'spin spinner');
+const kbd = (k) => `<span class="kbd">${k.split(' ').map((x) => `<i>${x}</i>`).join('')}</span>`;
+const bot = (body, light, acc, w = 40, state = 'idle', extra = '') => `<zoe-bot tight body="${body}" light="${light}" acc="${acc}" state="${state}" style="width:${w}px" ${extra}></zoe-bot>`;
+const spec = (pairs) => `<div class="spec">${pairs.map(([k, v]) => `<div>${k}<b>${v}</b></div>`).join('')}</div>`;
+const demo = (title, sub, stage, specs, end = '') => `<div class="demo"><div class="demo-h">${title}${sub ? `<span>${sub}</span>` : ''}${end ? `<div class="end">${end}</div>` : ''}</div>${stage}${specs ? spec(specs) : ''}</div>`;
+
+const LOOKS = [
+  ['Zoe', 'ink', 'mint', 'none', 'General helper'], ['Scout', 'ink', 'amber', 'monocle', 'Bug triager'], ['Specs', 'plum', 'lilac', 'glasses', 'PR reviewer'],
+  ['Patch', 'cream', 'coral', 'band', 'CI medic'], ['Sprout', 'moss', 'leaf', 'sprout', 'Dependency gardener'], ['Quill', 'sky', 'amber', 'feather', 'Release scribe'], ['Echo', 'clay', 'rose', 'headphones', 'Issue picker'],
+];
+const MOODS = [['idle', 'Idle', 'Nothing running'], ['appear', 'Appear', 'First paint'], ['hello', 'Hello', 'Created, new look'], ['think', 'Thinking', 'Typing or working'], ['point', 'Needs you', 'Open question'], ['celebrate', 'Done', 'Run finished'], ['oops', 'Failed', 'Last run failed'], ['sleep', 'Paused', 'Paused by you']];
+
+const SECTIONS = [
+  ['Foundations', [['overview', 'Overview', 'info'], ['color', 'Colour', 'palette'], ['type', 'Type', 'file'], ['space', 'Spacing & radii', 'layout-grid'], ['material', 'Materials', 'layers'], ['motion', 'Motion', 'activity']]],
+  ['Mascot', [['mascot', 'Zoes family', 'bot'], ['moods', 'Moods', 'sparkle']]],
+  ['Controls', [['buttons', 'Buttons', 'play'], ['toggles', 'Toggles & choice', 'sliders'], ['fields', 'Fields', 'pencil']]],
+  ['Status', [['status', 'Status & badges', 'state-needs']]],
+  ['Navigation', [['window', 'Window & rail', 'sidebar'], ['sidebar', 'Sidebar rows', 'list-checks'], ['tabs', 'Title & pages', 'layout-grid'], ['panel', 'Bot panel', 'sidebar']]],
+  ['Content', [['chat', 'Messages', 'conversation'], ['reply', 'Reply & quote', 'reply'], ['cards', 'Cards', 'inbox'], ['workers', 'Workers', 'terminal'], ['lists', 'Lists & empty', 'list-checks'], ['composer', 'Composer', 'compose']]],
+  ['Conversation', [['rich', 'Rich text', 'file'], ['attach', 'Attachments', 'file-plus'], ['previews', 'PRs, issues & work', 'terminal'], ['reacts', 'Reactions', 'smile'], ['edits', 'Message states', 'clock'], ['live', 'Typing & streaming', 'sparkle']]],
+  ['Bot pages', [['items', 'Work items', 'status-todo'], ['autos', 'Automations', 'clock'], ['connectors', 'Connectors', 'link'], ['access', 'Permissions & access', 'shield'], ['botcards', 'Chat cards', 'sparkle'], ['suggest', 'Suggestions', 'radar']]],
+  ['Overlays', [['menus', 'Menus', 'more'], ['popovers', 'Popovers & tips', 'comment'], ['wizard', 'New bot', 'sparkle'], ['import', 'Import', 'replace'], ['dialogs', 'Dialogs & toasts', 'copy']]],
+  ['Assets', [['icons', 'Icons', 'star']]],
+];
+
+const TOKENS = [
+  ['Text', [['--text', 'Primary'], ['--text-body', 'Body'], ['--text-2', 'Secondary'], ['--text-3', 'Tertiary'], ['--text-4', 'Placeholder'], ['--text-6', 'Disabled']]],
+  ['Surfaces', [['--window', 'Window glass', 1], ['--card', 'Card', 1], ['--raised', 'Raised', 1], ['--popover', 'Popover', 1], ['--sheet', 'Sheet', 1], ['--composer', 'Composer', 1], ['--bubble', 'Your bubble']]],
+  ['Fills & lines', [['--fill-1', 'Fill 1 · hover', 1], ['--fill-2', 'Fill 2', 1], ['--fill-3', 'Fill 3', 1], ['--fill-4', 'Fill 4 · selected', 1], ['--sep', 'Separator', 1], ['--sep-strong', 'Separator strong', 1]]],
+  ['Accent', [['--primary', 'Primary (ink)'], ['--accent', 'Accent'], ['--accent-ring', 'Focus ring', 1], ['--selection', 'Selection', 1]]],
+  ['Status', [['--waiting', 'Waiting / needs you'], ['--working', 'Working'], ['--success', 'Done / connected'], ['--failed', 'Failed'], ['--merged', 'Merged'], ['--goal', 'Goal / draft']]],
+  ['Agents', [['--claude', 'Claude Code'], ['--codex', 'Codex'], ['--mention', '@ mention'], ['--command', '/ command']]],
+];
+
+const MENU = `<div class="menu" role="menu" style="min-width:240px">
+  <button class="mi">${ic('conversation', 15)}Open chat</button>
+  <button class="mi">${ic('palette', 15)}Change look…</button>
+  <button class="mi hot">${ic('settings', 15)}Settings${kbd('⌘ ,')}</button><hr>
+  <div class="mi">${ic('layers', 15)}Move to group<span class="sub-ch">${ic('chevron-right', 12)}</span></div>
+  <button class="mi">${ic('status-paused', 15)}Pause${kbd('⌘ .')}</button>
+  <button class="mi off">${ic('copy', 15)}Duplicate${kbd('⌘ D')}</button><hr>
+  <button class="mi danger">${ic('trash', 15)}Delete…${kbd('⌘ ⌫')}</button></div>`;
+const SUBMENU = `<div class="menu" style="min-width:200px"><div class="mh">Move Scout to</div>
+  <button class="mi">${ic('folder', 15)}Quality<span class="tick">${ic('check', 13)}</span></button>
+  <button class="mi">${ic('folder', 15)}Releases</button><hr>
+  <button class="mi">${ic('minus', 15)}No group</button><button class="mi">${ic('folder-plus', 15)}New group…</button></div>`;
+
+function page() {
+  const S = {};
+  S.overview = `<section class="cs" id="overview"><header><span class="eyebrow">Zoes UI · v0.2</span><h1 class="h1" style="font-size:34px">Components</h1>
+    <p>The building blocks the Bots page is made of. Colours mirror <code>crates/theme/src/theme.rs</code> (Graphite), sizes mirror <code>crates/ui/src/ui.rs</code>, so every piece here maps to a GPUI component that already exists or a small new one.</p></header>
+    <div class="grid3">
+      <div class="demo"><div class="stage col"><b style="font-size:14px">Ink, not colour</b><span class="caption" style="font-size:13px;line-height:1.5">The accent has no hue. Primary actions are ink pills; colour is only for state.</span></div></div>
+      <div class="demo"><div class="stage col"><b style="font-size:14px">Orange means running</b><span class="caption" style="font-size:13px;line-height:1.5"><span style="color:var(--working)">--working</span> marks live work, amber asks for you, red failed, green finished.</span></div></div>
+      <div class="demo"><div class="stage col"><b style="font-size:14px">A desktop app, not a page</b><span class="caption" style="font-size:13px;line-height:1.5">No text selection on chrome, default cursor, menus on right-click, shortcuts on everything.</span></div></div>
+    </div>
+    <div class="do"><div class="yes"><b>${ic('check', 14)}Do</b>Respond on press, keep popovers anchored to their trigger, let a second press on the trigger close it, and show the shortcut in menus and tooltips.</div>
+      <div class="no"><b>${ic('x', 14)}Don't</b>Use pink or blue for a primary button, animate on every hover, add a confirm dialog where Undo is enough (deleting a bot is the exception), or put a hard border under a floating bar.</div></div></section>`;
+
+  S.color = `<section class="cs" id="color"><header><span class="eyebrow">Foundations</span><h2>Colour</h2><p>Every value is a token. Switch the theme at the top right to see the light values; alpha tokens sit on a checkerboard.</p></header>
+    ${TOKENS.map(([g, list]) => demo(g, '', `<div class="stage"><div class="sw" style="width:100%">${list.map(([v, n, a]) => `<div class="t"><div class="c ${a ? 'alpha' : ''}" style="--v:var(${v})"></div><div class="n">${v}<span>${n}</span></div></div>`).join('')}</div></div>`)).join('')}</section>`;
+
+  const T = [['Page title', 'h1', 'font-size:22px;font-weight:700;letter-spacing:-.02em', '22 / 700 / −0.02em', 'Bots'], ['Dialog title', '', 'font-size:20px;font-weight:700;letter-spacing:-.015em', '20 / 700 / −0.015em', 'New group'],
+    ['Section', '', 'font-size:15px;font-weight:600', '15 / 600', 'Where it works'], ['Toolbar title', '', 'font-size:14px;font-weight:600', '14 / 600', 'Scout'], ['Chat body', '', 'font-size:14px;line-height:22px;color:var(--text-body)', '14 / 22 / 400', 'Reviewing #712 now. I’ll leave comments.'],
+    ['Control', '', 'font-size:13px', '13 / 400', 'Run on this Mac'], ['Row detail', '', 'font-size:12px;color:var(--text-3)', '12 / 400 · text-3', 'Weekdays at 9:00 · Schedule'], ['Eyebrow', '', 'font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)', '11 / 600 / +0.06em', 'Bots'],
+    ['Mono', '', 'font:12.5px var(--mono)', 'Geist Mono 12.5', 'fix-title-regen']];
+  S.type = `<section class="cs" id="type"><header><span class="eyebrow">Foundations</span><h2>Type</h2><p>System font (SF Pro) with negative tracking on titles only. Branches, paths and shortcuts use Geist Mono.</p></header>
+    ${demo('Scale', '', `<div class="stage col" style="gap:0">${T.map(([n, , st, sp, ex]) => `<div class="type-row"><span class="caption">${n}</span><span style="${st}">${ex}</span><code>${sp}</code></div>`).join('')}</div>`)}</section>`;
+
+  S.space = `<section class="cs" id="space"><header><span class="eyebrow">Foundations</span><h2>Spacing & radii</h2><p>A 4-pt grid. Radii grow with the surface: a tag is fully round, a row 8, a popover 12, a dialog 16.</p></header>
+    <div class="grid2">${demo('Spacing', '4-pt steps', `<div class="stage"><div class="ruler">${[4, 6, 8, 10, 12, 16, 20, 24, 32].map((n) => `<div class="cell"><i style="width:${n}px;height:${n}px"></i><span class="lbl">${n}</span></div>`).join('')}</div></div>`)}
+    ${demo('Heights', 'Controls line up at 20 · 28 · 32 · 36', `<div class="stage"><span class="tag">20 tag</span><button class="ib on">${ic('more', 15)}</button><span class="caption">28</span><button class="btn secondary">32 button</button><button class="btn lg primary">36 large</button></div>`)}</div>
+    ${demo('Radii', '', `<div class="stage">${[[5, 'kbd'], [7, 'icon button'], [8, 'row, menu item'], [10, 'rail slot, input'], [12, 'card, popover'], [14, 'bot card'], [16, 'dialog'], [18, 'composer'], [999, 'pill']].map(([r, n]) => `<div class="cell"><div class="rad" style="border-radius:${Math.min(r, 28)}px"></div><span class="lbl">${r === 999 ? 'full' : r} · ${n}</span></div>`).join('')}</div>`)}</section>`;
+
+  S.material = `<section class="cs" id="material"><header><span class="eyebrow">Foundations</span><h2>Materials</h2><p>The window is glass over the wallpaper in dark mode. Heavier materials hold structure; floating layers get blur, a bright top edge and a deeper shadow the bigger they are.</p></header>
+    ${demo('Layers', 'Over the wallpaper', `<div class="stage"><div class="mat-bg" style="width:100%">
+      <div class="mat" style="background:var(--window);backdrop-filter:blur(40px) saturate(1.5);-webkit-backdrop-filter:blur(40px) saturate(1.5)">Window<br><span class="mono">--window · blur 40</span></div>
+      <div class="mat" style="background:var(--card);box-shadow:0 0 0 .5px var(--sep-strong)">Card<br><span class="mono">--card · hairline</span></div>
+      <div class="mat" style="background:var(--popover);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);box-shadow:0 0 0 .5px var(--sep),inset 0 1px 0 var(--highlight),0 18px 50px var(--shadow)">Popover<br><span class="mono">blur 24 · r12</span></div>
+      <div class="mat" style="background:var(--sheet);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);box-shadow:0 0 0 .5px var(--sep-strong),0 30px 80px rgba(0,0,0,.4);border-radius:16px">Sheet<br><span class="mono">blur 30 · r16</span></div>
+    </div></div>`, [['Reduced transparency', 'solid surfaces'], ['Scrim', '--scrim'], ['Top edge', '--highlight'], ['Shadow', '--shadow']])}</section>`;
+
+  S.motion = `<section class="cs" id="motion"><header><span class="eyebrow">Foundations</span><h2>Motion</h2><p>Short and ease-out. Nothing a user triggers often animates; menus scale from their trigger; with reduced motion everything becomes a fade.</p></header>
+    ${demo('Curves', 'Press Play', `<div class="stage col"><div class="ease" id="ease">${[['--out', 'cubic-bezier(.23,1,.32,1)', '200ms', 'Most UI'], ['--quint', 'cubic-bezier(.22,1,.36,1)', '150ms', 'Menus, popovers'], ['ease-out', 'ease-out', '120ms', 'Hover, press']].map(([n, c, d, u]) => `<div style="display:grid;grid-template-columns:140px 1fr 140px;gap:12px;align-items:center"><span class="mono" style="font-size:12px">${n}</span><div class="track"><i class="ball" style="transition:transform ${parseInt(d) * 3}ms ${c}"></i></div><span class="caption">${d} · ${u}</span></div>`).join('')}</div></div>`, [['Press', 'scale .97'], ['Menu in', '150ms quint'], ['Dialog', '180 in · 150 out'], ['Toast', '220ms out'], ['Reply highlight', '1.4s fade']], `<button class="btn sm secondary" data-act="ease">${ic('play', 12)}Play</button>`)}</section>`;
+
+  S.mascot = `<section class="cs" id="mascot"><header><span class="eyebrow">Mascot</span><h2>Zoes family</h2><p>Every bot is the Zoes mascot. Users mix a body, an antenna light and an accessory so bots stay apart at 22 px in the sidebar.</p></header>
+    ${demo('Presets', 'One per template', `<div class="stage"><div class="fam" style="width:100%">${LOOKS.map(([n, b, l, a, r]) => `<div class="bc"><span class="glow" style="--light:${LIGHTS[l]}">${bot(b, l, a, 64)}</span><b>${n}</b><span>${r}</span></div>`).join('')}</div></div>`)}
+    <div class="grid2">${demo('Anatomy', '', `<div class="stage"><div class="anat"><span class="glow" style="--light:${LIGHTS.amber}">${bot('ink', 'amber', 'monocle', 180, 'idle', 'id="anat"')}</span><ol><li><b>Body</b> · ${Object.keys(BODIES).length} colours</li><li><b>Antenna light</b> · ${Object.keys(LIGHTS).length} colours, glows behind</li><li><b>Eyes</b> · carry the mood</li><li><b>Accessory</b> · ${Object.keys(ACCS).length - 1} + none</li></ol></div></div>`)}
+    ${demo('Sizes', 'Live at every size', `<div class="stage" style="align-items:flex-end">${[[14, 'composer meta'], [18, 'stack, menu'], [22, 'sidebar'], [26, 'toolbar'], [32, 'message'], [52, 'template'], [92, 'bot card']].map(([s, n]) => `<div class="cell">${bot('plum', 'lilac', 'glasses', s, 'idle')}<span class="lbl">${s} · ${n}</span></div>`).join('')}</div>`)}</div>
+    ${demo('Swatches', '', `<div class="stage col"><div class="field"><label>Body</label><div class="swatches">${PALETTE.map((k) => [k, BODIES[k]]).map(([k, c], i) => `<button class="swatch round ${i ? '' : 'on'}" style="--c:${c}" data-tip="${k}" data-sel></button>`).join('')}</div></div><div class="field"><label>Antenna light</label><div class="swatches">${Object.entries(LIGHTS).map(([k, c], i) => `<button class="swatch round ${i === 1 ? 'on' : ''}" style="--c:${c}" data-tip="${k}" data-sel></button>`).join('')}</div></div><div class="field"><label>Accessory</label><div class="actions">${Object.values(ACCS).map((l, i) => `<button class="chip ${i === 2 ? 'on' : ''}" data-sel>${l}</button>`).join('')}</div></div></div>`)}</section>`;
+
+  S.moods = `<section class="cs" id="moods"><header><span class="eyebrow">Mascot</span><h2>Moods</h2><p>The mascot shows a bot's state before you read it. Click one to replay. One-shot moods (appear, hello, done) return to idle on their own.</p></header>
+    ${demo('States', 'Driven by moodOf(bot)', `<div class="stage"><div class="states" style="width:100%">${MOODS.map(([k, l, d]) => `<button class="bc" data-act="mood" data-v="${k}">${bot('ink', 'mint', 'none', 64, k, `data-mood="${k}"`)}<b style="color:var(--text);font-size:12.5px">${l}</b><span class="caption" style="font-size:11px">${d}</span></button>`).join('')}</div></div>`, [['Priority', 'hello › done › think › sleep › oops › point'], ['Check', 'every 250ms'], ['Reduced motion', 'still pose']])}</section>`;
+
+  S.buttons = `<section class="cs" id="buttons"><header><span class="eyebrow">Controls</span><h2>Buttons</h2><p>Pills. Primary is ink; there is one per view. Icon buttons are square with a 7 px radius and always carry a tooltip.</p></header>
+    ${demo('Variants', '', `<div class="stage">
+      <button class="btn primary">${ic('plus', 14)}New bot</button><button class="btn secondary">${ic('folder-plus', 14)}New group</button><button class="btn ghost">Dismiss</button><button class="btn glass">${ic('status-paused', 13)}Pause</button><button class="btn danger">Delete</button><button class="btn danger-soft">${ic('trash', 13)}Delete…</button><button class="btn primary" disabled>Continue</button></div>`,
+      [['Height', 'sm 26 · md 32 · lg 36'], ['Radius', 'height / 2'], ['Text', '13 · lg 14'], ['Press', 'scale .97'], ['Disabled', '40% opacity']])}
+    <div class="grid2">${demo('Sizes', '', `<div class="stage"><button class="btn sm secondary">${ic('play', 12)}Run now</button><button class="btn secondary">Open worktree</button><button class="btn lg primary">Create Scout</button></div>`)}
+    ${demo('With shortcut', '', `<div class="stage"><button class="btn sm secondary">Undo <span class="kbd-hint">⌘Z</span></button><button class="btn secondary">Send ${kbd('↩')}</button></div>`)}</div>
+    ${demo('Icon buttons', '', `<div class="stage"><button class="ib" data-tip="More">${ic('more', 16)}</button><button class="ib on" data-tip="Hide panel" data-kbd="⌥ ⌘ 0">${ic('sidebar', 16, 'flip')}</button><button class="ib sm" data-tip="New bot" data-kbd="⌘ N">${ic('plus', 14)}</button><button class="ib" data-tip="Close" data-kbd="esc">${ic('x', 16)}</button>
+      <div class="ib-group"><button class="ib" data-tip="Reply">${ic('reply', 15)}</button><button class="ib" data-tip="Quote">${ic('quote', 15)}</button><button class="ib" data-tip="Copy">${ic('copy', 15)}</button></div></div>`, [['Size', '28 · sm 24'], ['Radius', '7 · sm 6'], ['On', 'fill-4'], ['Tooltip', 'required']])}</section>`;
+
+  S.toggles = `<section class="cs" id="toggles"><header><span class="eyebrow">Controls</span><h2>Toggles & choice</h2><p>Switches act at once. Segmented controls pick one of a few; past five options, use a popup.</p></header>
+    <div class="grid2">${demo('Switch', 'Click it', `<div class="stage"><button class="switch on" role="switch" data-act="sw"><i></i></button><button class="switch" role="switch" data-act="sw"><i></i></button><button class="switch on" disabled><i></i></button></div>`, [['Size', '34 × 20'], ['Knob', '14'], ['On', 'ink']])}
+    ${demo('Checkbox', '', `<div class="stage"><span class="check on" data-act="ck">${ic('check', 11)}</span><span class="check" data-act="ck">${ic('check', 11)}</span><span class="caption">Members in “New group”</span></div>`, [['Size', '16'], ['Radius', '5']])}</div>
+    ${demo('Segmented', '', `<div class="stage col"><div class="seg" data-seg><button class="on">Chat</button><button>Board</button><button>Diff</button></div><div class="seg sm" data-seg><button>None</button><button class="on">Quality</button><button>Releases</button></div><div class="seg sm fill" data-seg><button class="on">Lead routes</button><button>Everyone</button></div></div>`, [['Track', 'p3 · r12'], ['Item', 'h30 r9 · sm h24 r8'], ['Selected', 'raised + shadow']])}
+    <div class="grid2">${demo('Stepper', '', `<div class="stage"><div class="stepper" data-step><button class="ib" data-act="step" data-d="-1">${ic('minus', 13)}</button><b>3</b><button class="ib" data-act="step" data-d="1">${ic('plus', 13)}</button></div><span class="caption">At most at once</span></div>`)}
+    ${demo('Chips', 'Suggestions, filters, accessories', `<div class="stage"><button class="chip">Fix the flaky checkout test</button><button class="chip on">${ic('check', 12)}Codex</button><button class="chip sm">Thinking</button></div>`)}</div></section>`;
+
+  S.fields = `<section class="cs" id="fields"><header><span class="eyebrow">Controls</span><h2>Fields</h2><p>Labels above, hints below. Inputs are filled wells, not outlined boxes; focus adds a soft ring.</p></header>
+    <div class="grid2">${demo('Text', '', `<div class="stage col"><div class="field"><label>Name</label><input class="input" value="Scout"></div><div class="field"><label>What it does</label><input class="input" placeholder="Reads Sentry every morning"><span class="hint">Shown under the name on its card.</span></div></div>`, [['Height', '36'], ['Radius', '10'], ['Fill', 'fill-1 + inset sep']])}
+    ${demo('Search, popup, textarea', '', `<div class="stage col"><label class="input-wrap">${ic('search', 14)}<input class="input search" placeholder="Search bots">${kbd('⌘ F')}</label><button class="popup">${ic('folder', 14)}<span>zoes</span>${ic('chevron-down', 12)}</button><textarea class="textarea" rows="3">Read new Sentry issues every morning.</textarea></div>`)}</div>
+    ${demo('Group colour', 'Square swatches', `<div class="stage"><div class="swatches">${['#3e8ef7', '#8e4ec6', '#c2298a', '#e5484d', '#f76b15', '#ffb224', '#30a46c', '#8b8b94'].map((c, i) => `<button class="swatch ${i ? '' : 'on'}" style="--c:${c}" data-sel></button>`).join('')}</div></div>`)}</section>`;
+
+  S.status = `<section class="cs" id="status"><header><span class="eyebrow">Status</span><h2>Status & badges</h2><p>A bot has one tone at a time, in this order: paused, failed, needs you, working, idle.</p></header>
+    ${demo('Dots & pills', '', `<div class="stage">${[['waiting', '1 needs you'], ['working', '2 working'], ['ok', 'Idle · Today 18:00'], ['failed', 'Last run failed'], ['paused', 'Paused']].map(([t, l]) => `<span class="status"><i class="dot ${t}"></i>${l}</span>`).join('')}</div>`, [['Pill', 'h20 · r10 · fill-2'], ['Dot', '8 · 6 in pills'], ['Cut-out', '2 px ring in window colour']])}
+    <div class="grid2">${demo('Tags', '', `<div class="stage"><span class="tag">${ic('folder', 11)}Quality</span><span class="tag waiting">Needs you</span><span class="tag working">${spin(11)}Working</span><span class="tag ok">${ic('check', 11)}Done</span><span class="tag failed">Failed</span><span class="tag paused">Stopped</span></div>`)}
+    ${demo('Unread', 'Sidebar rows don’t count', `<div class="stage"><span class="caption" style="font-size:13px;line-height:1.5">Rows never show numbers. Unread chats are set in full-strength text; the Bots rail icon gets one amber dot when anything needs you.</span><i class="dot waiting"></i></div>`)}</div>
+    <div class="grid2">${demo('Progress', 'Worker row baseline', `<div class="stage col"><div class="progress working"><i style="transform:scaleX(.62)"></i></div><div class="progress needs"><i style="transform:scaleX(.52)"></i></div><div class="progress done"><i style="transform:scaleX(1)"></i></div><div class="progress stopped"><i style="transform:scaleX(.3)"></i></div></div>`)}
+    ${demo('Keys & agents', '', `<div class="stage">${kbd('⌘ N')}${kbd('⌥ ⌘ 0')}${kbd('esc')}<span class="caption">·</span><i class="agent claude"></i><span class="caption">Claude Code</span><i class="agent codex"></i><span class="caption">Codex</span></div>`)}</div></section>`;
+
+  S.window = `<section class="cs" id="window"><header><span class="eyebrow">Navigation</span><h2>Window & layout</h2><p>Rail, sidebar, chat, bot panel. The chat has no bar: the bot's name floats in a pill over the conversation, and the panel on the right runs the full height with the bot's mascot on top.</p></header>
+    ${demo('Frame', 'Rail · sidebar · chat · bot panel', `<div class="stage"><div class="frame grok" style="width:100%"><div class="lights"><i></i><i></i><i></i></div>
+      <nav class="rail"><button class="slot">${ic('radar', 20)}</button><button class="slot">${ic('bolt', 20)}</button><button class="slot on">${ic('bot', 20)}<i class="dot cut waiting" style="position:absolute;top:5px;right:5px"></i></button><hr><button class="slot">${ic('machine-server', 20)}<i class="dot cut paused"></i></button><div class="grow"></div></nav>
+      <aside class="sidebar" style="width:170px;padding:14px 8px 0"><div class="side-hero" style="padding-top:22px"><span class="hero-fig" style="width:60px;height:56px">${bot('ink', 'mint', 'none', 44)}</span><b>Zoe</b></div><div class="side-head2"><span>Quality</span></div><div class="side-row chat-row"><span class="av">${bot('ink', 'amber', 'monocle', 30)}</span><span class="two"><b>Scout</b><span>Ship behind a flag?</span></span></div></aside>
+      <main class="pane" style="position:relative"><header class="toolbar" style="position:absolute"><div class="title">${bot('plum', 'lilac', 'glasses', 20)}<b>Specs</b></div></header></main>
+      <aside class="inspector" style="width:150px;display:flex;flex-direction:column;align-items:center;padding-top:44px;gap:6px">${bot('plum', 'lilac', 'glasses', 48)}<b style="font-size:13px">Specs</b><div class="seg sm"><button class="on">Activity</button><button>Library</button></div></aside></div></div>`, [['Rail', '62 wide'], ['Sidebar', '210–380 · default 260'], ['Panel', '240–420 · default 288 · hides under 1180'], ['Splitter', 'drag · double-click resets']])}</section>`;
+
+  S.sidebar = `<section class="cs" id="sidebar"><header><span class="eyebrow">Navigation</span><h2>Sidebar</h2><p>Your main bot stands at the top. Groups are folders: an open one is a quiet label over its bots, a folded one becomes a single row. Bots in no group sit under Unassigned. Unread gets a blue dot and full-strength text; no counts.</p></header>
+    <div class="grid2">${demo('Sidebar', 'Hover a label', `<div class="stage"><div class="side-demo grok" style="width:280px">
+      <div class="side-head" style="height:44px;display:flex;justify-content:flex-end;gap:8px"><button class="ib round">${ic('search', 16)}</button><button class="ib round">${ic('plus', 16)}</button></div>
+      <div class="side-hero on"><span class="hero-fig">${bot('ink', 'mint', 'none', 64)}</span><b>Zoe</b></div>
+      <div class="side-head2"><span>Quality</span><button class="chev">${ic('chevron-down', 11)}</button><span class="end"><button class="ib sm">${ic('plus', 14)}</button></span></div>
+      <div class="side-row chat-row"><span class="av">${bot('ink', 'amber', 'monocle', 38, 'point')}</span><span class="two"><b>Scout</b><span>The fix changes title regen for everyone.</span></span></div>
+      <div class="side-row chat-row fresh"><span class="av">${bot('plum', 'lilac', 'glasses', 38, 'think')}</span><span class="two"><b>Specs</b><span>Working · Review PR #711</span></span><i class="unread"></i></div>
+      <div class="side-head2 closed fresh"><span>Releases</span><button class="chev">${ic('chevron-down', 11)}</button><i class="unread"></i><span class="end"><button class="ib sm">${ic('plus', 14)}</button></span></div>
+      <div class="side-foot"><span class="me-av">MN</span><b>Minh Ngo</b><span class="end"><button class="ib round">${ic('inbox', 16)}<i class="dot cut waiting"></i></button><button class="ib round">${ic('layout-grid', 16)}</button></span></div>
+      </div></div>`, [['Hero', 'mascot 64 · tile 84×76 r22'], ['Row', 'h62 · r14 · mascot 38'], ['Folded group', 'h44 row · blue dot if unread'], ['Round button', '32 · fill-2']])}
+    ${demo('Rules', '', `<div class="stage col"><div class="deflist"><b>Top</b><span>search and + (New bot, New group, Import) · your main bot below them</span><b>Groups</b><span>folders only: fold, rename (double-click), drop a bot on the label to move it</span><b>Unassigned</b><span>bots in no group; hidden when empty, shown as a drop spot while dragging</span><b>State</b><span>the mascot: pointing = needs you, oops = failed, thinking = working, asleep = paused</span><b>Footer</b><span>you · Needs you (amber dot when something waits) · All bots</span></div></div>`)}</div></section>`;
+
+  S.tabs = `<section class="cs" id="tabs"><header><span class="eyebrow">Navigation</span><h2>Title & pages</h2><p>The bot's name floats centred over the chat in a glass pill; the conversation scrolls under it. Click it for every page of the bot. Pages open in place of the chat with a way back.</p></header>
+    <div class="grid2">${demo('Floating title', 'Click it for the bot menu', `<div class="stage col grok" style="padding:0;position:relative;min-height:120px"><div class="transcript" style="padding:58px 0 10px;opacity:.55"><div class="msg bot"><div class="col"><div class="text">Review requested on #711 · Drag projects between spaces. Reading it now.</div></div></div></div><header class="toolbar"><div class="title">${bot('plum', 'lilac', 'glasses', 22)}<b>Specs</b></div><div class="end"><button class="btn pill">${ic('status-paused', 12)}Pause</button></div></header></div>`, [['Pill', 'h38 · r18 · glass'], ['Mascot', '22'], ['Menu', 'pages · look · group · pause · duplicate · delete']])}
+    ${demo('Page nav', 'Automations, Connectors, Memory, Abilities, Settings', `<div class="stage col"><div class="pnav"><button class="btn sm ghost">${ic('arrow-left', 13)}Chat</button><div class="tabs seg" data-tabs><button class="on">Automations</button><button>Connectors</button><button>Memory</button><button>Abilities</button><button>Settings</button></div></div></div>`, [['Keys', '⌘1 chat · ⌘2–6 pages · ⌘, settings']])}</div></section>`;
+
+  S.panel = `<section class="cs" id="panel"><header><span class="eyebrow">Navigation</span><h2>Bot panel</h2><p>Full height beside the chat. Settings on the left, close on the right, the bot's mascot and job in the middle. Activity is what's live; Library is what it keeps.</p></header>
+    <div class="grid2">${demo('Activity', '', `<div class="stage grok"><div class="inspector" style="width:300px;border-radius:14px;padding:0 14px 16px;box-shadow:inset 0 0 0 .5px var(--sep)">
+      <div class="insp-top" style="position:static;background:none"><button class="ib round">${ic('settings', 16)}</button><button class="ib round">${ic('x', 15)}</button></div>
+      <div class="insp-hero"><span class="glow" style="--light:${LIGHTS.leaf}">${bot('moss', 'leaf', 'sprout', 72)}</span><b>Sprout</b><span>Bumps crates and packages every week</span></div>
+      <div class="insp-seg"><div class="seg sm"><button class="on">Activity</button><button>Library</button></div></div>
+      <div class="insp-b" style="display:flex;flex-direction:column">
+        <div class="tg"><div class="tg-h">Now</div><div class="pcard"><button class="trow">${spin(13)}<span>Bump tokio to 1.48</span><em>2m 48s</em></button><button class="trow">${ic('status-queued', 13)}<span>Weekly dependency sweep</span><em>on review</em></button></div></div>
+        <div class="tg"><div class="tg-h">Automations</div><div class="pcard"><div class="arow"><span class="ai">${ic('clock', 15)}</span><span class="main"><b>Weekly dependency sweep</b><span>Mondays at 9:00</span></span><button class="switch on" data-sw><i></i></button></div></div></div>
+        <div class="tg"><div class="tg-h">Suggested<button class="hide">Hide</button></div><div class="pcard"><div class="arow"><span class="ai">${ic('radar', 15)}</span><span class="main"><span class="wrap">The pnpm lockfile is 12 days old.</span></span><button class="btn sm secondary">Ask</button></div></div></div>
+        <div class="tg"><div class="tg-h">Computer</div><div class="pcard"><div class="arow comp"><span class="main"><b>build-box</b><span>Asleep · Codex · zoes</span></span><span class="thumb">${bot('moss', 'leaf', 'sprout', 30, 'sleep')}</span></div></div></div></div></div></div>`, [['Sections', 'Now · Up next · Automations · Suggested · Computer'], ['Card', 'r14 · --card'], ['Empty', 'sections without rows hide']])}
+    ${demo('Library', 'Pinning a message opens this tab', `<div class="stage grok"><div class="inspector" style="width:300px;border-radius:14px;padding:14px;box-shadow:inset 0 0 0 .5px var(--sep)"><div class="insp-b" style="display:flex;flex-direction:column">
+        <div class="tg"><div class="tg-h">Pinned</div><div class="pcard"><button class="trow">${ic('pin', 13)}<span>Ship behind the title_regen flag first</span><em>You</em></button></div></div>
+        <div class="tg"><div class="tg-h">Memory</div><div class="pcard"><button class="arow"><span class="ai">${ic('file', 15)}</span><span class="main"><b>soul.md</b><span>Who it is and how it works</span></span>${ic('chevron-right', 12)}</button><button class="arow"><span class="ai">${ic('memory-stick', 15)}</span><span class="main"><b>MEMORY.md</b><span>What it has learned</span></span>${ic('chevron-right', 12)}</button></div></div>
+        <div class="tg"><div class="tg-h">Abilities</div><div class="pcard"><button class="arow"><span class="ai">${ic('sparkle', 15)}</span><span class="main"><b>Skills and tools</b><span>3 skills on · 1 own tool</span></span>${ic('chevron-right', 12)}</button><button class="arow"><span class="ai">${ic('link', 15)}</span><span class="main"><b>Connectors</b><span>Slack, GitHub, Linear</span></span>${ic('chevron-right', 12)}</button></div></div>
+        <div class="tg"><div class="tg-h">History</div><div class="pcard"><button class="trow past"><i class="ok">${ic('check', 13)}</i><span>Bump serde to 1.0.215</span><em>Yesterday</em></button></div></div></div></div></div>`)}</div></section>`;
+
+  const who = (n, extra = '', t = '9:42') => `<div class="who"><b>${n}</b>${extra}<span>${t}</span></div>`;
+  S.chat = `<section class="cs" id="chat"><header><span class="eyebrow">Content</span><h2>Messages</h2><p>One column in the middle. The bot speaks in plain text with no avatar, since you're in its chat; another bot's message carries its mascot and name. You speak in a bubble on the right. Hover a message: it lifts, and time, React, Reply, Quote, Pin and More sit beside it (inside, top right, when the column is narrow). Your own message offers React, Copy and More instead; sent messages can't be edited or deleted.</p></header>
+    ${demo('Transcript', 'Hover a message', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">
+      <div class="day">Today 9:00</div>
+      <div class="msg bot"><div class="msg-tools"><span class="t">9:00</span><button class="ib">${ic('smile', 15)}</button><button class="ib">${ic('reply', 15)}</button><button class="ib">${ic('quote', 15)}</button><button class="ib">${ic('pin', 15)}</button><button class="ib">${ic('more', 15)}</button></div><div class="col"><div class="who"><span class="via">${ic('clock', 12)}Morning bug digest</span></div><div class="text">3 new Sentry issues overnight. One is new since #708: <code>TypeError: title is undefined</code>. I started a worker on it.</div></div></div>
+      <div class="msg me"><div class="msg-tools"><span class="t">9:02</span><button class="ib">${ic('smile', 15)}</button><button class="ib">${ic('copy', 15)}</button><button class="ib">${ic('more', 15)}</button></div><div class="col"><div class="bubble tint" style="--bub:${LIGHTS.mint}">Who is on the title regen crash?</div></div></div>
+      <div class="msg bot"><div class="col"><div class="who"><span class="who-fig">${bot('plum', 'lilac', 'glasses', 18)}</span><b>Specs</b></div><div class="text">I have it. PR #713 is up, waiting on review.</div></div></div>
+      <div class="act">${ic('corner-down-right', 13)}<span>Scout handed it to <b>Specs</b></span><button class="btn sm ghost">Open Specs</button></div>
+    </div></div></div>`, [['Column', 'max 660'], ['Body', '15 / 24'], ['Hover', 'fill-1 · r16'], ['Bubble', 'r18 · bot colour 22% over --bubble']])}</section>`;
+  S.composer = `<section class="cs" id="composer"><header><span class="eyebrow">Content</span><h2>Composer</h2><p>A single pill. + opens hand-off, commands and Add an automation; typing <code>@</code> or <code>/</code> does the same inline. It grows with the text. When you scroll up and something new arrives, a pill above it jumps you down.</p></header>
+    ${demo('Composer', 'Type @ or /', `<div class="stage col grok" style="padding-top:56px"><div class="composer" style="padding:0;max-width:none"><button class="newpill">${ic('chevron-down', 13)}<span>2 new messages</span></button><div class="suggest"><button class="chip">Review PR #712</button><button class="chip">What did you flag this week?</button></div><div class="pop" data-pop hidden></div>
+      <div class="cbox"><div class="cline"><button class="ib round">${ic('plus', 16)}</button><textarea data-cinput rows="1" placeholder="Message Scout"></textarea><button class="send" disabled>${ic('arrow-up', 15)}</button></div></div></div></div>`, [['Box', 'r24 · --composer'], ['Text', '15 / 22 · grows to 160'], ['Send', '32 round · ↩'], ['Newline', '⇧ ↩']])}
+    ${demo('Mention popover', '', `<div class="stage"><div class="pop static" style="width:360px">${popHTML('@')}</div></div>`)}</section>`;
+
+  S.rich = `<section class="cs" id="rich"><header><span class="eyebrow">Conversation</span><h2>Rich text</h2><p>Bots write markdown: headings, lists, quotes, inline code, links, <code>#PR</code> refs and <code>@Bot</code> mentions. Code blocks get a language label and Copy. Tables scroll sideways inside the column. A reply longer than 14 lines folds behind Show more.</p></header>
+    ${demo('Review with code', 'Hover the code block, press Copy', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">${SNIP.rich}</div></div></div>`, [['Body', '15 / 24 · text-body'], ['Heading', '15 · 600'], ['Code', 'mono 12.5 / 20 · r12'], ['Mention', '--mention · opens the bot'], ['Ref', '#123 · link']])}
+    ${demo('Table', '', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">${SNIP.table}</div></div></div>`, [['Cell', '13 · pad 6 / 12'], ['Header', '600 · text-2'], ['Overflow', 'scrolls inside']])}
+    ${demo('Long reply', 'Show more / Show less', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">${SNIP.clamp}</div></div></div>`, [['Folds at', '700 chars or 14 lines'], ['Fade', 'mask 48 px'], ['Expand', 'inline, no jump']])}</section>`;
+  S.attach = `<section class="cs" id="attach"><header><span class="eyebrow">Conversation</span><h2>Attachments</h2><p>Images sit in a grid of up to four and open in a lightbox (←/→ to step, esc to close). Other files are a tile with type, size and Open. In the composer, + › Attach files, paste or drop adds chips above the text; Send works with files alone.</p></header>
+    ${demo('Images from a bot', 'Bot screenshots, repros', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">${SNIP.images}</div></div></div>`, [['Grid', '1 · 2 · 2×2'], ['Thumb', 'r12 · max 220 tall'], ['Click', 'lightbox']])}
+    <div class="grid2">${demo('File you sent', '', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">${SNIP.meFile}</div></div></div>`)}${demo('File from a bot', '', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">${SNIP.botFile}</div></div></div>`)}</div>
+    ${demo('Lightbox', 'Scoped to this box', `<div class="stage" style="height:420px;padding:0;position:relative;transform:translateZ(0);overflow:hidden">${SNIP.lightbox}</div>`, [['Scrim', 'black 82%'], ['Keys', '← → esc'], ['Actions', 'Copy name · Close']])}
+    <div class="grid2">${demo('Composer with files', 'Chips above the text', `<div class="stage col grok" style="padding-top:20px"><div class="composer" style="padding:0;max-width:none">${SNIP.cboxAttach}</div></div>`, [['Chip', 'h40 · r12'], ['Image chip', 'thumb 40'], ['Remove', '× on hover']])}${demo('Drop zone', 'Shown while dragging files over the chat', `<div class="stage dropping" style="height:200px;position:relative"><div class="dropzone">${ic('file-plus', 22)}<span>Drop to attach to Sprout</span></div></div>`, [['Border', '2 dashed · accent-ring'], ['Radius', '20']])}</div></section>`;
+  S.previews = `<section class="cs" id="previews"><header><span class="eyebrow">Conversation</span><h2>PRs, issues & work</h2><p>A link to a PR or an issue unfurls into a card: state, checks, review and size for a PR; source, key, state and who for an issue. When a bot worked through steps, a folded log above its reply says how long and how many; open it to see each command, edit and test.</p></header>
+    ${demo('Pull request', 'Open, waiting on review', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">${SNIP.prOpen}</div></div></div>`, [['Card', 'r14 · card'], ['State', 'Open · Draft · Merged · Closed'], ['Checks', 'passing · running · failing'], ['Size', '+add −del · files']])}
+    ${demo('Work log, folded', 'With diff and merged PR', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">${SNIP.logClosed}</div></div></div>`, [['Head', '12.5 · text-3'], ['Diff', 'mono 12 · ± gutters'], ['PR', 'merged · purple']])}
+    ${demo('Work log, open', '', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">${SNIP.logOpen}</div></div></div>`, [['Step', 'icon 13 · 13 / 20'], ['Output', 'mono 12 · r8'], ['Line', 'rail 1 px']])}</section>`;
+  S.reacts = `<section class="cs" id="reacts"><header><span class="eyebrow">Conversation</span><h2>Reactions</h2><p>Hover a message, press the smile and pick one of six. Your own reaction is tinted; a count shows only when more than one reacted; the tooltip names who. Click a pill to take yours back. Bots don't react.</p></header>
+    ${demo('On a bot message', 'Click 👍 to toggle', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">${SNIP.rich}</div></div></div>`.replace(/<div class="msg-tools">[\s\S]*?<\/div>/, ''), [['Pill', 'h24 · r12 · 13'], ['Yours', 'mention 16% · ring 45%'], ['Count', '> 1 only']])}
+    ${demo('Picker', 'Anchored over the smile', `<div class="stage center" style="height:120px"><div class="react-pop inline">${SNIP.reactpop.replace(/^<div[^>]*>|<\/div>$/g, '')}</div></div>`, [['Size', '34 per emoji · r22'], ['In', '160 ms · scale .88 → 1'], ['Hover', 'scale 1.18']])}</section>`;
+  S.edits = `<section class="cs" id="edits"><header><span class="eyebrow">Conversation</span><h2>Message states</h2><p>Sent messages can't be edited or deleted. While a bot is paused, what you send is held and says so, and it runs when you wake the bot. A reply you stop says Stopped.</p></header>
+    ${demo('States under a message', 'Held · Stopped', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">${SNIP.held}${SNIP.stopped}</div></div></div>`, [['Label', '11.5 · text-3'], ['Held', 'clears when you wake the bot'], ['Bubble', 'bot colour 22% over --bubble']])}</section>`;
+  S.live = `<section class="cs" id="live"><header><span class="eyebrow">Conversation</span><h2>Typing & streaming</h2><p>Three dots while the bot thinks, then its reply arrives a few words at a time behind a caret. Send turns into Stop (esc) while it streams. Opening a bot with unread messages draws a New messages line above the first one; scrolled up, a pill over the composer jumps you down. Selecting text in a message offers Quote and Copy.</p></header>
+    <div class="grid2">${demo('Typing', '', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">${SNIP.typing}</div></div></div>`, [['Dot', '6 · text-3'], ['Loop', '1 s · staggered .15 s']])}${demo('Streaming', 'Caret blinks at the end', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">${SNIP.streaming}</div></div></div>`, [['Rate', '2 words / 40 ms'], ['Caret', '7 × 15 · r2']])}</div>
+    ${demo('Composer while streaming', 'Stop replaces Send', `<div class="stage col grok" style="padding-top:20px"><div class="composer" style="padding:0;max-width:none">${SNIP.cboxStream}</div></div>`, [['Stop', '32 round · esc']])}
+    <div class="grid2">${demo('Unread line', 'Above the first unread', `<div class="stage col grok" style="padding:8px 0"><div class="t-scroll" style="width:100%"><div class="transcript" style="padding:8px 0">${SNIP.divider}<div class="msg bot"><div class="col"><div class="text md"><p>SSH timed out after 20s on the release runner. I retried twice; it needs you.</p></div></div></div></div></div></div>`, [['Line', 'failed 40%'], ['Label', '11.5 · 600 · failed']])}${demo('Selection', 'Select text in a message', `<div class="stage center" style="height:120px"><div class="sel-pop inline">${SNIP.selpop.replace(/^<div[^>]*>|<\/div>$/g, '')}</div></div>`, [['Actions', 'Quote · Copy'], ['Place', 'above the selection']])}</div></section>`;
+  S.menus = `<section class="cs" id="menus"><header><span class="eyebrow">Overlays</span><h2>Menus</h2><p>Every row, card and message has a right-click menu that matches its ⋯ button. Shortcuts on the right, destructive last and red, submenus on hover.</p></header>
+    ${demo('Context menu', 'Right-click anywhere in this box', `<div class="stage" data-ctxdemo style="align-items:flex-start;gap:4px"><div class="static-menu">${MENU}</div><div class="static-menu" style="margin-top:106px">${SUBMENU}</div></div>`, [['Width', 'min 220'], ['Item', 'h32 · r8 · 13.5'], ['Radius', '12'], ['In', '150ms · fade, 4 px drop']])}</section>`;
+
+  S.popovers = `<section class="cs" id="popovers"><header><span class="eyebrow">Overlays</span><h2>Popovers & tooltips</h2><p>Tooltips wait 600 ms, then appear instantly while you move between controls. They name the action and its shortcut.</p></header>
+    <div class="grid2">${demo('Tooltip', 'Hover the buttons', `<div class="stage center" style="gap:24px"><div class="tip-demo"><button class="ib on">${ic('plus', 16)}</button><div class="tooltip"><span>New bot</span>${kbd('⌘ N')}</div></div><button class="ib" data-tip="Hide panel" data-kbd="⌥ ⌘ 0">${ic('sidebar', 16, 'flip')}</button><button class="ib" data-tip="Pause" data-kbd="⌘ .">${ic('status-paused', 16)}</button><button class="ib" data-tip="Reply" data-kbd="R">${ic('reply', 16)}</button></div>`, [['Delay', '600 · warm 0'], ['Radius', '7'], ['Text', '12']])}
+    ${demo('Message toolbar', 'Floats on hover', `<div class="stage center"><div class="msg-tools" style="position:relative;opacity:1;transform:none;top:0;right:0;pointer-events:auto"><button class="ib">${ic('reply', 15)}</button><button class="ib">${ic('quote', 15)}</button><button class="ib">${ic('copy', 15)}</button><button class="ib on">${ic('pin', 15)}</button><hr><button class="ib">${ic('more', 15)}</button></div></div>`)}</div></section>`;
+
+
+  S.wizard = `<section class="cs" id="wizard"><header><span class="eyebrow">Overlays</span><h2>New bot</h2><p>One sheet: pick a mascot, a colour, a name. That's a bot. Its job, triggers and workers live in its Settings, set when you need them. The same sheet edits a bot's look later.</p></header>
+    <div class="grid2">${demo('Sheet', 'Click a mascot or colour', `<div class="stage"><div class="dialog newbot" style="position:relative;animation:none;margin:0 auto" data-face>
+      <div class="dialog-h"><div><h2>New bot</h2></div><button class="ib close">${ic('x', 16)}</button></div>
+      <div class="dialog-b"><div class="face"><span class="glow" style="--light:${LIGHTS.amber}" data-face-prev>${bot('pink', 'amber', 'monocle', 132, 'hello').replace(' tight', '')}</span>
+        <input class="input face-name" value="Scout" placeholder="Name your bot" data-face-name>
+        <div class="face-kinds">${LOOKS.map(([n, b, l, a]) => `<button class="face-k ${a === 'monocle' ? 'on' : ''}" data-kind="${a}" data-light="${l}" data-tip="${a === 'none' ? 'Plain' : ACCS[a]}">${bot('pink', l, a, 54)}</button>`).join('')}</div>
+        <div class="face-colors">${PALETTE.map((k) => `<button class="face-c ${k === 'pink' ? 'on' : ''}" style="--c:${BODIES[k]}" data-color="${k}" data-tip="${k[0].toUpperCase() + k.slice(1)}"></button>`).join('')}</div></div></div>
+      <div class="dialog-f"><span class="note">${ic('folder', 12)}Goes in Quality</span><div class="end"><button class="btn lg secondary">Cancel</button><button class="btn lg primary">Create</button></div></div></div></div>`, [['Sheet', '440 · r16'], ['Preview', 'mascot 132 · glow'], ['Mascot', '7 across · r12'], ['Colour', '30 · 12 swatches']])}
+    ${demo('Rules', '', `<div class="stage col"><div class="deflist"><b>Mascot</b><span>sets the accessory and antenna light; every option previews in the chosen colour</span><b>Colour</b><span>the body; eyes flip dark on pale colours</span><b>Name</b><span>required; ↩ creates</span><b>Group</b><span>comes from where you pressed + (a folder header), shown in the footer</span><b>After</b><span>the bot says hello and opens; job and triggers are set in Settings</span></div></div>`)}</div></section>`;
+
+  const itIcon = (st) => ({ needs: '<i class="dot waiting"></i>', fail: '<i class="dot failed"></i>', working: spin(13), waiting: ic('status-queued', 13), planned: ic('status-todo', 13), done: `<i class="ok">${ic('check', 13)}</i>`, canceled: ic('status-closed', 13) })[st];
+  const trow = (st, t, m, past) => `<button class="trow ${past ? 'past' : ''}">${itIcon(st)}<span>${t}</span><em>${m}</em></button>`;
+  S.items = `<section class="cs" id="items"><header><span class="eyebrow">Bot pages</span><h2>Work items</h2><p>Every piece of work a bot takes on is a numbered item: what started it, the workers and PR behind it, and who has it. The bot panel lists them; an open PR keeps an item waiting until it merges.</p></header>
+    <div class="grid2">${demo('Item rows', 'Bot panel · Now, Up next, History', `<div class="stage grok"><div style="width:300px;display:flex;flex-direction:column;gap:18px">
+      <div class="tg"><div class="tg-h">Now</div><div class="pcard">${trow('needs', 'Fix title regen crash', 'asks you')}${trow('fail', 'Fix CI on main', 'failed')}${trow('working', 'Review PR #711', '1m 36s')}${trow('waiting', 'Weekly dependency sweep', 'on review')}</div></div>
+      <div class="tg"><div class="tg-h">Up next</div><div class="pcard">${trow('planned', 'Look into ZOE-201 drag crash', 'planned')}</div></div>
+      <div class="tg"><div class="tg-h">History</div><div class="pcard">${trow('done', 'Fix sidebar flicker on resize', 'Yesterday', true)}${trow('canceled', 'Retry the flaky test', '9:12', true)}</div></div></div></div>`, [['Statuses', 'planned · in progress · waiting · needs you · done · canceled'], ['Waiting', 'carries its reason']])}
+    ${demo('Item sheet', 'Click a row in Activity', `<div class="stage"><div class="dialog item" style="position:relative;animation:none;margin:0 auto">
+      <div class="dialog-h"><div style="min-width:0"><div class="item-k"><span class="mono">#40</span>${bot('moss', 'leaf', 'sprout', 16)}<span>Sprout</span></div><h2>Weekly dependency sweep</h2><p>Waiting on review · PR #702</p></div><button class="ib close">${ic('x', 16)}</button></div>
+      <div class="dialog-b"><div class="kv"><span>Status</span><div><button class="btn sm secondary">${ic('status-queued', 13)}Waiting${ic('chevron-down', 11)}</button></div><span>Assignee</span><div><button class="btn sm secondary">${bot('moss', 'leaf', 'sprout', 16)}Sprout${ic('chevron-down', 11)}</button></div><span>Done means</span><input class="input" value="PR #702 merged, CI green"></div>
+        <div><div class="section-title">Linked</div><div class="group"><div class="row compact"><span class="tile">${ic('pull-request', 14)}</span><div class="main"><b>PR #702</b><span>open · checks passing · waiting on review</span></div><button class="btn sm ghost">${ic('external', 12)}GitHub</button></div></div></div>
+        <div><div class="section-title">Activity</div><div class="events"><div class="ev"><i></i><span>Started by Weekly dependency sweep</span><em>Mon 9:00</em></div><div class="ev"><i></i><span>Opened PR #702</span><em>Mon 9:12</em></div></div></div></div>
+      <div class="dialog-f"><input class="input" placeholder="Add a note for Sprout…" style="flex:1"><button class="btn lg secondary">Add</button></div></div></div>`, [['Sheet', '560 · r16'], ['Reassign', 'to a bot (wakes it) or you']])}</div></section>`;
+
+  S.autos = `<section class="cs" id="autos"><header><span class="eyebrow">Bot pages</span><h2>Automations</h2><p>Schedules and events that start a bot without you. Each keeps its own history; click the title to open it. You usually make them by asking in chat.</p></header>
+    <div class="grid2">${demo('Automation row', 'Open, with history', `<div class="stage col" style="padding:14px"><div class="group" style="width:100%"><div class="auto open"><div class="row"><span class="tile">${ic('clock', 15)}</span><button class="main click"><b>Morning bug digest</b><span>Weekdays at 9:00 · Schedule · next Tomorrow 9:00</span></button><div class="end"><button class="btn sm secondary">${ic('play', 12)}Run now</button><button class="switch on" data-sw><i></i></button></div></div>
+      <div class="auto-hist"><div class="row compact"><span class="tile ok">${ic('check', 14)}</span><div class="main"><b>Morning bug digest</b><span>Today 9:00 · 1m 40s</span></div><span class="tag">Started 1 worker</span></div></div></div></div></div>`, [['Kinds', 'hourly · daily · weekdays · weekly · cron · events'], ['Switch', 'pause / resume']])}
+    ${demo('Webhook', 'Copy URL, rotate, delete', `<div class="stage col" style="padding:14px"><div class="group" style="width:100%"><div class="row"><span class="tile">${ic('link', 15)}</span><div class="main"><b>Deploy finished</b><span class="mono" style="font-size:11.5px">https://hooks.zoes.dev/b/patch/k7q2m9xa</span><span>3 calls today · last 9:12 · bodies kept 7 days</span></div></div>
+      <div class="row compact"><div class="main"></div><div class="end"><button class="btn sm secondary">${ic('copy', 12)}Copy URL</button><button class="btn sm ghost">${ic('regenerate', 12)}Rotate key…</button><button class="ib">${ic('trash', 14)}</button></div></div></div></div>`)}</div></section>`;
+
+  S.connectors = `<section class="cs" id="connectors"><header><span class="eyebrow">Bot pages</span><h2>Connectors</h2><p>Where people can ask a bot for work and what it acts as there. They belong to one bot. Slack, GitHub and Linear show how to ask.</p></header>
+    ${demo('Connector rows', '', `<div class="stage col" style="padding:14px"><div class="group" style="width:100%">
+      <div class="row conn"><span class="tile">${ic('comment', 15)}</span><div class="main"><b>Slack<span class="status"><i class="dot ok"></i>Acme · #eng</span></b><span><em>How to ask</em> @Scout in a channel, or a DM</span><span><em>Acts as</em> Its own Slack app</span></div><button class="btn sm ghost">Remove</button></div>
+      <div class="row conn"><span class="tile">${ic('globe', 15)}</span><div class="main"><b>Google</b><span><em>How to ask</em> Not a place to ask: starts on new mail and calendar events</span><span><em>Acts as</em> You. Drafts mail, never sends it</span></div><button class="btn sm secondary">Connect</button></div></div></div>`, [['Labels', 'How to ask · Acts as'], ['Connected', 'status pill with workspace']])}</section>`;
+
+  S.access = `<section class="cs" id="access"><header><span class="eyebrow">Bot pages</span><h2>Permissions & access</h2><p>Where a bot's new conversations start, and who besides you may ask it. Choices with a sentence each are radio rows, not a segmented control.</p></header>
+    <div class="grid2">${demo('Permission', 'Radio rows', `<div class="stage col" style="padding:14px"><div class="group" style="width:100%">${[['Ask for approval', 'It stops and asks before edits and commands', true], ['Accept edits', 'Edits files freely, asks before commands'], ['Approve for me', 'Decides itself, within its job'], ['Full access', 'Never asks. Fine while only you can reach it']].map(([l, d, on]) => `<button class="row compact click radio ${on ? 'on' : ''}" data-sel><i class="rdot"></i><div class="main"><b>${l}</b><span>${d}</span></div></button>`).join('')}</div></div>`)}
+    ${demo('Who can ask', '', `<div class="stage col" style="padding:14px"><div class="group" style="width:100%"><div class="row compact"><span class="tile">${ic('people', 14)}</span><div class="main"><b>You</b><span>Always</span></div></div><div class="row compact"><span class="tile">${ic('comment', 14)}</span><div class="main"><b>Maya</b><span>Slack</span></div><button class="ib">${ic('x', 14)}</button></div>
+      <div class="row compact" style="gap:8px"><input class="input" placeholder="Slack name or GitHub login" style="flex:1;height:32px"><button class="btn sm secondary">Add</button><button class="btn sm ghost">Keep only me</button></div></div></div>`)}</div></section>`;
+
+  S.botcards = `<section class="cs" id="botcards"><header><span class="eyebrow">Bot pages</span><h2>Chat cards</h2><p>A bot sets itself up from chat: asking for a schedule or event makes an automation, a job that needs a service asks to connect it, and a bot can suggest another bot. Nothing connects or gets made until you press the button.</p></header>
+    <div class="grid2">${demo('Automation set up', '', `<div class="stage col"><div class="card auto-card" style="width:100%"><div class="card-h">${ic('clock', 15)}<b>Automation set up</b></div><div class="meta">Summarize what changed in zoes · Weekdays at 9:00 · Schedule</div><div class="body">Results come back here. Runs on This Mac while it’s awake.</div><div class="actions"><button class="btn sm secondary">${ic('clock', 12)}Automations</button><button class="btn sm ghost">Pause</button></div></div></div>`)}
+    ${demo('Connect', '', `<div class="stage col"><div class="card connect" style="width:100%"><div class="card-h">${ic('comment', 15)}<b>Connect Slack</b></div><div class="body">To post in Slack and take asks there, Deploy watch needs its own Slack app.</div><div class="actions"><button class="btn sm primary">Connect Slack</button><span class="caption">Nothing connects until you finish it</span></div></div></div>`)}
+    ${demo('New bot offer', '', `<div class="stage col"><div class="card offer" style="width:100%"><div class="offer-b"><span class="glow" style="--light:${LIGHTS.amber}">${bot('teal', 'amber', 'headphones', 56)}</span><div><b>Deploy watch</b><span>Watches deploys and tells you the moment one fails</span></div></div><div class="actions"><button class="btn sm primary">Create bot</button><button class="btn sm ghost">Not now</button></div></div></div>`)}</div></section>`;
+
+  S.suggest = `<section class="cs" id="suggest"><header><span class="eyebrow">Bot pages</span><h2>Suggestions</h2><p>Look around reads what’s waiting in Slack, Linear, GitHub and your projects, read-only, and leaves next steps on the Overview. Ask the bot, or dismiss.</p></header>
+    ${demo('Suggestion rows', 'Overview', `<div class="stage col" style="padding:14px"><div class="group" style="width:100%">${[['ink', 'amber', 'monocle', 'ZOE-214 has had no owner for 5 days and looks like the drag crash from Sentry.', 'Scout'], ['plum', 'lilac', 'glasses', 'PR #716 asked for a review 2 days ago and nobody is on it.', 'Specs']].map(([bd, l, a, t, n]) => `<div class="row compact sug">${bot(bd, l, a, 26)}<div class="main"><span style="color:var(--text-body)">${t}</span></div><div class="end"><button class="btn sm secondary">Ask ${n}</button><button class="ib">${ic('x', 14)}</button></div></div>`).join('')}</div></div>`)}</section>`;
+
+  S.import = `<section class="cs" id="import"><header><span class="eyebrow">Overlays</span><h2>Import</h2><p>From the New bot sheet. Zoes finds bots other apps keep on this Mac and shows what comes over before anything is made. Automations arrive paused.</p></header>
+    ${demo('Plan', '', `<div class="stage"><div class="dialog import" style="position:relative;animation:none;margin:0 auto"><div class="dialog-h"><div><h2>Import Atlas from OpenClaw</h2></div><button class="ib close">${ic('x', 16)}</button></div>
+      <div class="dialog-b"><div class="plan"><div><div class="section-title">${ic('check', 13)}Comes over</div><ul><li><code>soul.md</code>, who Atlas is</li><li>14 memory notes into <code>MEMORY.md</code></li><li>3 skills, as abilities</li><li>2 automations, <b>paused</b> until you turn them on</li></ul></div><div><div class="section-title">${ic('replace', 13)}Changes</div><ul><li>Its Telegram chat becomes this chat in Zoes</li></ul></div><div><div class="section-title">${ic('x', 13)}Stays behind</div><ul><li>Chat history, model settings, keys and logins</li></ul></div></div></div>
+      <div class="dialog-f"><button class="btn lg ghost">Back</button><div class="end"><button class="btn lg secondary">Cancel</button><button class="btn lg primary">Import Atlas</button></div></div></div></div>`)}</section>`;
+
+  S.dialogs = `<section class="cs" id="dialogs"><header><span class="eyebrow">Overlays</span><h2>Dialogs & toasts</h2><p>Dialogs dim the window and own the keyboard: ↩ confirms, esc cancels. Prefer Undo in a toast over a confirmation. Deleting a bot asks first and can't be undone.</p></header>
+    ${demo('Confirm', 'Destructive', `<div class="stage"><div class="static-dialog"><div class="dialog" role="alertdialog" style="width:440px"><div class="dialog-h">${bot('cream', 'coral', 'band', 52)}<div><h2 style="font-size:17px">Delete Patch?</h2><p>Its 1 trigger stops and its memory is removed. This can't be undone. Worktrees and PRs it made stay.</p></div></div><div class="dialog-f"><div class="end"><button class="btn lg secondary">Cancel</button><button class="btn lg danger">Delete</button></div></div></div></div></div>`, [['Radius', '16'], ['Title', '20 / 700 · alert 17'], ['Buttons', 'lg · right-aligned'], ['Scrim', '--scrim']], `<button class="btn sm secondary" data-act="dialog">Open live</button>`)}
+    ${demo('Toast', 'Bottom centre, 2.4 s · 6 s with Undo', `<div class="stage center col" style="align-items:center"><div class="toast static">${ic('circle-check', 15)}<span>Scout is paused</span><button class="btn sm secondary">Undo <span class="kbd-hint">⌘Z</span></button></div><div class="toast static">${ic('circle-check', 15)}<span>Scout moved to Quality</span></div></div>`, null, `<button class="btn sm secondary" data-act="toast">Show live</button>`)}</section>`;
+
+  const names = Object.keys(ICONS).filter((n) => !/^(mascot|google|memory-stick|stacked-tickets)/.test(n)).sort();
+  S.icons = `<section class="cs" id="icons"><header><span class="eyebrow">Assets</span><h2>Icons</h2><p>The Keyline set from <code>crates/theme/assets/icons</code>, ${names.length} glyphs. Click one to copy its name.</p></header>
+    ${demo('All icons', '', `<div class="stage col" style="gap:12px"><label class="input-wrap">${ic('search', 14)}<input class="input search" data-isearch placeholder="Filter icons"></label><div class="icons">${names.map((n) => `<button data-act="icon" data-v="${n}" data-name="${n}">${ic(n, 20)}${n}</button>`).join('')}</div></div>`)}</section>`;
+
+  return SECTIONS.flatMap(([, items]) => items.map(([id]) => S[id] || '')).join('');
+}
+function popHTML(ch) {
+  const items = ch === '@'
+    ? [[bot('ink', 'amber', 'monocle', 18), '@Scout', 'Bug triager'], [bot('plum', 'lilac', 'glasses', 18), '@Specs', 'PR reviewer'], [ic('folder', 15), '@zoes', 'Project']]
+    : [[ic('branch', 15), '/fix-ci', 'Fix the failing checks on main'], [ic('pull-request', 15), '/review', 'Review a pull request'], [ic('clock', 15), '/digest', 'What my agents did'], [ic('file', 15), '/changelog', 'Draft release notes']];
+  return `<div class="ph">${ch === '@' ? 'Hand off or mention' : 'Commands'}</div>${items.map(([l, v, d], i) => `<button class="${i ? '' : 'sel'}" data-act="pick" data-v="${v}">${l}${v}<span>${d}</span></button>`).join('')}`;
+}
+
+document.getElementById('app').innerHTML = `<div class="window" id="win">
+  <div class="lights drag"><i></i><i></i><i></i></div>
+  <aside class="sidebar"><div class="side-head drag"></div>
+    <div style="padding:0 10px 8px;display:flex;align-items:center;gap:10px">${bot('ink', 'mint', 'none', 28, 'hello')}<div><b style="font-size:14px;display:block">Zoes UI</b><span class="caption">Bots design system</span></div></div>
+    <div class="side-scroll">${SECTIONS.map(([g, items]) => `<div class="side-section">${g}</div>${items.map(([id, l, i]) => `<a class="side-row" href="#${id}" data-nav="${id}">${ic(i, 16)}<span class="label">${l}</span></a>`).join('')}`).join('')}</div></aside>
+  <main class="pane"><header class="toolbar drag"><div class="title"><b>Components</b><span class="sub">Graphite · ${new Date().getFullYear()}</span></div>
+    <div class="end"><a class="btn sm ghost" href="./index.html" style="text-decoration:none">${ic('bot', 14)}Open the Bots app</a><div class="seg sm" data-theme-seg>${[['auto', 'Auto'], ['dark', 'Dark'], ['light', 'Light']].map(([v, l]) => `<button class="${mode === v ? 'on' : ''}" data-act="theme" data-v="${v}">${l}</button>`).join('')}</div></div></header>
+    <div class="page dotted" id="scroller"><div class="page-in">${page()}</div></div></main></div>`;
+
+/* scroll spy */
+const scroller = document.getElementById('scroller');
+const navs = [...document.querySelectorAll('[data-nav]')];
+function spy() {
+  const secs = [...document.querySelectorAll('.cs')];
+  let curId = secs[0].id;
+  for (const s of secs) if (s.getBoundingClientRect().top - scroller.getBoundingClientRect().top < 120) curId = s.id;
+  navs.forEach((n) => n.classList.toggle('on', n.dataset.nav === curId));
+}
+scroller.addEventListener('scroll', spy, { passive: true }); spy();
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-nav]');
+  if (a) { e.preventDefault(); document.getElementById(a.dataset.nav).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); history.replaceState(null, '', `#${a.dataset.nav}`); }
+});
+if (location.hash) requestAnimationFrame(() => document.querySelector(location.hash)?.scrollIntoView());
+
+/* interactions */
+let toastT;
+function toast(msg, undo) {
+  document.querySelector('.toast:not(.static)')?.remove();
+  const el = document.createElement('div'); el.className = 'toast'; el.innerHTML = `${ic('circle-check', 15)}<span>${msg}</span>${undo ? '<button class="btn sm secondary">Undo <span class="kbd-hint">⌘Z</span></button>' : ''}`;
+  document.body.appendChild(el); clearTimeout(toastT); toastT = setTimeout(() => el.remove(), 2400);
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-x]'); if (!el) return;
+  switch (el.dataset.x) {
+    case 'expand': { const t = el.previousElementSibling; const open = t.classList.toggle('clamp'); el.textContent = open ? 'Show more' : 'Show less'; break; }
+    case 'copy-code': { const l = el.innerHTML; el.textContent = 'Copied'; setTimeout(() => { el.innerHTML = l; }, 1400); break; }
+    case 'react': { el.classList.toggle('on'); break; }
+    case 'copy-msg': case 'copy-sel': toast('Copied'); break;
+  }
+});
+document.addEventListener('click', (e) => {
+  const k = e.target.closest('[data-face] .face-k, [data-face] .face-c'); if (!k) return;
+  const root = k.closest('[data-face]'), prev = root.querySelector('[data-face-prev] zoe-bot');
+  k.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === k));
+  if (k.dataset.kind) { prev.setAttribute('acc', k.dataset.kind); prev.setAttribute('light', k.dataset.light); root.querySelector('[data-face-prev]').style.setProperty('--light', LIGHTS[k.dataset.light]); }
+  else root.querySelectorAll('zoe-bot').forEach((z) => z.setAttribute('body', k.dataset.color));
+  prev.play?.('hello');
+});
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act],[data-sel],.seg[data-seg] button,.tabs[data-tabs] button');
+  if (!el) return;
+  if (el.matches('[data-sel]')) { el.parentElement.querySelectorAll('[data-sel]').forEach((x) => x.classList.toggle('on', x === el)); return; }
+  if (el.closest('.seg[data-seg]') || el.closest('.tabs[data-tabs]')) { el.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === el)); return; }
+  const v = el.dataset.v;
+  switch (el.dataset.act) {
+    case 'theme': mode = v; applyTheme(); document.querySelectorAll('[data-theme-seg] button').forEach((x) => x.classList.toggle('on', x.dataset.v === v)); break;
+    case 'sw': el.classList.toggle('on'); break;
+    case 'ck': el.classList.toggle('on'); break;
+    case 'step': { const b = el.parentElement.querySelector('b'); b.textContent = Math.max(1, Math.min(8, +b.textContent + +el.dataset.d)); break; }
+    case 'mood': el.querySelector('zoe-bot').play(v); break;
+    case 'wizmove': el.closest('.wiz-prev').querySelector('zoe-bot').play(v); break;
+    case 'ease': { const box = document.getElementById('ease'); box.querySelectorAll('.track').forEach((t) => t.style.setProperty('--w', `${t.clientWidth}px`)); box.classList.toggle('go'); break; }
+    case 'lit': { const m = document.getElementById('litdemo'); m.classList.remove('lit'); void m.offsetWidth; m.classList.add('lit'); break; }
+    case 'icon': navigator.clipboard?.writeText(v).catch(() => {}); toast(`Copied “${v}”`); break;
+    case 'toast': toast('Scout is paused', true); break;
+    case 'pick': { const ta = document.querySelector('[data-cinput]'); if (ta) { ta.value = `${v} `; ta.focus(); } break; }
+    case 'dialog': {
+      const s = document.createElement('div'); s.className = 'scrim';
+      s.innerHTML = `<div class="dialog" role="alertdialog" style="width:min(440px,100%)"><div class="dialog-h">${bot('cream', 'coral', 'band', 52)}<div><h2 style="font-size:17px">Delete Patch?</h2><p>Its 1 trigger stops and its memory is removed. This can't be undone. Worktrees and PRs it made stay.</p></div></div><div class="dialog-f"><div class="end"><button class="btn lg secondary" data-close>Cancel</button><button class="btn lg danger" data-close="1">Delete</button></div></div></div>`;
+      let done = false;
+      const close = (del) => { if (done) return; done = true; s.classList.add('out'); setTimeout(() => s.remove(), 150); if (del) toast('Deleted Patch'); document.removeEventListener('keydown', key); };
+      const key = (ev) => { if (ev.key === 'Escape' || ev.key === 'Enter') { ev.preventDefault(); close(ev.key === 'Enter'); } };
+      s.addEventListener('click', (ev) => { if (ev.target === s) close(); const c = ev.target.closest('[data-close]'); if (c) close(!!c.dataset.close); });
+      document.addEventListener('keydown', key); document.body.appendChild(s); s.querySelector('.btn.danger').focus({ focusVisible: false }); break;
+    }
+  }
+});
+/* composer popover demo */
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.matches('[data-cinput]')) {
+    const pop = t.closest('.composer').querySelector('[data-pop]'), m = t.value.match(/(^|\s)([@/])[\w.-]*$/);
+    t.closest('.cbox').querySelector('.send').disabled = !t.value.trim();
+    if (m) { pop.innerHTML = popHTML(m[2]); pop.hidden = false; } else pop.hidden = true;
+  }
+  if (t.matches('[data-isearch]')) { const q = t.value.trim().toLowerCase(); document.querySelectorAll('.icons button').forEach((b) => { b.hidden = q && !b.dataset.name.includes(q); }); }
+});
+/* tooltips (same timing as the app) */
+let tipT, tipEl, tipLast = 0;
+function hideTip() { clearTimeout(tipT); if (tipEl) { tipEl.remove(); tipEl = null; tipLast = Date.now(); } }
+document.addEventListener('mouseover', (e) => {
+  const el = e.target.closest('[data-tip]'); if (!el || el.contains(e.relatedTarget)) return;
+  clearTimeout(tipT);
+  tipT = setTimeout(() => {
+    hideTip();
+    const r = el.getBoundingClientRect();
+    tipEl = document.createElement('div'); tipEl.className = 'tooltip';
+    tipEl.innerHTML = `<span>${el.dataset.tip}</span>${el.dataset.kbd ? kbd(el.dataset.kbd) : ''}`;
+    document.body.appendChild(tipEl);
+    const t = tipEl.getBoundingClientRect();
+    tipEl.style.left = `${Math.max(6, r.left + r.width / 2 - t.width / 2)}px`; tipEl.style.top = `${r.bottom + 6}px`;
+  }, Date.now() - tipLast < 400 ? 0 : 600);
+});
+document.addEventListener('mouseout', (e) => { const el = e.target.closest('[data-tip]'); if (el && !el.contains(e.relatedTarget)) hideTip(); });
+/* right-click demo menu */
+let ctx;
+document.addEventListener('contextmenu', (e) => {
+  if (!e.target.closest('[data-ctxdemo]')) return;
+  e.preventDefault(); ctx?.remove();
+  const h = document.createElement('div'); h.innerHTML = MENU; ctx = h.firstElementChild; document.body.appendChild(ctx);
+  const r = ctx.getBoundingClientRect();
+  ctx.style.left = `${Math.min(e.clientX, innerWidth - r.width - 8)}px`; ctx.style.top = `${Math.min(e.clientY, innerHeight - r.height - 8)}px`;
+});
+document.addEventListener('pointerdown', (e) => { if (ctx && !e.target.closest('.menu')) { ctx.remove(); ctx = null; } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ctx) { ctx.remove(); ctx = null; } });
+addEventListener('blur', () => document.getElementById('win').classList.add('inactive'));
+addEventListener('focus', () => document.getElementById('win').classList.remove('inactive'));
+</script>
+</body>
+</html>

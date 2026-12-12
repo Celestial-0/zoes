@@ -28,7 +28,16 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case worktreeNames(WorktreeNames)
     case namingFailed(NamingFailed)
     case localList(LocalList)
-    case teamList(TeamList)
+    case botList(BotList)
+    case groupList(GroupList)
+    case botFile(BotFile)
+    case botSkills(BotSkills)
+    case botMemory(BotMemory)
+    case botActivity(BotActivity)
+    case botTimeline(BotTimeline)
+    case botAttachment(BotAttachment)
+    case draftList(DraftList)
+    case templateList(TemplateList)
     case automations(Automations)
     case board(Board)
     case projectList(ProjectList)
@@ -120,7 +129,16 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "worktree.names": self = .worktreeNames(try WorktreeNames(from: decoder))
         case "naming.failed": self = .namingFailed(try NamingFailed(from: decoder))
         case "local.list": self = .localList(try LocalList(from: decoder))
-        case "team.list": self = .teamList(try TeamList(from: decoder))
+        case "bot.list": self = .botList(try BotList(from: decoder))
+        case "group.list": self = .groupList(try GroupList(from: decoder))
+        case "bot.file": self = .botFile(try BotFile(from: decoder))
+        case "bot.skills": self = .botSkills(try BotSkills(from: decoder))
+        case "bot.memory": self = .botMemory(try BotMemory(from: decoder))
+        case "bot.activity": self = .botActivity(try BotActivity(from: decoder))
+        case "bot.timeline": self = .botTimeline(try BotTimeline(from: decoder))
+        case "bot.attachment": self = .botAttachment(try BotAttachment(from: decoder))
+        case "draft.list": self = .draftList(try DraftList(from: decoder))
+        case "template.list": self = .templateList(try TemplateList(from: decoder))
         case "automations": self = .automations(try Automations(from: decoder))
         case "board": self = .board(try Board(from: decoder))
         case "project.list": self = .projectList(try ProjectList(from: decoder))
@@ -215,7 +233,16 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .worktreeNames(let m): try m.encode(to: encoder)
         case .namingFailed(let m): try m.encode(to: encoder)
         case .localList(let m): try m.encode(to: encoder)
-        case .teamList(let m): try m.encode(to: encoder)
+        case .botList(let m): try m.encode(to: encoder)
+        case .groupList(let m): try m.encode(to: encoder)
+        case .botFile(let m): try m.encode(to: encoder)
+        case .botSkills(let m): try m.encode(to: encoder)
+        case .botMemory(let m): try m.encode(to: encoder)
+        case .botActivity(let m): try m.encode(to: encoder)
+        case .botTimeline(let m): try m.encode(to: encoder)
+        case .botAttachment(let m): try m.encode(to: encoder)
+        case .draftList(let m): try m.encode(to: encoder)
+        case .templateList(let m): try m.encode(to: encoder)
         case .automations(let m): try m.encode(to: encoder)
         case .board(let m): try m.encode(to: encoder)
         case .projectList(let m): try m.encode(to: encoder)
@@ -307,7 +334,16 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .worktreeNames: "worktree.names"
         case .namingFailed: "naming.failed"
         case .localList: "local.list"
-        case .teamList: "team.list"
+        case .botList: "bot.list"
+        case .groupList: "group.list"
+        case .botFile: "bot.file"
+        case .botSkills: "bot.skills"
+        case .botMemory: "bot.memory"
+        case .botActivity: "bot.activity"
+        case .botTimeline: "bot.timeline"
+        case .botAttachment: "bot.attachment"
+        case .draftList: "draft.list"
+        case .templateList: "template.list"
         case .automations: "automations"
         case .board: "board"
         case .projectList: "project.list"

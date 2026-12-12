@@ -39,11 +39,18 @@ func TestAnUploadLandsOwnerOnlyUnderAttachmentsAsItsIdAndType(t *testing.T) {
 	}
 }
 
-func TestOnlyTheImageTypesAChatTakesMayBeAttached(t *testing.T) {
+func TestAnyFileMayBeAttached(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"notes.txt", "icon.svg", "photo.bmp", "noext"} {
-		if _, err := StartUpload(dir, "u", name); codeOf(err) != proto.CodeAttachInvalid {
-			t.Errorf("%s: %v", name, err)
+	for name, lands := range map[string]string{"notes.txt": "u.txt", "Report.PDF": "u.pdf", "noext": "u", "odd. ext": "u"} {
+		u, err := StartUpload(dir, "u", name)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if err := u.Put(0, []byte("hello")); err != nil {
+			t.Fatal(name, err)
+		}
+		if got, err := u.Finish(); err != nil || got != filepath.Join(dir, lands) {
+			t.Errorf("%s: %s %v", name, got, err)
 		}
 	}
 	for name, head := range map[string][]byte{

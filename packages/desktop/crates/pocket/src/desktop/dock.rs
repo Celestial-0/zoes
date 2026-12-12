@@ -1,14 +1,15 @@
 use crate::inbox;
 use crate::status::Status;
 use agents::Summary;
+use std::collections::HashSet;
 use store::DockBadge;
 
 /// The Dock badge: by default the bell's count, so every session in the inbox; none at zero.
-pub fn badge_label(agents: &[Summary], counts: DockBadge) -> Option<String> {
+pub fn badge_label(agents: &[Summary], counts: DockBadge, quiet: &HashSet<String>) -> Option<String> {
     let n = match counts {
         DockBadge::Off => 0,
-        DockBadge::NeedsYou => agents.iter().filter(|a| inbox::noted(a) == Some(Status::NeedsYou)).count(),
-        DockBadge::Inbox => agents.iter().filter(|a| inbox::noted(a).is_some()).count(),
+        DockBadge::NeedsYou => agents.iter().filter(|a| inbox::noted(a, quiet) == Some(Status::NeedsYou)).count(),
+        DockBadge::Inbox => agents.iter().filter(|a| inbox::noted(a, quiet).is_some()).count(),
     };
     (n > 0).then(|| n.to_string())
 }
@@ -18,8 +19,8 @@ pub fn badge_label(agents: &[Summary], counts: DockBadge) -> Option<String> {
 pub struct Badge(Option<String>);
 
 impl Badge {
-    pub fn show(&mut self, agents: &[Summary], counts: DockBadge) {
-        let label = badge_label(agents, counts);
+    pub fn show(&mut self, agents: &[Summary], counts: DockBadge, quiet: &HashSet<String>) {
+        let label = badge_label(agents, counts, quiet);
         if label != self.0 {
             set_badge(label.as_deref());
             self.0 = label;
@@ -46,6 +47,7 @@ fn set_badge(label: Option<&str>) {
 mod tests {
     use super::badge_label;
     use agents::Summary;
+    use std::collections::HashSet;
     use store::DockBadge;
 
     fn agent(id: &str, status: &str) -> Summary {
@@ -61,14 +63,21 @@ mod tests {
             agent("w", "working"),
             Summary { attached: false, ..agent("d", "needsYou") },
         ];
-        assert_eq!(badge_label(&noted, DockBadge::Inbox).as_deref(), Some("3"));
-        assert_eq!(badge_label(&[agent("a", "working")], DockBadge::Inbox), None);
+        assert_eq!(badge_label(&noted, DockBadge::Inbox, &HashSet::new()).as_deref(), Some("3"));
+        assert_eq!(badge_label(&[agent("a", "working")], DockBadge::Inbox, &HashSet::new()), None);
     }
 
     #[test]
     fn the_badge_can_count_only_sessions_that_need_you_or_nothing() {
         let list = [agent("a", "needsYou"), agent("b", "done"), agent("c", "needsYou")];
-        assert_eq!(badge_label(&list, DockBadge::NeedsYou).as_deref(), Some("2"));
-        assert_eq!(badge_label(&list, DockBadge::Off), None);
+        assert_eq!(badge_label(&list, DockBadge::NeedsYou, &HashSet::new()).as_deref(), Some("2"));
+        assert_eq!(badge_label(&list, DockBadge::Off, &HashSet::new()), None);
+    }
+
+    #[test]
+    fn the_badge_leaves_out_the_done_of_a_ticket_session_or_a_bots_chat() {
+        let list = [agent("a", "needsYou"), agent("t", "done"), Summary { failed: true, ..agent("f", "done") }];
+        let quiet: HashSet<String> = ["t", "f"].map(String::from).into();
+        assert_eq!(badge_label(&list, DockBadge::Inbox, &quiet).as_deref(), Some("2"));
     }
 }

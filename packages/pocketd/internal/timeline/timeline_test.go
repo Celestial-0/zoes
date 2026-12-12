@@ -741,6 +741,23 @@ func TestAMessagePocketdSendsShowsWithItsOriginAndTheUsersOwnWithNone(t *testing
 	}
 }
 
+func TestAHandOffsTurnShowsWithTheBotThatSentIt(t *testing.T) {
+	tl := New()
+	tl.ExpectFrom("Hand-off from PM: test the login form", "handoff", "PM")
+	item, _ := tl.Apply(Event{Kind: "user", Text: "Hand-off from PM: test the login form"}, 1)
+	if item.Origin != "handoff" || item.From != "PM" {
+		t.Fatalf("hand-off item = %+v", item)
+	}
+	b, _ := json.Marshal(item)
+	if !strings.Contains(string(b), `"origin":"handoff","from":"PM"`) {
+		t.Fatalf("wire = %s", b)
+	}
+	var back proto.Item
+	if err := json.Unmarshal(b, &back); err != nil || back.From != "PM" {
+		t.Fatalf("read back = %+v, %v", back, err)
+	}
+}
+
 func TestTwoIdenticalMessagesPocketdSendsBothShowWithTheirOrigin(t *testing.T) {
 	tl := New()
 	wake := "Delegated task t1 reached a terminal state."
@@ -764,6 +781,20 @@ func TestUnseenDropsANoteAStoredTimelineKeptAsThinking(t *testing.T) {
 	}
 	if got := unseen([]Event{{Kind: "tool_start", ToolUseID: "c1", Name: "Bash", ParentToolUseID: "t1"}, {Kind: "tool_end", ToolUseID: "c1", OK: true, ParentToolUseID: "t1"}}); len(got) != 0 {
 		t.Fatalf("the call came again: %+v", got)
+	}
+}
+
+// A new bot's kickoff turn shows as the "Bot created" notice, never as the owner's message, and the owner's own
+// message after it shows as theirs.
+func TestABotsKickoffTurnShowsAsTheCreatedNotice(t *testing.T) {
+	tl := New()
+	tl.Expect(proto.BotKickoff, "")
+	kick, _ := tl.Apply(Event{Kind: "user", Text: proto.BotKickoff + "\n"}, 1)
+	if want := (proto.Item{ID: kick.ID, Seq: kick.Seq, Ts: 1, Kind: "notice", Text: "Bot created", Created: true}); !reflect.DeepEqual(kick, want) {
+		t.Fatalf("kickoff = %+v", kick)
+	}
+	if mine, _ := tl.Apply(Event{Kind: "user", Text: "Watch example.com"}, 2); mine.Kind != "user" || mine.Created {
+		t.Fatalf("the owner's message = %+v", mine)
 	}
 }
 

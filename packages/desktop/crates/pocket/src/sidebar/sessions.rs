@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn a_bots_row_names_the_bot_before_its_model_and_a_plain_one_only_its_model() {
-        let bot = Some(agents::Bot { role: "pm".into(), name: "PM".into(), team: "team-a".into() });
+        let bot = Some(agents::Bot { role: "pm".into(), name: "PM".into(), ..Default::default() });
         let pm = status::card(&Summary { id: "a1".into(), bot, ..Default::default() }, "/p");
         assert_eq!(row_label(&pm.bot, ["Opus".to_string()]), "PM \u{b7} Opus");
         let plain = card("Fix CI", "idle");

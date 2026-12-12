@@ -2,6 +2,7 @@ mod card;
 mod popover;
 mod question;
 
+use crate::bots::origin::{Origin, alert_title, origin, quiet_done, ticket_line};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Layout, Screen};
 use crate::status::{self, Status};
@@ -14,13 +15,16 @@ use question::Wizard;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use store::prefs::sidebar::InboxSort;
+use ui::Face;
 
-pub(crate) fn noted(a: &Summary) -> Option<Status> {
-    crate::status::alert_status(a).filter(Status::alerting)
+/// What the Inbox lists of `a`: Needs you, Failed, and Done, which never lists a ticket's session or a bot's chat (`quiet`).
+pub(crate) fn noted(a: &Summary, quiet: &HashSet<String>) -> Option<Status> {
+    crate::status::alert_status(a, quiet).filter(Status::alerting)
 }
 
 pub fn count(agents: &Agents) -> usize {
-    agents.list.iter().filter(|a| noted(a).is_some()).count()
+    let quiet = quiet_done(agents);
+    agents.list.iter().filter(|a| noted(a, &quiet).is_some()).count()
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -45,6 +49,10 @@ pub(crate) struct Card {
     pub(crate) agent_name: String,
     pub(crate) title: String,
     pub(crate) delegated_by: Option<String>,
+    /// The bot that filed the ticket this card's session runs.
+    pub(crate) via: Option<String>,
+    /// The face of the bot whose own chat this card is, in place of its project's mark.
+    pub(crate) bot: Option<Face>,
     pub(crate) at: i64,
     pub(crate) body: Body,
 }
@@ -381,16 +389,30 @@ impl Desktop {
     }
 
     fn inbox_cards(&self, cx: &App) -> Vec<Card> {
+        let quiet = quiet_done(&self.agents);
         let mut cards: Vec<Card> = self
             .agents
             .list
             .iter()
             .filter_map(|a| {
-                let status = noted(a)?;
+                let status = noted(a, &quiet)?;
                 let asks = self.agents.pending.iter().filter(|p| p.agent_id == a.id).cloned().collect();
                 let path = self.project_path(&a.id, cx);
-                let project = basename(&path);
+                let mut project = basename(&path);
                 let retry = status == Status::Failed && self.activity_last_prompt(&a.id).is_some();
+                let (mut title, mut via, mut bot) = (status::title(a), None, None);
+                match origin(a, &self.agents) {
+                    Origin::Ticket { ticket, filer } => {
+                        title = ticket_line(ticket, None);
+                        via = filer.map(|f| f.label());
+                    }
+                    Origin::Bot(info) => {
+                        title = alert_title(&Origin::Bot(info), status, title);
+                        bot = Some(Face::decode(&info.avatar));
+                        project = if project.is_empty() { "Bot chat".to_string() } else { project };
+                    }
+                    Origin::Plain => {}
+                }
                 Some(Card {
                     agent: a.id.clone(),
                     status,
@@ -398,8 +420,10 @@ impl Desktop {
                     project,
                     provider: a.provider.clone(),
                     agent_name: self.agent_name(&a.provider),
-                    title: status::title(a),
+                    title,
                     delegated_by: status::is_child(a).then(|| self.agents.get(&a.parent).map(status::title)).flatten(),
+                    via,
+                    bot,
                     at: a.updated_at,
                     body: body(status, asks, &a.recap.said, self.chat_shown(&a.terminal_id), &a.error, retry),
                 })
@@ -420,7 +444,8 @@ impl Desktop {
         let answers = !self.agents.observe_only();
         match ev {
             InboxEvent::Open(agent) => {
-                if self.agents.get(agent).and_then(noted) != Some(Status::NeedsYou) {
+                let quiet = quiet_done(&self.agents);
+                if self.agents.get(agent).and_then(|a| noted(a, &quiet)) != Some(Status::NeedsYou) {
                     self.outbox.seen(std::slice::from_ref(agent));
                 }
                 self.inbox(cx).update(cx, |i, cx| i.shut(cx));
@@ -471,6 +496,8 @@ mod tests {
             agent_name: "Claude".into(),
             title: String::new(),
             delegated_by: None,
+            via: None,
+            bot: None,
             at,
             body: Body::Done,
         }
