@@ -16,9 +16,14 @@ pub(crate) struct Machine {
     pub tint: Option<u32>,
     pub name: String,
     pub reach: Reach,
-    pub detail: String,
     pub enabled: bool,
     pub direct: bool,
+}
+
+impl Machine {
+    pub fn lead(&self, size: f32) -> Svg {
+        icon(self.glyph, size, self.tint.map_or(TEXT_2.into(), |c| Hsla::from(rgb(c))))
+    }
 }
 
 fn button(id: &'static str, glyph: Option<&str>, label: String, primary: bool) -> Stateful<Div> {

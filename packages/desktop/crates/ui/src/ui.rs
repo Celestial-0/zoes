@@ -1378,6 +1378,11 @@ pub fn danger_row(id: impl Into<ElementId>, icon_name: &str, label: &str) -> Sta
 
 /// A menu row choosing `label`, led by `lead`; the chosen one is checked.
 pub fn menu_pick(id: impl Into<ElementId>, lead: impl IntoElement, label: &str, chosen: bool) -> Stateful<Div> {
+    menu_pick_inert(id, lead, label, chosen).cursor_pointer().hover(|s| s.bg(FILL_2))
+}
+
+/// A `menu_pick` row that can't be picked: no pointer, no hover.
+pub fn menu_pick_inert(id: impl Into<ElementId>, lead: impl IntoElement, label: &str, chosen: bool) -> Stateful<Div> {
     div()
         .id(id)
         .h(px(32.))
@@ -1387,9 +1392,7 @@ pub fn menu_pick(id: impl Into<ElementId>, lead: impl IntoElement, label: &str, 
         .items_center()
         .gap(px(10.))
         .rounded(px(8.))
-        .cursor_pointer()
         .text_size(px(13.5))
-        .hover(|s| s.bg(FILL_2))
         .child(div().w(px(14.)).flex().flex_none().justify_center().child(lead))
         .child(div().flex_1().min_w_0().truncate().child(label.to_string()))
         .when(chosen, |d| d.child(icon("check", 13., TEXT_2)))

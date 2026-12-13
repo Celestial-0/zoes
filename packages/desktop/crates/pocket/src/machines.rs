@@ -213,7 +213,6 @@ impl Desktop {
         let has = repo.is_none_or(|p| hosts::split(p).0 == host || project::start::checkout(self.aside.merges.checkouts(p), host).is_some());
         let remote =
             repo.is_none_or(|p| self.store.origins.contains_key(p) || self.aside.merges.checkouts(p).iter().any(|c| self.store.origins.contains_key(c)));
-        let name = repo.map(|p| self.repo_name(self.aside.merges.id_of(p))).unwrap_or_else(|| "Scratch".into());
         let reach = self.space_reach(&space);
         Machine {
             id: host.unwrap_or_default().into(),
@@ -221,15 +220,6 @@ impl Desktop {
             tint: self.space_colour(&space),
             name: self.space_name(&space),
             reach,
-            detail: if reach != Reach::Online {
-                "offline".into()
-            } else if !has && !remote {
-                "No git remote; can't clone on this machine".into()
-            } else if has {
-                format!("Has {name}")
-            } else {
-                format!("No {name} yet")
-            },
             enabled: reach == Reach::Online && (has || remote),
             direct: host.is_some_and(|id| self.fleet.cloud.plan.direct(id).is_some()),
         }
