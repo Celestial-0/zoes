@@ -3,6 +3,7 @@ pub mod open_in;
 pub mod origin;
 pub mod scratch;
 pub mod start;
+pub mod watch;
 
 use git::Worktree;
 use std::collections::{HashMap, HashSet};
@@ -153,6 +154,28 @@ pub struct GitRefresh {
     pub run: u64,
     pub done: u64,
     pub cadence: GitCadence,
+    pub local: LocalReads,
+    pub watch: watch::Watch,
+}
+
+/// When this Mac's part of `refresh_git` is due. A tree under a watch is read when a change there counts, at most every
+/// `base` ticks; one the watch doesn't cover yet, or can't, every `base` ticks as before. `GitCadence` reads it with the
+/// hosts too, backing off to every thirty ticks, which catches what no watch reports.
+#[derive(Debug, Default)]
+pub struct LocalReads {
+    last: Option<u64>,
+}
+
+impl LocalReads {
+    pub fn due(&self, tick: u64, base: u64, watched: bool, changed: bool) -> bool {
+        let gap = self.last.is_none_or(|last| tick.saturating_sub(last) >= base.max(1));
+        gap && (changed || !watched)
+    }
+
+    /// A read of this Mac's trees started at `tick`.
+    pub fn started(&mut self, tick: u64) {
+        self.last = Some(tick);
+    }
 }
 
 /// When a host's part of `refresh_git` is due: every `base` ticks, backing off to every `MAX_TICKS` while refreshes find nothing there.
@@ -203,6 +226,41 @@ impl GitCadence {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn local_reads(base: u64, watched: bool, changes: &[u64], until: u64) -> Vec<u64> {
+        let mut local = LocalReads::default();
+        let mut pending = false;
+        let mut reads = Vec::new();
+        for tick in 1..=until {
+            pending |= changes.contains(&tick);
+            if local.due(tick, base, watched, pending) {
+                local.started(tick);
+                pending = false;
+                reads.push(tick);
+            }
+        }
+        reads
+    }
+
+    #[test]
+    fn a_watched_tree_with_no_changes_is_never_read_on_its_own() {
+        assert_eq!(local_reads(2, true, &[], 120), Vec::<u64>::new());
+    }
+
+    #[test]
+    fn a_watched_change_is_read_at_once_and_changes_close_together_wait_out_the_base_gap() {
+        assert_eq!(local_reads(2, true, &[5, 6, 7, 30], 40), [5, 7, 30]);
+    }
+
+    #[test]
+    fn battery_saver_keeps_its_gap_between_watched_reads() {
+        assert_eq!(local_reads(10, true, &[3, 4, 5, 6], 40), [3, 13]);
+    }
+
+    #[test]
+    fn a_tree_the_watch_does_not_cover_is_read_every_base_ticks_as_before() {
+        assert_eq!(local_reads(2, false, &[], 9), [1, 3, 5, 7, 9]);
+    }
 
     fn quiet_reads(base: u64, first: u64, until: u64) -> Vec<u64> {
         let mut cadence = GitCadence::default();

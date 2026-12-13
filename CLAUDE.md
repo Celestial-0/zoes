@@ -26,7 +26,7 @@ Before committing, from `packages/desktop`: `cargo fmt --all`, `cargo build --wo
 
 Treat repos with 1000+ changed files as the normal case.
 
-- **Every notify redraws the whole window.** The UI is one `Desktop` entity, and the daemon poll (1s), git refresh (2s), terminal output and hover all call `cx.notify()`. Render must cost what's visible, not what exists.
+- **Every notify redraws the whole window.** The UI is one `Desktop` entity, and the daemon poll (1s), git refresh (2s, or when a watched tree changes), terminal output and hover all call `cx.notify()`. Render must cost what's visible, not what exists.
 - **Virtualize lists that grow with the repo** (Changes, Explorer, diff): `uniform_list` for fixed-height rows, `list` otherwise. Never build every row per frame. Rows inside `uniform_list` need `w_full()`; add a scrollbar with `UniformListScrollHandle` + `vertical_scrollbar`.
 - **Keep git, file IO and syntax highlighting off the UI thread**, and out of `render`.
 - **Clicks must not wait on `refresh_git`.** It reads every worktree sequentially (~130ms each), and a newer run discards the older run's result (`git_run`). Load only what the action needs in its own background task, and apply it only if the state it was for still holds (see `load_diff` / `DiffState::apply`).
@@ -42,3 +42,4 @@ Baselines to beat:
 | Chat with 1200 items scrolled back over, frames over 8.3ms of CPU (of 300) | 139 | 2 |
 | Chat with 1200 items scrolling, one frame's draw (p50) | ~5.5ms | ~3.8ms |
 | 66 sessions and 1200 changed files, one frame's draw (p50, capture `bench` with `FIXTURE_SESSIONS=60 FIXTURE_CHANGED=1200`) | 10–14ms | 5–7ms |
+| Same fixture left idle 90s, CPU of the git processes refresh starts (of one core) | 21–24% | ~1.4% |

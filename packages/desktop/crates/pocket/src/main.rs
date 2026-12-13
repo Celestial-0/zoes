@@ -189,7 +189,7 @@ fn main() {
                         for tick in 0u64.. {
                             poll.send(json!({"op": "list"}));
                             let refresh = |d: &mut Desktop, cx: &mut Context<Desktop>| {
-                                if tick % d.store.general.git_every() == 0 && d.git_refresh.done == d.git_refresh.run && !desktop::close::hidden() {
+                                if d.git_refresh.done == d.git_refresh.run && !desktop::close::hidden() {
                                     d.poll_git(tick, cx);
                                 }
                                 if tick % accounts::CHECK_EVERY == 0 {

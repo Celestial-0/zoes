@@ -10,8 +10,15 @@ path = "src/project.rs"
 [dependencies]
 git.workspace = true
 hosts.workspace = true
+ignore.workspace = true
 petname.workspace = true
 serde.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+inotify.workspace = true
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+notify.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

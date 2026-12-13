@@ -316,10 +316,47 @@ impl Desktop {
         self.refresh_git_reading(Reach::All(None), cx);
     }
 
+    /// Runs every tick: reads git when a watched tree changed, when the hosts' cadence is due, or every `git_every`
+    /// ticks where no watch covers what refresh reads.
     pub(crate) fn poll_git(&mut self, tick: u64, cx: &mut Context<Self>) {
-        let due = self.git_refresh.cadence.due(tick, self.store.general.git_every());
-        let reach = if due { Reach::All(Some(self.git_refresh.cadence.started(tick))) } else { Reach::ThisMac };
+        let base = self.store.general.git_every();
+        let (roots, outside) = self.watch_roots(cx);
+        let r = &mut self.git_refresh;
+        r.watch.watch(&roots);
+        let watched = !outside && r.watch.covers(&roots);
+        let reach = if r.cadence.due(tick, base) {
+            Reach::All(Some(r.cadence.started(tick)))
+        } else if r.local.due(tick, base, watched, r.watch.changed()) {
+            Reach::ThisMac
+        } else {
+            // They rode on every timed read; each keeps its own clock.
+            if tick.is_multiple_of(base) {
+                self.poll_prs(cx);
+                self.detect_gh_account(cx);
+            }
+            return;
+        };
+        r.local.started(tick);
+        r.watch.clear();
         self.refresh_git_reading(reach, cx);
+    }
+
+    /// What `refresh_git_reading` reads on this Mac, as roots for the watch; and whether it also reads a file outside them.
+    fn watch_roots(&self, cx: &App) -> (BTreeSet<project::watch::Root>, bool) {
+        let here = |p: &String| !on_host(p);
+        let trees = self.git_cwds(cx).into_iter().chain(self.explore_root(cx)).filter(here);
+        let checkouts = self
+            .store
+            .projects
+            .iter()
+            .chain(&self.store.tracked)
+            .chain(&self.store.scratch)
+            .cloned()
+            .chain(self.worktrees.values().flatten().filter(|w| !w.main).map(|w| w.path.clone()))
+            .filter(here);
+        let preview = self.preview.read(cx);
+        let files = preview.panes.iter().filter(|(p, _)| self.preview_live(**p, cx)).filter_map(|(_, pane)| pane.file.clone()).filter(here);
+        project::watch::roots(trees, checkouts, files)
     }
 
     fn refresh_git_reading(&mut self, reach: Reach, cx: &mut Context<Self>) {
