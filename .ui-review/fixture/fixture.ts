@@ -1840,7 +1840,7 @@ function moveVerb(ws:Ws,f:any) {
     if (!a || !host || host.link.state!=="online" || typeof f.now!=="boolean") {fail("Invalid move destination");return true;}
     if (!m) {m={requestId:f.requestId,agentId:a.id,machineId:host.id,machineName:host.name,sourceMachine:"",sourceName:"this Mac",sourcePath:a.cwd,provider:a.provider,state:"waiting",step:"packing",commits:3,files:4,bytes:217088,summaryOnly:false,canDelete:true,oldDeleted:false,needsConfirm:false,held:[],askedBy:"owner:fixture",allowedBy:"owner:fixture"};moveStates.set(f.requestId,m);}
   } else if (!m) {fail("Unknown move");return true;}
-  else if (f.type === "session.move.cancel" && m.state === "waiting") m.state="cancelled";
+  else if (f.type === "session.move.cancel" && (m.state === "waiting" || m.state === "failed")) m.state="cancelled";
   else if (f.type === "session.move.now" && m.state === "waiting" || f.type === "session.move.retry" && m.state === "failed") {m.state="packing";m.step="packing";m.reason=undefined;}
   else if (f.type === "session.move.delete" && m.state === "moved" && m.canDelete && typeof f.force === "boolean") {m.oldDeleted=true;}
   else {fail("Invalid move transition");return true;}

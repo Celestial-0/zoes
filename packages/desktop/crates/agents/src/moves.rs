@@ -42,6 +42,9 @@ impl Move {
     pub fn waiting(&self) -> bool {
         self.state == "waiting"
     }
+    pub fn failed(&self) -> bool {
+        self.state == "failed"
+    }
 }
 
 impl crate::Agents {

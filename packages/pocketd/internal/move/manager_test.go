@@ -58,6 +58,19 @@ func TestCancellationUnlocksTheSourceAndKeepsHeldMessagesForDelivery(t *testing.
 		t.Fatal("cancelled message lost")
 	}
 }
+func TestCancellingAFailedMoveDropsItFromTheList(t *testing.T) {
+	m, j := savedManager(t)
+	j.View.State, j.View.Reason = "failed", "offline"
+	if err := m.saveLocked(j); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Change("m1", "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.List().Moves) != 0 {
+		t.Fatal(m.List())
+	}
+}
 
 type deliveryRuntime struct {
 	Runtime

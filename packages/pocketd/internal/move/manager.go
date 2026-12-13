@@ -242,7 +242,7 @@ func (m *Manager) Change(id, action string) error {
 		}
 		j.Now = true
 	case "cancel":
-		if j.View.State != "waiting" {
+		if j.View.State != "waiting" && j.View.State != "failed" {
 			return errors.New("This move has already started")
 		}
 		j.View.State = "cancelled"

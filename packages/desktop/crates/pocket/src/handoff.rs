@@ -31,6 +31,32 @@ impl Mark {
     }
 }
 
+/// What this desktop did to moves that pocketd hasn't reflected yet.
+#[derive(Default)]
+struct Marks {
+    /// Failed moves cancelled here: pocketd builds before cancel-on-failed keep them failed.
+    dismissed: HashSet<String>,
+    /// Retried moves: their modal stays up while pocketd holds them as waiting, instead of dropping to the waiting banner.
+    retrying: HashSet<String>,
+}
+impl Marks {
+    fn acted(&mut self, m: &Move, action: &str) {
+        match action {
+            "cancel" if m.failed() => self.dismissed.insert(m.request_id.clone()),
+            "retry" => self.retrying.insert(m.request_id.clone()),
+            _ => false,
+        };
+    }
+    fn prune(&mut self, moves: &HashMap<String, Move>) {
+        self.dismissed.retain(|id| moves.get(id).is_some_and(Move::failed));
+        self.retrying.retain(|id| moves.get(id).is_some_and(|m| m.waiting() || m.failed()));
+    }
+    /// Whether `m`'s panel shows, and whether as a retry still under way.
+    fn panel(&self, m: &Move) -> Option<bool> {
+        (!self.dismissed.contains(&m.request_id)).then(|| self.retrying.contains(&m.request_id))
+    }
+}
+
 pub(crate) enum HandoffEvent {
     Start(String),
     Close,
@@ -45,6 +71,7 @@ pub(crate) struct HandoffState {
     old: Option<String>,
     old_text: String,
     confirming: HashSet<String>,
+    marks: Marks,
     follow: HashSet<String>,
     positions: HashMap<String, usize>,
 }
@@ -60,6 +87,7 @@ impl HandoffState {
             old: None,
             old_text: String::new(),
             confirming: HashSet::new(),
+            marks: Marks::default(),
             follow: HashSet::new(),
             positions: HashMap::new(),
         }
@@ -197,6 +225,7 @@ impl Desktop {
                     h.follow.insert(m.agent_id.clone());
                 }
             }
+            h.marks.prune(&moves);
             h.moves = moves;
         });
         let confirms: Vec<_> = self.agents.moves.values().filter(|m| m.needs_confirm).map(|m| m.request_id.clone()).collect();
@@ -258,6 +287,7 @@ impl Desktop {
                 .detach();
             }
             _ => {
+                self.handoff.update(cx, |h, _| h.marks.acted(&m, action));
                 if action == "delete" {
                     self.handoff.update(cx, |h, _| {
                         h.confirming.insert(request.into());
@@ -270,8 +300,56 @@ impl Desktop {
     }
     pub(crate) fn move_panel(&self, agent: &str, cx: &mut Context<Self>) -> Option<Div> {
         let m = self.move_of(agent)?;
-        let opened = self.handoff.read(cx).opened.get(&m.request_id).is_some_and(|t| t.elapsed() < Duration::from_millis(1600));
+        let h = self.handoff.read(cx);
+        let retrying = h.marks.panel(m)?;
+        let opened = h.opened.get(&m.request_id).is_some_and(|t| t.elapsed() < Duration::from_millis(1600));
         let glyph = self.space_glyph(&Space::on((!m.machine_id.is_empty()).then_some(m.machine_id.as_str())));
-        Some(view::panel(m, opened, glyph, cx))
+        Some(view::panel(m, opened, retrying, glyph, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Marks;
+    use agents::moves::Move;
+    use std::collections::HashMap;
+
+    fn moves(state: &str) -> HashMap<String, Move> {
+        HashMap::from([("m1".into(), Move { request_id: "m1".into(), state: state.into(), ..Default::default() })])
+    }
+
+    #[test]
+    fn a_failed_move_cancelled_here_stays_hidden_until_it_leaves_failed() {
+        let mut marks = Marks::default();
+        let failed = moves("failed");
+        marks.acted(&failed["m1"], "cancel");
+        marks.prune(&failed);
+        assert_eq!(marks.panel(&failed["m1"]), None);
+        let retried = moves("waiting");
+        marks.prune(&retried);
+        assert_eq!(marks.panel(&retried["m1"]), Some(false));
+    }
+
+    #[test]
+    fn cancelling_a_waiting_move_leaves_it_to_pocketd() {
+        let mut marks = Marks::default();
+        let waiting = moves("waiting");
+        marks.acted(&waiting["m1"], "cancel");
+        assert_eq!(marks.panel(&waiting["m1"]), Some(false));
+    }
+
+    #[test]
+    fn a_retry_counts_as_under_way_until_the_move_starts() {
+        let mut marks = Marks::default();
+        let failed = moves("failed");
+        marks.acted(&failed["m1"], "retry");
+        for state in ["failed", "waiting"] {
+            let now = moves(state);
+            marks.prune(&now);
+            assert_eq!(marks.panel(&now["m1"]), Some(true), "{state}");
+        }
+        let packing = moves("packing");
+        marks.prune(&packing);
+        assert_eq!(marks.panel(&packing["m1"]), Some(false));
     }
 }
