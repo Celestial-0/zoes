@@ -1,4 +1,4 @@
-use super::machines::{Glyph, Item, Line, Who, grid_row, more, on_your_network};
+use super::machines::{Glyph, Item, Line, Who, chip, grid_row, more};
 use super::ssh_hosts::Other;
 use super::{Settings, SettingsEvent};
 use crate::util::now_ms;
@@ -35,7 +35,7 @@ impl Settings {
         let line = Line {
             who,
             meters: self.row_meters(&m.host_id, online),
-            access: vec![on_your_network()],
+            access: vec![chip("Zoes Cloud")],
             actions: Some(more(index, owner, &m.name, vec![reconnect], self, cx)),
         };
         (grid_row(line).id(("machine-cloud", n)), Vec::new(), false)
