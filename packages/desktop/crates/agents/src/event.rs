@@ -1,7 +1,7 @@
 use crate::automations::{self, Automation, Run};
 use crate::delegations::Delegation;
 use crate::hosts;
-use crate::ids::{AUTO, BOARD, BTW, COMMANDS, CREATE, MCP, MCP_ACT, REGISTRY, REMOTE_CONTROL, RETITLE, SETTINGS, SUGGEST, TEAM};
+use crate::ids::{AUTO, BOARD, BTW, COMMANDS, CREATE, MCP, MCP_ACT, MOVE, REGISTRY, REMOTE_CONTROL, RETITLE, SETTINGS, SUGGEST, TEAM};
 use crate::locals::Local;
 use crate::providers::ProviderInfo;
 use crate::queue::Entry;
@@ -102,6 +102,7 @@ pub enum Event {
     MachinePolicies(Vec<crate::machine_policy::Policy>),
     Moves(Vec<crate::moves::Move>),
     Moved(crate::moves::Move),
+    MoveFailed(String),
     Agents(Vec<Summary>),
     Agent(Box<Summary>),
     Items(String, Vec<Item>),
@@ -405,6 +406,7 @@ pub(super) fn names_event(f: &Frame) -> Option<Event> {
 pub(super) fn registry_event(f: &Frame, raw: &str) -> Option<Event> {
     match f.kind.as_str() {
         "error" if f.id.starts_with(REGISTRY) => Some(Event::RegistryFailed(readable(&f.message))),
+        "error" if f.id.starts_with(MOVE) => Some(Event::MoveFailed(readable(&f.message))),
         "session.move.list" => {
             #[derive(Deserialize)]
             struct List {
@@ -617,6 +619,15 @@ mod tests {
         let frame = serde_json::from_str::<Frame>(r#"{"type":"host.changed","host":{"tailnet":true,"keepingAwake":false,"upgradeFailed":"1.2.0"}}"#).unwrap();
         let Some(Event::Host(host)) = host_event(&frame) else { panic!("no host event") };
         assert_eq!(host.upgrade_failed, "1.2.0");
+    }
+
+    #[test]
+    fn a_refused_move_becomes_a_move_failure() {
+        let ev = |raw: &str| registry_event(&serde_json::from_str::<Frame>(raw).unwrap(), raw);
+        assert!(
+            matches!(ev(r#"{"type":"error","id":"move:move-9","message":"That session isn't running"}"#), Some(Event::MoveFailed(m)) if m == "That session isn't running")
+        );
+        assert!(matches!(ev(r#"{"type":"error","id":"move:move-9:retry","message":"This move hasn't failed"}"#), Some(Event::MoveFailed(_))));
     }
 
     #[test]

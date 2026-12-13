@@ -302,7 +302,7 @@ impl Agents {
                 self.locals.retain(|l| !mine(&l.id));
                 self.locals.extend(locals);
             }
-            Event::Registry(_) | Event::RegistryFailed(_) | Event::WorktreeInspected { .. } | Event::WorktreeDeleted { .. } => {}
+            Event::Registry(_) | Event::RegistryFailed(_) | Event::MoveFailed(_) | Event::WorktreeInspected { .. } | Event::WorktreeDeleted { .. } => {}
             Event::Projects(projects) => {
                 self.projects.retain(|path, _| !my_name(path));
                 self.projects.extend(projects.into_iter().map(|p| (p.path, p.worktrees)));

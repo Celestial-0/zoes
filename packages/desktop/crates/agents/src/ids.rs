@@ -28,6 +28,7 @@ pub(super) const DELEGATIONS: &str = "delegations-";
 pub(super) const QUEUE: &str = "queue-";
 pub(super) const INTERRUPT: &str = "interrupt-";
 pub(super) const REGISTRY: &str = "registry-";
+pub(super) const MOVE: &str = "move:";
 pub(super) const INSPECT: &str = "wtinspect-";
 pub(super) const DELETE: &str = "wtdelete-";
 pub(super) const PORT_STOP: &str = "portstop-";

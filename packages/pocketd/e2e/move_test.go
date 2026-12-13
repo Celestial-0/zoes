@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -386,5 +387,31 @@ func TestAnAgentMoveUsesTheMachinePolicyCardAndRecordsWhoAllowedIt(t *testing.T)
 	moved := savedMove(owner, "agent-move", "moved")
 	if moved.AskedBy != "agent:"+session || !strings.HasPrefix(moved.AllowedBy, "owner:") {
 		t.Fatal(moved)
+	}
+}
+
+func TestASessionStartedOnTheHostItselfMovesToThisMac(t *testing.T) {
+	mac, host := movePair(t)
+	moveGit(t, host.Repo, "checkout", "-qb", "from-host")
+	_, native := phoneChat(t, host)
+	owner := mac.Owner(proto.CapSessionMove)
+	try, last := 0, ""
+	defer func() {
+		if t.Failed() {
+			t.Log("last answer:", last)
+		}
+	}()
+	// The move is refused until this Mac has heard of the session from the host.
+	mac.eventually("the move starts", func() bool {
+		try++
+		id := fmt.Sprintf("home-%d", try)
+		owner.Send(map[string]any{"type": "session.move", "id": id, "requestId": "home", "agentId": "devbox/" + native, "machineId": "", "now": false})
+		got := owner.WaitFor("the move's answer", func(m Message) bool { return m.ID == id && (m.Type == "ack" || m.Type == "error") })
+		last = got.Raw
+		return got.Type == "ack"
+	})
+	moved := savedMove(owner, "home", "moved")
+	if _, err := os.Stat(moved.NewPath); strings.Contains(moved.NewAgentID, "/") || err != nil {
+		t.Fatalf("moved to %+v: %v", moved, err)
 	}
 }

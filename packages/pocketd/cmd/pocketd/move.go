@@ -112,7 +112,9 @@ func (r moveRuntime) Source(ctx context.Context, id string) (sessionmove.Source,
 			return sessionmove.Source{}, err
 		}
 		var ok bool
-		s, ok = hm.Summary(id)
+		if s, ok = hm.Summary(id); !ok {
+			s, ok = hm.Heard(ctx, id)
+		}
 		if !ok {
 			return sessionmove.Source{}, errors.New("That session isn't running")
 		}

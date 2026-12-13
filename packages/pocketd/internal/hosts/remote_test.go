@@ -361,3 +361,35 @@ func TestAReconnectedLinkReadsOnlyTheItemsPastThoseMirroredBefore(t *testing.T) 
 		t.Fatalf("after the reconnect: %d page requests, %d items mirrored in all", got, mirror.items)
 	}
 }
+
+func TestASessionTheHostStartedItselfIsHeardThoughNotMirrored(t *testing.T) {
+	socket := fakePocketd(t, func(read func() map[string]any, _ func(any)) {
+		for m := read(); m != nil; m = read() {
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, err := Dial(ctx, socket, "", func(string, []byte) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	m := &Manager{Mirror: &statuses{}, summaries: map[string]proto.AgentSummary{}, remotes: map[string]*remote{}}
+	r := newRemote(m, "devbox", nil)
+	r.client = c
+	m.remotes["devbox"] = r
+	go r.run()
+	raw, _ := json.Marshal(proto.NewAgentUpdate(proto.AgentSummary{ID: "a1", Cwd: "/srv/app", Status: "idle"}))
+	r.push(func() { r.frame("agent.update", raw) })
+
+	if _, ok := m.Summary("devbox/a1"); ok {
+		t.Fatal("a session nobody here started was mirrored")
+	}
+	got, ok := m.Heard(ctx, "devbox/a1")
+	if !ok || got.ID != "devbox/a1" || got.Cwd != "/srv/app" {
+		t.Fatalf("Heard = %+v, %v", got, ok)
+	}
+	if _, ok := m.Heard(ctx, "devbox/a2"); ok {
+		t.Error("a session the host never mentioned was heard")
+	}
+}

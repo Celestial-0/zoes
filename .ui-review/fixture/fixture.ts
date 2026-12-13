@@ -47,6 +47,7 @@
 // FIXTURE_BOAT=off|on speaks boat.v1 with the Boat account disconnected or connected, and lists cloud-1, a Boat machine asleep.
 // boat.signin answers a URL and signs in a moment later; boat.create and host.wake come online after a moment through waking.
 // FIXTURE_BOAT_DELETE=fail refuses host.remove of a Boat machine, as Boat does while it can't delete the sandbox.
+// FIXTURE_MOVE_REFUSE=<reason> refuses every session.move with that reason, as pocketd does when it can't find the session.
 // FIXTURE_HOST_STATUS_FAILS=n refuses devbox's first n status asks, as a pocketd still starting does.
 // This Mac and devbox answer `stats` with readings a second apart however fast they're asked: devbox runs hot (CPU near 90%, memory
 // past 80%, /data 84% full); This Mac alone has a GPU, a battery and apps' energy. FIXTURE_STATS_OLD=1 leaves stats.v1 out of devbox's caps, as a pocketd too old to report metrics.
@@ -1835,6 +1836,7 @@ function moveVerb(ws:Ws,f:any) {
   if (typeof f.requestId!=="string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(f.requestId)) {fail("Invalid move id");return true;}
   let m=moveStates.get(f.requestId);
   if (f.type === "session.move") {
+    if (process.env.FIXTURE_MOVE_REFUSE) {fail(process.env.FIXTURE_MOVE_REFUSE);return true;}
     const a=summaries.find(a=>a.id===f.agentId);
     const host=hosts.find(h=>h.id===f.machineId);
     if (!a || !host || host.link.state!=="online" || typeof f.now!=="boolean") {fail("Invalid move destination");return true;}

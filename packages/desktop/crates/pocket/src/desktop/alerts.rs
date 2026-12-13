@@ -300,6 +300,7 @@ impl Desktop {
             | Event::AutomationError(message)
             | Event::BoardError(message)
             | Event::RegistryFailed(message)
+            | Event::MoveFailed(message)
             | Event::TeamError(message) => {
                 self.fail(message, cx);
                 cx.notify();

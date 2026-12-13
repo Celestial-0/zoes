@@ -211,7 +211,8 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::RetitleFailed(_)
         | Event::Btw { .. }
         | Event::Suggestion { .. }
-        | Event::RegistryFailed(_) => {}
+        | Event::RegistryFailed(_)
+        | Event::MoveFailed(_) => {}
         Event::Workspace(_)
         | Event::Host(_)
         | Event::Cloud(_)

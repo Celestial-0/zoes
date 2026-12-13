@@ -3,8 +3,8 @@ use crate::automations::AutomationDraft;
 use crate::checkpoints;
 use crate::hosts;
 use crate::ids::{
-    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, SUGGEST, auto_id, board_id, boat_id,
-    cloud_id, delete_id, host_id, inspect_id, login_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
+    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, MOVE, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, SUGGEST, auto_id, board_id,
+    boat_id, cloud_id, delete_id, host_id, inspect_id, login_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
 };
 use crate::locals::Local;
 use crate::registry::Shared;
@@ -35,10 +35,10 @@ impl From<Sender<Value>> for Outbox {
 
 impl Outbox {
     pub fn move_session(&self, request: &str, agent: &str, machine: &str, now: bool) {
-        self.send(json!({"type":"session.move","id":format!("move:{request}"),"requestId":request,"agentId":agent,"machineId":machine,"now":now}));
+        self.send(json!({"type":"session.move","id":format!("{MOVE}{request}"),"requestId":request,"agentId":agent,"machineId":machine,"now":now}));
     }
     pub fn move_action(&self, request: &str, action: &str, force: bool) {
-        let mut msg = json!({"type":format!("session.move.{action}"),"id":format!("move:{request}:{action}"),"requestId":request});
+        let mut msg = json!({"type":format!("session.move.{action}"),"id":format!("{MOVE}{request}:{action}"),"requestId":request});
         if action == "delete" {
             msg["force"] = force.into();
         }

@@ -617,3 +617,31 @@ func (m *Manager) Summary(tagged string) (proto.AgentSummary, bool) {
 	s, ok := m.summaries[tagged]
 	return s, ok
 }
+
+// Heard is a host session as its pocketd last said; Summary lacks one started there, which this Mac never mirrors.
+func (m *Manager) Heard(ctx context.Context, tagged string) (proto.AgentSummary, bool) {
+	host, theirs := Untag(tagged)
+	m.mu.Lock()
+	r := m.remotes[host]
+	m.mu.Unlock()
+	if r == nil {
+		return proto.AgentSummary{}, false
+	}
+	got := make(chan proto.AgentSummary, 1)
+	r.push(func() {
+		if a, ok := r.latest[theirs]; ok {
+			got <- a
+		}
+		close(got)
+	})
+	select {
+	case a, ok := <-got:
+		if !ok {
+			return proto.AgentSummary{}, false
+		}
+		return mirrored(host, a)
+	case <-r.finished:
+	case <-ctx.Done():
+	}
+	return proto.AgentSummary{}, false
+}
