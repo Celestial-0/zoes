@@ -28,8 +28,8 @@ const IMAGE_MAX_W: f32 = 320.;
 /// A mention's `@` and the gap after it, which its icon covers; two narrow spaces, as one leaves the icon touching the name.
 const SLOT: &str = "@\u{202F}\u{202F}";
 const ICON: f32 = 15.;
-/// A skill's `/` and the room for its book, as the composer showed it; figure spaces, since narrow ones render almost zero-wide.
-const PILL_HEAD: &str = "/\u{2007}\u{2007}";
+/// A skill's `/` and the room for its book, as the composer showed it; a figure space, since narrow ones render almost zero-wide.
+const PILL_HEAD: &str = "/\u{2007}";
 const PILL_ICON: f32 = 13.;
 
 /// What a bubble shows of a prompt.
@@ -496,7 +496,7 @@ mod tests {
     fn a_bubble_shows_each_skill_as_a_pill_and_keeps_what_follows_in_place() {
         let s = shown("/a @x.rs /b **bold** [l](https://u.dev) `code`");
         let pills: Vec<&str> = s.pills.iter().map(|r| &s.text[r.clone()]).collect();
-        assert_eq!(pills, ["/\u{2007}\u{2007}a", "/\u{2007}\u{2007}b"]);
+        assert_eq!(pills, ["/\u{2007}a", "/\u{2007}b"]);
         let links: Vec<&str> = s.links.iter().map(|(r, _)| &s.text[r.clone()]).collect();
         assert_eq!(links, ["l"]);
         let weighted: Vec<&str> = s.highlights.iter().filter(|(_, h)| h.font_weight.is_some()).map(|(r, _)| &s.text[r.clone()]).collect();
@@ -516,7 +516,7 @@ mod tests {
     fn find_reads_a_quoted_prompt_as_its_bubble_shows_it_without_the_quotes() {
         let quote = crate::add_to_chat::Quote::code("src/a.rs", "let a = 1;\n", 0..10).unwrap();
         assert_eq!(shown_text(&quote.prompt("why?")), "why?");
-        assert_eq!(shown_text(&format!("look /a\n\n{}\n\nwhy?", quote.payload())), "look /\u{2007}\u{2007}a\n\nwhy?");
+        assert_eq!(shown_text(&format!("look /a\n\n{}\n\nwhy?", quote.payload())), "look /\u{2007}a\n\nwhy?");
     }
 
     #[test]

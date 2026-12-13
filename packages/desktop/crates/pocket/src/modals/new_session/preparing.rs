@@ -31,8 +31,7 @@ impl Desktop {
         let origin = self.store.origins.get(&source).or_else(|| self.aside.merges.checkouts(&source).iter().find_map(|c| self.store.origins.get(c))).cloned();
         let Some(origin) = origin else { return };
         let name = origin.trim_end_matches('/').trim_end_matches(".git").rsplit(['/', ':']).next().unwrap_or("repository");
-        let typed = f.setup_path.read(cx).value().trim().to_string();
-        let path = if typed.is_empty() { format!("~/code/{name}") } else { typed };
+        let path = format!("~/code/{name}");
         let request = agents::request_id();
         let tagged = if machine.is_empty() { request.clone() } else { hosts::session::tag(&machine, &request) };
         let branch = f.draft.base_branch();

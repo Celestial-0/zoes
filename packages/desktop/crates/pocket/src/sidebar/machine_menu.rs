@@ -117,14 +117,16 @@ impl MachineMenu {
                 .cursor_pointer()
                 .text_size(px(13.5))
                 .hover(|s| s.bg(FILL_2))
-                .child(lead)
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .truncate()
-                        .child(r.name.clone())
-                        .children(r.offline.then(|| div().ml(px(6.)).text_size(px(12.)).text_color(TEXT_4).child("offline"))),
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .when(r.offline, |d| d.opacity(0.45))
+                        .child(lead)
+                        .child(div().min_w_0().truncate().child(r.name.clone())),
                 )
                 .children(r.keys.as_deref().map(ui::kbd))
                 .child(div().w(px(14.)).flex().flex_none().justify_center().when(r.choice == f.current, |d| d.child(icon("check", 14., TEXT))))

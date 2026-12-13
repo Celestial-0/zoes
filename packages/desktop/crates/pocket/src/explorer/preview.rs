@@ -69,6 +69,9 @@ fn classify(path: &str, len: u64, remote: bool) -> Option<Preview> {
     image_format(path).map(|_| Preview::Image(None))
 }
 
+/// Off: an HTML file shows its source, as a page drawn in the preview slows the whole window.
+const PAGES: bool = false;
+
 /// HTML on this machine; a page opens its file by path.
 fn draws_as_page(path: &str) -> bool {
     hosts::split(path).0.is_none() && language_for(path) == "html"
@@ -270,7 +273,7 @@ impl<V> FilePane<V> {
 
     /// Whether the file is HTML a web page draws, unless its source is asked for.
     pub fn html(&self) -> bool {
-        cfg!(not(target_os = "linux")) && self.text().is_some() && draws_as_page(self.file.as_deref().unwrap_or_default())
+        PAGES && cfg!(not(target_os = "linux")) && self.text().is_some() && draws_as_page(self.file.as_deref().unwrap_or_default())
     }
 
     /// Judged on the file as read, so typing past the limit doesn't lock the editor mid-edit.
@@ -850,7 +853,9 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Body, FilePane, MAX_BYTES, MAX_EDIT_BYTES, Mark, Preview, PreviewState, classify, decode, draws_as_page, load, preview, relative, size};
+    use super::{
+        Body, FilePane, MAX_BYTES, MAX_EDIT_BYTES, Mark, PAGES, Preview, PreviewState, classify, decode, draws_as_page, load, preview, relative, size,
+    };
     use crate::desktop::MAIN;
     use git::{Kind, Line};
     use workspace::tree::PaneId;
@@ -1038,8 +1043,8 @@ mod tests {
     fn html_here_draws_as_a_page_unless_its_source_is_asked_for_and_a_hosts_shows_its_source() {
         let mut state = opened("/r/site/index.HTML");
         state.apply(MAIN, ("/r/site/index.HTML".into(), Some(text("<h1>hi</h1>")), None, Vec::new()));
-        let page = if cfg!(target_os = "linux") { Body::Code } else { Body::Page };
-        assert_eq!(state.body(MAIN), page, "Linux has no web pages yet");
+        let page = if cfg!(target_os = "linux") || !PAGES { Body::Code } else { Body::Page };
+        assert_eq!(state.body(MAIN), page, "Linux has no web pages yet, and they're off elsewhere");
         main(&mut state).md_source = true;
         assert_eq!(state.body(MAIN), Body::Code);
         assert_eq!(body_of(&hosts::place("box", "/r/index.html"), text("<p>")), Body::Code);

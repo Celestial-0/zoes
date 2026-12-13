@@ -13,9 +13,14 @@ use hosts::checklist::{Checklist, Mark, Outcome, label};
 use theme::*;
 
 fn step_row(id: usize, step: Step, mark: Mark) -> Div {
+    step_line(("machine-add-step", id), mark, label(step))
+}
+
+/// One step of a checklist: a mark for how far it got, then what it does.
+pub(crate) fn step_line(id: impl Into<ElementId>, mark: Mark, text: impl IntoElement) -> Div {
     let (lead, color) = match mark {
         Mark::Done | Mark::Skipped => (ui::seal(14.).into_any_element(), TEXT_2),
-        Mark::Active => (spinner(("machine-add-step", id), 14., TEXT_3).into_any_element(), TEXT),
+        Mark::Active => (spinner(id, 14., TEXT_3).into_any_element(), TEXT),
         Mark::Failed => (icon("state-failed", 14., FAILED).into_any_element(), FAILED_TEXT),
         Mark::Pending => (div().text_color(TEXT_4).child("\u{b7}").into_any_element(), TEXT_4),
     };
@@ -27,7 +32,7 @@ fn step_row(id: usize, step: Step, mark: Mark) -> Div {
         .text_size(px(13.))
         .text_color(color)
         .child(div().w(px(16.)).flex_none().flex().justify_center().child(lead))
-        .child(label(step))
+        .child(text)
 }
 
 fn steps(list: &Checklist) -> Div {

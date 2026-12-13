@@ -5,6 +5,7 @@ pub(crate) mod dialog;
 mod onboard;
 mod sheet;
 
+pub(crate) use onboard::step_line;
 pub(crate) use sheet::SHEET_DROP;
 
 use super::{Settings, SettingsEvent, dropdown};

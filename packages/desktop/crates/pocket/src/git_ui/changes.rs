@@ -1,6 +1,6 @@
 pub(crate) mod commit_box;
 mod compare;
-mod detail;
+pub(crate) mod detail;
 mod feed;
 pub(crate) mod header;
 mod rows;
@@ -492,6 +492,9 @@ impl Changes {
         };
         if self.view.needs_read(cwd, against) {
             self.load_compare(cx);
+        }
+        if matches!(self.inputs.scope.against, store::scope::Against::Turn { .. }) {
+            self.read_turns_ahead(cx);
         }
         let Some(shown) = self.view.get(cwd, against) else {
             return div().flex_1().child(empty("Comparing…"));

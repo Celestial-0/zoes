@@ -4,6 +4,7 @@ use crate::git_ui::diff::At;
 use crate::modals::new_session::listed_branches;
 use git::FileStat;
 use gpui_kit::*;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use store::scope::{Against, Scope};
 use workspace::Doc;
@@ -56,6 +57,9 @@ impl TurnChoice {
         Against::Turn { range: self.range.clone(), label: self.label.clone() }
     }
 }
+
+/// How many turns' files are kept before they're all let go.
+const KEPT_TURNS: usize = 200;
 
 /// How many turns the list offers, newest first.
 pub(crate) const TURNS_LISTED: usize = 20;
@@ -150,6 +154,10 @@ pub struct CompareView {
     notice: Option<(String, String)>,
     /// The read last started and not shown, so a redraw doesn't start another; kept when git failed to answer, leaving the retry to the next refresh.
     pub(crate) pending: Option<(String, String)>,
+    /// Turns read before, by worktree and range: a turn's two checkpoints never move, so neither do its files.
+    turns: HashMap<(String, String), Arc<[FileStat]>>,
+    /// Turns read ahead of a pick, or being read: each once, as one that failed or lost a checkpoint is read again only when picked.
+    reading: HashSet<(String, String)>,
 }
 
 impl CompareView {
@@ -161,6 +169,34 @@ impl CompareView {
     /// Whether `cwd`'s Compare against `against` is neither on screen nor being read.
     pub fn needs_read(&self, cwd: &str, against: &str) -> bool {
         self.get(cwd, against).is_none() && self.pending.as_ref().is_none_or(|(c, a)| c != cwd || a != against)
+    }
+
+    /// Keeps a turn's files, read for `cwd` across `range`.
+    pub fn keep_turn(&mut self, cwd: &str, range: &str, files: Arc<[FileStat]>) {
+        let key = (cwd.to_string(), range.to_string());
+        if self.turns.len() >= KEPT_TURNS {
+            self.turns.clear();
+        }
+        self.turns.insert(key, files);
+    }
+
+    /// Shows the turn `range` of `cwd` at once if it was read before; false when it has to be read.
+    pub fn show_kept(&mut self, cwd: &str, range: &str) -> bool {
+        let Some(files) = self.turns.get(&(cwd.to_string(), range.to_string())) else { return false };
+        self.shown = Some(Shown { cwd: cwd.to_string(), against: range.to_string(), files: Some(files.clone()) });
+        true
+    }
+
+    /// Of `ranges`, the turns of `cwd` neither kept nor being read, now marked as being read.
+    pub fn claim_unread<'a>(&mut self, cwd: &str, ranges: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+        let mut out = Vec::new();
+        for range in ranges {
+            let key = (cwd.to_string(), range.to_string());
+            if !self.turns.contains_key(&key) && self.reading.insert(key) {
+                out.push(range.to_string());
+            }
+        }
+        out
     }
 
     /// The ref the Compare on screen is against, which its rows open.
@@ -254,10 +290,13 @@ impl Changes {
         scope.compare.then(|| branch_named(&scope.against, base)).flatten()
     }
 
-    /// Reads the shown worktree's Compare off the UI thread.
+    /// Reads the shown worktree's Compare off the UI thread; a turn read before shows at once.
     pub(crate) fn load_compare(&mut self, cx: &mut Context<Self>) {
         let Some(cwd) = self.inputs.cwd.clone() else { return };
         let Some(against) = self.compare_branch() else { return };
+        if self.turn_scope() && self.view.show_kept(&cwd, &against) {
+            return cx.notify();
+        }
         self.view.pending = Some((cwd.clone(), against.clone()));
         let task = cx.background_executor().spawn({
             let (cwd, against) = (cwd.clone(), against.clone());
@@ -274,6 +313,9 @@ impl Changes {
         if self.inputs.cwd.as_ref() != Some(&cwd) || self.compare_branch().as_ref() != Some(&against) {
             return;
         }
+        if let (true, Ok(Some(files))) = (self.turn_scope(), &read) {
+            self.view.keep_turn(&cwd, &against, Arc::from(files.clone()));
+        }
         let mut scope = self.inputs.scope.clone();
         match self.view.land(&cwd, against, read, &mut scope) {
             Landed::Same => {}
@@ -285,6 +327,37 @@ impl Changes {
                 self.load_compare(cx);
             }
         }
+    }
+
+    fn turn_scope(&self) -> bool {
+        matches!(self.inputs.scope.against, Against::Turn { .. })
+    }
+
+    /// Reads the listed turns' files in the background, one after another, so picking one shows it at once.
+    pub(super) fn read_turns_ahead(&mut self, cx: &mut Context<Self>) {
+        let Some(cwd) = self.inputs.cwd.clone() else { return };
+        let ranges = self.view.claim_unread(&cwd, self.inputs.turns.iter().map(|t| t.range.as_str()));
+        if ranges.is_empty() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            for range in ranges {
+                let read = cx.background_executor().spawn({
+                    let (cwd, range) = (cwd.clone(), range.clone());
+                    async move { git::compare::read(&hosts::runner_for(&cwd), &cwd, &range) }
+                });
+                let read = read.await;
+                let kept = this.update(cx, |c, _| {
+                    if let Ok(Some(files)) = read {
+                        c.view.keep_turn(&cwd, &range, Arc::from(files));
+                    }
+                });
+                if kept.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
     }
 
     /// Changes the shown worktree's scope and reads its Compare again.
@@ -520,5 +593,20 @@ mod tests {
         assert_eq!(view.land("/w/fix", "s1..e1".into(), Ok(None), &mut scope), Landed::Again);
         assert_eq!(scope.against, Against::Base);
         assert_eq!(view.notice("/w/fix"), Some("Turn 1 · Docs isn't checkpointed any more, so this compares with the base."));
+    }
+
+    #[test]
+    fn a_turn_read_before_shows_at_once_and_is_read_ahead_only_once() {
+        let mut view = CompareView::default();
+        assert!(!view.show_kept("/w/fix", "a..b"), "never read");
+        assert_eq!(view.claim_unread("/w/fix", ["a..b", "b..c"]), ["a..b", "b..c"]);
+        assert!(view.claim_unread("/w/fix", ["a..b", "b..c"]).is_empty(), "already being read");
+        view.keep_turn("/w/fix", "a..b", vec![file("a.rs")].into());
+        assert!(view.show_kept("/w/fix", "a..b"));
+        assert_eq!(view.against(), Some("a..b"));
+        assert!(view.get("/w/fix", "a..b").is_some());
+        assert!(!view.show_kept("/w/other", "a..b"), "another worktree's turn");
+        assert!(!view.show_kept("/w/fix", "b..c"), "read ahead without an answer, so read when picked");
+        assert!(view.claim_unread("/w/fix", ["b..c"]).is_empty(), "and not read ahead again");
     }
 }

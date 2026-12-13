@@ -39,7 +39,6 @@ pub struct NewForm {
     pub(crate) suggest: Suggest,
     search: Entity<InputState>,
     pr: Entity<InputState>,
-    setup_path: Entity<InputState>,
     draft: Draft,
     pub(crate) machine: String,
     pub(crate) preparations: Vec<agents::setup::Preparation>,
@@ -643,7 +642,6 @@ impl NewForm {
         };
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search branches…"));
         let pr = cx.new(|cx| InputState::new(window, cx).placeholder("123, #123 or a PR URL"));
-        let setup_path = cx.new(|cx| InputState::new(window, cx).placeholder("~/code/repository"));
         let _subs = vec![
             cx.subscribe(&composer, |this, _, ev: &ComposerEvent, cx| match ev {
                 ComposerEvent::Opened => {
@@ -682,7 +680,6 @@ impl NewForm {
             suggest: Suggest::default(),
             search,
             pr,
-            setup_path,
             draft: Draft::default(),
             machine: String::new(),
             preparations: Vec::new(),

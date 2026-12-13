@@ -13,6 +13,9 @@ pub(crate) const START_H: f32 = 320.;
 pub(crate) const MIN_H: f32 = 80.;
 /// Past this a page is cut off; the card opens it whole.
 pub(crate) const MAX_H: f32 = 720.;
+/// Off until pages survive gpui-fast's scroll layers: a composited frame paints no row, so the sweep drops the page and
+/// the next paint opens it again, flashing white.
+const INLINE: bool = false;
 
 enum Slot<P> {
     /// No page: never drawn, or dropped once its row left the screen.
@@ -169,7 +172,7 @@ fn rect(b: Bounds<Pixels>) -> web::Rect {
 /// shows a card instead. The page takes no input: a click on it opens it whole.
 pub(super) fn embed(id: &str, title: &str, path: &str, opener: &Opener) -> Option<Div> {
     let embeds = opener.embeds.clone();
-    if !web::EMBEDS || embeds.pages.borrow().failed(id) {
+    if !INLINE || !web::EMBEDS || embeds.pages.borrow().failed(id) {
         return None;
     }
     let height = embeds.pages.borrow().height(id);

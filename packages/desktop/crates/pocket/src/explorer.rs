@@ -107,6 +107,8 @@ pub(crate) enum ExplorerEvent {
         to: Option<PathBuf>,
     },
     Failed(String),
+    /// The file previewed beside the list changed, which the pane's tab strip shows.
+    Previewed,
     /// A background read or write done; `Desktop` hands the tree what it reads of the app first, so the result is judged against the tree on screen now.
     Landed(Landing),
 }
@@ -547,6 +549,7 @@ impl Desktop {
     pub(crate) fn on_explorer_event(&mut self, _: &Entity<Explorer>, ev: &ExplorerEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev.clone() {
             ExplorerEvent::Open { path, pin } => self.open_file(path, pin, cx),
+            ExplorerEvent::Previewed => cx.notify(),
             ExplorerEvent::OpenAt { path, line, column, pin } => self.open_at(path, (line, column), pin, cx),
             ExplorerEvent::Replace(r) => self.replace_in_files(r, cx),
             ExplorerEvent::MenuRequested { target, at, alt, width } => {

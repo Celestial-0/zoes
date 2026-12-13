@@ -14,7 +14,6 @@ use crate::updates::{Update, release_url};
 use crate::util::{LOCAL_ICON, WORKTREE_ICON};
 use git::github::Pr;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Instant;
@@ -68,10 +67,6 @@ fn lead(status: bool, machine: bool, pr: bool) -> Lead {
     } else {
         Lead::Glyph
     }
-}
-
-fn row_tip(title: &str, machine: &MachineMark) -> String {
-    format!("{title} \u{2014} {}{}", machine.name, if machine.offline { " \u{b7} offline" } else { "" })
 }
 
 #[derive(PartialEq)]
@@ -383,16 +378,6 @@ impl Sidebar {
             .when(f.lit, |row| row.bg(FILL_3))
             .when(f.machine.as_ref().is_some_and(|m| m.offline), |row| row.opacity(0.5))
             .when(f.menus, |row| row.on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx)));
-        let row = match &f.machine {
-            Some(m) => {
-                let tip = SharedString::from(row_tip(&f.label, m));
-                row.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-            }
-            None => {
-                let tip = SharedString::from(format!("{} — {}", f.label, channel::this_machine!()));
-                row.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-            }
-        };
         let row = match at.filter(|_| f.sub.is_none() && !self.renaming(key)) {
             Some(ix) => self.holds(row, List::Trees(list.to_string()), ix, f.key.clone(), true, cx),
             None => row,
@@ -849,7 +834,14 @@ impl Render for Sidebar {
                 .child(div().relative().child(bell).children(t.inbox.clone().map(|inbox| hung(32., -8., inbox))))
         });
         // The name and the tools each sit 6pt down a 40pt row of their own; lifting them centres them on the title bar.
-        let head = div().flex_1().min_w_0().mt(px(-6.)).flex().gap(px(4.)).child(div().flex_1().min_w_0().child(self.machine_menu.clone())).children(tools);
+        let head = div()
+            .flex_1()
+            .min_w_0()
+            .mt(px(-6.))
+            .flex()
+            .gap(px(4.))
+            .child(div().flex_1().min_w_0().mt(px(6.)).h(px(34.)).flex().items_center().child(self.machine_menu.clone()))
+            .children(tools);
         let top = drag_area(div())
             .h(px(HEADER))
             .flex_none()
@@ -903,11 +895,7 @@ fn moves_into(d: &DragRow, to: Section) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Lead, MachineMark, lead, row_tip};
-
-    fn machine(offline: bool) -> MachineMark {
-        MachineMark { glyph: "server", tint: Some(0x4f9d69), name: "devbox".into(), offline }
-    }
+    use super::{Lead, lead};
 
     #[test]
     fn a_status_takes_the_leading_slot_on_any_machine_else_an_other_machines_icon_else_the_pr_or_branch() {
@@ -916,11 +904,5 @@ mod tests {
         assert_eq!(lead(false, true, true), Lead::Machine);
         assert_eq!(lead(false, false, true), Lead::Pr);
         assert_eq!(lead(false, false, false), Lead::Glyph);
-    }
-
-    #[test]
-    fn a_rows_tooltip_names_its_machine_and_says_when_it_is_offline() {
-        assert_eq!(row_tip("Fix login", &machine(false)), "Fix login \u{2014} devbox");
-        assert_eq!(row_tip("Fix login", &machine(true)), "Fix login \u{2014} devbox \u{b7} offline");
     }
 }

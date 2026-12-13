@@ -13,28 +13,22 @@ const TURN_ROW_H: f32 = 40.;
 const TURN_ROWS: f32 = 4.5;
 
 impl Changes {
-    /// Uncommitted, Turns and Branch as one switch with the shown diff's totals, and under Turns the turns to pick from.
+    /// Uncommitted, Turns and Branch as one switch, and under Turns the turns to pick from.
     pub(super) fn scope_bar(&self, scope: &Scope, against: Option<&str>, cx: &mut Context<Self>) -> Div {
-        let cwd = self.inputs.cwd.clone().unwrap_or_default();
-        let read = against.and_then(|a| self.view.get(&cwd, a)).and_then(|s| s.files.as_ref());
-        let totals = read.filter(|files| !files.is_empty()).map(|files| {
-            let (added, removed) = git::totals(files);
-            ui::meta_diff(added, removed, 11.)
-        });
         let picked = Segment::of(scope);
         let turns = &self.inputs.turns;
         let open = self.compare_menu && picked == Segment::Branch;
 
         let uncommitted =
-            segment("scope-uncommitted", picked == Segment::Uncommitted).child("Uncommitted").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            segment("scope-uncommitted", picked == Segment::Uncommitted).child(label("Uncommitted")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.compare_menu = false;
                 this.change_scope(|s| s.compare = false, cx);
             }));
         let newest = turns.first().map(TurnChoice::against);
         let turns_segment = (newest.is_some() || picked == Segment::Turns).then(|| {
             segment("scope-turns", picked == Segment::Turns)
-                .child("Turns")
-                .child(div().text_color(TEXT_3).child(turns.len().to_string()))
+                .child(label("Turns"))
+                .child(div().flex_none().text_color(TEXT_3).child(turns.len().to_string()))
                 .when_some(newest.filter(|_| picked != Segment::Turns), |d, newest| {
                     d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_compare(newest.clone(), cx)))
                 })
@@ -43,33 +37,23 @@ impl Changes {
             ui::popover_trigger(
                 segment("changes-scope", true)
                     .when(open, |d| d.bg(FILL_3))
-                    .child(div().max_w(px(170.)).truncate().font_family(MONO).text_size(px(11.5)).child(against.unwrap_or("base").to_string()))
+                    .child(div().min_w_0().max_w(px(170.)).truncate().font_family(MONO).text_size(px(11.5)).child(against.unwrap_or("base").to_string()))
                     .child(icon("chevron-down", 11., TEXT_2)),
                 open,
                 cx.listener(|this, _: &MouseDownEvent, window, cx| this.toggle_compare_menu(window, cx)),
             )
         } else {
-            segment("scope-branch", false).child("Branch").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_compare(Against::Base, cx)))
+            segment("scope-branch", false).child(label("Branch")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_compare(Against::Base, cx)))
         };
         let switch = div().p(px(2.)).flex().min_w_0().gap(px(1.)).rounded(px(8.)).bg(FILL_1).child(uncommitted).children(turns_segment).child(branch);
-        let bar = div()
-            .h(px(30.))
-            .flex_none()
-            .pl(px(9.))
-            .pr(px(14.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .child(switch)
-                    .when(open, |d| d.child(ui::dropdown(30., ui::menu_in("compare-menu-in", self.branch_menu(scope, cx))))),
-            )
-            .children(totals.map(|t| div().flex_none().child(t)));
+        let bar = div().h(px(30.)).flex_none().pl(px(9.)).pr(px(14.)).flex().items_center().child(
+            div()
+                .relative()
+                .min_w_0()
+                .flex()
+                .child(switch)
+                .when(open, |d| d.child(ui::dropdown(30., ui::menu_in("compare-menu-in", self.branch_menu(scope, cx))))),
+        );
         let list = (picked == Segment::Turns && !turns.is_empty()).then(|| self.turn_list(scope, cx));
         div().flex_none().flex().flex_col().gap(px(4.)).child(bar).children(list)
     }
@@ -129,6 +113,10 @@ impl Changes {
             .child(menu_input("search", &self.search))
             .child(div().id("compare-refs").max_h(px(280.)).overflow_y_scroll().p(px(5.)).flex().flex_col().children(rows))
     }
+}
+
+fn label(text: &'static str) -> Div {
+    div().min_w_0().truncate().child(text)
 }
 
 fn segment(id: &'static str, picked: bool) -> Stateful<Div> {

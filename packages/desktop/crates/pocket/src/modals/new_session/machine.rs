@@ -2,10 +2,11 @@ pub(crate) use project::start::{Blocker, blocker};
 
 use super::side::Side;
 use super::{NewForm, NewFormEvent};
+use crate::settings::machines::step_line;
 use agents::setup::{Phase, State, Step};
-use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use hosts::checklist::Mark;
 use project::start::Reach;
 use theme::*;
 
@@ -29,6 +30,11 @@ fn note(lead: AnyElement, text: String, failed: bool) -> Div {
         .w_full()
         .max_w(px(600.))
         .mt(px(10.))
+        .min_h(px(40.))
+        .px(px(13.))
+        .py(px(9.))
+        .rounded(px(12.))
+        .bg(FILL_1)
         .flex()
         .items_center()
         .gap(px(9.))
@@ -145,29 +151,10 @@ impl NewForm {
             Some(Blocker::Elsewhere) => {
                 let name = side.project.as_ref().map_or("Project", |p| p.name.as_str());
                 Some(
-                    div()
-                        .w_full()
-                        .max_w(px(600.))
-                        .flex()
-                        .flex_col()
-                        .child(
-                            note(icon("info", 15., TEXT_3).into_any_element(), format!("{name} isn't on {}. Set it up before you start.", m.name), false)
-                                .child(
-                                    button("form-setup", None, format!("Set up on {}", m.name), true)
-                                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Setup(false)))),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .mt(px(8.))
-                                .flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .text_size(px(12.))
-                                .text_color(TEXT_3)
-                                .child("Clone into")
-                                .child(div().w(px(240.)).child(Input::new(&self.setup_path).text_size(px(12.)))),
-                        ),
+                    note(icon("info", 15., TEXT_3).into_any_element(), format!("{name} isn't on {}. Set it up before you start.", m.name), false).child(
+                        button("form-setup", None, format!("Set up on {}", m.name), true)
+                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Setup(false)))),
+                    ),
                 )
             }
             Some(Blocker::Agent) if m.direct => Some(
@@ -228,22 +215,9 @@ impl NewForm {
                 })
                 .collect()
         };
-        let rows = steps.into_iter().enumerate().map(|(i, (label, state, bytes))| {
-            let lead = match state {
-                State::Done => ui::seal(14.).into_any_element(),
-                State::Now => spinner(("form-setup-step", i), 13., TEXT_3).into_any_element(),
-                State::Failed => icon("state-failed", 14., FAILED_TEXT).into_any_element(),
-                _ => div().w(px(14.)).text_color(TEXT_4).child("·").into_any_element(),
-            };
-            div()
-                .h(px(26.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .text_size(px(13.))
-                .text_color(if state == State::Now { TEXT } else { TEXT_3 })
-                .child(lead)
-                .child(label)
+        let marks = marks(&steps.iter().map(|(_, state, _)| *state).collect::<Vec<_>>(), &p.phase);
+        let rows = steps.into_iter().zip(marks).enumerate().map(|(i, ((label, _, bytes), mark))| {
+            step_line(("form-setup-step", i), mark, label)
                 .children(bytes.map(|n| div().ml_auto().text_size(px(12.)).text_color(TEXT_4).child(format!("{} MB", n / (1 << 20)))))
         });
         let failed = match &p.phase {
@@ -272,12 +246,74 @@ impl NewForm {
                     .child(icon(side.machine.glyph, 15., TEXT_3))
                     .child(format!("Setting up {name} on {}", side.machine.name)),
             )
-            .children(rows)
+            .child(div().flex().flex_col().children(rows))
             .when_some(failed, |d, reason| {
-                d.child(div().text_size(px(13.)).text_color(FAILED_TEXT).child(reason)).child(
-                    button("form-setup-retry", None, "Try again".into(), false)
-                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Setup(false)))),
+                d.child(div().pl(px(26.)).text_size(px(12.)).text_color(TEXT_2).child(reason)).child(
+                    div().flex().justify_end().child(
+                        button("form-setup-retry", None, "Try again".into(), false)
+                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Setup(false)))),
+                    ),
                 )
             })
+    }
+}
+
+/// The marks a setup's steps show: the step under way spins until the setup ends, a failure lands on the step it
+/// stopped at, even one that never started, and a ready setup ticks every step.
+fn marks(states: &[State], phase: &Phase) -> Vec<Mark> {
+    let mut marks: Vec<Mark> = states
+        .iter()
+        .map(|s| match s {
+            State::Done => Mark::Done,
+            State::Now => Mark::Active,
+            State::Failed => Mark::Failed,
+            State::Waiting | State::Unknown => Mark::Pending,
+        })
+        .collect();
+    let next = marks.iter().position(|m| *m != Mark::Done);
+    match phase {
+        Phase::Ready(_) => marks.fill(Mark::Done),
+        Phase::Failed(_) if !marks.contains(&Mark::Failed) => {
+            if let Some(at) = marks.iter().position(|m| *m == Mark::Active).or(next) {
+                marks[at] = Mark::Failed;
+            }
+            marks.iter_mut().filter(|m| **m == Mark::Active).for_each(|m| *m = Mark::Pending);
+        }
+        Phase::Running if !marks.contains(&Mark::Active) => {
+            if let Some(at) = next {
+                marks[at] = Mark::Active;
+            }
+        }
+        _ => {}
+    }
+    marks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Mark, Phase, State, marks};
+
+    #[test]
+    fn a_setup_that_fails_before_any_step_starts_fails_its_first_step() {
+        let states = [State::Waiting, State::Waiting, State::Waiting];
+        assert_eq!(marks(&states, &Phase::Failed("old".into())), [Mark::Failed, Mark::Pending, Mark::Pending]);
+    }
+
+    #[test]
+    fn a_failure_lands_on_the_step_under_way() {
+        let states = [State::Done, State::Now, State::Waiting];
+        assert_eq!(marks(&states, &Phase::Failed("gone".into())), [Mark::Done, Mark::Failed, Mark::Pending]);
+    }
+
+    #[test]
+    fn a_running_setup_spins_the_next_step_until_pocketd_says_which() {
+        let states = [State::Done, State::Waiting, State::Waiting];
+        assert_eq!(marks(&states, &Phase::Running), [Mark::Done, Mark::Active, Mark::Pending]);
+    }
+
+    #[test]
+    fn a_ready_setup_ticks_every_step() {
+        let states = [State::Done, State::Now, State::Waiting];
+        assert_eq!(marks(&states, &Phase::Ready("/code/app".into())), [Mark::Done; 3]);
     }
 }

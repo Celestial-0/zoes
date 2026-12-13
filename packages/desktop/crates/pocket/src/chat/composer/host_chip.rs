@@ -24,10 +24,6 @@ pub(crate) enum Move {
     AddHost,
 }
 
-pub(super) fn mode(tree: Option<&git::Worktree>) -> &'static str {
-    if tree.is_some_and(|t| !t.main) { "Worktree" } else { "Local" }
-}
-
 impl Desktop {
     pub(super) fn chat_host_chip(&self, agent: &Summary, _cx: &App) -> Option<HostChip> {
         let host = hosts::split(&agent.cwd).0;
@@ -95,11 +91,11 @@ impl ComposerState {
         let open = self.draft.menu == Some(Menu::Host);
         let m = &chip.machine;
         let trigger = ui::popover_trigger(
-            ui::menu_chip("chat-host", open).child(icon(m.glyph, 14., m.tint.map_or(TEXT_2.into(), |c| Hsla::from(rgb(c))))).child(m.name.clone()).child(icon(
-                "chevron-down",
-                11.,
-                TEXT_4,
-            )),
+            ui::menu_chip("chat-host", open)
+                .pr(px(10.))
+                .when(!open, |d| d.bg(transparent_black()))
+                .child(icon(m.glyph, 14., m.tint.map_or(TEXT_2.into(), |c| Hsla::from(rgb(c)))))
+                .child(m.name.clone()),
             open,
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.draft.toggle(Menu::Host);
@@ -218,21 +214,5 @@ impl ComposerState {
         div().absolute().top(px(-6.)).left_0().child(
             deferred(anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(ui::menu_in("chat-host-menu-in", pop))).with_priority(1),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::mode;
-
-    fn tree(main: bool) -> git::Worktree {
-        git::Worktree { path: "/code/app".into(), branch: "main".into(), main, made: false, created: None }
-    }
-
-    #[test]
-    fn a_session_in_a_worktree_of_its_own_reads_worktree_and_one_in_the_projects_checkout_reads_local() {
-        assert_eq!(mode(Some(&tree(false))), "Worktree");
-        assert_eq!(mode(Some(&tree(true))), "Local");
-        assert_eq!(mode(None), "Local", "a folder no tracked tree holds");
     }
 }

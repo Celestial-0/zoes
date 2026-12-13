@@ -4,6 +4,7 @@ mod drop_marks;
 mod expand;
 mod frame;
 mod layouts;
+mod mirror_tab;
 mod pane_drag;
 mod panel_tabs;
 mod shortcuts;
@@ -465,7 +466,7 @@ impl Panels {
     }
 
     /// A pane's tabs and its + menu, which the session strip and the expand button follow; a double-click on the strip's empty space expands it too.
-    fn tabs_head(&mut self, draw: &Drawing, tree: &str, pane: &Pane<Tab>, faces: Vec<frame::TabFace>, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn tabs_head(&mut self, draw: &Drawing, tree: &str, pane: &Pane<Tab>, faces: frame::Faces, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = pane.id;
         let width = self.workspaces.read(cx)[tree].tree.drawn_layout(self.bounds).into_iter().find(|(q, _)| *q == p).map_or(f32::MAX, |(_, r)| r.w);
         let filler = div().id("pane-filler").flex_1().min_w(px(16.)).self_stretch().on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
@@ -482,7 +483,8 @@ impl Panels {
             .px(px(STRIP_PAD))
             .border_b(px(1.))
             .border_color(SEPARATOR)
-            .child(self.strip_tabs(draw, tree, pane, faces, compact(width), window, cx))
+            .child(self.strip_tabs(draw, tree, pane, faces.tabs, compact(width), window, cx))
+            .children(faces.mirror.map(|m| self.mirror_tab(p, m, draw.menus.actions.as_ref(), cx)))
             .child(self.new_tab_controls(Place::Pane(Some(p)), draw, cx).ml(px(2.)))
             .child(filler)
     }

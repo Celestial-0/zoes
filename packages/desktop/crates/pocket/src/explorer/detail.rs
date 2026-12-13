@@ -91,16 +91,18 @@ impl Explorer {
         }
         let slide = self.preview.mode == Mode::Narrow && !cx.reduce_motion();
         self.preview.open(path, slide);
+        cx.emit(ExplorerEvent::Previewed);
         cx.notify();
     }
 
-    fn close_preview(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn close_preview(&mut self, cx: &mut Context<Self>) {
         let slide = self.preview.mode == Mode::Narrow && !cx.reduce_motion();
         if let Some(n) = self.preview.close(slide) {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(SLIDE).await;
                 this.update(cx, |e, cx| {
                     if e.preview.settle(n) {
+                        cx.emit(ExplorerEvent::Previewed);
                         cx.notify();
                     }
                 })
@@ -108,6 +110,7 @@ impl Explorer {
             })
             .detach();
         }
+        cx.emit(ExplorerEvent::Previewed);
         cx.notify();
     }
 
@@ -135,7 +138,7 @@ impl Explorer {
             .inset_0()
             .flex()
             .flex_col()
-            .bg(SURFACE)
+            .bg(crate::panels::pane_fill())
             .occlude()
             .shadow(vec![shadow(-1., 0., HAIRLINE.into()), shadow(-16., 32., black().opacity(0.28))])
             .child(detail);

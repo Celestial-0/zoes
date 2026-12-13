@@ -10,7 +10,7 @@ fn pill_token(t: &InlineTokenContext) -> Div {
         .h(t.line_height())
         .flex()
         .items_center()
-        .gap(px(5.))
+        .gap(px(3.))
         .rounded(px(5.))
         .when(t.is_selected(), |d| d.bg(ink.opacity(0.12)))
         .text_color(ink)

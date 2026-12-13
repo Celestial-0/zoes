@@ -10,7 +10,7 @@ use theme::*;
 use workspace::Doc;
 
 /// The tab a previewed diff opens in.
-fn doc(path: &str, at: &At) -> Option<Doc> {
+pub(crate) fn doc(path: &str, at: &At) -> Option<Doc> {
     match at {
         At::Working => Some(Doc::Diff(path.to_string())),
         At::Compare(against) => Some(Doc::CompareFile { against: against.clone(), path: path.to_string() }),
@@ -39,6 +39,7 @@ impl Changes {
     pub(crate) fn close_preview(&mut self, cx: &mut Context<Self>) {
         self.preview = None;
         self.detail_menu = false;
+        cx.emit(ChangesEvent::Preview);
         cx.notify();
     }
 

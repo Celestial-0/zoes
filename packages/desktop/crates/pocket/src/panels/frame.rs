@@ -6,6 +6,7 @@ use crate::desktop::chrome::{Overlay, observe_banner};
 use crate::explorer::preview::relative;
 use gpui_kit::*;
 use std::collections::HashMap;
+use std::rc::Rc;
 use workspace::tree::{Pane, PaneId};
 use workspace::{Doc, Panel, Place, Tab};
 
@@ -41,10 +42,27 @@ pub(crate) struct BarFrame {
 }
 
 pub(crate) type Press = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
+pub(crate) type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// The file a panel previews beside its list, shown as a tab after the panel's own.
+pub(crate) struct Mirror {
+    pub(super) doc: Doc,
+    pub(super) lead: Lead,
+    /// Closes the preview.
+    pub(super) close: Click,
+    /// Opens the file in a tab of its own.
+    pub(super) keep: Click,
+}
+
+/// What a pane's strip shows: its tabs, then the file its panel previews.
+pub(crate) struct Faces {
+    pub(super) tabs: Vec<TabFace>,
+    pub(super) mirror: Option<Mirror>,
+}
 
 pub(crate) struct Dress {
     pub(super) body: Body,
-    pub(super) tabs: Vec<TabFace>,
+    pub(super) tabs: Faces,
     pub(super) arriving: Option<String>,
     /// Holds only a chat with nothing sent yet, so it shows no strip.
     pub(super) bare: bool,
@@ -145,7 +163,33 @@ impl Desktop {
             }
             _ => None,
         };
+        let tabs = Faces { tabs, mirror: self.mirror(pane, cx) };
         Dress { body, tabs, arriving, bare, session, press: Box::new(cx.listener(move |this, _: &MouseDownEvent, window, cx| this.focus_panel(p, window, cx))) }
+    }
+
+    /// The file the panel `active` previews beside its list, if it shows one.
+    fn mirror(&self, pane: &Pane<Tab>, cx: &mut Context<Self>) -> Option<Mirror> {
+        let (doc, close): (Doc, Click) = match pane.active()? {
+            Tab::Panel(Panel::Changes) => {
+                let changes = self.changes.read(cx);
+                let (path, at) = changes.preview.as_ref().filter(|_| changes.mode != crate::git_ui::diff::detail::Mode::Narrow)?;
+                let doc = crate::git_ui::changes::detail::doc(path, at)?;
+                (doc, Rc::new(cx.listener(|this, _: &ClickEvent, _, cx| this.changes.update(cx, |c, cx| c.close_preview(cx)))))
+            }
+            Tab::Panel(Panel::Files) => {
+                let path = self.explorer.read(cx).preview.path.clone()?;
+                (Doc::File(path), Rc::new(cx.listener(|this, _: &ClickEvent, _, cx| this.explorer.update(cx, |e, cx| e.close_preview(cx)))))
+            }
+            _ => return None,
+        };
+        let tab = Tab::Doc(doc.clone());
+        if pane.tabs.contains(&tab) {
+            return None;
+        }
+        let lead = self.tab_lead(&tab, true, true, cx);
+        let kept = doc.clone();
+        let keep = Rc::new(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_doc(kept.clone(), true, cx)));
+        Some(Mirror { doc, lead, close, keep })
     }
 
     fn tab_faces(&self, tree: &str, pane: &Pane<Tab>, cx: &App) -> Vec<TabFace> {
@@ -297,7 +341,7 @@ impl Desktop {
                 cx.notify();
             }
             PanelsEvent::NewTabMenu => self.row_menu = None,
-            PanelsEvent::Panel(panel, place) => self.pick_panel(*panel, *place, window, cx),
+            PanelsEvent::Panel(panel, place) => self.pick_panel(*panel, self.beside_chat(*place, cx), window, cx),
             PanelsEvent::Tool(panel, pane) => self.pick_tool(*panel, *pane, window, cx),
             PanelsEvent::Place(panel, to) => {
                 self.drop_panel(*panel, *to, window, cx);

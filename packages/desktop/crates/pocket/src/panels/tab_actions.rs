@@ -42,6 +42,24 @@ impl Panels {
         .into_iter()
         .flatten()
         .collect();
+        let files = self.file_rows(tab, file, cx);
+        let mut closes = vec![ui::menu_row("tab-close", "x", "Close", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            this.actions = None;
+            cx.emit(PanelsEvent::Close(pane, i));
+            cx.notify();
+        }))];
+        if tabs.len() > 1 {
+            closes.push(ui::menu_row("tab-close-others", "x", "Close Others", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.actions = None;
+                cx.emit(PanelsEvent::CloseOthers(pane, i));
+                cx.notify();
+            })));
+        }
+        Some(self.actions_menu([moves, files, closes], *at, cx))
+    }
+
+    /// What a file's tab offers on it: asking about it, opening or revealing it, and copying its path or name.
+    pub(super) fn file_rows(&self, tab: &Tab, file: Option<&TabFile>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let mut files = Vec::new();
         if let Some((path, rel)) = file.and_then(|f| f.0.clone()) {
             if matches!(tab, Tab::Doc(Doc::File(_))) {
@@ -76,19 +94,12 @@ impl Panels {
                 })));
             }
         }
-        let mut closes = vec![ui::menu_row("tab-close", "x", "Close", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            this.actions = None;
-            cx.emit(PanelsEvent::Close(pane, i));
-            cx.notify();
-        }))];
-        if tabs.len() > 1 {
-            closes.push(ui::menu_row("tab-close-others", "x", "Close Others", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.actions = None;
-                cx.emit(PanelsEvent::CloseOthers(pane, i));
-                cx.notify();
-            })));
-        }
-        let groups = [moves, files, closes].into_iter().filter(|g| !g.is_empty()).enumerate().flat_map(|(n, g)| {
+        files
+    }
+
+    /// A tab's right-click menu at `at`: `groups` with dividers between, the empty ones left out.
+    pub(super) fn actions_menu<const N: usize>(&self, groups: [Vec<Stateful<Div>>; N], at: Point<Pixels>, cx: &mut Context<Self>) -> Deferred {
+        let groups = groups.into_iter().filter(|g| !g.is_empty()).enumerate().flat_map(|(n, g)| {
             (n > 0).then(ui::menu_divider).map(IntoElement::into_any_element).into_iter().chain(g.into_iter().map(IntoElement::into_any_element))
         });
         let menu = ui::pop(div().id("tab-actions"))
@@ -102,7 +113,7 @@ impl Panels {
                 cx.notify();
             }))
             .children(groups);
-        Some(deferred(anchored().position(*at).snap_to_window_with_margin(px(8.)).child(ui::menu_in("tab-actions-in", menu))).with_priority(1))
+        deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(ui::menu_in("tab-actions-in", menu))).with_priority(1)
     }
 }
 

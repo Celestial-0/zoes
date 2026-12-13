@@ -1,8 +1,8 @@
-use super::tools::{ToolTarget, tool_target};
+use super::tools::{ToolTarget, corner, tool_target};
 use crate::actions::TogglePanel;
 use crate::desktop::Desktop;
 use gpui_kit::*;
-use workspace::tree::{Edge, PaneId, Target};
+use workspace::tree::{Edge, PaneId, Rect, Target};
 use workspace::{Panel, Place, Pressed, Tab};
 
 impl Desktop {
@@ -82,17 +82,30 @@ impl Desktop {
             _ => None,
         };
         let open = self.workspace(&tree, cx, |w| w.panel_tab(panel).is_some());
-        let (pane, i) = match pick(panel, open) {
-            Pick::NewInstance if panel == Panel::Simulator => return self.focus_or_open(panel, place, window, cx),
-            Pick::NewInstance if panel == Panel::Browser => return self.open_browser_at(place, None, window, cx),
-            Pick::NewInstance => return self.new_shell(place, cx),
-            Pick::Show => self.workspace(&tree, cx, |w| w.open_panel(panel, None)),
-            Pick::Open => self.workspace(&tree, cx, |w| w.open_panel(panel, to)),
+        let (pane, i) = match (pick(panel, open), place) {
+            (Pick::NewInstance, _) if panel == Panel::Simulator => return self.focus_or_open(panel, place, window, cx),
+            (Pick::NewInstance, _) if panel == Panel::Browser => return self.open_browser_at(place, None, window, cx),
+            (Pick::NewInstance, _) => return self.new_shell(place, cx),
+            (Pick::Show, _) => self.workspace(&tree, cx, |w| w.open_panel(panel, None)),
+            (Pick::Open, Place::Split(pane, edge)) => {
+                self.drop_panel(panel, Target::Split { pane, edge }, window, cx);
+                return self.show_placed(window, cx);
+            }
+            (Pick::Open, _) => self.workspace(&tree, cx, |w| w.open_panel(panel, to)),
         };
         self.select_tab(pane, i, window, cx);
         self.panel_opened(panel, cx);
         self.save_soon(cx);
         cx.notify();
+    }
+
+    /// A + menu on a chat's pane opens what it picks in the pane beside the chat.
+    pub(super) fn beside_chat(&self, place: Place, cx: &App) -> Place {
+        let Place::Pane(Some(here)) = place else { return place };
+        let Some(w) = self.place(cx).and_then(|tree| self.workspaces.read(cx).get(&tree)) else { return place };
+        let chat = w.tree.pane(here).is_some_and(|p| p.tabs.iter().any(|t| matches!(t, Tab::Term(id) if self.summary(id).is_some())));
+        let bounds = self.panels.read(cx).bounds;
+        beside(here, chat, &w.tree.drawn_layout(bounds), bounds, w.tree.can_split(here, Edge::Right, bounds))
     }
 
     /// A Tools menu tile: a single panel already open is shown where it is, else the tool opens beside a lone pane that has room, else in the corner pane.
@@ -133,6 +146,19 @@ impl Desktop {
     }
 }
 
+/// Where a + menu on pane `here` opens: there, unless it holds a `chat`; then in the top-right pane, else another drawn one, else a new pane right of it when there is `room`.
+fn beside(here: PaneId, chat: bool, layout: &[(PaneId, Rect)], bounds: Rect, room: bool) -> Place {
+    if !chat {
+        return Place::Pane(Some(here));
+    }
+    let other = corner(layout, bounds).filter(|p| *p != here).or_else(|| layout.iter().map(|(p, _)| *p).find(|p| *p != here));
+    match other {
+        Some(pane) => Place::Pane(Some(pane)),
+        None if room => Place::Split(here, Edge::Right),
+        None => Place::Pane(Some(here)),
+    }
+}
+
 /// What picking a panel from a + menu does.
 #[derive(Debug, PartialEq)]
 enum Pick {
@@ -154,8 +180,30 @@ fn pick(panel: Panel, open: bool) -> Pick {
 
 #[cfg(test)]
 mod tests {
-    use super::{Pick, pick};
-    use workspace::Panel;
+    use super::{Pick, beside, pick};
+    use workspace::tree::{Edge, Rect};
+    use workspace::{Panel, Place};
+
+    const AREA: Rect = Rect { x: 0., y: 0., w: 1000., h: 600. };
+
+    #[test]
+    fn a_chat_pane_opens_its_pick_in_the_pane_beside() {
+        let layout = [(1, Rect { w: 500., ..AREA }), (2, Rect { x: 500., w: 500., ..AREA })];
+        assert_eq!(beside(1, true, &layout, AREA, true), Place::Pane(Some(2)));
+    }
+
+    #[test]
+    fn a_lone_chat_pane_splits_one_off_when_there_is_room() {
+        let layout = [(1, AREA)];
+        assert_eq!(beside(1, true, &layout, AREA, true), Place::Split(1, Edge::Right));
+        assert_eq!(beside(1, true, &layout, AREA, false), Place::Pane(Some(1)));
+    }
+
+    #[test]
+    fn a_pane_without_a_chat_opens_its_pick_there() {
+        let layout = [(1, Rect { w: 500., ..AREA }), (2, Rect { x: 500., w: 500., ..AREA })];
+        assert_eq!(beside(2, false, &layout, AREA, true), Place::Pane(Some(2)));
+    }
 
     #[test]
     fn an_open_single_panel_is_shown_where_it_is_and_a_closed_one_opens_here() {

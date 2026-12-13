@@ -38,11 +38,15 @@ impl Changes {
                 }),
             ))
             .child(view)
-            .child(div().relative().child(more).when(open, |d| d.child(ui::dropdown(28., ui::menu_in("changes-menu-in", self.changes_menu_view(repo, cx))))))
+            .child(
+                div().relative().child(more).when(open, |d| d.child(ui::dropdown_right(28., ui::menu_in("changes-menu-in", self.changes_menu_view(repo, cx))))),
+            )
     }
 
     fn changes_menu_view(&self, repo: &Repo, cx: &mut Context<Self>) -> Stateful<Div> {
-        let info = |text: String| div().h(px(26.)).px(px(10.)).flex().items_center().text_size(px(12.5)).text_color(TEXT_3).child(text);
+        let info = |text: String| {
+            div().h(px(26.)).px(px(10.)).flex().items_center().text_size(px(12.5)).text_color(TEXT_3).child(div().min_w_0().truncate().child(text))
+        };
         let base = repo.base.as_ref().map(|b| format!("{} → {b}", repo.branch));
         let counts = repo.base.is_some().then(|| format!("{} ahead · {} behind", repo.ahead, repo.behind));
         let pr = self.inputs.offer.as_ref().map(|offer| match offer {

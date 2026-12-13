@@ -394,7 +394,7 @@ pub(crate) trait Gallery: Sized + 'static {
                 .top(px(r.y))
                 .w(px(r.w))
                 .h(px(r.h))
-                .shadow(vec![ui::shadow(rgba(0x0000008c), 24., 70.)])
+                .shadow(vec![ui::shadow(rgba(0x00000066), 8., 24.)])
                 .child(img(path).size_full())
                 .with_animation(
                     ElementId::NamedInteger("pr-lb-image".into(), turns as u64),
