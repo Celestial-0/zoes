@@ -206,6 +206,7 @@ mod tests {
 
         fn ask(&self, c: &Confirm) -> Ask {
             Ask {
+                machine: None,
                 request_id: c.0.into(),
                 tool: ToolKind::Shell { command: c.1.into(), description: String::new() },
                 tool_name: "run_shell_command".into(),

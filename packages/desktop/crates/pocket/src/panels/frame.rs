@@ -109,10 +109,10 @@ impl Desktop {
         let bar = self.bar_frame(tree, pad, toggle, cx);
         let ghost = self.panels.read(cx).ghost_tab(cx).map(|tab| self.tab_lead(&tab, false, true, cx));
         let frame = Frame {
-            side: self.side_panel_view(self.wash().map(|_| crate::spaces::wash::card_fill()), window, cx),
+            side: self.side_panel_view(None, window, cx),
             tree: tree.to_string(),
             bar,
-            fill: self.wash().map(|_| crate::spaces::wash::card_fill()),
+            fill: None,
             banner: self.agents.observe_only().then(observe_banner),
             ghost,
             draw: Drawing { panes, seams: self.overlay.is_none(), menus: self.panel_menus(cx) },
@@ -123,10 +123,9 @@ impl Desktop {
     /// The New session form, framed as a session's panes are, under a tab for the session it starts.
     pub(crate) fn new_session_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let bar = self.new_session_bar(cx);
-        let fill = self.wash().map(|_| crate::spaces::wash::card_fill());
-        let side = self.side_panel_view(fill, window, cx);
+        let side = self.side_panel_view(None, window, cx);
         let form = self.new_form.clone().into_any_element();
-        self.panels.update(cx, |p, cx| p.page(bar, fill, side, form, window, cx))
+        self.panels.update(cx, |p, cx| p.page(bar, None, side, form, window, cx))
     }
 
     fn dress(&mut self, tree: &str, pane: &Pane<Tab>, window: &mut Window, cx: &mut Context<Self>) -> Dress {
@@ -306,7 +305,7 @@ impl Desktop {
             }
             PanelsEvent::NewSession => {
                 let on_tree = self.screen == crate::desktop::chrome::Screen::Sessions && !self.new_form.read(cx).shown();
-                match self.place(cx).filter(|tree| on_tree && self.shows_session(tree)) {
+                match self.place(cx).filter(|_| on_tree) {
                     Some(tree) => self.start_here_action(tree, window, cx),
                     None => self.start_session_action(window, cx),
                 }

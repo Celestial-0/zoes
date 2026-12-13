@@ -207,8 +207,7 @@ impl Desktop {
                 .flex()
                 .rounded(px(12.))
                 .overflow_hidden()
-                .bg(crate::spaces::wash::card_fill())
-                .children(self.wash_layer(window))
+                .bg(crate::desktop::chrome::card_fill())
                 .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(rgba(0x00000014), 2., 8.), ui::shadow(rgba(0x0000002e), 12., 40.)])
                 // Typing in its filter would otherwise read as the pointer leaving.
                 .hover_listener_mode(HoverListenerMode::InputModalityIndependent)

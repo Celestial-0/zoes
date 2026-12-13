@@ -22,6 +22,21 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case agentSeen(ClientMessage.AgentIds)
     case agentTimeline(ClientMessage.AgentTimeline)
     case permissionResolve(ClientMessage.PermissionResolve)
+    case sessionMove(SessionMoveStart)
+    case sessionMoveList
+    case sessionMoveNow(SessionMoveID)
+    case sessionMoveCancel(SessionMoveID)
+    case sessionMoveRetry(SessionMoveID)
+    case sessionMoveDelete(SessionMoveDelete)
+    case machinePolicyList
+    case machinePolicySet(MachinePolicySet)
+    case taskBridge(TaskBridge)
+    case taskResult(TaskReply)
+    case hostLinksList
+    case hostLinksSet(DirectLinkSet)
+    case hostLinksConfigure(DirectLinkConfigure)
+    case machineTasksList
+    case machineTasksSet(MachineTasksSet)
     case projectList
     case agentCreate(ClientMessage.AgentCreate)
     case agentProviders(ClientMessage.AgentProviders = .init())
@@ -153,6 +168,21 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "agent.seen": self = .agentSeen(try ClientMessage.AgentIds(from: decoder))
         case "agent.timeline": self = .agentTimeline(try ClientMessage.AgentTimeline(from: decoder))
         case "permission.resolve": self = .permissionResolve(try ClientMessage.PermissionResolve(from: decoder))
+        case "session.move": self = .sessionMove(try SessionMoveStart(from: decoder))
+        case "session.move.list": self = .sessionMoveList
+        case "session.move.now": self = .sessionMoveNow(try SessionMoveID(from: decoder))
+        case "session.move.cancel": self = .sessionMoveCancel(try SessionMoveID(from: decoder))
+        case "session.move.retry": self = .sessionMoveRetry(try SessionMoveID(from: decoder))
+        case "session.move.delete": self = .sessionMoveDelete(try SessionMoveDelete(from: decoder))
+        case "task.bridge": self = .taskBridge(try TaskBridge(from: decoder))
+        case "task.result": self = .taskResult(try TaskReply(from: decoder))
+        case "host.links.list": self = .hostLinksList
+        case "host.links.set": self = .hostLinksSet(try DirectLinkSet(from: decoder))
+        case "host.links.configure": self = .hostLinksConfigure(try DirectLinkConfigure(from: decoder))
+        case "machine.tasks.list": self = .machineTasksList
+    case "machine.tasks.set": self = .machineTasksSet(try MachineTasksSet(from: decoder))
+        case "machine.policy.list": self = .machinePolicyList
+        case "machine.policy.set": self = .machinePolicySet(try MachinePolicySet(from: decoder))
         case "project.list": self = .projectList
         case "agent.create": self = .agentCreate(try ClientMessage.AgentCreate(from: decoder))
         case "agent.providers": self = .agentProviders(try ClientMessage.AgentProviders(from: decoder))
@@ -289,6 +319,20 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .agentSeen(let m): try m.encode(to: encoder)
         case .agentTimeline(let m): try m.encode(to: encoder)
         case .permissionResolve(let m): try m.encode(to: encoder)
+        case .sessionMove(let m): try m.encode(to: encoder)
+        case .sessionMoveList: break
+        case .sessionMoveNow(let m): try m.encode(to: encoder)
+        case .sessionMoveCancel(let m): try m.encode(to: encoder)
+        case .sessionMoveRetry(let m): try m.encode(to: encoder)
+        case .sessionMoveDelete(let m): try m.encode(to: encoder)
+        case .hostLinksList: break
+        case .hostLinksSet(let m): try m.encode(to: encoder)
+        case .hostLinksConfigure(let m): try m.encode(to: encoder)
+        case .machineTasksList, .machinePolicyList: break
+        case .taskBridge(let m): try m.encode(to: encoder)
+        case .taskResult(let m): try m.encode(to: encoder)
+        case .machineTasksSet(let m): try m.encode(to: encoder)
+        case .machinePolicySet(let m): try m.encode(to: encoder)
         case .projectList: break
         case .agentCreate(let m): try m.encode(to: encoder)
         case .agentProviders(let m): try m.encode(to: encoder)
@@ -409,6 +453,21 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .agentSeen: "agent.seen"
         case .agentTimeline: "agent.timeline"
         case .permissionResolve: "permission.resolve"
+        case .sessionMove: "session.move"
+        case .sessionMoveList: "session.move.list"
+        case .sessionMoveNow: "session.move.now"
+        case .sessionMoveCancel: "session.move.cancel"
+        case .sessionMoveRetry: "session.move.retry"
+        case .sessionMoveDelete: "session.move.delete"
+        case .taskBridge: "task.bridge"
+        case .taskResult: "task.result"
+        case .hostLinksList: "host.links.list"
+        case .hostLinksSet: "host.links.set"
+        case .hostLinksConfigure: "host.links.configure"
+        case .machineTasksList: "machine.tasks.list"
+    case .machineTasksSet: "machine.tasks.set"
+        case .machinePolicyList: "machine.policy.list"
+        case .machinePolicySet: "machine.policy.set"
         case .projectList: "project.list"
         case .agentCreate: "agent.create"
         case .agentProviders: "agent.providers"

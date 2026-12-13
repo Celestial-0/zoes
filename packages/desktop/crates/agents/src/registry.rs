@@ -19,6 +19,13 @@ pub struct Project {
     pub path: String,
     /// The desktop's `RepoConfig` as pocketd keeps it.
     pub repo: Value,
+    /// The folder's git `origin`; `None` when it has none or isn't a repo.
+    #[serde(deserialize_with = "non_empty")]
+    pub origin: Option<String>,
+}
+
+fn non_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.filter(|s| !s.is_empty()))
 }
 
 /// The settings pocketd reads; `settings.shared` replaces them whole.
@@ -50,7 +57,7 @@ mod tests {
     #[test]
     fn a_registry_list_decodes_its_projects_tracked_worktrees_and_settings() {
         let raw = r#"{"type":"registry.list",
-            "projects":[{"id":"p1a2b3c4d5e6f7a8","path":"/Users/me/app",
+            "projects":[{"id":"p1a2b3c4d5e6f7a8","path":"/Users/me/app","origin":"git@github.com:me/app.git",
               "repo":{"name":"","color":0,"setup":"","teardown":"","launch":{"provider":"claude","model":"opus","effort":"","access":"full","account":""},
                       "dev_url":"","icon":null,"gh_account":"","accounts":{},"hidden":[]}}],
             "tracked":["/Users/me/.anywhere/worktrees/app/cute-boa"],
@@ -58,8 +65,16 @@ mod tests {
         let list = decode("registry.list", raw).unwrap();
         assert_eq!((list.projects[0].id.as_str(), list.projects[0].path.as_str()), ("p1a2b3c4d5e6f7a8", "/Users/me/app"));
         assert_eq!(list.projects[0].repo["launch"]["model"], "opus");
+        assert_eq!(list.projects[0].origin.as_deref(), Some("git@github.com:me/app.git"));
         assert_eq!(list.tracked, ["/Users/me/.anywhere/worktrees/app/cute-boa"]);
         assert_eq!(list.settings.git.commit_all, None);
         assert!(decode("project.list", raw).is_none());
+    }
+
+    #[test]
+    fn a_projects_origin_is_none_when_it_is_empty_or_missing() {
+        let raw = r#"{"projects":[{"id":"a","path":"/a","origin":"git@github.com:me/a.git"},{"id":"b","path":"/b","origin":""},{"id":"c","path":"/c"},{"id":"d","path":"/d","origin":null}]}"#;
+        let origins: Vec<_> = decode("registry.list", raw).unwrap().projects.into_iter().map(|p| p.origin).collect();
+        assert_eq!(origins, [Some("git@github.com:me/a.git".to_string()), None, None, None]);
     }
 }

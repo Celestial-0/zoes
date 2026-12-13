@@ -46,10 +46,12 @@ public struct RegistryList: Codable, Hashable, Sendable {
         public var id: String
         public var path: String
         public var repo: JSONValue
-        public init(id: String, path: String, repo: JSONValue) {
+        public var origin: String?
+        public init(id: String, path: String, repo: JSONValue, origin: String? = nil) {
             self.id = id
             self.path = path
             self.repo = repo
+            self.origin = origin
         }
     }
 

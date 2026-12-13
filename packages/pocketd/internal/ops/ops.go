@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -25,22 +26,25 @@ import (
 )
 
 type Msg struct {
-	Op    string          `json:"op,omitempty"`
-	Ev    string          `json:"ev,omitempty"`
-	ID    string          `json:"id,omitempty"`
-	Cmd   string          `json:"cmd,omitempty"`
-	Args  []string        `json:"args,omitempty"`
-	Cwd   string          `json:"cwd,omitempty"`
-	Env   []string        `json:"env,omitempty"`
-	Cols  int             `json:"cols,omitempty"`
-	Rows  int             `json:"rows,omitempty"`
-	TTY   bool            `json:"tty,omitempty"`
-	Text  string          `json:"text,omitempty"`
-	Data  []byte          `json:"data,omitempty"`
-	Code  int             `json:"code,omitempty"`
-	Items []terminal.Info `json:"items,omitempty"`
-	Error string          `json:"error,omitempty"`
-	Key   string          `json:"key,omitempty"`
+	Pinned   bool             `json:"pinned,omitempty"`
+	Busy     bool             `json:"busy,omitempty"`
+	MoveHeld []proto.MoveHeld `json:"moveHeld,omitempty"`
+	Op       string           `json:"op,omitempty"`
+	Ev       string           `json:"ev,omitempty"`
+	ID       string           `json:"id,omitempty"`
+	Cmd      string           `json:"cmd,omitempty"`
+	Args     []string         `json:"args,omitempty"`
+	Cwd      string           `json:"cwd,omitempty"`
+	Env      []string         `json:"env,omitempty"`
+	Cols     int              `json:"cols,omitempty"`
+	Rows     int              `json:"rows,omitempty"`
+	TTY      bool             `json:"tty,omitempty"`
+	Text     string           `json:"text,omitempty"`
+	Data     []byte           `json:"data,omitempty"`
+	Code     int              `json:"code,omitempty"`
+	Items    []terminal.Info  `json:"items,omitempty"`
+	Error    string           `json:"error,omitempty"`
+	Key      string           `json:"key,omitempty"`
 	// ErrorCode is for callers that act on an error; Code is an exit code.
 	ErrorCode string           `json:"errorCode,omitempty"`
 	Devices   []devices.Device `json:"devices,omitempty"`
@@ -172,9 +176,16 @@ func Listen(path string) (net.Listener, error) {
 }
 
 type Server struct {
-	Terminals *terminal.Manager
-	Spawn     func(Msg) (*terminal.Terminal, error)
-	Hook      func(ctx context.Context, who peer.Principal, m Msg) ([]byte, error)
+	LinkTask       func(context.Context, string, []byte) ([]byte, error)
+	MoveCheckpoint func(context.Context) error
+	MoveMetadata   func(string, string, bool) error
+	MoveBusy       func(context.Context, string) (bool, error)
+	MoveStop       func(context.Context, string) error
+	MoveClose      func(context.Context, string) error
+	MoveGuard      func(context.Context, string, string, string) ([]proto.MoveHeld, error)
+	Terminals      *terminal.Manager
+	Spawn          func(Msg) (*terminal.Terminal, error)
+	Hook           func(ctx context.Context, who peer.Principal, m Msg) ([]byte, error)
 	// Pipe serves the conn of `pocketd pipe` until it closes. An error refuses it.
 	Pipe    func(ctx context.Context, who peer.Principal, m Msg, c *Conn) error
 	Devices *devices.Store
@@ -352,6 +363,20 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 			continue
 		}
 		switch m.Op {
+		case "link.task":
+			if s.LinkTask == nil {
+				c.Send(Msg{Ev: "error", ID: m.ID, Error: "direct links unavailable"})
+				continue
+			}
+			go func() {
+				data, err := s.LinkTask(ctx, m.Key, m.Data)
+				if err != nil {
+					c.Send(refused(m.ID, err))
+					return
+				}
+				c.Send(Msg{Ev: "link.task", ID: m.ID, Data: data})
+			}()
+			continue
 		case "list":
 			c.Reply(m, Msg{Ev: "terminals", Items: s.Terminals.List()})
 			continue
@@ -502,7 +527,65 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 				c.Send(Msg{Ev: "stats", ID: m.ID, Stats: &st})
 			}()
 			continue
-		case "exec", "fs.list", "fs.stat", "fs.read", "env.get", "fs.realpath", "fs.find":
+		case "session.move.checkpoint":
+			go func() {
+				if s.MoveCheckpoint == nil {
+					c.Send(Msg{Ev: "error", ID: m.ID, Error: "Session moves aren't available"})
+					return
+				}
+				if err := s.MoveCheckpoint(ctx); err != nil {
+					c.Send(Msg{Ev: "error", ID: m.ID, Error: err.Error()})
+					return
+				}
+				c.Send(Msg{Ev: m.Op, ID: m.ID})
+			}()
+			continue
+		case "session.move.metadata":
+			if s.MoveMetadata == nil {
+				c.Send(Msg{Ev: "error", ID: m.ID, Error: "Session moves aren't available"})
+				continue
+			}
+			if err := s.MoveMetadata(m.Agent, m.Text, m.Pinned); err != nil {
+				c.Send(Msg{Ev: "error", ID: m.ID, Error: err.Error()})
+			} else {
+				c.Send(Msg{Ev: m.Op, ID: m.ID})
+			}
+			continue
+		case "session.move.busy", "session.move.stop", "session.move.close":
+			go func() {
+				var busy bool
+				var err error
+				if m.Op == "session.move.busy" && s.MoveBusy != nil {
+					busy, err = s.MoveBusy(ctx, m.Agent)
+				} else if m.Op == "session.move.stop" && s.MoveStop != nil {
+					err = s.MoveStop(ctx, m.Agent)
+				} else if m.Op == "session.move.close" && s.MoveClose != nil {
+					err = s.MoveClose(ctx, m.Agent)
+				} else {
+					err = errors.New("Session moves aren't available")
+				}
+				if err != nil {
+					c.Send(Msg{Ev: "error", ID: m.ID, Error: err.Error()})
+					return
+				}
+				c.Send(Msg{Ev: m.Op, ID: m.ID, Busy: busy})
+			}()
+			continue
+		case "session.move.guard":
+			if s.MoveGuard == nil {
+				c.Send(Msg{Ev: "error", ID: m.ID, Error: "Session moves aren't available"})
+				continue
+			}
+			go func() {
+				held, err := s.MoveGuard(ctx, m.Agent, m.Key, m.Cmd)
+				if err != nil {
+					c.Send(Msg{Ev: "error", ID: m.ID, Error: err.Error()})
+					return
+				}
+				c.Send(Msg{Ev: m.Op, ID: m.ID, MoveHeld: held})
+			}()
+			continue
+		case "exec", "fs.list", "fs.stat", "fs.read", "env.get", "fs.realpath", "fs.find", "fs.fingerprint", "git.origin":
 			go func() { c.Reply(m, s.hostOp(ctx, m)) }()
 			continue
 		case "fs.write", "fs.append", "fs.mkdir", "fs.rename", "fs.remove", "fs.trash":

@@ -14,6 +14,7 @@ import (
 type Status struct {
 	PID          int            `json:"pid"`
 	Version      string         `json:"version"`
+	SharedHome   string         `json:"sharedHome,omitempty"`
 	Home         string         `json:"home"`
 	Sock         string         `json:"sock"`
 	Log          string         `json:"log"`
@@ -60,7 +61,7 @@ type Cloud struct {
 // fs.realpath and fs.find answer, so a client needs no Unix tool on the host.
 // stats.v1, added by caps_stats.go on macOS and Linux: stats reports this machine's CPU, memory, disk, network
 // and processes.
-var HostCaps = []string{"host.v2", "fs.v1", "exec.v1", "fork.history.v1", "fs.append.v1", "host.portable.v1"}
+var HostCaps = []string{"host.v2", "fs.v1", "exec.v1", "fork.history.v1", "fs.append.v1", "host.portable.v1", proto.CapSessionMove}
 
 func (s Status) Text() string {
 	agents := "none"

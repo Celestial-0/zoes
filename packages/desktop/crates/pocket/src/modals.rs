@@ -68,9 +68,6 @@ impl Desktop {
         }
         self.host_finder.update(cx, |f, _| f.drop_finder());
         self.refocus(window, cx);
-        if closed == Some(Overlay::Confirm) {
-            self.reopen_handoff(window, cx);
-        }
         self.tell_cloud_signed_out(cx);
     }
 

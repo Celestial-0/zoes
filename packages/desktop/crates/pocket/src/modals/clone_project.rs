@@ -2,7 +2,6 @@ use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use crate::modals::form::{footer, home};
 use crate::modals::host_finder::Opener;
-use crate::modals::new_session::picker::machine_row;
 use crate::settings::ssh_hosts::link_color;
 use crate::spaces::{Reach, Space};
 use crate::util::{tilde_in, untilde_in};
@@ -14,6 +13,20 @@ use hosts::remote;
 use std::collections::HashMap;
 use theme::*;
 use ui::Variant;
+
+/// A machine's menu row: its link's dot, and why it can't be picked while it can't be reached.
+fn machine_row(id: impl Into<ElementId>, space: &Space, glyph: &str, name: &str, link: Option<&Link>, reach: Reach, chosen: bool) -> Stateful<Div> {
+    let unusable = reach != Reach::Online;
+    let note = match reach {
+        Reach::Online => "",
+        Reach::Connecting => "Connecting",
+        Reach::Offline => "Offline",
+    };
+    ui::menu_pick(id, icon(glyph, 14., TEXT_3), name, false)
+        .when(unusable, |d| d.cursor_default().child(div().text_size(px(11.5)).text_color(TEXT_3).child(note)))
+        .when(space.host().is_some(), |d| d.child(ui::dot(6., link_color(link))))
+        .when(chosen, |d| d.child(icon("check", 13., TEXT_2)))
+}
 
 /// A repository a clone URL names.
 #[derive(Debug, PartialEq)]
@@ -468,7 +481,7 @@ impl Desktop {
     }
 
     pub(crate) fn reset_clone_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let space = self.space();
+        let space = self.filtered_machine();
         let machine = if self.space_reach(&space) == Reach::Online { space } else { Space::Local };
         let inputs = self.clone_inputs(&machine);
         self.clone_form.update(cx, |f, cx| {

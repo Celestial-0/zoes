@@ -209,7 +209,7 @@ impl Settings {
         Some(self.host_detail(&facts[at], cx))
     }
 
-    pub(crate) fn capture_pick_host(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn select_machine(&mut self, id: &str, cx: &mut Context<Self>) {
         self.monitor.watch.select(id);
         cx.notify();
     }

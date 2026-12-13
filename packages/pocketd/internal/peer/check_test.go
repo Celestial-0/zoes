@@ -21,6 +21,10 @@ func TestEveryVerbAndPrincipalMatchesTheMatrix(t *testing.T) {
 	legacy := FromDevice(devices.Device{ID: devices.LegacyID, Scopes: devices.LegacyScopes})
 	pty := Principal{Kind: PTY, Pid: 2, Terminal: "t1", Scopes: PTYScopes}
 	for verb, want := range map[string][4]string{
+		"ws:machine.tasks.list":  {"", "scope_denied", "scope_denied", "scope_denied"},
+		"ws:machine.tasks.set":   {"", "scope_denied", "scope_denied", "scope_denied"},
+		"ws:task.bridge":         {"", "scope_denied", "scope_denied", "scope_denied"},
+		"ws:task.result":         {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:agent.list":          {"", "", "", ""},
 		"ws:project.list":        {"", "", "", ""},
 		"ws:agent.prompt":        {"", "", "", "scope_denied"},
@@ -264,6 +268,19 @@ func TestAnOrdinarySessionsTerminalIsRefusedAToken(t *testing.T) {
 		r := BotToken(who, "tiny/proxy", BotSession{})
 		if code(r) != proto.CodeScopeDenied {
 			t.Errorf("%v: code = %q, want scope_denied", who, code(r))
+		}
+	}
+}
+
+func TestMachinePoliciesAreOnlyReadableAndWritableByTheOwner(t *testing.T) {
+	for _, verb := range []string{"ws:machine.policy.list", "ws:machine.policy.set"} {
+		for _, p := range []Principal{{Kind: PTY, Scopes: []Scope{Observe, Drive, Approve, Spawn}}, {Kind: Device, Scopes: []Scope{Observe, Drive, Approve, Spawn}}} {
+			if p.Check(verb, "", "") == nil {
+				t.Fatalf("%s accepted %+v", verb, p)
+			}
+		}
+		if r := OwnerOf(1).Check(verb, "", ""); r != nil {
+			t.Fatal(r)
 		}
 	}
 }

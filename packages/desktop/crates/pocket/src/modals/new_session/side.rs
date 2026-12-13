@@ -1,6 +1,6 @@
 use super::machine::Blocker;
+use super::machine::Machine;
 use crate::composer::Chips;
-use crate::modals::clone_project::Machine;
 use std::path::PathBuf;
 
 pub(crate) struct Project {
@@ -11,6 +11,10 @@ pub(crate) struct Project {
 
 pub(crate) struct Side {
     pub(crate) machine: Machine,
+    pub(crate) preparation: Option<agents::setup::Preparation>,
+    pub(crate) offline: Option<crate::machine_notice::Note>,
+    pub(crate) agent: String,
+    pub(crate) signing_in: bool,
     pub(crate) machines: Vec<Machine>,
     pub(crate) host: Option<String>,
     pub(crate) blocker: Option<Blocker>,

@@ -34,3 +34,4 @@ Preconditions:
 - Whether a toggle survives the between-spec reset isn't established. Flip a given switch in only one spec per run.
 - Settings is a full screen, not an overlay. Back returns to Sessions.
 - Hosts › devbox needs `TMPDIR=/tmp` for `drive.sh`: under the default `/var/folders/…` scratch dir, the fixture's `pocket/hosts/devbox.sock` path passes macOS's 104-byte socket limit, so devbox never answers and its detail stays on "Loading metrics…".
+- Add machine reaches Installing pocketd, but the fixture sends only Detect and Verify progress, never completion. Continue stays disabled; step 3 (Agents) cannot be proved through input until the fixture supplies a completed install.

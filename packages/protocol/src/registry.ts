@@ -36,7 +36,7 @@ export const RegistryClient = [
 export const RegistryServer = [
   Schema.Struct({
     type: Schema.Literal("registry.list"),
-    projects: Schema.Array(Schema.Struct({ id: Schema.String, path: Schema.String, repo: Repo })),
+    projects: Schema.Array(Schema.Struct({ id: Schema.String, path: Schema.String, repo: Repo, origin: Schema.optional(Schema.String) })),
     tracked: Schema.Array(Schema.String),
     settings: SharedSettings,
   }),

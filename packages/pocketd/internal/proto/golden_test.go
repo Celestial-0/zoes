@@ -209,7 +209,7 @@ var serverGolden = map[string]any{
 	})),
 	"registry_list_empty": NewRegistryList(nil, nil, SharedSettings{}),
 	"registry_list": NewRegistryList([]RegistryProject{
-		{ID: "p1a2b3c4d5e6f7a8", Path: "/Users/me/app", Repo: RepoConfig{
+		{ID: "p1a2b3c4d5e6f7a8", Path: "/Users/me/app", Origin: "git@github.com:me/app.git", Repo: RepoConfig{
 			Name: "App", Color: 4286578816, Setup: "make setup", Teardown: "make clean", DevURL: "http://localhost:3000",
 			Launch:    json.RawMessage(`{"provider":"claude","model":"opus","effort":"","access":"full","account":""}`),
 			Icon:      json.RawMessage(`{"emoji":"A"}`),

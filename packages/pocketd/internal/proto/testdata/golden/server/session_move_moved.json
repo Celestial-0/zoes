@@ -1,0 +1,33 @@
+{
+  "type": "session.move.update",
+  "move": {
+    "requestId": "move-1",
+    "agentId": "a1",
+    "machineId": "vps",
+    "machineName": "vps",
+    "sourceMachine": "",
+    "sourceName": "this Mac",
+    "sourcePath": "/Users/me/app/feat",
+    "provider": "claude",
+    "state": "moved",
+    "step": "packing",
+    "commits": 0,
+    "files": 0,
+    "bytes": 0,
+    "newAgentId": "vps/a2",
+    "newPath": "/home/dev/app/feat",
+    "movedAt": 14800000,
+    "summaryOnly": false,
+    "canDelete": true,
+    "oldDeleted": false,
+    "needsConfirm": false,
+    "held": [
+      {
+        "id": "p1",
+        "text": "Run the tests"
+      }
+    ],
+    "askedBy": "owner:desktop",
+    "allowedBy": "owner:desktop"
+  }
+}

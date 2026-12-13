@@ -1,3 +1,4 @@
+import { MachineRequest } from "./machine-policy.js";
 import { Schema } from "effect";
 import { DelegationRef, DeliveryBody } from "./orchestrator.js";
 import { HostLinkBody } from "./hosts.js";
@@ -105,7 +106,7 @@ export const TimelineItem = Schema.extend(
     /** The tool call that spawned the sub-agent this item belongs to. */
     parentToolUseId: Schema.optional(Schema.String),
     /** Who wrote a user item pocketd sent itself. Absent on the user's own. */
-    origin: Schema.optional(Schema.Literal("wake", "question", "context")),
+    origin: Schema.optional(Schema.Union(Schema.Literal("wake", "question", "context"), Schema.String.pipe(Schema.pattern(/^machine-grant:/)))),
   }),
 );
 export type TimelineItem = typeof TimelineItem.Type;
@@ -174,6 +175,7 @@ export const PermissionOption = Schema.Struct({ id: Schema.String, label: Schema
 export type PermissionOption = typeof PermissionOption.Type;
 
 export const PermissionRequest = Schema.Struct({
+ machine: Schema.optional(MachineRequest),
   requestId: Schema.String,
   agentId: Schema.String,
   toolName: Schema.String,

@@ -5,6 +5,10 @@ use std::collections::HashMap;
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Delegation {
+    pub environment_id: String,
+    pub machine_name: String,
+    pub placed_auto: bool,
+    pub result_branch: String,
     pub task_id: String,
     pub parent_id: String,
     pub child_id: String,
@@ -243,5 +247,19 @@ mod tests {
         }
         let f: Frame = serde_json::from_str(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/agent_delegations.json")).unwrap();
         assert_eq!((f.items[0].phase(), f.items[1].phase(), f.items[0].agent.as_str()), (Phase::Working, Phase::Done, "codex"));
+    }
+}
+
+#[cfg(test)]
+mod sharing_tests {
+    #[test]
+    fn shared_tasks_keep_the_recorded_machine_and_returned_branch() {
+        let raw = include_str!("../../../../pocketd/internal/proto/testdata/golden/server/delegation_update_shared.json");
+        let value: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let task: super::Delegation = serde_json::from_value(value["delegation"].clone()).unwrap();
+        assert_eq!(task.environment_id, "vps");
+        assert_eq!(task.machine_name, "vps");
+        assert_eq!(task.result_branch, "zoes/task-desktop-tests");
+        assert!(task.placed_auto);
     }
 }

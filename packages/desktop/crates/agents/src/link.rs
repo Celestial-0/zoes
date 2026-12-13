@@ -78,6 +78,9 @@ pub(crate) fn hello(token: Option<&str>, peer: Peer) -> Value {
     if peer == Peer::ThisMac {
         caps.push(BOAT_CAP);
     }
+    if peer == Peer::Cloud {
+        caps.push(crate::workspace::TERMINAL_CAP);
+    }
     let mut hello = json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": caps});
     if let Some(token) = token {
         hello["ownerToken"] = token.into();
@@ -252,9 +255,11 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| board_event(&f))
             .or_else(|| team_event(&f))
             .or_else(|| registry_event(&f, &raw))
+            .or_else(|| crate::workspace::decode(&f.kind, &raw))
             .or_else(|| crate::worktrees::decode(&f.kind, &raw))
             .or_else(|| crate::ports::decode(&f.kind, &raw))
             .or_else(|| crate::sim::decode(&f.kind, &raw))
+            .or_else(|| crate::setup::decode(&f.kind, &raw))
             .or_else(|| crate::boat::decode(&f.kind, &raw))
             .or_else(|| crate::agent_login::decode(&f.kind, &raw))
             .or_else(|| hosts::decode(&f.kind, &raw))
@@ -330,7 +335,17 @@ impl Requests {
     fn sent(&mut self, m: &Value) {
         if matches!(
             m["type"].as_str(),
-            Some("agent.interrupt" | "queue.edit" | "queue.cancel" | "queue.reorder" | "queue.send_now" | "board.comment" | "board.comment.file")
+            Some(
+                "agent.interrupt"
+                    | "queue.edit"
+                    | "queue.cancel"
+                    | "queue.reorder"
+                    | "queue.send_now"
+                    | "board.comment"
+                    | "board.comment.file"
+                    | "project.setup"
+                    | "project.unbundle"
+            )
         ) || prepares_ticket(m)
         {
             self.0.push_back(m.clone());
@@ -338,10 +353,17 @@ impl Requests {
     }
 
     fn answer(&mut self, f: &Frame) -> Option<Event> {
+        if matches!(f.kind.as_str(), "project.setup.done" | "project.setup.failed" | "project.setup.cancelled") {
+            self.0.retain(|m| m["requestId"] != f.request_id.as_str());
+            return None;
+        }
         if !matches!(f.kind.as_str(), "ack" | "error") {
             return None;
         }
         let i = self.0.iter().position(|m| m["id"] == f.id.as_str())?;
+        if f.kind == "ack" && matches!(self.0[i]["type"].as_str(), Some("project.setup" | "project.unbundle")) {
+            return None;
+        }
         let m = self.0.remove(i)?;
         if f.kind == "error" { refused(&m, &f.message) } else { None }
     }
@@ -369,6 +391,9 @@ pub(super) fn refused(m: &Value, reason: &str) -> Option<Event> {
         "board.save" if prepares_ticket(m) => Some(Event::BoardPrepared { request: field("id"), result: Err(reason.into()) }),
         "board.comment" => Some(Event::BoardMutation { request: field("id"), result: Err(reason.into()) }),
         "board.comment.file" => Some(Event::BoardError(reason.into())),
+        "project.setup" | "project.unbundle" => {
+            Some(Event::Setup(crate::setup::Setup::Failed { request: field("requestId"), step: None, kind: crate::setup::Kind::Other, reason: reason.into() }))
+        }
         _ => None,
     }
 }
@@ -390,6 +415,40 @@ mod tests {
     type Ws = tungstenite::WebSocket<UnixStream>;
 
     #[test]
+    fn an_acknowledged_setup_reports_failure_when_its_connection_drops() {
+        for bundle in [None, Some("/tmp/history.bundle")] {
+            let (server, sock) = pocketd(if bundle.is_some() { "acked-unbundle" } else { "acked-setup" });
+            let (out, events) = connect(&sock);
+            let (sent, received) = channel();
+            std::thread::spawn(move || {
+                for setup in futures::executor::block_on_stream(events)
+                    .filter_map(|event| match event {
+                        Event::Setup(setup) => Some(setup),
+                        _ => None,
+                    })
+                    .take(2)
+                {
+                    if sent.send(setup).is_err() {
+                        break;
+                    }
+                }
+            });
+            let mut ws = accept(&server);
+            welcome(&mut ws, false);
+            out.project_setup("setup-1", "https://github.com/me/app.git", "~/code/app", "main", bundle);
+            assert_eq!(read(&mut ws)["id"], "setup-1");
+            ws.send(Message::text(json!({"type": "ack", "id": "setup-1"}).to_string())).unwrap();
+            ws.send(Message::text(json!({"type": "project.setup.progress", "requestId": "setup-1", "step": "clone", "state": "now"}).to_string())).unwrap();
+            assert!(matches!(received.recv_timeout(Duration::from_secs(5)).unwrap(), crate::setup::Setup::Step { .. }));
+            drop(ws);
+            assert!(
+                matches!(received.recv_timeout(Duration::from_secs(5)).unwrap(), crate::setup::Setup::Failed { request, reason, .. } if request == "setup-1" && reason == UNSENT)
+            );
+            std::fs::remove_file(&sock).unwrap();
+        }
+    }
+
+    #[test]
     fn a_dropped_board_prepare_is_reported_without_resending_the_create() {
         let prepare = json!({"type": "board.save", "id": "board-prepare-1", "ticket": {"title": "Review"}});
         let mut requests = Requests::default();
@@ -397,6 +456,29 @@ mod tests {
         let dropped = requests.refuse_all(UNSENT);
         assert!(matches!(&dropped[..], [Event::BoardPrepared { request, result: Err(_) }] if request == "board-prepare-1"));
         assert!(requests.refuse_all(UNSENT).is_empty());
+    }
+
+    #[test]
+    fn a_dropped_project_setup_fails_once_instead_of_staying_on_its_spinner() {
+        for kind in ["project.setup", "project.unbundle"] {
+            let mut requests = Requests::default();
+            requests.sent(&json!({"type": kind, "requestId": "setup-1"}));
+            let dropped = requests.refuse_all(UNSENT);
+            assert!(matches!(&dropped[..], [Event::Setup(crate::setup::Setup::Failed { request, reason, .. })] if request == "setup-1" && reason == UNSENT));
+            assert!(requests.refuse_all(UNSENT).is_empty());
+        }
+    }
+
+    #[test]
+    fn setup_progress_stays_tracked_but_a_terminal_reply_ends_the_request() {
+        for kind in ["project.setup.done", "project.setup.failed", "project.setup.cancelled"] {
+            let mut requests = Requests::default();
+            requests.sent(&json!({"type": "project.setup", "requestId": "setup-1"}));
+            requests.answer(&Frame { kind: "project.setup.progress".into(), request_id: "setup-1".into(), ..Default::default() });
+            assert_eq!(requests.0.len(), 1);
+            requests.answer(&Frame { kind: kind.into(), request_id: "setup-1".into(), ..Default::default() });
+            assert!(requests.refuse_all(UNSENT).is_empty());
+        }
     }
 
     fn sock_path(name: &str) -> PathBuf {
@@ -477,7 +559,7 @@ mod tests {
 
         assert_eq!(
             read(&mut ws),
-            json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "retitle.v1", "automations.v1", "board.v1", "board-run.v1", "board-comments.v1", "board-comment-files.v1", "board-comment-files.v2", "board-pick.v1", "board-labels.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "workspace.v1", "worktrees.v1", "delivery.v1", "bots.v1", "remote-control-state.v1", "ports.v1", "sim.v1", "checkpoint.v1", "cloud.v1", "boat.v1"]})
+            json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "session-move.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "retitle.v1", "automations.v1", "board.v1", "board-run.v1", "board-comments.v1", "board-comment-files.v1", "board-comment-files.v2", "board-pick.v1", "board-labels.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "machine-policy.v1", "share-work.v1", "host-links.v1", "workspace.v1", "worktrees.v1", "delivery.v1", "bots.v1", "remote-control-state.v1", "ports.v1", "sim.v1", "checkpoint.v1", "project-setup.v1", "cloud.v1", "boat.v1"]})
         );
         out.view(&["a1".into()]);
         assert_eq!(read(&mut ws), json!({"type": "agent.view", "id": "view", "agentIds": ["a1"]}));

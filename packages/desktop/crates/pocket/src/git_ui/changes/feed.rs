@@ -1,7 +1,7 @@
 use super::Changes;
 use crate::chat::selectable::selectable;
+use crate::desktop::chrome::card_fill;
 use crate::git_ui::diff::{At, changed, read_diff};
-use crate::spaces::wash::card_fill;
 use crate::syntax::Spans;
 use git::{FileStat, Kind, Line};
 use gpui_kit::component::scroll::ScrollableElement as _;

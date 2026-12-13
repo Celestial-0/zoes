@@ -4,7 +4,7 @@ use super::side::MachineSide;
 use super::{AccountsAct, Settings, SettingsEvent, action, card, dropdown, focus_ring, row};
 use crate::accounts::{self, BUILT_IN, FLASH_FOR, Key, Tone};
 use crate::desktop::chrome::Confirm;
-use crate::spaces::header::tile;
+use crate::machines::tile;
 use crate::util::now_ms;
 use chrono::Local;
 use daemon::Account;

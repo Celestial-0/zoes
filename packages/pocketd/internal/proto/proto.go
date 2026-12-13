@@ -355,6 +355,7 @@ type Goal struct {
 }
 
 type PermissionRequest struct {
+	Machine   *MachineRequest    `json:"machine,omitempty"`
 	RequestID string             `json:"requestId"`
 	AgentID   string             `json:"agentId"`
 	ToolName  string             `json:"toolName"`

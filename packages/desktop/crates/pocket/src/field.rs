@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Instant;
 use theme::*;
 
-use crate::spaces::wash::CARD_RADIUS;
+use crate::desktop::chrome::CARD_RADIUS;
 
 const CELL_W: f32 = 10.;
 const CELL_H: f32 = 18.;

@@ -1,0 +1,15 @@
+{
+  "type": "host.links.configure",
+  "id": "policy1",
+  "config": {
+    "id": "link-one",
+    "sourceId": "vps",
+    "targetId": "build-box",
+    "action": "policy",
+    "policy": {
+      "machineId": "build-box",
+      "agentsFromOthers": "run",
+      "highestAccess": "edits"
+    }
+  }
+}

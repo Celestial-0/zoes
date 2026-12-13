@@ -1908,3 +1908,13 @@ func TestAChatAskWithdrawnAfterTheTurnEndedLeavesItEnded(t *testing.T) {
 		t.Fatalf("status = %q; a withdrawn ask revived a stopped turn", s)
 	}
 }
+
+func TestAHookNeverBorrowsAClaudesPipeOutsideItsTerminal(t *testing.T) {
+	chain := []proc.Proc{{Pid: 30, Argv: []string{"claude"}}, {Pid: 20, Argv: []string{"sh"}}, {Pid: 10, Argv: []string{"pocketd", "pipe", "claude", "-p"}}}
+	if got := nearestClaudeIn(chain, 20); got != 30 {
+		t.Fatalf("claude = %d, want the one inside the terminal", got)
+	}
+	if got := nearestClaudeIn(chain, 40); got != 0 {
+		t.Fatalf("claude = %d without the terminal in its ancestry", got)
+	}
+}

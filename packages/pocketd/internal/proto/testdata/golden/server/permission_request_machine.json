@@ -1,0 +1,29 @@
+{
+  "type": "permission.request",
+  "request": {
+    "machine": {
+      "machineId": "vps",
+      "machineName": "vps",
+      "action": "run",
+      "title": "Run the Linux tests",
+      "projectId": "p1",
+      "projectName": "zoes",
+      "access": "edits",
+      "worktree": true
+    },
+    "requestId": "r1",
+    "agentId": "a1",
+    "toolName": "Machine",
+    "detail": {
+      "kind": "other",
+      "name": "Machine",
+      "input": null
+    },
+    "options": [
+      {
+        "id": "always",
+        "label": "Always for zoes"
+      }
+    ]
+  }
+}

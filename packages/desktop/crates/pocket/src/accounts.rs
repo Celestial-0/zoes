@@ -418,15 +418,15 @@ impl Desktop {
 
     /// Reads the machine's accounts, then, with `usage`, has its pocketd fetch their usage. A failed read keeps what was shown.
     pub(crate) fn check_accounts(&mut self, host: Host, usage: bool, cx: &mut Context<Self>) {
-        let Some(reach) = self.machine(&host) else { return };
+        let Ok(client) = self.start_client(host.as_deref()) else { return };
         if !self.accounts.checking.insert(host.clone()) {
             self.accounts.again.insert(host);
             return;
         }
         let bg = cx.background_executor().clone();
         let ask = move |op: &'static str| {
-            let reach = reach.clone();
-            bg.spawn(async move { daemon::request_to(&endpoint(&reach), &json!({"op": op}), TIMEOUT) })
+            let client = client.clone();
+            bg.spawn(async move { client.accounts(op == "accounts.usage") })
         };
         let take = |host: &Host, reply: Result<Msg, String>, d: &mut Desktop| {
             if let Ok(m) = reply {
@@ -462,7 +462,15 @@ impl Desktop {
 
     /// Reads this Mac's accounts and every connected host's, with their usage.
     pub(crate) fn refresh_accounts(&mut self, cx: &mut Context<Self>) {
-        let online: Vec<Host> = self.fleet.hosts.list.iter().filter(|h| self.fleet.hosts.links.online(&h.id)).map(|h| Some(h.id.clone())).collect();
+        let online: Vec<Host> = self
+            .fleet
+            .hosts
+            .list
+            .iter()
+            .filter(|h| self.fleet.hosts.links.online(&h.id))
+            .map(|h| Some(h.id.clone()))
+            .chain(self.fleet.cloud.reads.keys().filter(|id| !self.space_offline(&crate::spaces::Space::Host((*id).clone()))).map(|id| Some(id.clone())))
+            .collect();
         for host in std::iter::once(None).chain(online) {
             self.check_accounts(host, true, cx);
         }

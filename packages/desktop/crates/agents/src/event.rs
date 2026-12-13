@@ -96,6 +96,12 @@ pub(super) fn host_event(f: &Frame) -> Option<Event> {
 }
 
 pub enum Event {
+    Workspace(crate::workspace::Reply),
+    MachineTasks(Vec<crate::machine_policy::Tasks>),
+    HostLinks(Vec<crate::host_links::Link>),
+    MachinePolicies(Vec<crate::machine_policy::Policy>),
+    Moves(Vec<crate::moves::Move>),
+    Moved(crate::moves::Move),
     Agents(Vec<Summary>),
     Agent(Box<Summary>),
     Items(String, Vec<Item>),
@@ -214,6 +220,7 @@ pub enum Event {
     TeamError(String),
     /// What listens under a pocketd's terminals, sent whole on each change.
     Ports(Vec<crate::ports::Port>),
+    Setup(crate::setup::Setup),
     /// The Simulator page's URL, or why pocketd wouldn't serve it.
     SimOpened(Result<String, String>),
     /// pocketd's answer to the `port.stop` sent as `request`: the pid it stopped, or why it couldn't.
@@ -398,6 +405,41 @@ pub(super) fn names_event(f: &Frame) -> Option<Event> {
 pub(super) fn registry_event(f: &Frame, raw: &str) -> Option<Event> {
     match f.kind.as_str() {
         "error" if f.id.starts_with(REGISTRY) => Some(Event::RegistryFailed(readable(&f.message))),
+        "session.move.list" => {
+            #[derive(Deserialize)]
+            struct List {
+                moves: Vec<crate::moves::Move>,
+            }
+            serde_json::from_str::<List>(raw).ok().map(|l| Event::Moves(l.moves))
+        }
+        "session.move.update" => {
+            #[derive(Deserialize)]
+            struct Update {
+                r#move: crate::moves::Move,
+            }
+            serde_json::from_str::<Update>(raw).ok().map(|u| Event::Moved(u.r#move))
+        }
+        "host.links.list" => {
+            #[derive(Deserialize)]
+            struct List {
+                links: Vec<crate::host_links::Link>,
+            }
+            serde_json::from_str::<List>(raw).ok().map(|list| Event::HostLinks(list.links))
+        }
+        "machine.tasks.list" => {
+            #[derive(Deserialize)]
+            struct List {
+                items: Vec<crate::machine_policy::Tasks>,
+            }
+            serde_json::from_str::<List>(raw).ok().map(|list| Event::MachineTasks(list.items))
+        }
+        "machine.policy.list" => {
+            #[derive(Deserialize)]
+            struct List {
+                policies: Vec<crate::machine_policy::Policy>,
+            }
+            serde_json::from_str::<List>(raw).ok().map(|list| Event::MachinePolicies(list.policies))
+        }
         kind => registry::decode(kind, raw).map(Event::Registry),
     }
 }

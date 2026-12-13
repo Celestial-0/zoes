@@ -106,9 +106,14 @@ func (c *Client) read(on func(kind string, raw []byte)) {
 // Call sends msg under a fresh id and returns the reply of type want; a verb may send others under that id
 // first, as agent.create does, and an error reply is the error.
 func (c *Client) Call(ctx context.Context, want string, msg map[string]any) ([]byte, error) {
+	return c.call(ctx, "", want, msg)
+}
+func (c *Client) call(ctx context.Context, id, want string, msg map[string]any) ([]byte, error) {
 	c.mu.Lock()
-	c.next++
-	id := strconv.Itoa(c.next)
+	if id == "" {
+		c.next++
+		id = strconv.Itoa(c.next)
+	}
 	w := waiter{want, make(chan []byte, 1)}
 	c.waits[id] = w
 	c.mu.Unlock()

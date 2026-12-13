@@ -22,14 +22,18 @@ import (
 	"pocketd/internal/broker"
 	"pocketd/internal/catalog"
 	"pocketd/internal/gitcmd"
+	"pocketd/internal/hostlink"
 	"pocketd/internal/hosts"
 	"pocketd/internal/launch"
+	"pocketd/internal/machinepolicy"
 	"pocketd/internal/mcp"
+	sessionmove "pocketd/internal/move"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
 	"pocketd/internal/registry"
 	"pocketd/internal/rewind"
+	"pocketd/internal/sharework"
 	"pocketd/internal/shellenv"
 	"pocketd/internal/timeline"
 	"pocketd/internal/worktree"
@@ -37,9 +41,14 @@ import (
 
 // Host is the orchestrator's view of pocketd.
 type Host struct {
-	Registry *agent.Registry
-	Broker   *broker.Broker
-	Launcher *launch.Launcher
+	Links       *hostlink.Service
+	Tasks       *sharework.Service
+	TaskRuntime TaskRuntime
+	Moves       *sessionmove.Manager
+	Policy      *machinepolicy.Service
+	Registry    *agent.Registry
+	Broker      *broker.Broker
+	Launcher    *launch.Launcher
 	// Projects is desktop.json, where a session's cwd finds its Project's path.
 	Projects *registry.Registry
 	Tokens   *mcp.Tokens
@@ -62,8 +71,10 @@ type Host struct {
 	// Checkpoints captures the work tree around each chat turn; nil captures nothing.
 	Checkpoints *rewind.Tracker
 
-	engine *orch.Engine
-	models sync.Map // kind -> func() listing
+	engine      *orch.Engine
+	models      sync.Map // kind -> func() listing
+	taskCancels sync.Map
+	linkLocks   sync.Map
 }
 
 func (h *Host) SetEngine(e *orch.Engine) { h.engine = e }
@@ -103,6 +114,9 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if p.TaskID != "" && h.Tasks != nil {
+			return h.launchTask(ctx, e, p)
+		}
 		if p.Env != "" {
 			return h.launchOn(ctx, e, p)
 		}
@@ -110,8 +124,22 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 	case orch.EffCreate:
 		return h.create(e)
 	}
+	if e.Kind == orch.EffTurnStart {
+		if err := h.CheckTaskFollowUp(orch.Command{Kind: orch.CmdMessageSend, Session: e.Lane}); err != nil {
+			return nil, err
+		}
+	}
 	// Naming has a lane of its own so it doesn't wait behind the session's turns.
 	e.Lane = strings.TrimPrefix(e.Lane, "naming:")
+	if e.Kind == orch.EffTurnStart && h.Moves != nil {
+		var p orch.TurnPayload
+		if err := json.Unmarshal(e.Payload, &p); err != nil {
+			return nil, err
+		}
+		if held, err := h.Moves.Hold(e.Lane, p.Key, p.Text); held || err != nil {
+			return map[string]any{"turnless": true}, err
+		}
+	}
 	if hosts.Tagged(e.Lane) {
 		return nil, h.forward(ctx, e)
 	}
@@ -302,7 +330,15 @@ func (h *Host) launchOn(ctx context.Context, e orch.Effect, p orch.LaunchPayload
 	if h.Hosts == nil {
 		return nil, &orch.Failure{Code: orch.CodeUnavailable, Message: "Linked hosts are off"}
 	}
-	spec := proto.LaunchSpec{Provider: p.Agent, Model: p.Model, Effort: p.Effort, Access: p.Access, Plan: h.planning(p.Parent), Prompt: firstPrompt(p.Context, p.Prompt), Project: p.HostProject, Chat: p.Chat}
+	access, err := h.remoteAccess(p.Env, cmp.Or(p.Caller, p.Parent), p.Access)
+	if err != nil {
+		return nil, err
+	}
+	access, _, err = orch.Access(access, AgentInfo(p.Agent))
+	if err != nil {
+		return nil, err
+	}
+	spec := proto.LaunchSpec{Provider: p.Agent, Model: p.Model, Effort: p.Effort, Access: access, Plan: h.planning(p.Parent), Prompt: firstPrompt(p.Context, p.Prompt), Project: p.HostProject, Chat: p.Chat}
 	switch p.Checkout {
 	case "worktree":
 		// The host's default branch: the parent's HEAD may not exist there.
@@ -653,6 +689,9 @@ func (h *Host) ACPServers(terminal string) []any {
 
 // Closed revokes the tokens of a session that closed and removes its Claude config.
 func (h *Host) Closed(session string) {
+	if h.Tasks != nil {
+		go h.CancelledTaskClosed(session)
+	}
 	a, err := h.Registry.Get(session)
 	terminal := ""
 	if err == nil {

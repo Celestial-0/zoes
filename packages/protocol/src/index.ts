@@ -21,3 +21,10 @@ export * from "./push.js";
 export * from "./registry.js";
 export * from "./teams.js";
 export * from "./checkpoint.js";
+
+export * from "./machine-policy.js";
+
+export * from "./move.js";
+
+export * from "./share-work.js";
+export * from "./host-links.js";

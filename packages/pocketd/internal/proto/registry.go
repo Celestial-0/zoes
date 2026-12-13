@@ -59,6 +59,8 @@ type RegistryProject struct {
 	ID   string     `json:"id"`
 	Path string     `json:"path"`
 	Repo RepoConfig `json:"repo"`
+	// Origin is the folder's git `origin` URL, absent when it has none or isn't a repo. Only registry.list carries it; it isn't stored.
+	Origin string `json:"origin,omitempty"`
 }
 
 // RegistryList is the whole shared state, sent on hello and on each change.

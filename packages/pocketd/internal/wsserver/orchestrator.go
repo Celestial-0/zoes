@@ -38,7 +38,7 @@ func Delegations(e *orch.Engine, parent string) []proto.Delegation {
 }
 
 func WireDelegation(e *orch.Engine, t orch.Delegation) proto.Delegation {
-	d := proto.Delegation{TaskID: t.TaskID, ParentID: t.ParentID, ChildID: t.ChildID, Title: t.Title, Agent: t.Agent, Model: t.Model, Status: t.Status,
+	d := proto.Delegation{MachineName: t.MachineName, PlacedAuto: t.PlacedAuto, ResultBranch: t.ResultBranch, TaskID: t.TaskID, ParentID: t.ParentID, ChildID: t.ChildID, Title: t.Title, Agent: t.Agent, Model: t.Model, Status: t.Status,
 		Summary: t.Summary, Error: t.Error, EnvironmentID: t.Environment, CreatedAt: t.CreatedAt, SettledAt: t.SettledAt}
 	if t.PendingQuestion != "" && t.ChildID != "" {
 		open, _ := e.Store().Requests(t.ChildID, "open")
@@ -167,7 +167,7 @@ func (c *conn) prompted(m proto.ClientMessage) (bool, error) {
 	if _, err := c.s.Agents.Get(m.AgentID); err != nil {
 		return false, nil
 	}
-	r, err := e.Dispatch(orch.NewCommand("prompt:"+c.clientID+":"+m.ID, orch.CmdMessageSend, m.AgentID, promptPayload(m)))
+	r, err := e.Dispatch(c.promptCommand(m))
 	if err != nil {
 		logRefused(m.AgentID, err)
 		return true, failureReply(err)
@@ -175,6 +175,10 @@ func (c *conn) prompted(m proto.ClientMessage) (bool, error) {
 	c.send(proto.NewAck(m.ID))
 	go c.delivery(e, m, r)
 	return true, nil
+}
+
+func (c *conn) promptCommand(m proto.ClientMessage) orch.Command {
+	return orch.NewCommand("prompt:"+c.clientID+":"+m.ID, orch.CmdMessageSend, m.AgentID, promptPayload(m))
 }
 
 func promptPayload(m proto.ClientMessage) orch.SendPayload {

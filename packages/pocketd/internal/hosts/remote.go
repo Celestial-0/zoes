@@ -78,18 +78,19 @@ type remote struct {
 	// started is a turn the host showed busy; ended is its result stored.
 	started map[string]bool
 	ended   map[string]bool
+	tasks   map[string]context.CancelFunc
 }
 
 func newRemote(m *Manager, host string, prev *remote) *remote {
 	return &remote{m: m, host: host, ready: make(chan struct{}), prev: prev, finished: make(chan struct{}), wake: make(chan struct{}, 1), latest: map[string]proto.AgentSummary{},
-		tracked: map[string]bool{}, asks: map[string]string{}, early: map[string]proto.PermissionRequest{}, kept: map[string]bool{}, seq: map[string]int64{}, started: map[string]bool{}, ended: map[string]bool{}}
+		tracked: map[string]bool{}, asks: map[string]string{}, early: map[string]proto.PermissionRequest{}, kept: map[string]bool{}, seq: map[string]int64{}, started: map[string]bool{}, ended: map[string]bool{}, tasks: map[string]context.CancelFunc{}}
 }
 
 func (r *remote) open(ctx context.Context) {
 	socket, token, _ := r.m.Endpoint(r.host)
 	dial, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	c, err := Dial(dial, socket, token, func(kind string, raw []byte) { r.push(func() { r.frame(kind, raw) }) }, proto.CapLaunch, proto.CapWorktrees)
+	c, err := Dial(dial, socket, token, func(kind string, raw []byte) { r.push(func() { r.frame(kind, raw) }) }, proto.CapLaunch, proto.CapWorktrees, proto.CapFork, proto.CapDelivery, proto.CapRegistryV2, proto.CapShareWork, proto.CapHostLinks)
 	if err != nil {
 		r.inherit()
 		r.m.drop(r)
@@ -104,6 +105,9 @@ func (r *remote) open(ctx context.Context) {
 	if _, err := c.Call(dial, "agent.list", map[string]any{"type": "agent.list"}); err == nil {
 		r.push(r.answeredMeanwhile)
 		r.m.Mirror.Linked(r.host)
+		if r.m.TaskLinked != nil {
+			r.m.TaskLinked(ctx, r.host)
+		}
 	}
 }
 
@@ -147,6 +151,11 @@ func (r *remote) push(f func()) {
 func (r *remote) run() {
 	defer close(r.finished)
 	defer r.m.drop(r)
+	defer func() {
+		for _, cancel := range r.tasks {
+			cancel()
+		}
+	}()
 	r.inherit()
 	for {
 		r.mu.Lock()
@@ -165,6 +174,13 @@ func (r *remote) run() {
 }
 
 func (r *remote) frame(kind string, raw []byte) {
+	if kind == "host.links.list" && r.m.DirectLinks != nil {
+		var list proto.DirectLinkList
+		if json.Unmarshal(raw, &list) == nil {
+			r.m.DirectLinks(r.host, list)
+		}
+		return
+	}
 	switch kind {
 	case "agent.list":
 		// The one hello sends: what was mirrored before this link picks up from here.
@@ -193,6 +209,30 @@ func (r *remote) frame(kind string, raw []byte) {
 				r.started[theirs] = true
 			}
 			r.sync(a)
+		}
+	case "task.request":
+		var request proto.TaskRequest
+		if json.Unmarshal(raw, &request) != nil || !proto.ValidLocalID(request.RequestID) || len(request.RequestID) > 96 || !safe(request.Caller) || r.m.TaskRequest == nil {
+			return
+		}
+		if caller, ok := r.latest[request.Caller]; ok && r.tasks[request.RequestID] == nil {
+			r.track(request.Caller, caller)
+			ctx, cancel := context.WithCancel(r.m.ctx)
+			r.tasks[request.RequestID] = cancel
+			go func() {
+				defer cancel()
+				defer r.push(func() { delete(r.tasks, request.RequestID) })
+				r.m.TaskRequest(ctx, r.host, request)
+			}()
+		}
+	case "task.cancel":
+		var request struct {
+			RequestID string `json:"requestId"`
+		}
+		if json.Unmarshal(raw, &request) == nil {
+			if cancel := r.tasks[request.RequestID]; cancel != nil {
+				cancel()
+			}
 		}
 	case "agent.update":
 		var u proto.AgentUpdate
@@ -405,6 +445,12 @@ func (m *Manager) connected(ctx context.Context, id string) (*remote, error) {
 }
 
 func (m *Manager) Launch(ctx context.Context, id string, spec proto.LaunchSpec, key string) (string, error) {
+	return m.launch(ctx, id, spec, key, time.Minute)
+}
+func (m *Manager) LaunchMove(ctx context.Context, id string, spec proto.LaunchSpec, key string) (string, error) {
+	return m.launch(ctx, id, spec, key, 11*time.Minute)
+}
+func (m *Manager) launch(ctx context.Context, id string, spec proto.LaunchSpec, key string, within time.Duration) (string, error) {
 	r, err := m.connected(ctx, id)
 	if err != nil {
 		return "", err
@@ -419,7 +465,7 @@ func (m *Manager) Launch(ctx context.Context, id string, spec proto.LaunchSpec, 
 		n.ForAgent = false
 		spec.Checkout.New = &n
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	raw, err := r.client.Call(ctx, "agent.created", map[string]any{"type": "agent.create", "requestId": "orch-" + key, "spec": spec})
 	if err != nil {

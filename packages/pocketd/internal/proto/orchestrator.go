@@ -13,18 +13,21 @@ type DelegationRef struct {
 
 // Delegation is one session a chat delegated to, as its panel shows it.
 type Delegation struct {
-	TaskID    string `json:"taskId"`
-	ParentID  string `json:"parentId"`
-	ChildID   string `json:"childId,omitempty"`
-	Title     string `json:"title"`
-	Agent     string `json:"agent"`
-	Model     string `json:"model,omitempty"`
-	Status    string `json:"status"` // queued starting working completed failed cancelled
-	Summary   string `json:"summary,omitempty"`
-	Error     string `json:"error,omitempty"`
-	Question  string `json:"question,omitempty"`
-	CreatedAt int64  `json:"createdAt"`
-	SettledAt int64  `json:"settledAt,omitempty"`
+	MachineName  string `json:"machineName,omitempty"`
+	PlacedAuto   bool   `json:"placedAuto,omitempty"`
+	ResultBranch string `json:"resultBranch,omitempty"`
+	TaskID       string `json:"taskId"`
+	ParentID     string `json:"parentId"`
+	ChildID      string `json:"childId,omitempty"`
+	Title        string `json:"title"`
+	Agent        string `json:"agent"`
+	Model        string `json:"model,omitempty"`
+	Status       string `json:"status"` // queued starting working completed failed cancelled
+	Summary      string `json:"summary,omitempty"`
+	Error        string `json:"error,omitempty"`
+	Question     string `json:"question,omitempty"`
+	CreatedAt    int64  `json:"createdAt"`
+	SettledAt    int64  `json:"settledAt,omitempty"`
 
 	// EnvironmentID is the host a task runs on; its ChildID then carries that host's tag.
 	EnvironmentID string `json:"environmentId,omitempty"`

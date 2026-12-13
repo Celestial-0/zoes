@@ -108,6 +108,8 @@ pub(crate) struct Report<'a> {
 
 /// The row heading a group of reports, and what it opens.
 pub(crate) struct Group<'a> {
+    pub faces: &'a std::collections::HashMap<String, super::MachineFace>,
+    pub tasks: &'a [Delegation],
     pub id: &'a str,
     pub sessions: Vec<Standing>,
     /// The report the agent is taking in now, if it is.
@@ -135,7 +137,7 @@ pub(crate) fn group(g: Group, on_toggle: impl Fn(&ClickEvent, &mut Window, &mut 
     }
     let body = drawn(g.open, g.toggled).then(|| {
         let reports = g.reports.into_iter().map(|r| {
-            let lines = r.deliveries.into_iter().map(|d| delivered(&format!("{}-{}", r.key, d.id), d, (g.age)(&d.id), window, cx));
+            let lines = r.deliveries.into_iter().map(|d| delivered(&format!("{}-{}", r.key, d.id), d, (g.age)(&d.id), g.tasks, g.faces, window, cx));
             div().flex().flex_col().children(lines).children(r.answer.map(|a| div().pl(px(24.)).pr(px(8.)).pb(px(6.)).child(a)))
         });
         let column = div().ml(px(15.)).pl(px(1.)).border_l_1().border_color(SEPARATOR).flex().flex_col().gap(px(4.)).py(px(4.)).children(reports);
@@ -217,7 +219,7 @@ fn head(
 /// A question a session waits on, held outside the group until it is answered; a click opens the session to answer it.
 fn pin(id: &str, s: &Standing, window: &mut Window, cx: &mut Context<View>) -> Div {
     let asks = Delivered { id: format!("{id}-asks-{}", s.child.id), outcome: Outcome::Asks, question: s.question.clone(), children: vec![s.child.clone()] };
-    div().ml(px(8.)).pl(px(8.)).rounded(px(10.)).bg(WAITING_BG).child(delivered(&asks.id, &asks, None, window, cx))
+    div().ml(px(8.)).pl(px(8.)).rounded(px(10.)).bg(WAITING_BG).child(delivered(&asks.id, &asks, None, &[], &std::collections::HashMap::new(), window, cx))
 }
 
 #[cfg(test)]

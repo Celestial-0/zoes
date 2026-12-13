@@ -52,7 +52,7 @@ func backgroundWait(ctx context.Context, c *Call) (any, error) {
 	if waiting && len(matched) == 0 {
 		return map[string]any{"matched": matched, "unmatched": unmatched}, nil
 	}
-	r, err := c.Host.Engine().DispatchWait(orch.NewCommand("", orch.CmdBackgroundHold, c.Caller.ID, orch.HoldPayload{TaskIDs: matched, Waiting: waiting}), 10*time.Second)
+	r, err := c.dispatchWait(orch.NewCommand("", orch.CmdBackgroundHold, c.Caller.ID, orch.HoldPayload{TaskIDs: matched, Waiting: waiting}), 10*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func workflowStop(ctx context.Context, c *Call) (any, error) {
 	if err := ceiling(c, sum); err != nil {
 		return nil, err
 	}
-	if _, err := c.Host.Engine().DispatchWait(orch.NewCommand("", orch.CmdWorkflowStop, sum.ID, orch.StopTaskPayload{TaskID: p.TaskID}), 15*time.Second); err != nil {
+	if _, err := c.dispatchWait(orch.NewCommand("", orch.CmdWorkflowStop, sum.ID, orch.StopTaskPayload{TaskID: p.TaskID}), 15*time.Second); err != nil {
 		return nil, err
 	}
 	return map[string]any{"threadId": sum.ID, "link": Link(sum.ID), "taskId": p.TaskID, "status": "stop_requested"}, nil
@@ -98,7 +98,7 @@ func threadOrganize(ctx context.Context, c *Call) (any, error) {
 	if err := ceiling(c, sum); err != nil {
 		return nil, err
 	}
-	if _, err := c.Host.Engine().DispatchWait(orch.NewCommand("", orch.CmdSessionOrganize, sum.ID, orch.OrganizePayload{Action: p.Action}), 10*time.Second); err != nil {
+	if _, err := c.dispatchWait(orch.NewCommand("", orch.CmdSessionOrganize, sum.ID, orch.OrganizePayload{Action: p.Action}), 10*time.Second); err != nil {
 		return nil, err
 	}
 	return map[string]any{"threadId": sum.ID, "action": p.Action, "link": Link(sum.ID)}, nil

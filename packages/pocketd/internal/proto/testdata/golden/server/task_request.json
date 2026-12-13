@@ -1,0 +1,10 @@
+{
+  "type": "task.request",
+  "requestId": "task1",
+  "caller": "a1",
+  "machineId": "this-mac",
+  "projectId": "/srv/chosen",
+  "agent": "claude",
+  "title": "Linux tests",
+  "brief": "Run the tests"
+}

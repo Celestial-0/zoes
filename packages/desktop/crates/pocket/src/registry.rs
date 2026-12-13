@@ -75,6 +75,7 @@ impl Desktop {
         let before = self.store.projects.clone();
         self.store.apply_registry(host, &list);
         self.registry.listed(host, self.store.registry(host));
+        self.store.restore_shared(host);
         self.save_soon(cx);
         if self.store.projects != before {
             self.refresh_git(cx);
@@ -114,6 +115,7 @@ impl Desktop {
 
     /// Sends each pocketd the changes to what it owns made here since it was last heard from.
     pub(crate) fn publish_registry(&mut self, cx: &mut Context<Self>) {
+        self.store.share_projects();
         for host in self.registry.machines() {
             let host = host.as_deref();
             let now = self.store.registry(host);

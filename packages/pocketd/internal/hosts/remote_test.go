@@ -35,6 +35,36 @@ func TestAnIDFromAHostThatCouldClimbOutOfAFolderIsRefused(t *testing.T) {
 	}
 }
 
+func TestAHostCanCancelOnlyItsOwnRelayedTask(t *testing.T) {
+	started := make(chan context.Context, 2)
+	m := &Manager{ctx: t.Context(), Mirror: &asks{}, summaries: map[string]proto.AgentSummary{}, TaskRequest: func(ctx context.Context, _ string, _ proto.TaskRequest) {
+		started <- ctx
+		<-ctx.Done()
+	}}
+	a, b := newRemote(m, "a", nil), newRemote(m, "b", nil)
+	request := []byte(`{"type":"task.request","requestId":"same-id","caller":"parent"}`)
+	contexts := map[*remote]context.Context{}
+	for _, r := range []*remote{a, b} {
+		r.latest["parent"] = proto.AgentSummary{ID: "parent", Status: "working"}
+		r.frame("task.request", request)
+		contexts[r] = <-started
+	}
+	first, second := contexts[a], contexts[b]
+	a.frame("task.cancel", []byte(`{"requestId":"other"}`))
+	if first.Err() != nil || second.Err() != nil {
+		t.Fatal("an unknown task id cancelled a task")
+	}
+	a.frame("task.cancel", []byte(`{"requestId":"same-id"}`))
+	select {
+	case <-first.Done():
+		if second.Err() != nil {
+			t.Fatal("cancelled another host's task")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the requesting host could not cancel its task")
+	}
+}
+
 type asks struct {
 	Mirror
 	asked, answered []string

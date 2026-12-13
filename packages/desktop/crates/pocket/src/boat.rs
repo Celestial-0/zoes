@@ -142,17 +142,6 @@ pub(crate) fn usable_size(size: &'static str, trial: bool) -> &'static str {
     if trial && !on_trial(size) { agents::boat::SIZES[0] } else { size }
 }
 
-/// How a Boat machine reads in a list: what it is doing, said by its link and its sessions.
-pub(crate) fn machine_state(link: Option<&Link>, working: bool) -> &'static str {
-    match link {
-        Some(Link::Online { .. }) if working => "Working",
-        Some(Link::Online { .. }) => "Idle",
-        Some(Link::Asleep) => "Asleep",
-        Some(Link::Connecting | Link::Waking) => "Waking\u{2026}",
-        _ => "Can\u{2019}t connect",
-    }
-}
-
 /// How many sessions run on Boat machine `host`, and whether any is working.
 pub(crate) fn activity(agents: &[Summary], host: &str) -> (usize, bool) {
     let on: Vec<&Summary> = agents.iter().filter(|a| hosts::session::untag(&a.id).0 == Some(host)).collect();
@@ -359,10 +348,9 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Applied, Ask, State, activity, asleep_line, machine_state, next_name, usable_size};
+    use super::{Applied, Ask, State, activity, asleep_line, next_name, usable_size};
     use agents::Summary;
     use agents::boat::{Account, Reply};
-    use agents::hosts::Link;
 
     fn connected() -> Account {
         Account { connected: true, account: Some("mingo".into()), plan: Some("plan_20".into()), balance: Some(14.8), trial: false }
@@ -440,16 +428,6 @@ mod tests {
     #[test]
     fn the_trial_keeps_the_big_sizes_out() {
         assert_eq!([usable_size("large", true), usable_size("default", true), usable_size("large", false)], ["small", "default", "large"]);
-    }
-
-    #[test]
-    fn a_machine_reads_by_its_link_and_whether_a_session_works() {
-        let online = Link::Online { version: "1".into(), uptime: 1 };
-        assert_eq!(machine_state(Some(&online), false), "Idle");
-        assert_eq!(machine_state(Some(&online), true), "Working");
-        assert_eq!(machine_state(Some(&Link::Asleep), false), "Asleep");
-        assert_eq!(machine_state(Some(&Link::Waking), false), "Waking\u{2026}");
-        assert_eq!(machine_state(None, false), "Can\u{2019}t connect");
     }
 
     #[test]

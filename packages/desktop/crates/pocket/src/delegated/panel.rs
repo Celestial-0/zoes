@@ -334,6 +334,7 @@ pub(crate) struct PanelView {
     face: Face,
     transcript: Weak<chat::Transcript>,
     workflow: Option<workflow::SessionMark>,
+    machine_faces: HashMap<String, super::MachineFace>,
     hosts: Vec<hosts::Host>,
     links: crate::fleet::Links,
     tasks: Tasks,
@@ -376,6 +377,7 @@ impl PanelView {
             face: Face::default(),
             transcript: Weak::new(),
             workflow: None,
+            machine_faces: HashMap::new(),
             hosts: Vec::new(),
             links: Default::default(),
             tasks: Tasks::default(),
@@ -539,7 +541,7 @@ impl PanelView {
     fn draw_row(&self, i: usize, window: &Window) -> Stateful<Div> {
         let entry = &self.tasks.entries[i];
         let height = self.measured_height(i, self.question_width(self.popover.page == Page::Delegated), window);
-        row(entry, super::unreachable_host(&entry.delegation, &self.hosts, &self.links), now_ms(), height, &self.on_action)
+        row(entry, &self.machine_faces, super::unreachable_host(&entry.delegation, &self.hosts, &self.links), now_ms(), height, &self.on_action)
     }
 
     fn draw_asking(&self, full: bool, height: f32, cx: &mut Context<Self>) -> Option<Div> {
@@ -635,6 +637,7 @@ impl PanelView {
             .children(asking)
             .when(rule, |d| d.child(div().mx(px(14.)).mb(px(6.)).h(px(1.)).bg(SEPARATOR)))
             .children(rows)
+            .children(self.auto_note())
             .children(empty.map(|text| div().px(px(14.)).pb(px(8.)).text_color(TEXT_3).child(text)))
     }
 
@@ -645,6 +648,17 @@ impl PanelView {
             Item::Divider => div().h(px(GROUP_DIVIDER_H)).px(px(8.)).child(div().h(px(1.)).bg(SEPARATOR)).into_any_element(),
             Item::Fold { done, failed } => fold(done, failed, self.ended_open, cx).into_any_element(),
         }
+    }
+
+    fn auto_note(&self) -> Option<Div> {
+        self.tasks.entries.iter().any(|e| e.delegation.placed_auto).then(|| {
+            div()
+                .px(px(14.))
+                .py(px(8.))
+                .text_size(px(11.5))
+                .text_color(TEXT_3)
+                .child("Placed by free memory. Each task got your uncommitted code and returns a branch.")
+        })
     }
 
     fn draw_session(&self, max_h: f32, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -691,6 +705,7 @@ impl PanelView {
             .flex_col()
             .child(session::header(&self.face, close_button(cx)))
             .children(delegated)
+            .children(self.auto_note())
             .children(self.face.context.map(|usage| session::context(&self.face, usage)))
             .children(remote)
             .children(self.workflow.as_ref().map(|w| {
@@ -969,6 +984,7 @@ impl Desktop {
         let remote = self.delegated.remote(&self.agents, summary);
         let face = FaceInputs::new(summary, name, branch, remote, !self.agents.observe_only());
         let transcript = self.chats.views.get(agent).map(|v| &v.read(cx).session().transcript);
+        let machine_faces = self.task_machine_faces();
         let hosts = &self.fleet.hosts;
         let capturing = self.capturing;
         let panel = view.read(cx);
@@ -976,7 +992,7 @@ impl Desktop {
         let transcript_changed = panel.transcript_changed(transcript);
         let hosts_changed = panel.hosts != hosts.list;
         let links_changed = panel.links.0 != hosts.links.0;
-        if face_changed || transcript_changed || hosts_changed || links_changed || panel.capturing != capturing {
+        if face_changed || transcript_changed || hosts_changed || links_changed || panel.capturing != capturing || panel.machine_faces != machine_faces {
             let transcript = transcript.cloned();
             view.update(cx, |v, _| {
                 if face_changed {
@@ -992,6 +1008,7 @@ impl Desktop {
                     v.links.clone_from(&hosts.links);
                 }
                 v.capturing = capturing;
+                v.machine_faces = machine_faces;
             });
         }
         if let Some(chat) = self.chats.views.get(agent) {
@@ -1032,7 +1049,7 @@ fn row_title(d: &Delegation, role: Option<&str>) -> (Option<String>, String) {
     }
 }
 
-fn row(entry: &Entry, down: Option<String>, now: i64, height: f32, on_action: &OnPanelAction) -> Stateful<Div> {
+fn row(entry: &Entry, faces: &HashMap<String, super::MachineFace>, down: Option<String>, now: i64, height: f32, on_action: &OnPanelAction) -> Stateful<Div> {
     let d = &entry.delegation;
     let phase = d.phase();
     let look = phase_look(phase);
@@ -1096,7 +1113,10 @@ fn row(entry: &Entry, down: Option<String>, now: i64, height: f32, on_action: &O
                         .text_color(TEXT_3)
                         .child(div().min_w_0().truncate().text_color(colour).child(status))
                         .child("\u{b7}")
-                        .child(div().font_family(code_font()).child(elapsed)),
+                        .child(div().font_family(code_font()).child(elapsed))
+                        .when(!d.environment_id.is_empty() && d.environment_id != "auto", |row| {
+                            row.child("·").child(super::machine_icon(faces, &d.environment_id)).child(d.machine_name.clone())
+                        }),
                 ),
         )
         .child(end);

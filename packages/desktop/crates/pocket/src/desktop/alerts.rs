@@ -139,6 +139,7 @@ impl Desktop {
     /// An agent event from this Mac's pocketd, or from `host`'s already tagged; a host's hello says nothing of this Mac's pocketd.
     pub(crate) fn on_agents_from(&mut self, host: Option<&str>, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
         let ev = match ev {
+            Event::Setup(setup) => return self.on_project_setup(setup, window, cx),
             Event::Registry(list) => return self.on_registry(host, list, cx),
             Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, window, cx),
             Event::WorktreeDeleted { request, reply } => return self.on_deleted(request, reply, cx),
@@ -152,7 +153,6 @@ impl Desktop {
             self.fail(message, cx);
         }
         let connected = matches!(ev, Event::Connected { .. });
-        let paged = if let Event::Page { agent, .. } = &ev { Some(agent.clone()) } else { None };
         let automations = matches!(ev, Event::Automations { .. });
         let board = matches!(ev, Event::Board { .. });
         let locals = matches!(ev, Event::Locals(_));
@@ -189,6 +189,7 @@ impl Desktop {
             exited_terminal(&self.agents.list, &ev).filter(|t| self.store.agents.close_on_exit && !self.capturing && !self.terminals.read(cx).killed(t));
         let listed = matches!(ev, Event::Agents(_) | Event::Agent(_)).then(|| self.agents.list.clone());
         let providers = host.is_none() && matches!(ev, Event::Providers { .. });
+        let host_providers = host.filter(|_| matches!(ev, Event::Providers { .. }));
         let named = Feed::of(&ev).map(|feed| (feed, feed.read(&self.agents)));
         let delegating = match &ev {
             Event::Delegations { agent, .. } | Event::Delegated { agent, .. } => Some(agent.clone()),
@@ -200,6 +201,10 @@ impl Desktop {
             self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);
+        self.sync_moves(window, cx);
+        if let Some(host) = host_providers {
+            self.host_agents_found(host);
+        }
         // The hello's caps say whether pocketd makes Boat machines, so this waits for them.
         if connected && host.is_none() {
             self.boat_status();
@@ -210,9 +215,6 @@ impl Desktop {
             self.git_refresh.cadence.wake();
         }
         self.chat_entries_steered(cx);
-        if let Some(agent) = paged {
-            self.handoff_paged(&agent, window, cx);
-        }
         if connected {
             self.registry_connected(host);
         }
@@ -283,7 +285,6 @@ impl Desktop {
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
             Event::Cloud(reply) => self.on_cloud(reply, cx),
             Event::Boat(reply) => self.on_boat(reply, window, cx),
-            Event::AgentLogin(reply) => self.on_agent_login(reply, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {
                 self.on_hosts(ev, window, cx)
             }

@@ -73,6 +73,10 @@ pub enum Block {
         message: Message,
         error: bool,
     },
+    MachineGrant {
+        message: Message,
+        machine: String,
+    },
     /// What pocketd told the chat of the sessions it delegated to.
     Delivered(Delivered),
     /// An agent asks the user to add a host, `hint` naming it.
@@ -246,6 +250,7 @@ pub struct Usage {
 /// A pending ask for the user: a tool waiting for permission, or questions to answer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ask {
+    pub machine: Option<Box<agents::machine_policy::Request>>,
     pub request_id: String,
     pub tool: ToolKind,
     pub tool_name: String,
@@ -261,6 +266,7 @@ pub enum Command {
     SendNow,
     Compact,
     Allow(String),
+    Always(String),
     Deny(String),
     Reply {
         request: String,

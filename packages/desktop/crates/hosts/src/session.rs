@@ -164,6 +164,12 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
             turn.top = crate::place(host, &turn.top);
         }
         Event::RewindPreview { agent, .. } | Event::Rewound { agent, .. } => t(agent),
+        Event::Setup(setup) => {
+            t(setup.request_mut());
+            if let agents::setup::Setup::Done { path, .. } = setup {
+                *path = crate::place(host, path);
+            }
+        }
         Event::Delegations { agent, items } => {
             t(agent);
             items.iter_mut().for_each(|d| tag_delegation(host, d));
@@ -200,12 +206,14 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
             }
         }
         Event::Connected { .. }
+        | Event::Providers { .. }
         | Event::SettingsFailed(_)
         | Event::RetitleFailed(_)
         | Event::Btw { .. }
         | Event::Suggestion { .. }
         | Event::RegistryFailed(_) => {}
-        Event::Host(_)
+        Event::Workspace(_)
+        | Event::Host(_)
         | Event::Cloud(_)
         | Event::Boat(_)
         | Event::AgentLogin(_)
@@ -213,7 +221,6 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::PairCode { .. }
         | Event::Paired(_)
         | Event::PairFailed(_)
-        | Event::Providers { .. }
         | Event::Automations { .. }
         | Event::AutomationError(_)
         | Event::Board { .. }
@@ -231,7 +238,12 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::HostUpdate { .. }
         | Event::HostProgress { .. }
         | Event::HostError { .. }
-        | Event::HostDone(_) => return false,
+        | Event::HostDone(_)
+        | Event::MachineTasks(_)
+        | Event::HostLinks(_)
+        | Event::MachinePolicies(_)
+        | Event::Moves(_)
+        | Event::Moved(_) => return false,
     }
     true
 }
@@ -406,6 +418,11 @@ impl Outboxes {
         }
     }
 
+    /// Asks host's pocketd which agents it finds, after it reads its login shell again; false while its channel isn't open.
+    pub fn host_providers_fresh(&self, host: &str) -> bool {
+        self.to(Some(host)).map(|out| out.providers_fresh()).is_some()
+    }
+
     pub fn mcp(&self, agent_id: &str) {
         self.by_id(agent_id, |o, id| o.mcp(id));
     }
@@ -475,6 +492,13 @@ impl Outboxes {
 
     pub fn project_remove(&self, key: &str) -> bool {
         self.by_path(key, |o, path| o.project_remove(path))
+    }
+
+    pub fn project_setup(&self, machine: &str, request: &str, origin: &str, path: &str, branch: &str, bundle: Option<&str>) -> bool {
+        let host = Some(machine).filter(|m| !m.is_empty());
+        let Some(out) = self.to(host) else { return false };
+        out.project_setup(request, origin, path, branch, bundle);
+        true
     }
 
     pub fn project_set(&self, key: &str, repo: &Value) -> bool {
@@ -639,6 +663,7 @@ mod tests {
         assert!(matches!(unstopped, Event::InterruptFailed { agent, .. } if agent == "devbox/a1"));
 
         assert!(!tag_event("devbox", &mut Event::Paired("iPhone".into())));
+        assert!(tag_event("devbox", &mut Event::Providers { providers: Vec::new() }), "a host's agents are its own to report");
     }
 
     #[test]
@@ -799,7 +824,7 @@ mod tests {
 
     #[test]
     fn a_hosts_registry_list_names_its_projects_and_worktrees_under_the_host() {
-        let project = agents::registry::Project { id: "p1".into(), path: "/home/me/app".into(), repo: json!({}) };
+        let project = agents::registry::Project { id: "p1".into(), path: "/home/me/app".into(), repo: json!({}), ..Default::default() };
         let mut list = Event::Registry(agents::registry::List { projects: vec![project], tracked: vec!["/home/me/wt/fox".into()], ..Default::default() });
         assert!(tag_event("devbox", &mut list));
         let Event::Registry(list) = list else { unreachable!() };

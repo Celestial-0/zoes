@@ -307,13 +307,39 @@ impl Desktop {
         let find = agent.as_ref().and_then(|agent| self.chat_find_bar(agent, cx));
         let files = agent.and_then(|agent| self.chat_files_menu(&agent, cx));
         let drop = self.chat_drop_zone(terminal, cx);
-        let shown = div().relative().size_full().flex().flex_col().child(transcript).children(crumb).children(panel);
+        let copied = self
+            .summary(terminal)
+            .and_then(|a| self.project_of(&a.cwd, &self.store.projects))
+            .filter(|p| {
+                let machine = hosts::split(p).0.unwrap_or_default();
+                self.store.project_copies.get(self.aside.merges.id_of(p)).is_some_and(|m| m.contains(machine))
+            })
+            .cloned()
+            .map(|project| {
+                let name = self.project_host_name(&project).unwrap_or_else(|| channel::this_machine!(lower).into());
+                div()
+                    .px(px(32.))
+                    .py(px(10.))
+                    .flex()
+                    .justify_center()
+                    .items_center()
+                    .gap(px(10.))
+                    .text_size(px(12.5))
+                    .text_color(TEXT_3)
+                    .child(format!("Copied from this Mac · {name} can't push yet"))
+                    .child(
+                        ui::link("copied-github", "Sign in to GitHub")
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.sign_in_copied(project.clone(), window, cx))),
+                    )
+            });
+        let shown = div().relative().size_full().flex().flex_col().children(copied).child(transcript).children(crumb).children(panel);
         let (shown, left) = match pushed {
             Some((from, frame)) => (shown.left(px(frame.arriving.0)).opacity(frame.arriving.1), self.chat_left(&from, frame.leaving, window, cx)),
             None => (shown, None),
         };
         let stage = div().relative().flex_1().min_h_0().children(left).child(shown).children(find);
-        let column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().child(stage).child(composer);
+        let moving = self.summary(terminal).map(|a| a.id.clone()).and_then(|id| self.move_panel(&id, cx));
+        let column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().child(stage).children(moving).child(composer);
         let column = column.children(files).children(drop);
         div().key_context(CONTEXT).relative().flex_1().min_h_0().flex().border_t(px(0.5)).border_color(SEPARATOR).child(column).children(dock)
     }
@@ -376,6 +402,7 @@ impl Desktop {
             here: self.store.home().join("attachments"),
             pick_open: self.chats.dock.read(cx).pick.open_in(id).map(str::to_string),
             delegations: self.agents.delegations.of(id).to_vec(),
+            machine_faces: self.task_machine_faces(),
             hosts: has_host_link.then(|| (self.fleet.hosts.list.clone(), self.fleet.hosts.links.clone())),
             capturing: self.capturing,
             // `fix_agent` walks every agent, so only a chat that links a PR asks.
@@ -401,6 +428,10 @@ impl Desktop {
             OpenSession(id) => self.delegated_open(id, window, cx),
             LinkHost(hint) => self.link_host(hint.clone(), window, cx),
             ShowHosts => self.show_hosts(window, cx),
+            MachineSettings(machine) => {
+                self.show_hosts(window, cx);
+                self.settings.update(cx, |s, cx| s.select_machine(machine, cx));
+            }
             ShowPr => self.show_pr_side(cx),
             ShowTurn(seq) => self.show_turn(agent, *seq, cx),
             EditFrom(seq) => {

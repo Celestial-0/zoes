@@ -492,7 +492,7 @@ mod tests {
     }
 
     fn wizard(questions: Vec<Question>) -> Wizard {
-        Wizard::new(&Ask { request_id: "r".into(), tool: ToolKind::Question(questions.clone()), tool_name: "AskUserQuestion".into(), questions })
+        Wizard::new(&Ask { machine: None, request_id: "r".into(), tool: ToolKind::Question(questions.clone()), tool_name: "AskUserQuestion".into(), questions })
     }
 
     #[test]

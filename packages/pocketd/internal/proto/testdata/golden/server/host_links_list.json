@@ -1,0 +1,19 @@
+{
+  "type": "host.links.list",
+  "links": [
+    {
+      "id": "link-one",
+      "sourceId": "vps",
+      "targetId": "build-box",
+      "enabled": true,
+      "lastUsed": 1790000000000
+    },
+    {
+      "id": "link-two",
+      "sourceId": "vps",
+      "targetId": "gpu",
+      "enabled": false,
+      "lastUsed": 1780000000000
+    }
+  ]
+}

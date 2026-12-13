@@ -12,6 +12,7 @@ import (
 )
 
 type Event struct {
+	Origin     string
 	Kind       string // delivery, user, user_images, assistant_text, thinking, assistant_draft, thinking_draft, tool_start, tool_model, tool_tokens, tool_background, tool_resumed, tool_end, result, retried, notice, compacted, error
 	Text       string
 	ToolUseID  string
@@ -609,7 +610,7 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 		return *last, true
 
 	case "notice":
-		return t.append(proto.Item{Kind: "notice", Text: e.Text}, e.ParentToolUseID, ts), true
+		return t.append(proto.Item{Kind: "notice", Text: e.Text, Origin: e.Origin}, e.ParentToolUseID, ts), true
 
 	case "delivery":
 		return t.append(proto.Item{Kind: "delivery", Delivery: e.Delivery}, "", ts), true

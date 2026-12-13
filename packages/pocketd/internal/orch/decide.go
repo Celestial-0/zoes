@@ -107,6 +107,10 @@ type (
 		Bot string `json:"bot,omitempty"`
 	}
 	TaskPayload struct {
+		Access         string `json:"access,omitempty"`
+		Environment    string `json:"environmentId,omitempty"`
+		MachineName    string `json:"machineName,omitempty"`
+		ResultBranch   string `json:"resultBranch,omitempty"`
 		TaskID         string `json:"taskId"`
 		ChildID        string `json:"childId,omitempty"`
 		Status         string `json:"status,omitempty"`
@@ -128,6 +132,7 @@ type (
 	}
 	// LaunchPayload is an agent.launch effect: what the launcher needs.
 	LaunchPayload struct {
+		Caller      string `json:"caller,omitempty"`
 		TaskID      string `json:"taskId,omitempty"`
 		TransferID  string `json:"transferId,omitempty"`
 		Parent      string `json:"parent,omitempty"`
@@ -209,6 +214,11 @@ type (
 
 // decide is pure: it reads st and cmd and returns what the command does.
 func decide(st State, cmd Command) (Decision, error) {
+	if cmd.AccessCeiling != "" && st.Session != nil && Broader(st.Session.Access, cmd.AccessCeiling) {
+		parent := *st.Session
+		parent.Access = cmd.AccessCeiling
+		st.Session = &parent
+	}
 	ids := idSeq{base: cmd.ID}
 	switch cmd.Kind {
 	case CmdMessageSend:
@@ -755,7 +765,7 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	}
 	t := Delegation{TaskID: p.TaskID, ParentID: parent.ID, Title: title, Role: p.Role, Agent: p.Agent, Model: p.Model, Effort: p.Effort, Brief: p.Brief,
 		Isolation: isolation, Mode: mode, Status: TaskQueued, Access: access, SteppedDown: stepped, CompletionWake: wake, Delivery: DeliverNone,
-		ClientRequestID: p.ClientRequestID, Environment: p.Environment, HostProject: p.HostProject, Bot: p.Bot, CreatedAt: st.Now}
+		PlacedAuto: p.Environment == "auto", ClientRequestID: p.ClientRequestID, Environment: p.Environment, HostProject: p.HostProject, Bot: p.Bot, CreatedAt: st.Now}
 	if t.TaskID == "" {
 		t.TaskID = ids.next("task")
 	}
@@ -830,6 +840,12 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 			return Decision{Lineage: lineage, Effects: []Effect{effect(p.ChildID, EffClose, nil)}}, nil
 		}
 		t.ChildID, t.Status = p.ChildID, TaskWorking
+		if p.Access != "" {
+			t.Access = p.Access
+		}
+		if p.MachineName != "" {
+			t.Environment, t.MachineName = p.Environment, p.MachineName
+		}
 		d := Decision{Delegations: []Delegation{t}, Lineage: lineage, Events: []Event{{t.ParentID, "delegation.started", t.TaskID}}}
 		if st.Request != nil {
 			// The launcher prompts the child before it returns, so it may have asked while no task named it.
@@ -844,6 +860,13 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 		if cmd.Kind == CmdDelegateFailed {
 			return settle(st, t, TaskFailed, "", cmp.Or(p.Error, "The session couldn't start"), false)
 		}
+		if p.MachineName != "" {
+			t.Environment, t.MachineName = p.Environment, p.MachineName
+		}
+		if p.Access != "" {
+			t.Access = p.Access
+		}
+		t.ResultBranch = p.ResultBranch
 		return settle(st, t, p.Status, p.Summary, p.Error, p.Stopped)
 	case CmdDelegateFollow:
 		if !t.Terminal() {
@@ -984,6 +1007,9 @@ func WakeText(tasks []Delegation) string {
 	}
 	for _, t := range tasks {
 		fmt.Fprintf(&b, "\n\n%s (%q) %s", t.TaskID, t.Title, t.Status)
+		if t.ResultBranch != "" {
+			fmt.Fprintf(&b, " · Branch %s", t.ResultBranch)
+		}
 		if t.Error != "" {
 			fmt.Fprintf(&b, " (%s)", t.Error)
 		}

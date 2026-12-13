@@ -37,48 +37,6 @@ pub enum InboxSort {
     Oldest,
 }
 
-/// Whose light or dark a space paints in: the app's, or its own.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum LookMode {
-    #[default]
-    Auto,
-    Light,
-    Dark,
-}
-
-/// A colour on the theme editor's pad: a point in the unit circle, whose angle is its hue and distance its lightness, at saturation `s`.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
-pub struct LookColour {
-    pub x: f32,
-    pub y: f32,
-    pub s: f32,
-}
-
-/// A space's theme: up to three colours washed over the window, how strongly, and how much grain lies on them.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(default)]
-pub struct SpaceLook {
-    #[serde(deserialize_with = "crate::lenient")]
-    pub mode: LookMode,
-    #[serde(deserialize_with = "crate::lenient")]
-    pub colours: Vec<LookColour>,
-    /// 0 to 1.
-    pub intensity: f32,
-    /// 0 to 1.
-    pub grain: f32,
-}
-
-impl Default for SpaceLook {
-    fn default() -> Self {
-        Self { mode: LookMode::Auto, colours: Vec::new(), intensity: 0.45, grain: 0. }
-    }
-}
-
-impl SpaceLook {
-    pub const MAX_COLOURS: usize = 3;
-}
-
 /// Sidebar and inbox.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(default)]
@@ -90,9 +48,9 @@ pub struct Sidebar {
     pub hint_delay_ms: u32,
     #[serde(deserialize_with = "crate::lenient")]
     pub inbox_sort: InboxSort,
-    /// The host whose space the sidebar shows; `None` is This Mac.
+    /// The one machine the sidebar lists, by host id with "" for This Mac; `None` lists all of them.
     #[serde(deserialize_with = "crate::lenient")]
-    pub space: Option<String>,
+    pub machine: Option<String>,
     /// Each host's chosen colour (RGB), by host id.
     #[serde(deserialize_with = "crate::lenient")]
     pub space_colours: HashMap<String, u32>,
@@ -102,9 +60,6 @@ pub struct Sidebar {
     /// Each host's chosen icon, by host id.
     #[serde(deserialize_with = "crate::lenient")]
     pub space_icons: HashMap<String, String>,
-    /// Each space's theme, by host id; This Mac's under "".
-    #[serde(deserialize_with = "crate::lenient")]
-    pub space_looks: HashMap<String, SpaceLook>,
 }
 
 impl Default for Sidebar {
@@ -115,11 +70,10 @@ impl Default for Sidebar {
             jump_hints: true,
             hint_delay_ms: 280,
             inbox_sort: InboxSort::default(),
-            space: None,
+            machine: None,
             space_colours: HashMap::new(),
             space_names: HashMap::new(),
             space_icons: HashMap::new(),
-            space_looks: HashMap::new(),
         }
     }
 }
@@ -127,17 +81,6 @@ impl Default for Sidebar {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_space_look_keeps_what_it_can_read_and_defaults_the_rest() {
-        let s: Sidebar = serde_json::from_str(
-            r#"{"space_looks":{"devbox":{"mode":"dark","colours":[{"x":0.5,"y":-0.2,"s":0.8}],"grain":0.3},"":{"mode":"sepia","colours":"red"}}}"#,
-        )
-        .unwrap();
-        let devbox = &s.space_looks["devbox"];
-        assert_eq!((devbox.mode, devbox.colours.len(), devbox.intensity, devbox.grain), (LookMode::Dark, 1, 0.45, 0.3));
-        assert_eq!(s.space_looks[""], SpaceLook::default());
-    }
 
     #[test]
     fn an_unknown_sort_falls_back_alone() {
@@ -153,11 +96,13 @@ mod tests {
     }
 
     #[test]
-    fn the_space_and_its_colours_are_kept_and_a_bad_value_falls_back_alone() {
-        let s: Sidebar = serde_json::from_str(r#"{"space":"devbox","space_colours":{"devbox":4294967}}"#).unwrap();
-        assert_eq!((s.space.as_deref(), s.space_colours.get("devbox")), (Some("devbox"), Some(&4294967)));
-        let bad: Sidebar = serde_json::from_str(r#"{"space":7,"space_colours":{"devbox":"red"},"jump_hints":false}"#).unwrap();
-        assert_eq!((bad.space, bad.space_colours, bad.jump_hints), (None, HashMap::new(), false));
+    fn the_machine_filter_and_host_colours_are_kept_a_bad_value_falls_back_alone_and_the_old_space_is_ignored() {
+        let s: Sidebar = serde_json::from_str(r#"{"machine":"devbox","space":"build","space_colours":{"devbox":4294967}}"#).unwrap();
+        assert_eq!((s.machine.as_deref(), s.space_colours.get("devbox")), (Some("devbox"), Some(&4294967)));
+        let bad: Sidebar = serde_json::from_str(r#"{"machine":7,"space_colours":{"devbox":"red"},"jump_hints":false}"#).unwrap();
+        assert_eq!((bad.machine, bad.space_colours, bad.jump_hints), (None, HashMap::new(), false));
+        let old: Sidebar = serde_json::from_str(r#"{"space":"build","space_looks":{"":{"mode":"dark"}}}"#).unwrap();
+        assert_eq!(old, Sidebar::default());
     }
 
     #[test]

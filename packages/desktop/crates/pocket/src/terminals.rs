@@ -26,6 +26,18 @@ const LISTED_WITHIN: Duration = Duration::from_secs(5);
 #[derive(Debug, PartialEq)]
 pub(crate) struct Intent(pub(crate) String, pub(crate) Place);
 
+#[derive(Clone, Copy)]
+pub(crate) enum Activation {
+    IfVisible,
+    Select,
+}
+
+impl Activation {
+    pub(crate) fn reveals(self, current: Option<&str>, target: &str) -> bool {
+        matches!(self, Self::Select) || current == Some(target)
+    }
+}
+
 /// What a pane's measured size asks of pocketd.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Fit {
@@ -375,6 +387,7 @@ impl Desktop {
             }
             ("exit", _) => {
                 self.sign_in_ended(&m.id, cx);
+                self.setup_github_ended(&m.id, m.code, window, cx);
                 if self.terminals.update(cx, |t, _| t.exited(&m)) {
                     self.close_pane(&m.id, cx);
                 }
@@ -405,9 +418,13 @@ impl Desktop {
     }
 
     /// Opens a terminal in its worktree, focusing it only if that worktree is still on screen: it arrives after the user may have moved on.
-    fn adopt(&mut self, id: String, tree: String, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn adopt(&mut self, id: String, tree: String, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        self.adopt_terminal(id, tree, place, Activation::IfVisible, window, cx);
+    }
+
+    pub(crate) fn adopt_terminal(&mut self, id: String, tree: String, place: Place, activation: Activation, window: &mut Window, cx: &mut Context<Self>) {
         self.workspace(&tree, cx, |w| w.open_term(id.clone(), place));
-        if self.place(cx).as_deref() == Some(tree.as_str()) {
+        if activation.reveals(self.place(cx).as_deref(), &tree) {
             self.show_tree(&tree, cx);
             self.load_active(cx);
             self.focus_chat_or_terminal(id, window, cx);
@@ -480,6 +497,9 @@ impl Desktop {
     /// The New session page for `tree`, whose session opens in a top tab of its own there.
     pub(crate) fn start_here_action(&mut self, tree: String, window: &mut Window, cx: &mut Context<Self>) {
         self.start_session_action(window, cx);
+        if let Some(project) = self.project.clone() {
+            self.pick_repo_in(project, true, window, cx);
+        }
         self.new_form.update(cx, |f, cx| {
             f.here = Some(tree);
             cx.notify();
@@ -538,7 +558,7 @@ impl Desktop {
         op: impl FnOnce(&str) -> serde_json::Value,
         cx: &mut Context<Self>,
     ) {
-        let Some(tree) = self.place(cx).filter(|tree| self.shows_session(tree)) else { return };
+        let Some(tree) = self.place(cx) else { return };
         let Some(cwd) = self.folder_of(&tree, cx) else { return };
         let mut op = match hosts::split(&cwd) {
             (Some(_), path) => hosts::session::spawn_op(path, argv),
@@ -553,12 +573,22 @@ impl Desktop {
         self.send_spawn(op, Intent(tree, place), cx);
     }
 
+    fn send_close(&self, id: &str) {
+        if let Some((host, terminal)) = self.fleet.cloud.plan.close_target(id) {
+            if let Some(direct) = self.fleet.cloud.reads.get(host) {
+                direct.close_terminal(terminal);
+            }
+        } else {
+            self.daemon.send(json!({"op": "close", "id": id}));
+        }
+    }
+
     pub fn close_pane(&mut self, id: &str, cx: &mut Context<Self>) {
         if !self.terminals.read(cx).may_close(id, self.agents.observe_only()) {
             return;
         }
         if self.terminals.update(cx, |t, _| t.close(id)) {
-            self.daemon.send(json!({"op": "close", "id": id}));
+            self.send_close(id);
         }
         self.store.chats.remove(id);
         if self.terminal.menu.as_ref().is_some_and(|(p, _)| p == id) {
@@ -574,7 +604,7 @@ impl Desktop {
     /// Ends a terminal's processes but leaves its pane on the last screen.
     pub fn kill_pane(&mut self, id: &str, cx: &mut App) {
         if self.terminals.read(cx).may_send(id, self.agents.observe_only()) && self.terminals.update(cx, |t, _| t.kill(id)) {
-            self.daemon.send(json!({"op": "close", "id": id}));
+            self.send_close(id);
         }
     }
 
@@ -689,7 +719,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Created, Fit, Intent, LISTED_WITHIN, Terminals, tab_agent};
+    use super::{Activation, Created, Fit, Intent, LISTED_WITHIN, Terminals, tab_agent};
     use daemon::{Info, Msg};
     use std::collections::HashMap;
     use std::time::Instant;
@@ -1077,5 +1107,13 @@ mod tests {
         t.listed(vec![info("a"), info("b")]);
         t.exited(&exit("b", 1));
         assert_eq!((t.may_send("a", false), t.may_send("b", false), t.may_send("new", false), t.may_send("a", true)), (true, false, true, false));
+    }
+
+    #[test]
+    fn an_explicit_sign_in_terminal_is_revealed_from_another_worktree() {
+        assert!(Activation::Select.reveals(Some("/other/worktree"), "/app"));
+        assert!(Activation::Select.reveals(None, "//vps/app"));
+        assert!(!Activation::IfVisible.reveals(Some("/other/worktree"), "/app"));
+        assert!(Activation::IfVisible.reveals(Some("/app"), "/app"));
     }
 }

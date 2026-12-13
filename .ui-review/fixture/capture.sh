@@ -2,7 +2,7 @@
 # Usage: capture.sh <dir> <name>=<steps> … — builds, then captures each screen against the design scenario it depicts.
 set -e
 # Run from a Pocket terminal, this points at the live pocketd and would win over the fixture's POCKET_HOME.
-unset POCKETD_SOCK
+unset POCKETD_SOCK POCKETD_PTY POCKETD_PARENT
 root=$(cd "$(dirname "$0")/../.." && pwd)
 ~/.cargo/bin/cargo build -q --release -p pocket --features capture --manifest-path "$root/packages/desktop/Cargo.toml"
 # The design renders with -webkit-font-smoothing: antialiased; CoreGraphics' stroke dilation would thicken every glyph.
@@ -14,6 +14,30 @@ for spec in "$@"; do
   # Settings' Projects and Machines pages need projects on devbox (online) and 10.0.4.12 (offline), next to this Mac's.
   extra=
   case ${spec%%=*} in
+    host-links-on*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=run FIXTURE_HOST_LINKS=on" ;;
+    host-links-off*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=run FIXTURE_HOST_LINKS=off" ;;
+    share-settings*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=ask" ;;
+    share-large*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_SHARE_LARGE=1" ;;
+    share-*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_SHARE_WORK=1" ;;
+    move-from-host*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=from-host" ;;
+    move-picker*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=picker" ;;
+    move-choice*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=choice" ;;
+    move-waiting*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=waiting" ;;
+    move-moving*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=sending" ;;
+    move-moved*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=moved" ;;
+    move-failed*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=failed" ;;
+    chat-machine-*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1" ;;
+    machine-policy-ask*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=ask" ;;
+    machine-policy-run*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=run" ;;
+    machine-policy-nothing*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=nothing" ;;
+    cloud-session-signin*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_CLOUD_SESSIONS=1 FIXTURE_REGISTRY=1 FIXTURE_CLOUD_SIGNED_OUT=1" ;;
+    cloud-session-access*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_CLOUD_SESSIONS=1 FIXTURE_REGISTRY=1 FIXTURE_SETUP=deny" ;;
+    cloud-session-old*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_CLOUD_SESSIONS=1 FIXTURE_REGISTRY=1 FIXTURE_CLOUD_OLD=1" ;;
+    cloud-session*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_CLOUD_SESSIONS=1 FIXTURE_REGISTRY=1" ;;
+    one-no-access*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_SETUP=deny" ;;
+    one-setup*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_SETUP=steps" ;;
+    one-reconnect*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_RECONNECT=timed_out" ;;
+    one-*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1" ;;
     settings-machines*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_CLOUD=in" ;;
     machines*) scenario=sessions extra="FIXTURE_CLOUD=in FIXTURE_MACHINES=1" ;;
     settings-projects*|settings-hosts*|settings-accounts*) scenario=sessions extra=FIXTURE_HOST_FILES=1 ;;

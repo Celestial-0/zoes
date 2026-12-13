@@ -113,6 +113,9 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 	}
 	e.OnChange = func(c orch.Change) {
 		for _, t := range c.Delegations {
+			if t.Terminal() && o.host.Tasks != nil {
+				o.host.EndTask(t.TaskID)
+			}
 			h.Publish(proto.NewDelegationUpdate(t.ParentID, wsserver.WireDelegation(e, t)))
 			if t.ChildID != "" {
 				// A change to an older task of the child, as its read result, leaves the child showing its newest.

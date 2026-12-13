@@ -101,10 +101,11 @@ func AsFailure(err error) *Failure {
 
 // Command is one intent. ID makes it idempotent: the same ID commits once.
 type Command struct {
-	ID      string          `json:"id"`
-	Kind    string          `json:"kind"`
-	Session string          `json:"session"`
-	Payload json.RawMessage `json:"payload,omitempty"`
+	AccessCeiling string          `json:"accessCeiling,omitempty"`
+	ID            string          `json:"id"`
+	Kind          string          `json:"kind"`
+	Session       string          `json:"session"`
+	Payload       json.RawMessage `json:"payload,omitempty"`
 }
 
 func NewCommand(id, kind, session string, payload any) Command {
@@ -171,6 +172,9 @@ const (
 )
 
 type Delegation struct {
+	MachineName     string `json:"machineName,omitempty"`
+	PlacedAuto      bool   `json:"placedAuto,omitempty"`
+	ResultBranch    string `json:"resultBranch,omitempty"`
 	TaskID          string `json:"taskId"`
 	ParentID        string `json:"parentId"`
 	ParentTurn      int64  `json:"parentTurn,omitempty"`

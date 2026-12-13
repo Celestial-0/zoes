@@ -47,7 +47,6 @@ use crate::renames::Renames;
 use crate::settings::Settings;
 use crate::side_panel::SidePanel;
 use crate::sidebar::Sidebar;
-use crate::spaces::Spaces;
 use crate::star::Star;
 use crate::terminal_view::TerminalViewState;
 use crate::terminals::Terminals;
@@ -115,7 +114,7 @@ pub struct Desktop {
     pub(crate) root: FocusHandle,
     pub(crate) palette: Entity<Palette>,
     pub(crate) sidebar: Entity<Sidebar>,
-    pub(crate) spaces: Spaces,
+    pub(crate) aside: crate::sidebar::State,
     pub(crate) settings: Entity<Settings>,
     pub(crate) fleet: Fleet,
     pub(crate) host_agents: HostAgents,
@@ -159,7 +158,7 @@ impl Desktop {
         let graph_subs = cx.subscribe_in(&graph, window, Self::on_graph_event);
         let sidebar = cx.new(|cx| Sidebar::new(store.agent_skips.clone(), window, cx));
         let sidebar_subs = Self::sidebar_subs(&sidebar, window, cx);
-        let spaces = Spaces::new(store.sidebar.space.as_deref());
+        let aside = crate::sidebar::State::new(&store);
         let settings = cx.new(|cx| Settings::new(&store, window, cx));
         let settings_subs = [cx.subscribe_in(&settings, window, Self::on_settings_event), cx.observe(&settings, |_, _, cx| cx.notify())];
         let (fleet, fleet_subs) = Fleet::new(window, cx);
@@ -341,7 +340,7 @@ impl Desktop {
             board,
             palette,
             sidebar,
-            spaces,
+            aside,
             settings,
             fleet,
             host_agents: HostAgents::new(links),
@@ -396,7 +395,7 @@ impl Desktop {
 
     pub(crate) fn show_tree(&mut self, tree: &str, cx: &mut Context<Self>) {
         if let Some(p) = self.folder_of(tree, cx).and_then(|cwd| self.project_of(&cwd, &self.projects(cx)).cloned()) {
-            self.follow_space(&p, cx);
+            self.follow_filter(&p, cx);
             self.project = Some(p);
         }
         self.screen = Screen::Sessions;
@@ -412,7 +411,7 @@ impl Desktop {
 
     fn set_project(&mut self, p: Option<String>, cx: &mut Context<Self>) {
         if let Some(p) = &p {
-            self.follow_space(p, cx);
+            self.follow_filter(p, cx);
         }
         self.project = p;
         self.worktree = None;
@@ -426,11 +425,10 @@ impl Desktop {
     /// Shows worktree `tree` of project `p`; `None` is the project's main worktree.
     pub fn select_tree(&mut self, p: String, tree: Option<String>, cx: &mut Context<Self>) {
         let moved = self.project.as_ref() != Some(&p);
-        // After `set_project`, whose space switch reads whether the new-session page was up.
         if moved {
             self.set_project(Some(p), cx);
         } else {
-            self.follow_space(&p, cx);
+            self.follow_filter(&p, cx);
         }
         self.screen = Screen::Sessions;
         self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
@@ -636,7 +634,7 @@ impl Desktop {
         {
             return None;
         }
-        self.place(cx).filter(|tree| self.shows_session(tree))
+        self.place(cx)
     }
 
     /// Esc gives an expanded pane back only on the panes themselves: a dialog, another screen or a terminal keeps it.
@@ -714,7 +712,6 @@ impl Desktop {
                 self.panels_view(&tree, window, cx)
             }
             None if self.terminals.read(cx).link.is_down() || self.terminals.read(cx).link.update(now).is_some() => self.link_page(cx),
-            None if self.screen == Screen::Sessions && self.locked_space().is_some() => self.offline_page(&self.space(), cx),
             None if self.new_form.read(cx).shown() && self.screen == Screen::Sessions => {
                 panes = true;
                 theme::set_image_behind(self.store.appearance.background.is_some());
@@ -813,10 +810,10 @@ impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Only the New session page draws the background image; `main_view` sets this when it shows that page.
         theme::set_image_behind(false);
-        self.track_reach(window, cx);
+        self.sync_machines();
+        self.refresh_merges(cx);
         self.sync_panels(cx);
         self.sync_pr_side(cx);
-        self.follow_space_look(window, cx);
         // A capture draws one frame a step, which would catch a glide midway.
         let (now, capturing, reduce_motion) = (Instant::now(), self.capturing, cx.reduce_motion() || self.capturing);
         // Not `||`: each steps every frame.
@@ -847,8 +844,6 @@ impl Render for Desktop {
         let lead = (shown && !settings).then(|| self.lead(window, cx));
         let nav_width = self.width(crate::desktop::chrome::Column::Projects, 272.);
         let column = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.nav(nav_width, cx)).into_any_element());
-        let wash = shown.then(|| self.wash_layer(window)).flatten();
-        let fading = shown.then(|| self.fading_wash(window, cx)).flatten();
         let mut panes = false;
         let page = shown.then(|| {
             if settings {
@@ -859,19 +854,12 @@ impl Render for Desktop {
                 if framed {
                     page.into_any_element()
                 } else if matches!(self.screen, Screen::Activity | Screen::Board | Screen::Automations) {
-                    self.page_frame(page)
+                    crate::desktop::chrome::page_frame(page)
                 } else {
-                    self.page_corners(page).into_any_element()
+                    page.into_any_element()
                 }
             }
         });
-        let lead_width = self.lead_width(cx);
-        let (column, page, lifted) = match wash {
-            Some(_) if panes => (None, page, None),
-            Some(_) if !settings => (None, None, Some(crate::spaces::wash::lifted(column, page, lead_width))),
-            Some(_) => (column, None, Some(crate::spaces::wash::lifted(None, page, nav_width))),
-            None => (column, page, None),
-        };
         // The finder opened from the new-session page has no overlay under it.
         let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(nav_width, window, cx))).flatten();
         let overlay = if shown { self.overlay_view(cx).or_else(|| self.host_finder_view(cx)) } else { None };
@@ -964,7 +952,7 @@ impl Render for Desktop {
                     }
                 }))
                 .on_action(cx.listener(Self::jump_to))
-                .on_action(cx.listener(Self::switch_to_nth_space))
+                .on_action(cx.listener(Self::filter_machine_nth))
                 .on_action(cx.listener(Self::next_session))
                 .on_action(cx.listener(Self::prev_session))
                 .on_modifiers_changed(cx.listener(Self::on_modifiers))
@@ -994,12 +982,9 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::open_worktree_in))
                 .on_action(cx.listener(Self::toggle_side_panel))
             })
-            .children(wash)
-            .children(fading)
             .children(lead)
             .children(column)
             .children(page)
-            .children(lifted)
             .children(shown.then(|| self.drawer(window, cx)).flatten())
             .children(settings_modal)
             .children(overlay)

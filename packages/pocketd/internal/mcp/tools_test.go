@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -415,6 +416,55 @@ func TestThreadSearchLeavesOtherProjectsAndChildrenOutBeforeItsLimit(t *testing.
 		if len(results) != 1 || results[0].(map[string]any)["thread"].(map[string]any)["threadId"] != "s1" {
 			t.Errorf("limit %d: results = %v, want s1", limit, results)
 		}
+	}
+}
+
+type hiddenSessionsHost struct {
+	*host
+}
+
+func (h hiddenSessionsHost) VisibleSession(id string) bool {
+	return !strings.HasPrefix(id, "hidden/")
+}
+
+func TestThreadSearchExcludesHiddenSessionsBeforeItsLimitAndPullRequestFallback(t *testing.T) {
+	for _, match := range []string{"title", "branch", "conversation", "pull request"} {
+		t.Run(match, func(t *testing.T) {
+			f := newFixture(t)
+			visible := proto.AgentSummary{ID: "visible", Project: "/repo", Worktree: "/repo/wt", UpdatedAt: 1}
+			switch match {
+			case "title":
+				visible.Title = "needle"
+			case "branch":
+				visible.Branch = "needle"
+			case "pull request":
+				f.host.prs = map[string]*proto.PR{"/repo/wt": {Number: 268, Title: "needle"}}
+			}
+			f.addSession(t, visible, "", "")
+			if match == "conversation" {
+				f.say(t, visible.ID, proto.Item{ID: "i1", Seq: 1, Kind: "user", Text: "find the needle in the haystack"})
+			}
+			for n := range 9 {
+				id := fmt.Sprintf("hidden/%d", n)
+				f.addSession(t, proto.AgentSummary{ID: id, Project: "/repo", Title: "needle", UpdatedAt: int64(n + 2)}, "", "")
+				f.say(t, id, proto.Item{ID: "i1", Seq: 1, Kind: "user", Text: "needle"})
+			}
+			hits, err := f.store.Search("needle", 2, "relationship != 'subagent' AND project = ?", "/repo")
+			if err != nil || len(hits) != 2 || !strings.HasPrefix(hits[0].Session.ID, "hidden/") || !strings.HasPrefix(hits[1].Session.ID, "hidden/") {
+				t.Fatalf("unfiltered hits = %v, err = %v", hits, err)
+			}
+			out, err := threadSearch(context.Background(), &Call{Host: hiddenSessionsHost{f.host}, Caller: f.host.parent, Args: json.RawMessage(`{"query":"needle","limit":2}`)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			results := out.(map[string]any)["results"].([]map[string]any)
+			if len(results) != 1 || results[0]["thread"].(threadItem).ThreadID != visible.ID {
+				t.Fatalf("results = %v, want visible", results)
+			}
+			if match == "pull request" && results[0]["snippet"] != "PR #268 needle" {
+				t.Fatalf("PR fallback = %v", results)
+			}
+		})
 	}
 }
 

@@ -118,6 +118,9 @@ func (e *Engine) finish(x Effect, res map[string]any, err error) {
 // id is the effect's, so a crash between the two is made up by Recover.
 func (e *Engine) follow(x Effect, res map[string]any, failure string) {
 	next := x.Then
+	if res != nil && res["relayed"] == true {
+		next = CmdDelegateSettle
+	}
 	if failure != "" {
 		next = x.Else
 	}
@@ -214,6 +217,10 @@ func (e *Engine) Recover() error {
 			}
 		case EffLaunch, EffForkLaunch, EffCreate:
 			state = "retired"
+			var p LaunchPayload
+			if l.kind == EffLaunch && json.Unmarshal([]byte(l.payload), &p) == nil && e.RecoverLaunch != nil && e.RecoverLaunch(p.TaskID) {
+				state = "pending"
+			}
 		}
 		if _, err := e.store.db.Exec(`UPDATE outbox SET state = ?, last_error = CASE WHEN ? = 'retired' THEN 'pocketd restarted while the session was starting' ELSE last_error END WHERE id = ?`, state, state, l.id); err != nil {
 			return err

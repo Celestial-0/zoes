@@ -662,7 +662,7 @@ fn shell(bar: Div, fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElement
                     .when_some(fill.or_else(bare_card), |d, fill| d.bg(fill))
                     .border_1()
                     .border_color(SEPARATOR)
-                    .rounded(px(crate::spaces::wash::CARD_RADIUS))
+                    .rounded(px(crate::desktop::chrome::CARD_RADIUS))
                     .children(card),
             )
             .children(beside),

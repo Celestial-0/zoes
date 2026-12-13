@@ -2,11 +2,11 @@ use super::Sidebar;
 use super::aside::{AsideFrame, Body, GroupBody, PinnedItem, ProjectFrame, ScratchRow, SidebarEvent, Tail};
 use super::sections::Section;
 use crate::slide::Slide;
-use crate::spaces::wash::lift_fill;
 use gpui_kit::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::Instant;
+use theme::*;
 
 /// A list of sidebar rows put in another order by dragging one of them.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -180,15 +180,12 @@ impl Sidebar {
     }
 
     /// `el`, item `ix` of `list`, drawn where a held row's slide has it; the held row draws over the rest.
-    pub(super) fn placed(&self, el: AnyElement, list: &List, ix: usize, washed: bool, cx: &App) -> AnyElement {
+    pub(super) fn placed(&self, el: AnyElement, list: &List, ix: usize) -> AnyElement {
         let Some((offset, lifted)) = self.reorder.held.as_ref().and_then(|h| h.offset(list, ix)) else { return el };
         // The slot keeps the row's place, so the list can measure where rows sit while they slide.
         let visual = div().relative().top(px(offset)).child(el);
-        let visual = if lifted {
-            deferred(lift_fill(visual.rounded(px(8.)), washed, cx).shadow(ui::row_shadow())).into_any_element()
-        } else {
-            visual.into_any_element()
-        };
+        let visual =
+            if lifted { deferred(visual.rounded(px(8.)).bg(nav_fill()).shadow(ui::row_shadow())).into_any_element() } else { visual.into_any_element() };
         div().child(visual).into_any_element()
     }
 

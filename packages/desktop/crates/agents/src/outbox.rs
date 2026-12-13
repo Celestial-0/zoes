@@ -20,6 +20,7 @@ use std::sync::mpsc::Sender;
 pub enum Decision {
     Allow,
     Deny,
+    Always,
 }
 
 /// Client messages for pocketd. They wait in a queue while it is unreachable.
@@ -33,6 +34,29 @@ impl From<Sender<Value>> for Outbox {
 }
 
 impl Outbox {
+    pub fn move_session(&self, request: &str, agent: &str, machine: &str, now: bool) {
+        self.send(json!({"type":"session.move","id":format!("move:{request}"),"requestId":request,"agentId":agent,"machineId":machine,"now":now}));
+    }
+    pub fn move_action(&self, request: &str, action: &str, force: bool) {
+        let mut msg = json!({"type":format!("session.move.{action}"),"id":format!("move:{request}:{action}"),"requestId":request});
+        if action == "delete" {
+            msg["force"] = force.into();
+        }
+        self.send(msg);
+    }
+
+    pub fn machine_tasks(&self, settings: &crate::machine_policy::Tasks) {
+        self.send(json!({"type":"machine.tasks.set","id":"machine-tasks","settings":settings}));
+    }
+
+    pub fn host_link(&self, source: &str, target: &str, enabled: bool) {
+        self.send(json!({"type":"host.links.set","id":"host-links","sourceId":source,"targetId":target,"enabled":enabled}));
+    }
+
+    pub fn machine_policy(&self, policy: &crate::machine_policy::Policy) {
+        self.send(json!({"type":"machine.policy.set", "id":"machine-policy", "policy":policy}));
+    }
+
     pub fn view(&self, ids: &[String]) {
         self.send(json!({"type": "agent.view", "id": "view", "agentIds": ids}));
     }
@@ -191,9 +215,14 @@ impl Outbox {
     }
 
     pub fn resolve(&self, request_id: &str, decision: Decision) {
+        if decision == Decision::Always {
+            self.send(json!({"type":"permission.resolve","id":"resolve","requestId":request_id,"decision":"allow","option":"always"}));
+            return;
+        }
         let decision = match decision {
             Decision::Allow => "allow",
             Decision::Deny => "deny",
+            Decision::Always => "allow",
         };
         self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": decision}));
     }
@@ -262,6 +291,15 @@ impl Outbox {
 
     pub fn project_remove(&self, path: &str) {
         self.send(json!({"type": "project.remove", "id": registry_id(), "path": path}));
+    }
+
+    pub fn project_setup(&self, request: &str, origin: &str, path: &str, branch: &str, bundle: Option<&str>) {
+        let mut message = json!({"type": "project.setup", "id": request, "requestId": request, "origin": origin, "path": path, "branch": branch});
+        if let Some(bundle) = bundle {
+            message["type"] = "project.unbundle".into();
+            message["bundle"] = bundle.into();
+        }
+        self.send(message);
     }
 
     pub fn project_set(&self, path: &str, repo: &Value) {
@@ -699,6 +737,23 @@ mod tests {
         assert_eq!((&sent[2]["column"], &sent[2]["before"]), (&json!("todo"), &json!("")));
         assert_eq!((&sent[3]["type"], &sent[3]["limit"]), (&json!("board.limit"), &json!(3)));
         assert!(sent.iter().all(|m| m["id"].as_str().unwrap().starts_with(BOARD)));
+    }
+
+    #[test]
+    fn setup_and_unbundle_carry_a_wire_id_and_preserve_the_progress_request() {
+        let (tx, rx) = channel();
+        let out = Outbox::from(tx);
+        for bundle in [None, Some("/tmp/app.bundle")] {
+            out.project_setup("r1", "git@github.com:me/app.git", "~/code/app", "main", bundle);
+            let frame = rx.recv().unwrap();
+            assert!(frame["id"].as_str().is_some_and(|id| !id.is_empty()));
+            assert_eq!(frame["requestId"], "r1");
+            assert_eq!(frame["type"], if bundle.is_some() { "project.unbundle" } else { "project.setup" });
+            assert_eq!(frame["origin"], "git@github.com:me/app.git");
+            assert_eq!(frame["path"], "~/code/app");
+            assert_eq!(frame["branch"], "main");
+            assert_eq!(frame["bundle"].as_str(), bundle);
+        }
     }
 
     #[test]

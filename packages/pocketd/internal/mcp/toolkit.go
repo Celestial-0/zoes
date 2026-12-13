@@ -76,11 +76,12 @@ type Schedules interface {
 
 // Call is one tool call: who made it and with what.
 type Call struct {
-	Host   Host
-	Grant  Grant
-	Caller proto.AgentSummary
-	Args   json.RawMessage
-	Pages  string
+	Context context.Context
+	Host    Host
+	Grant   Grant
+	Caller  proto.AgentSummary
+	Args    json.RawMessage
+	Pages   string
 }
 
 func (c *Call) args(v any) error {
@@ -189,11 +190,15 @@ func (k *Toolkit) Call(ctx context.Context, g Grant, name string, args json.RawM
 		}
 		return success(map[string]any{"tools": res, "note": "These tools are now listed for this session; call them directly."}), changed
 	}
+	if strings.HasPrefix(name, "anywhere_environment_") {
+		name = "zoes_environment_" + strings.TrimPrefix(name, "anywhere_environment_")
+	}
 	t, ok := k.tools[name]
 	if !ok {
 		return failure(&orch.Failure{Code: orch.CodeNotFound, Message: "Unknown tool " + name}), false
 	}
-	out, err := t.Run(ctx, &Call{Host: k.Host, Grant: g, Caller: caller, Args: args, Pages: k.Pages})
+	ctx = orch.AgentContext(ctx)
+	out, err := t.Run(ctx, &Call{Context: ctx, Host: k.Host, Grant: g, Caller: caller, Args: args, Pages: k.Pages})
 	if err != nil {
 		return failure(err), false
 	}

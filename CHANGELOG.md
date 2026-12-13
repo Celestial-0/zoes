@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Existing machines now start at Ask me first for agent requests. This Mac starts at Nothing. Change these in Settings › Machines.
+
 ## 0.1.91
 
 - feat: run sessions on Boat cloud machines (#728): (d23f2b03c)

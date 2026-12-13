@@ -54,6 +54,7 @@ pub(crate) struct Side {
     pub(crate) here: std::path::PathBuf,
     pub(crate) pick_open: Option<String>,
     pub(crate) delegations: Vec<Delegation>,
+    pub(crate) machine_faces: std::collections::HashMap<String, crate::delegated::MachineFace>,
     pub(crate) hosts: Option<(Vec<hosts::Host>, crate::fleet::Links)>,
     pub(crate) capturing: bool,
     pub(crate) prs: Option<Arc<[pr_link::Peek]>>,
@@ -71,6 +72,7 @@ pub(crate) enum ViewEvent {
     OpenSession(String),
     LinkHost(String),
     ShowHosts,
+    MachineSettings(String),
     ShowPr,
     /// Shows in Changes what the turn started by the prompt at this item seq changed.
     ShowTurn(i64),
@@ -528,7 +530,7 @@ fn live(t: &Transcript, turn: usize) -> bool {
 
 pub(super) fn block_at(b: &Block) -> Option<i64> {
     match b {
-        Block::Text(m) | Block::Thinking(m) | Block::Plan(m) | Block::Notice { message: m, .. } => Some(m.at),
+        Block::Text(m) | Block::Thinking(m) | Block::Plan(m) | Block::Notice { message: m, .. } | Block::MachineGrant { message: m, .. } => Some(m.at),
         Block::Tool(t) => Some(t.at),
         _ => None,
     }
@@ -1148,6 +1150,17 @@ impl View {
             }
             Row::Note { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
                 Some(Block::Notice { message, error }) => end_row::note(&message.text, *error),
+                Some(Block::MachineGrant { message, machine }) => {
+                    let machine = machine.clone();
+                    div().flex().items_center().gap(px(8.)).text_size(px(12.5)).text_color(TEXT_3).child(message.text.clone()).child(
+                        div()
+                            .id(SharedString::from(format!("machine-grant-change:{id}")))
+                            .cursor_pointer()
+                            .underline()
+                            .child("Change")
+                            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ViewEvent::MachineSettings(machine.clone())))),
+                    )
+                }
                 _ => div(),
             },
             Row::Tasks { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
@@ -1256,11 +1269,23 @@ impl View {
                     .collect();
                 let (arrivals, now) = (&view.arrivals, Instant::now());
                 let age = move |d: &str| arrivals.age(d, now);
-                let group = crate::delegated::Group { id: &id, sessions, live, reports, open: shown, toggled, age: &age };
+                let group = crate::delegated::Group {
+                    faces: &side.machine_faces,
+                    tasks: &side.delegations,
+                    id: &id,
+                    sessions,
+                    live,
+                    reports,
+                    open: shown,
+                    toggled,
+                    age: &age,
+                };
                 crate::delegated::group(group, toggle(&id, false, cx), window, cx)
             }
             Row::Delivery { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
-                Some(Block::Delivered(d)) => crate::delegated::delivered(&id, d, view.arrivals.age(&d.id, Instant::now()), window, cx),
+                Some(Block::Delivered(d)) => {
+                    crate::delegated::delivered(&id, d, view.arrivals.age(&d.id, Instant::now()), &side.delegations, &side.machine_faces, window, cx)
+                }
                 _ => div(),
             },
             Row::HostLink { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {

@@ -1,0 +1,3 @@
+ALTER TABLE delegations ADD COLUMN machine_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE delegations ADD COLUMN placed_auto INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE delegations ADD COLUMN result_branch TEXT NOT NULL DEFAULT '';

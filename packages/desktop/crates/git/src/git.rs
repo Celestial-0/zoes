@@ -272,14 +272,21 @@ pub fn branches(run: &Runner, cwd: &str) -> Vec<String> {
 
 /// Branches on origin that have no local twin, most recently committed first.
 pub fn remote_branches(run: &Runner, cwd: &str) -> Vec<String> {
-    let local: HashSet<String> = branches(run, cwd).into_iter().collect();
-    origin_branches(run, cwd).into_iter().filter(|b| !local.contains(b)).collect()
+    remote_branch_names(branches(run, cwd).iter().map(String::as_str), origin_refs(run, cwd).into_iter())
+}
+
+pub fn remote_branch_names<'a>(local: impl Iterator<Item = &'a str>, remote: impl Iterator<Item = String>) -> Vec<String> {
+    let local: HashSet<_> = local.collect();
+    remote.filter_map(|b| b.strip_prefix("origin/").filter(|b| *b != "HEAD" && !local.contains(*b)).map(str::to_string)).collect()
 }
 
 /// Branches on origin, without `origin/`, most recently committed first.
 pub fn origin_branches(run: &Runner, cwd: &str) -> Vec<String> {
-    let remote = lines(git(run, cwd, &["for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=3)", "refs/remotes/origin"]));
-    remote.into_iter().filter(|b| b != "HEAD").collect()
+    remote_branch_names(std::iter::empty(), origin_refs(run, cwd).into_iter())
+}
+
+fn origin_refs(run: &Runner, cwd: &str) -> Vec<String> {
+    lines(git(run, cwd, &["for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=2)", "refs/remotes/origin"]))
 }
 
 pub fn remotes(run: &Runner, cwd: &str) -> usize {

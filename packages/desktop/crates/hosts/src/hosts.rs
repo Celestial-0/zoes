@@ -8,6 +8,7 @@ pub mod owner;
 pub mod remote;
 pub mod session;
 pub mod ssh_config;
+pub mod start;
 pub mod stats;
 
 /// A machine running Anywhere that this Mac's pocketd links over SSH.
@@ -116,7 +117,7 @@ pub fn fields(target: &Target) -> [String; 3] {
 fn checked_address(addr: &str) -> Result<&str, &'static str> {
     let addr = addr.trim();
     if addr.is_empty() {
-        return Err("Enter the host's address or name");
+        return Err("Enter the address you'd give ssh.");
     }
     if addr.contains(char::is_whitespace) || addr.starts_with('-') {
         return Err("Enter an address like 10.0.4.12 or devbox.example.com");
@@ -210,7 +211,7 @@ mod tests {
         assert_eq!(alias("pi-lab", "0", ""), Err("The port is a number, usually 22"));
         assert_eq!(alias("pi-lab", "65536", ""), Err("The port is a number, usually 22"));
         assert_eq!(alias("pi-lab", "", "a b"), Err("Enter a username without spaces"));
-        assert_eq!(alias("", "", ""), Err("Enter the host's address or name"));
+        assert_eq!(alias("", "", ""), Err("Enter the address you'd give ssh."));
     }
 
     #[test]
@@ -226,7 +227,7 @@ mod tests {
         assert_eq!(fields(&devbox), ["devbox".to_string(), String::new(), String::new()]);
         assert_eq!(edited(&devbox, "devbox", "2222", "ops"), Ok(Target::Alias { name: "devbox".into(), port: Some(2222), user: Some("ops".into()) }));
         assert_eq!(edited(&devbox, "devbox", "", ""), Ok(devbox.clone()));
-        assert_eq!(edited(&devbox, "", "", ""), Err("Enter the host's address or name"));
+        assert_eq!(edited(&devbox, "", "", ""), Err("Enter the address you'd give ssh."));
     }
 
     #[test]
@@ -242,7 +243,7 @@ mod tests {
 
     #[test]
     fn the_add_form_says_what_is_wrong_with_what_was_typed() {
-        assert_eq!(target("", "", "", None, &[]), Err("Enter the host's address or name"));
+        assert_eq!(target("", "", "", None, &[]), Err("Enter the address you'd give ssh."));
         assert_eq!(target("10.0.4.12", "ssh", "", None, &[]), Err("The port is a number, usually 22"));
         assert_eq!(target("-oProxyCommand=x", "", "", None, &[]), Err("Enter an address like 10.0.4.12 or devbox.example.com"));
         assert_eq!(target("10.0.4.12", "", "-x", None, &[]), Err("Enter a username without spaces"));

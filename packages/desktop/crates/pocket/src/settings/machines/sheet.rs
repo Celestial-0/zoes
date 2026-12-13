@@ -42,16 +42,16 @@ fn note(text: String) -> Div {
 }
 
 /// What a sheet holds: its title, its fields, and a footer of fine print and buttons.
-struct Sheet {
-    id: &'static str,
-    title: String,
-    body: Vec<AnyElement>,
-    fine: String,
-    buttons: [Stateful<Div>; 2],
+pub(super) struct Sheet {
+    pub id: &'static str,
+    pub title: String,
+    pub body: Vec<AnyElement>,
+    pub fine: String,
+    pub buttons: Vec<Stateful<Div>>,
 }
 
 /// A sheet hung `top` px down over the page right of `left`, on the window's scrim: its title and close button, its fields, and its footer under a hairline.
-fn sheet(
+pub(super) fn sheet(
     Sheet { id, title, body, fine, buttons }: Sheet,
     close: impl Fn(&mut Settings, &mut Context<Settings>) + Clone + 'static,
     (top, left): (f32, f32),
@@ -90,7 +90,7 @@ fn sheet(
         .border_t_1()
         .border_color(HAIRLINE)
         .child(div().flex_1().text_size(px(12.)).text_color(TEXT_2).child(fine))
-        .child(div().flex().gap(px(8.)).children(buttons.map(ui::large)));
+        .child(div().flex().gap(px(8.)).children(buttons.into_iter().map(ui::large)));
     let card = ui::sheet(div())
         .w(px(560.))
         .line_height(relative(1.45))
@@ -161,7 +161,7 @@ impl Settings {
         let connect = ui::button("machine-add-connect", ui::Variant::Primary, None, "Connect")
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Add))));
         let add =
-            Sheet { id: "machine-add", title: "Add a machine".into(), body, fine: "Nothing is changed in your ~/.ssh".into(), buttons: [cancel, connect] };
+            Sheet { id: "machine-add", title: "Add a machine".into(), body, fine: "Nothing is changed in your ~/.ssh".into(), buttons: vec![cancel, connect] };
         sheet(add, close, at, cx)
     }
 
@@ -199,7 +199,7 @@ impl Settings {
             ui::button("machine-edit-cancel", ui::Variant::Secondary, None, "Cancel").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| close(this, cx)));
         let save = ui::button("machine-edit-save", ui::Variant::Primary, None, "Save")
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::SaveEdit))));
-        let edit = Sheet { id: "machine-edit", title: format!("Edit {name}"), body, fine: format!("Saving reconnects {name}."), buttons: [cancel, save] };
+        let edit = Sheet { id: "machine-edit", title: format!("Edit {name}"), body, fine: format!("Saving reconnects {name}."), buttons: vec![cancel, save] };
         Some(sheet(edit, close, at, cx))
     }
 }

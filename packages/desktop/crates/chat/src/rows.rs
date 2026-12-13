@@ -266,7 +266,7 @@ fn plain(rows: &mut Vec<Row>, turn: usize, b: usize, block: &Block) {
         Block::Tool(c) if matches!(c.kind, ToolKind::Question(_)) => rows.push(Row::Question { turn, block: b }),
         Block::Tool(c) if shown_page(c) => rows.push(Row::Page { turn, block: b }),
         Block::Compacted { .. } => rows.push(Row::Compacted { turn, block: b }),
-        Block::Notice { .. } => rows.push(Row::Note { turn, block: b }),
+        Block::Notice { .. } | Block::MachineGrant { .. } => rows.push(Row::Note { turn, block: b }),
         Block::Delivered(_) => rows.push(Row::Delivery { turn, block: b }),
         Block::HostLink { .. } => rows.push(Row::HostLink { turn, block: b }),
         _ => {}
@@ -405,7 +405,7 @@ pub fn reported(t: &Transcript, ix: usize) -> Vec<&ToolCall> {
 /// When the agent began `turn`: its prompt, else its first timed block.
 fn start(turn: &Turn) -> Option<i64> {
     let block_at = |b: &Block| match b {
-        Block::Text(m) | Block::Thinking(m) | Block::Plan(m) | Block::Notice { message: m, .. } => Some(m.at),
+        Block::Text(m) | Block::Thinking(m) | Block::Plan(m) | Block::Notice { message: m, .. } | Block::MachineGrant { message: m, .. } => Some(m.at),
         Block::Tool(c) => Some(c.at),
         _ => None,
     };

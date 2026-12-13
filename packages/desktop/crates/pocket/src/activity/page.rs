@@ -84,6 +84,6 @@ impl Desktop {
             .child(div().flex_none().text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("Activity"))
             .child(div().min_w_0().truncate().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_2).child(summary));
         let bar = self.detail_bar(title, filters, cx).h(px(48.)).border_color(HAIRLINE);
-        self.page_corners(div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().bg(CANVAS)).child(bar).child(self.activity.clone())
+        div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().bg(CANVAS).child(bar).child(self.activity.clone())
     }
 }

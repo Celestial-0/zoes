@@ -85,6 +85,9 @@ fn fork_spec(s: &Summary, project: &str, prefs: &Agents, live: &agents::Agents, 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum MenuAction {
     ProjectSettings(String),
+    SameProject(String),
+    Merge { project: String, into: String },
+    Separate(String),
     Keep(String),
     Pin(Pin),
     Import(String),
@@ -313,6 +316,25 @@ impl Desktop {
                 self.project_settings(window, cx);
                 return;
             }
+            MenuAction::SameProject(project) => {
+                self.row_menu = Some(RowMenu::ProjectMerge(project));
+                cx.notify();
+                return;
+            }
+            MenuAction::Merge { project, into } => {
+                self.store.project_merges.separate.retain(|p| p != &project && p != &into);
+                self.store.project_merges.same.retain(|(p, _)| p != &project);
+                self.store.project_merges.same.push((project, into));
+                self.refresh_merges(cx);
+                self.save_soon(cx);
+            }
+            MenuAction::Separate(project) => {
+                let members = self.aside.merges.checkouts(&project).to_vec();
+                self.store.project_merges.same.retain(|(p, q)| !members.contains(p) && !members.contains(q));
+                self.store.project_merges.separate.extend(members);
+                self.refresh_merges(cx);
+                self.save_soon(cx);
+            }
             MenuAction::Keep(p) => return self.keep_project(&p, cx),
             MenuAction::Pin(pin) => {
                 self.store.sections.toggle_pin(pin);
@@ -368,7 +390,7 @@ impl Desktop {
         let sections = &self.store.sections;
         let current = sections.group_of(p);
         let mut rows = vec![MenuItem::Label("Move to group")];
-        let picks = sections.groups_on(hosts::split(p).0).map(|g| (Some(g.id), g.icon.clone(), g.name.clone())).chain([(None, None, "No group".to_string())]);
+        let picks = sections.groups.iter().map(|g| (Some(g.id), g.icon.clone(), g.name.clone())).chain([(None, None, "No group".to_string())]);
         for (group, lead, label) in picks {
             rows.push(MenuItem::Pick {
                 id: format!("aside-menu-group:{group:?}"),
@@ -406,6 +428,12 @@ impl Desktop {
                 if kept {
                     rows.push(self.pin_item(Pin::Project(p.clone())));
                 }
+                if kept && !self.store.origins.contains_key(&p) {
+                    rows.push(row("aside-menu-same-project", "link", "Same project as…", MenuAction::SameProject(p.clone())));
+                }
+                if self.aside.merges.checkouts(&p).len() > 1 {
+                    rows.push(row("aside-menu-separate", "link", "Separate", MenuAction::Separate(p.clone())));
+                }
                 let untracked = self.untracked_trees(&p).len();
                 if kept && untracked > 0 {
                     let label = if untracked == 1 { "Import 1 worktree".to_string() } else { format!("Import {untracked} worktrees") };
@@ -420,6 +448,24 @@ impl Desktop {
                     danger("aside-menu-remove", "x", if kept { "Remove from Zoes" } else { "Remove" }, MenuAction::RemoveProject(p)),
                 ]);
                 rows
+            }
+            RowMenu::ProjectMerge(project) => {
+                let mut items = vec![MenuItem::Label("Same project as…")];
+                items.extend(
+                    self.aside
+                        .merges
+                        .projects()
+                        .iter()
+                        .filter(|p| p.id != project && !p.checkouts.iter().any(|c| hosts::split(c).0 == hosts::split(&project).0))
+                        .map(|p| MenuItem::Pick {
+                            id: format!("same-project-{}", p.id),
+                            lead: None,
+                            label: self.repo_name(&p.id),
+                            chosen: false,
+                            action: MenuAction::Merge { project: project.clone(), into: p.id.clone() },
+                        }),
+                );
+                items
             }
             RowMenu::Tree { project, tree } => {
                 let mut rows = vec![];

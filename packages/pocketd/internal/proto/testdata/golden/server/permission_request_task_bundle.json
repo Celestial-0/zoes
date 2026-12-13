@@ -1,0 +1,25 @@
+{
+  "type": "permission.request",
+  "request": {
+    "machine": {
+      "bytes": 62914560,
+      "files": 4,
+      "machineId": "vps",
+      "machineName": "vps",
+      "action": "send",
+      "title": "Run Linux tests",
+      "projectId": "p1",
+      "projectName": "zoes",
+      "access": "edits",
+      "worktree": true
+    },
+    "requestId": "r1",
+    "agentId": "a1",
+    "toolName": "Machine",
+    "detail": {
+      "kind": "other",
+      "name": "Machine",
+      "input": null
+    }
+  }
+}

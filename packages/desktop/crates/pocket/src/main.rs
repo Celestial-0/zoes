@@ -27,6 +27,8 @@ mod handoff;
 mod host_agents;
 mod inbox;
 mod lightbox;
+mod machine_notice;
+mod machines;
 mod mascot;
 mod modals;
 mod models;

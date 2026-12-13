@@ -1,7 +1,6 @@
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{HAS_LIGHTS, HEADER, Layout, RAIL, RailToggle, Screen, TOGGLE, TOGGLE_AT, drag_area, rail_rule, rail_toggle};
 use crate::desktop::pages;
-use crate::spaces::switcher::Switcher;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -50,7 +49,6 @@ pub(crate) fn inbox_button(
 
 pub(crate) enum RailEvent {
     Page(Screen),
-    AddHost,
     Settings,
     ToggleSidebar,
 }
@@ -59,13 +57,9 @@ impl EventEmitter<RailEvent> for Rail {}
 
 #[derive(PartialEq)]
 pub(crate) struct RailFrame {
-    /// The space's theme washes the window; the rail sits straight on it.
-    pub(crate) washed: bool,
-    pub(crate) unwashing: Option<u64>,
     /// The title bar's rule across the rail's stretch, left out of the drawer's top strip where it holds only the
     /// traffic lights.
     pub(crate) rule: bool,
-    pub(crate) spaces: Entity<Switcher>,
     pub(crate) screen: Screen,
     pub(crate) pages: Vec<(&'static str, &'static str, Screen)>,
     /// The sidebar toggle in the title bar's stretch above the rail, where no traffic lights hold it.
@@ -73,7 +67,7 @@ pub(crate) struct RailFrame {
 }
 
 /// The global rail at the window's left in every layout but Focus and on every screen but Settings: what spans all
-/// machines, the machines themselves, and Settings. It starts under the title bar, which runs across the window above it.
+/// machines, and Settings. It starts under the title bar, which runs across the window above it.
 #[derive(Default)]
 pub(crate) struct Rail {
     frame: Option<RailFrame>,
@@ -100,20 +94,9 @@ impl Render for Rail {
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Page(screen))))
             })
             .collect();
-        let add = tipped(nav_button("nav-add-host", "plus", false), "Add a host").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::AddHost)));
-        // Only the machines scroll, so the pages and Settings stay in reach however many there are.
-        let machines =
-            div().id("nav-spaces").flex_shrink_1().min_h_0().w_full().pt(px(2.)).overflow_y_scroll().flex().flex_col().items_center().child(f.spaces.clone());
         let settings =
             tipped(nav_button("nav-settings", "settings", false), "Settings").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Settings)));
-        let separator = div().flex_none().w(px(20.)).h(px(0.5)).my(px(4.)).bg(SEPARATOR);
-        let fill = (!f.washed).then(|| {
-            let fill = div().absolute().inset_0().bg(nav_fill());
-            match f.unwashing {
-                Some(n) => fill.with_animation(("rail-unwash", n as usize), crate::spaces::wash::wash_fade(), |d, t| d.opacity(t)).into_any_element(),
-                None => fill.into_any_element(),
-            }
-        });
+        let fill = div().absolute().inset_0().bg(nav_fill());
         let toggle = f.toggle.map(|toggle| {
             let button = slot("rail-sidebar-toggle", false, TOGGLE)
                 .child(icon(toggle.icon(), 17., TEXT_2))
@@ -126,7 +109,7 @@ impl Render for Rail {
                 .w(px(RAIL))
                 .flex_none()
                 .h_full()
-                .children(fill)
+                .child(fill)
                 .child(
                     drag_area(div())
                         .relative()
@@ -138,9 +121,6 @@ impl Render for Rail {
                         .items_center()
                         .gap(px(6.))
                         .children(pages)
-                        .child(separator)
-                        .child(machines)
-                        .child(add)
                         .child(div().flex_none().mt_auto().pt(px(6.)).child(settings)),
                 )
                 // Over the drag area, so a press on it is the toggle's, not the window's.
@@ -151,12 +131,8 @@ impl Render for Rail {
 
 impl Desktop {
     pub(crate) fn sync_rail(&self, cx: &mut Context<Self>) {
-        let (order, current) = (self.space_order(), self.space());
         let frame = RailFrame {
-            washed: self.wash().is_some(),
-            unwashing: self.unwashing(cx),
             rule: rail_rule(HAS_LIGHTS, self.sidebar.read(cx).drawer.open),
-            spaces: self.rail_spaces(&order, &current, cx),
             screen: self.screen,
             pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen)).collect(),
             toggle: rail_toggle(HAS_LIGHTS, self.layout),
@@ -174,7 +150,6 @@ impl Desktop {
     pub(crate) fn on_rail_event(&mut self, _: &Entity<Rail>, ev: &RailEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             RailEvent::Page(screen) => self.toggle_screen(*screen, window, cx),
-            RailEvent::AddHost => self.add_host_from_sidebar(window, cx),
             RailEvent::Settings => self.open_settings(&crate::actions::OpenSettings, window, cx),
             RailEvent::ToggleSidebar => self.toggle_sidebar(&crate::actions::ToggleSidebar, window, cx),
         }

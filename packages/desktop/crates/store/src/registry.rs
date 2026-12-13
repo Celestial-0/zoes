@@ -107,6 +107,8 @@ impl Store {
         }
         self.tracked.retain(|t| !on(host, t));
         self.tracked.extend(list.tracked.iter().filter(|t| on(host, t)).cloned());
+        self.origins.retain(|path, _| !on(host, path));
+        self.origins.extend(list.projects.iter().filter_map(|p| Some((p.path.clone(), p.origin.clone().filter(|o| !o.is_empty())?))));
         self.ids.retain(|path, _| !on(host, path));
         self.ids.extend(list.projects.iter().filter(|p| !p.id.is_empty()).map(|p| (p.path.clone(), p.id.clone())));
         if host.is_none() {
@@ -145,6 +147,7 @@ impl Store {
             id: String::new(),
             path: path.clone(),
             repo: serde_json::to_value(repo).unwrap_or_default(),
+            origin: self.origins.get(path).cloned(),
         }));
         list.tracked.extend(tracked.iter().cloned());
         projects.into_iter().map(|(path, repo)| Change::Add(path, repo)).chain(set).chain(tracked.into_iter().map(|t| Change::Track(t, true))).collect()
@@ -162,7 +165,7 @@ mod tests {
     use serde_json::json;
 
     fn project(id: &str, path: &str, repo: serde_json::Value) -> Project {
-        Project { id: id.into(), path: path.into(), repo }
+        Project { id: id.into(), path: path.into(), repo, ..Default::default() }
     }
 
     fn list(projects: &[(&str, &str)]) -> List {
@@ -176,6 +179,35 @@ mod tests {
         assert_eq!(s.projects, ["/b", "/a", "/c", "/d"]);
         assert!(s.collapsed.is_empty());
         assert_eq!((s.project_with_id(None, "p2"), s.project_with_id(None, "nope"), s.project_with_id(Some("devbox"), "p2")), (Some("/c"), None, None));
+    }
+
+    #[test]
+    fn a_list_keeps_each_projects_origin_by_machine_and_a_machine_that_drops_off_keeps_its_last() {
+        let origin = |path: &str, o: Option<&str>| Project { origin: o.map(String::from), ..project("", path, json!({})) };
+        let mut s = Store::default();
+        s.apply_registry(None, &List { projects: vec![origin("/a", Some("git@x:me/a")), origin("/b", None)], ..List::default() });
+        s.apply_registry(Some("devbox"), &List { projects: vec![origin("//devbox/a", Some("git@x:me/a"))], ..List::default() });
+        assert_eq!(s.origins.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(), [("//devbox/a", "git@x:me/a"), ("/a", "git@x:me/a")]);
+        s.apply_registry(None, &List { projects: vec![origin("/a", Some("git@x:me/other"))], ..List::default() });
+        assert_eq!(s.origins["/a"], "git@x:me/other");
+        assert_eq!(s.origins["//devbox/a"], "git@x:me/a", "another machine's list leaves it alone");
+        let raw = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<Store>(&raw).unwrap().origins, s.origins, "it survives a restart");
+    }
+
+    #[test]
+    fn checkouts_on_two_machines_merge_and_hand_the_sidebars_keys_to_the_first() {
+        let mut s = Store { projects: ["/a", "//devbox/a", "//devbox/b"].map(String::from).to_vec(), ..Store::default() };
+        s.origins = [("/a", "o"), ("//devbox/a", "o")].map(|(k, v)| (k.to_string(), v.to_string())).into();
+        s.collapsed.insert("//devbox/a".into());
+        s.sections.pin(crate::sections::Pin::Project("//devbox/a".into()));
+        let merged = project::merged::merge(&s.checkouts(), &Default::default());
+        s.settle_merged(&merged);
+        assert_eq!(merged.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["/a", "//devbox/b"]);
+        assert_eq!(
+            (s.collapsed.iter().collect::<Vec<_>>(), s.sections.pinned.clone()),
+            (vec![&"/a".to_string()], vec![crate::sections::Pin::Project("/a".into())])
+        );
     }
 
     #[test]

@@ -1,10 +1,8 @@
-use super::machine::{Blocker, unreachable_notice};
+use super::machine::Blocker;
 use super::side::{Project, Side};
 use super::{Checkout, NO_PROJECT, NewForm, NewFormEvent, Source, checkout_choice, listed_branches, parse_pr};
 use crate::composer::launch::access_row;
-use crate::settings::ssh_hosts::link_color;
-use crate::spaces::{Reach, Space, on_host};
-use agents::hosts::Link;
+use crate::spaces::on_host;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -43,20 +41,6 @@ fn menu_frame(id: &'static str, width: f32, cx: &mut Context<NewForm>) -> Statef
         }))
 }
 
-/// A machine's menu row: its link's dot, and why it can't be picked while it can't be reached.
-pub(crate) fn machine_row(id: impl Into<ElementId>, space: &Space, glyph: &str, name: &str, link: Option<&Link>, reach: Reach, chosen: bool) -> Stateful<Div> {
-    let unusable = reach != Reach::Online;
-    let note = match reach {
-        Reach::Online => "",
-        Reach::Connecting => "Connecting",
-        Reach::Offline => "Offline",
-    };
-    ui::menu_pick(id, icon(glyph, 14., TEXT_3), name, false)
-        .when(unusable, |d| d.cursor_default().child(div().text_size(px(11.5)).text_color(TEXT_3).child(note)))
-        .when(space.host().is_some(), |d| d.child(ui::dot(6., link_color(link))))
-        .when(chosen, |d| d.child(icon("check", 13., TEXT_2)))
-}
-
 pub(crate) fn menu_input(glyph: &str, input: &Entity<InputState>) -> Div {
     div()
         .h(px(44.))
@@ -77,6 +61,10 @@ fn tile(p: &Project, size: f32) -> Div {
 
 impl NewForm {
     pub fn close_picker(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.side.as_ref().is_some_and(|s| s.signing_in) {
+            cx.emit(NewFormEvent::CancelAgent);
+            return true;
+        }
         let picker = self.draft.picker.take().is_some();
         let menu = self.composer.update(cx, |c, cx| c.draft.escape_model() || c.shut_menu(cx));
         picker || menu
@@ -219,21 +207,42 @@ impl NewForm {
     /// Run on: This Mac and the SSH hosts; one that can't be reached is dimmed and can't be picked.
     fn machine_menu(&self, side: &Side, cx: &mut Context<Self>) -> Stateful<Div> {
         let rows = side.machines.iter().enumerate().map(|(i, m)| {
-            let row = machine_row(("machine", i), &m.space, m.glyph, &m.name, m.link.as_ref(), m.reach, m.space == side.machine.space)
-                .when(m.reach != Reach::Online, |d| d.opacity(0.5));
-            let space = m.space.clone();
-            row.when(m.reach == Reach::Online, |d| {
-                d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.draft.picker = None;
-                    cx.emit(NewFormEvent::Machine(space.clone()));
-                }))
-            })
-            .into_any_element()
+            let id = m.id.clone();
+            let row = div()
+                .id(("machine", i))
+                .px(px(10.))
+                .py(px(7.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .rounded(px(7.))
+                .child(icon(m.glyph, 15., m.tint.map_or(TEXT_2.into(), |c| Hsla::from(rgb(c)))))
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .child(div().text_size(px(13.5)).text_color(TEXT).child(m.name.clone()))
+                        .child(div().text_size(px(12.)).text_color(TEXT_3).child(m.detail.clone())),
+                )
+                .when(m.id == side.machine.id, |d| d.child(icon("check", 14., TEXT_2)));
+            if m.enabled {
+                row.cursor_pointer()
+                    .hover(|d| d.bg(FILL_2))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.draft.picker = None;
+                        cx.emit(NewFormEvent::Machine(id.clone()));
+                    }))
+                    .into_any_element()
+            } else {
+                row.opacity(0.42).into_any_element()
+            }
         });
-        let add = ui::menu_pick("machine-add", icon("plus", 14., TEXT_3), "Add a host\u{2026}", false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.draft.picker = None;
-            cx.emit(NewFormEvent::AddHost);
-        }));
+        let add =
+            ui::menu_pick("machine-add", icon("plus", 14., TEXT_3), "Add a machine\u{2026}", false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.draft.picker = None;
+                cx.emit(NewFormEvent::AddHost);
+            }));
         let rows: Vec<AnyElement> = std::iter::once(ui::menu_label("Run on").into_any_element())
             .chain(rows)
             .chain([ui::menu_divider().into_any_element(), add.into_any_element()])
@@ -241,49 +250,28 @@ impl NewForm {
         picker_menu("machine-menu", 260., rows, cx).gap(px(2.))
     }
 
-    /// The machine pill: the space on screen, whose menu switches it.
     pub(super) fn machine_select(&self, side: &Side, cx: &mut Context<Self>) -> Div {
         let (m, f) = (&side.machine, &self.draft);
         let chip = ui::menu_chip("form-machine", f.picker == Some(Picker::Machine))
-            .child(icon(m.glyph, 14., TEXT_3))
+            .child(icon(m.glyph, 14., m.tint.map_or(TEXT_2.into(), |c| Hsla::from(rgb(c)))))
             .child(div().font_weight(FontWeight::MEDIUM).child(m.name.clone()))
-            .when(m.space.host().is_some(), |d| d.child(ui::dot(6., link_color(m.link.as_ref()))))
             .child(icon("chevron-down", 12., TEXT_4));
         let chip = ui::popover_trigger(
             chip,
             f.picker == Some(Picker::Machine),
             cx.listener(|this, _: &MouseDownEvent, _, cx| this.toggle_picker(Picker::Machine, cx)),
         );
-        let menu = (f.picker == Some(Picker::Machine)).then(|| ui::dropdown(36., ui::menu_in("machine-menu-in", self.machine_menu(side, cx))));
+        let menu = (f.picker == Some(Picker::Machine)).then(|| {
+            div().absolute().top(px(-6.)).left_0().child(
+                deferred(
+                    anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(ui::menu_in("machine-menu-in", self.machine_menu(side, cx))),
+                )
+                .with_priority(1),
+            )
+        });
         div().relative().child(chip).children(menu)
     }
 
-    /// Under the footer: why an unreachable machine starts nothing, and Reconnect.
-    pub(super) fn machine_notice(&self, side: &Side, cx: &mut Context<Self>) -> Option<Div> {
-        let Some(Blocker::Unreachable(reach)) = side.blocker else { return None };
-        let id = side.machine.space.host()?.to_string();
-        let reconnect = (reach == Reach::Offline).then(|| {
-            ui::link("form-reconnect", "Reconnect")
-                .text_color(TEXT)
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Reconnect(id.clone()))))
-        });
-        Some(
-            div()
-                .w_full()
-                .max_w(px(600.))
-                .mt(px(10.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .text_size(px(12.5))
-                .text_color(WAITING_TEXT)
-                .child(icon("warning", 13., WAITING_TEXT))
-                .child(unreachable_notice(reach, &side.machine.name))
-                .children(reconnect),
-        )
-    }
-
-    /// The space's projects, led by No project, then a folder to open there and Clone from URL.
     fn form_project_menu(&self, side: &Side, cx: &mut Context<Self>) -> Stateful<Div> {
         let repo = self.draft.repo.as_deref();
         let none = ui::menu_pick("project-none", icon("folder", 14., TEXT_3), NO_PROJECT, self.draft.no_project()).on_click(cx.listener(

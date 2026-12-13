@@ -53,3 +53,27 @@ func TestAnUnsupportedProtocolVersionHeaderIsRefusedAndASupportedOneAccepted(t *
 		t.Errorf("unsupported version: status %d, want 400", got)
 	}
 }
+
+func TestEnvironmentToolsListNewNamesAndKeepOldNamesCallable(t *testing.T) {
+	k := NewToolkit(nil)
+	found := k.search("environment")
+	names := map[string]bool{}
+	for _, tool := range found {
+		names[tool.Name] = true
+		if strings.HasPrefix(tool.Name, "anywhere_environment_") {
+			t.Fatal(tool.Name)
+		}
+	}
+	for _, name := range []string{"zoes_environment_links", "zoes_environment_link", "zoes_environment_unlink"} {
+		if !names[name] {
+			t.Fatal("missing " + name)
+		}
+	}
+	f := newFixture(t)
+	f.host.envs = &fakeEnvironments{}
+	for _, name := range []string{"zoes_environment_links", "anywhere_environment_links"} {
+		if _, isErr := f.call(t, name, `{}`); isErr {
+			t.Fatal(name)
+		}
+	}
+}

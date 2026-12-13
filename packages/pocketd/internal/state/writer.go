@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"sync"
 	"time"
@@ -44,6 +45,15 @@ func (w *Writer) Run(ctx context.Context) {
 			w.mu.Unlock()
 		}
 	}
+}
+
+func (w *Writer) Checkpoint() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.frozen {
+		return errors.New("pocketd is shutting down")
+	}
+	return w.save()
 }
 
 // Freeze saves once more and stops Run from writing, so Terminals that end

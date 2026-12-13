@@ -448,6 +448,36 @@ mod tests {
     }
 
     #[test]
+    fn cloud_start_and_setup_use_the_authenticated_direct_link() {
+        let key = KeyPair::generate().unwrap();
+        let (sent, received) = channel();
+        let (address, seen) = machine_port(&key, move |ws| {
+            welcome(ws);
+            while let Ok(Message::Text(raw)) = ws.read() {
+                let frame: Value = serde_json::from_str(&raw).unwrap();
+                if matches!(frame["type"].as_str(), Some("agent.create" | "project.setup")) {
+                    sent.send(frame).unwrap();
+                }
+            }
+        });
+        let pocketd = FakePocketd { lifetime_ms: 60_000, ..Default::default() };
+        let (out, mut events) = connect(machine(&b64(&key.subject_public_key_info()), &[address]), pocketd, None);
+        assert_eq!(reaches(&mut events, 2)[1], Reach::Connected { address: address.to_string() });
+        assert_eq!(seen.recv_timeout(Duration::from_secs(5)).unwrap().as_deref(), Some("Bearer t1"));
+        out.create_as("start-cloud", json!({"project":"/home/dev/app","provider":"claude","checkout":{"new":{"name":"session","base":"main"}}}));
+        out.project_setup("setup-cloud", "git@github.com:me/app.git", "~/code/app", "main", None);
+        let start = received.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(start["type"], "agent.create");
+        assert_eq!(start["requestId"], "start-cloud");
+        assert_eq!(start["spec"]["project"], "/home/dev/app");
+        let setup = received.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(
+            setup,
+            json!({"type":"project.setup","id":"setup-cloud","requestId":"setup-cloud","origin":"git@github.com:me/app.git","path":"~/code/app","branch":"main"})
+        );
+    }
+
+    #[test]
     fn tls_takes_the_machines_key_and_refuses_another_before_sending_the_token() {
         let (key, other) = (KeyPair::generate().unwrap(), KeyPair::generate().unwrap());
         let (address, seen) = machine_port(&key, |_| {});
@@ -512,10 +542,11 @@ mod tests {
         let (key, stale) = (KeyPair::generate().unwrap(), KeyPair::generate().unwrap());
         let (address, seen) = machine_port(&key, |_| {});
         let pocketd = FakePocketd { lifetime_ms: 60_000, fetched: None, ..Default::default() };
-        let (_out, _events) = connect(machine(&b64(&stale.subject_public_key_info()), &[address]), pocketd.clone(), None);
+        let (_out, mut events) = connect(machine(&b64(&stale.subject_public_key_info()), &[address]), pocketd.clone(), None);
         for _ in ["before the failed fetch", "after it", "the next round"] {
             assert_eq!(seen.recv_timeout(Duration::from_secs(3)).unwrap(), None, "pinned, so never upgraded");
         }
+        assert!(matches!(reaches(&mut events, 4).last(), Some(Reach::Unreachable(_))));
         assert_eq!(*pocketd.fetches.lock().unwrap(), 2, "the next round may fetch the machine again");
     }
 

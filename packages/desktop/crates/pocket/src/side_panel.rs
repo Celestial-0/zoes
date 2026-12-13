@@ -184,7 +184,7 @@ impl Desktop {
             .when_some(fill.or_else(crate::panels::bare_card), |d, fill| d.bg(fill))
             .border_1()
             .border_color(SEPARATOR)
-            .rounded(px(crate::spaces::wash::CARD_RADIUS))
+            .rounded(px(crate::desktop::chrome::CARD_RADIUS))
             .child(self.side_header(cx))
             .child(body);
         Some(div().id("side-panel").w(px(w)).h_full().flex_none().flex().overflow_hidden().child(card).into_any_element())

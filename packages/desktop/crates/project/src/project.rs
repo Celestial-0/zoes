@@ -1,5 +1,8 @@
+pub mod merged;
 pub mod open_in;
+pub mod origin;
 pub mod scratch;
+pub mod start;
 
 use git::Worktree;
 use std::collections::{HashMap, HashSet};

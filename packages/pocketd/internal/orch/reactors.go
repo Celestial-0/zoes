@@ -110,14 +110,14 @@ func (e *Engine) settleChild(c TurnChange) {
 		p.Status, p.Error = TaskCancelled, "The session was closed"
 	case c.Stopped:
 		p.Status, p.Summary, p.Stopped = TaskCancelled, "Stopped by the user", true
-		e.dispatch(NewCommand("", CmdDelegateSettle, t.ParentID, p))
+		e.settleTask(t, p)
 		return
 	case c.Failed:
 		p.Status, p.Error = TaskFailed, c.Error
 	}
 	if c.To == "closed" || c.Failed {
 		p.Summary = e.store.LatestReply(c.Session)
-		e.dispatch(NewCommand("", CmdDelegateSettle, t.ParentID, p))
+		e.settleTask(t, p)
 		return
 	}
 	// OnTurn runs on the sink's writer, which the reply still has to pass through.
@@ -126,8 +126,19 @@ func (e *Engine) settleChild(c TurnChange) {
 		defer e.running.Done()
 		e.awaitTurnEnd(c.Session)
 		p.Summary, p.Turn = e.store.LatestReply(c.Session), c.Turn
-		e.dispatch(NewCommand("", CmdDelegateSettle, t.ParentID, p))
+		e.settleTask(t, p)
 	}()
+}
+
+func (e *Engine) settleTask(t Delegation, p TaskPayload) {
+	if e.FinishTask != nil {
+		branch, err := e.FinishTask(e.ctx, t)
+		p.ResultBranch = branch
+		if err != nil {
+			p.Status, p.Error = TaskFailed, err.Error()
+		}
+	}
+	e.dispatch(NewCommand("", CmdDelegateSettle, t.ParentID, p))
 }
 
 // promptedThere is the text of a prompt or wake in the timeline of a session's turn: a host takes a prompt sent to it

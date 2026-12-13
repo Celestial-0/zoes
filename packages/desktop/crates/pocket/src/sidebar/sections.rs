@@ -6,10 +6,9 @@ use crate::sidebar::fold::Fold;
 use crate::sidebar::header::{HeaderFrame, ProjectsHeader};
 use crate::sidebar::rename::rename_field;
 use crate::sidebar::{ProjectRow, Sidebar, rolled, tree_label, tree_place};
-use crate::spaces::{Space, boat_copies, space_of};
+use crate::status::{Card, Status};
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
-use std::collections::HashMap;
 use std::time::Instant;
 use store::sections::{Pin, Sort};
 
@@ -107,7 +106,7 @@ impl Desktop {
         self.listed_trees(p).map(|w| self.removals.hide(self.creates.read(cx).trees(p, &w)))
     }
 
-    /// The rows under `p`: its own Local while in use, the Locals added to it, then its worktrees, in the order they were dragged to.
+    /// The rows under the checkout `p`: its own Local while in use, the Locals added to it, then its worktrees.
     pub(super) fn tree_rows(&self, p: &str, trees: &[git::Worktree], cx: &App) -> Vec<TreeRow> {
         if trees.is_empty() {
             return vec![];
@@ -123,32 +122,57 @@ impl Desktop {
             let (label, tip) = tree_label(w, &self.agents);
             TreeRow { key: w.path.clone(), label, tip, kind: Kind::Worktree, ix: 0 }
         }));
-        let rows = self.store.sections.order_trees(p, rows, |r| r.key.as_str());
-        rows.into_iter().enumerate().map(|(ix, r)| TreeRow { ix, ..r }).collect()
+        rows
+    }
+
+    fn shown_checkouts(&self, id: &str) -> impl Iterator<Item = &String> {
+        self.aside.merges.checkouts(id).iter().filter(|c| self.aside.machines.shown().admits_key(c))
+    }
+
+    pub(super) fn project_rows(&self, id: &str, cx: &App) -> Vec<(String, TreeRow)> {
+        let mut rows = Vec::new();
+        for c in self.shown_checkouts(id) {
+            let trees = self.trees_shown(c, cx).unwrap_or_default();
+            rows.extend(self.tree_rows(c, &trees, cx).into_iter().map(|r| (c.clone(), r)));
+        }
+        let sections = &self.store.sections;
+        let rows = sections.stand_in(sections.order_trees(id, rows, |(_, r)| r.key.as_str()), Vec::new(), |(_, r)| r.key.as_str());
+        rows.into_iter().enumerate().map(|(ix, (c, r))| (c, TreeRow { ix, ..r })).collect()
+    }
+
+    fn merged_trees(&self, id: &str, cx: &App) -> Option<Vec<git::Worktree>> {
+        self.shown_checkouts(id).filter_map(|c| self.trees_shown(c, cx)).reduce(|mut all, more| {
+            all.extend(more);
+            all
+        })
+    }
+
+    pub(super) fn project_cards(&self, id: &str, cx: &App) -> Vec<Card> {
+        self.shown_checkouts(id).flat_map(|c| self.cards(c, cx)).collect()
+    }
+
+    fn checkout_offline(&self, project: &str) -> bool {
+        self.space_offline(&crate::spaces::space_of(project))
     }
 
     pub(super) fn tree_pinned(&self, p: &str, key: &str) -> bool {
         self.store.sections.is_pinned(&Pin::Tree { project: p.into(), tree: key.into() })
     }
 
-    /// The projects in their sections, sorted, with what `query` leaves of them.
     pub(super) fn listed(&self, query: &str, cx: &App) -> Listed {
-        let space = self.space();
-        let mut projects = self.space_projects(&space);
+        let filter = self.aside.machines.shown();
+        let mut projects: Vec<String> =
+            self.aside.merges.projects().iter().filter(|m| m.checkouts.iter().any(|c| filter.admits_key(c))).map(|m| m.id.clone()).collect();
         let sections = &self.store.sections;
-        sort_projects(&mut projects, sections.sort, |p| self.repo_name(p), |p| self.cards(p, cx).iter().map(|c| c.at).max().unwrap_or(0));
-        let arranged = sections.arrange(&projects, space.host(), |p| self.store.projects.iter().any(|k| k == p));
+        sort_projects(&mut projects, sections.sort, |p| self.repo_name(p), |p| self.project_cards(p, cx).iter().map(|c| c.at).max().unwrap_or(0));
+        let arranged = self.aside.merges.arrange(sections, &projects, |p| self.store.projects.iter().any(|k| k == p));
         let block = |ix: usize| {
             let p = &projects[ix];
             let only = if query.is_empty() {
                 None
             } else {
-                let trees: Vec<(String, String)> = self
-                    .tree_rows(p, &self.trees_shown(p, cx).unwrap_or_default(), cx)
-                    .into_iter()
-                    .filter(|r| !self.tree_pinned(p, &r.key))
-                    .map(|r| (r.key, r.label))
-                    .collect();
+                let trees: Vec<(String, String)> =
+                    self.project_rows(p, cx).into_iter().filter(|(c, r)| !self.tree_pinned(c, &r.key)).map(|(_, r)| (r.key, r.label)).collect();
                 Some(shown(query, &self.repo_name(p), &trees)?)
             };
             Some(Block { ix, project: p.clone(), only, named: !query.is_empty() && matches(&self.repo_name(p), query) })
@@ -159,7 +183,7 @@ impl Desktop {
             .filter_map(|pin| match pin {
                 Pin::Project(p) => block(projects.iter().position(|x| x == p)?).map(Item::Project),
                 Pin::Tree { project, tree } => {
-                    if space_of(project) != space {
+                    if !filter.admits_key(project) {
                         return None;
                     }
                     // Kept shut until its project's trees are listed, so it springs open then.
@@ -177,7 +201,7 @@ impl Desktop {
     }
 
     pub(super) fn projects_header(&self, cx: &mut Context<Self>) -> Entity<ProjectsHeader> {
-        let frame = HeaderFrame { sort: self.store.sections.sort, host: self.space_host_name(&self.space()), locked: self.locked_space().is_some() };
+        let frame = HeaderFrame { sort: self.store.sections.sort, host: self.space_host_name(&self.filtered_machine()) };
         let header = self.sidebar.read(cx).header.clone();
         header.update(cx, |h, cx| h.set(frame, cx));
         header
@@ -185,9 +209,8 @@ impl Desktop {
 
     /// Adds a group, holding `project` if given, and names it in place.
     pub(super) fn new_group(&mut self, project: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let host = self.space().host().map(str::to_string);
         let sections = &mut self.store.sections;
-        let id = sections.add_group("New group", host.as_deref());
+        let id = sections.add_group("New group");
         if let Some(p) = project {
             sections.set_group(&p, Some(id));
         }
@@ -213,13 +236,13 @@ impl Desktop {
         self.store.save();
     }
 
-    pub(super) fn body_frame(&self, query: &str, space: &Space, cx: &mut Context<Self>) -> Body {
+    pub(super) fn body_frame(&self, query: &str, cx: &mut Context<Self>) -> Body {
         let filtering = !query.is_empty();
         let listed = self.listed(query, cx);
         let sections = &self.store.sections;
         let nothing = listed.pinned.is_empty() && listed.other.is_empty() && listed.groups.iter().all(|(_, blocks)| blocks.is_empty());
         if !filtering && nothing {
-            return Body::Empty(self.empty_space_name(space));
+            return Body::Empty(self.space_name(&self.filtered_machine()));
         }
         let pinned_open = filtering || !sections.pins_folded;
         let pinned = (!listed.pinned.is_empty()).then(|| {
@@ -271,54 +294,28 @@ impl Desktop {
         Some(self.tree_frame(p, &row, current.as_deref(), &self.creates.read(cx).setups(&self.terminals.read(cx).setups), Some(self.repo_name(p)), cx))
     }
 
-    /// The keys of the rows under `p`, in their order, its copies' on Boat machines among them.
     pub(crate) fn row_keys(&self, p: &str, cx: &App) -> Vec<String> {
-        let trees = self.trees_shown(p, cx).unwrap_or_default();
-        let own = self.tree_rows(p, &trees, cx).into_iter().filter(|r| !self.tree_pinned(p, &r.key)).map(|r| r.key).collect();
-        let setups = self.creates.read(cx).setups(&self.terminals.read(cx).setups);
-        let away = self.boat_rows(p, None, &setups, cx).into_iter().map(|r| r.key).collect();
-        self.store.sections.stand_in(own, away, String::as_str)
+        let id = self.aside.merges.id_of(p);
+        self.project_rows(id, cx).into_iter().filter(|(c, r)| !self.tree_pinned(c, &r.key)).map(|(_, r)| r.key).collect()
     }
 
-    /// The rows of `p`'s copies on Boat machines, which sit under it with their machine's boat, or moon while it sleeps.
-    fn boat_rows(&self, p: &str, only: Option<&[String]>, setups: &HashMap<String, String>, cx: &App) -> Vec<TreeFrame> {
-        let mut rows = Vec::new();
-        if hosts::split(p).0.is_some() || !self.fleet.hosts.list.iter().any(|h| h.boat.is_some()) {
-            return rows;
-        }
-        for copy in boat_copies(p, &self.store.projects, |h| self.is_boat(h)) {
-            let host = hosts::split(copy).0.unwrap_or_default();
-            let (name, asleep) = (self.host_name(host), self.fleet.hosts.links.get(host) == Some(&agents::hosts::Link::Asleep));
-            let current = self.place(cx).filter(|_| self.screen == Screen::Sessions && self.project.as_deref() == Some(copy.as_str()));
-            let trees = self.trees_shown(copy, cx).unwrap_or_default();
-            for row in self.tree_rows(copy, &trees, cx).iter().filter(|r| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(copy, &r.key)) {
-                let frame = self.tree_frame(copy, row, current.as_deref(), setups, Some(name.clone()), cx);
-                rows.push(TreeFrame { glyph: Some(if asleep { "moon" } else { "boat" }), ..frame });
-            }
-        }
-        rows
-    }
-
-    /// A project's row, then while it is open its checkout's and worktrees' rows, less those pinned.
     /// `only` holds the trees the filter lets through, unfolding it; `section` is where it sits, so where a project dropped on it goes.
     fn project_frame(&self, ix: usize, p: &str, only: Option<&[String]>, section: Section, cx: &App) -> ProjectFrame {
-        let current = self.place(cx).filter(|_| self.screen == Screen::Sessions && self.project.as_deref() == Some(p));
-        let trees = self.trees_shown(p, cx);
+        let current = self.place(cx).filter(|_| self.screen == Screen::Sessions && self.project.as_deref().is_some_and(|c| self.aside.merges.id_of(c) == p));
+        let trees = self.merged_trees(p, cx);
         let setups = self.creates.read(cx).setups(&self.terminals.read(cx).setups);
         let fold = ProjectRow::new(trees.as_deref(), only.is_none() && self.store.collapsed.contains(p), &setups);
         let selected = fold.selected(current.as_deref());
         let ProjectRow { git, open, setting_up } = fold;
-        let lead = if open { None } else { rolled(&self.cards(p, cx)).filter(|(s, _)| !setting_up && self.calm(p, Some(*s)).is_some()) };
+        let lead = if open { None } else { rolled(&self.calm_cards(p, cx)).filter(|_| !setting_up) };
         let name = self.repo_name(p);
-        let offline = hosts::split(p).0.is_some_and(|h| !self.fleet.hosts.links.online(h));
+        let offline = self.shown_checkouts(p).all(|c| self.checkout_offline(c));
         let rows = if self.sidebar.read(cx).closing.drawn(&Fold::Project(p.to_string()), open) {
-            let own: Vec<TreeFrame> = self
-                .tree_rows(p, trees.as_deref().unwrap_or_default(), cx)
+            self.project_rows(p, cx)
                 .iter()
-                .filter(|r| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(p, &r.key))
-                .map(|row| self.tree_frame(p, row, current.as_deref(), &setups, None, cx))
-                .collect();
-            self.store.sections.stand_in(own, self.boat_rows(p, only, &setups, cx), |r| r.key.as_str())
+                .filter(|(c, r)| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key))
+                .map(|(c, row)| self.tree_frame(c, row, current.as_deref(), &setups, None, cx))
+                .collect()
         } else {
             vec![]
         };
@@ -334,11 +331,20 @@ impl Desktop {
             rolled: lead,
             offline,
             lit: self.sidebar.read(cx).lit(cx, p, None),
-            flashed: self.spaces.flashed(p, Instant::now()),
+            flashed: self.aside.flashed.lit(p, Instant::now()),
             section,
             manual: self.store.sections.sort == Sort::Manual,
             rows,
         }
+    }
+
+    fn calm_cards(&self, p: &str, cx: &App) -> Vec<Card> {
+        self.shown_checkouts(p)
+            .flat_map(|c| {
+                let offline = self.checkout_offline(c);
+                self.cards(c, cx).into_iter().filter(move |card| !(offline && card.status == Status::Working))
+            })
+            .collect()
     }
 }
 

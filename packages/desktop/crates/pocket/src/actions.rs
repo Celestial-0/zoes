@@ -76,10 +76,10 @@ pub struct JumpToTab(pub usize);
 #[action(namespace = desktop, no_json)]
 pub struct TogglePanel(pub u8);
 
-/// The nth space in the sidebar's switcher, 1-based.
+/// The nth machine in the sidebar's filter, 1-based; 0 is all of them.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = desktop, no_json)]
-pub struct SwitchSpace(pub usize);
+pub struct FilterMachine(pub usize);
 
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = desktop, no_json)]
@@ -123,7 +123,7 @@ fn off_mac(keys: &str, context: Option<&str>) -> String {
     Keystroke { modifiers, ..k }.unparse(keys::OS)
 }
 
-/// The panel keys' modifiers. Off a Mac ⌥⌘ and ⌃⌘ both become Ctrl-Alt, which Switch host holds, so there they take ⌘⇧.
+/// The panel keys' modifiers. Off a Mac ⌥⌘ and ⌃⌘ both become Ctrl-Alt, which Show machine holds, so there they take ⌘⇧.
 pub const PANEL_MODS: &str = if cfg!(target_os = "macos") { "cmd-alt" } else { "cmd-shift" };
 
 /// Focus pane's modifiers, written for macOS. Off a Mac ⌥⌘ becomes Ctrl-Alt, which GNOME takes for switching
@@ -229,8 +229,8 @@ pub fn bindings() -> Vec<KeyBinding> {
     out.extend((1..=7).map(|n| bind(&format!("{PANEL_MODS}-{n}"), TogglePanel(n), None)));
     // Not ⌘⇧n: macOS takes ⌘⇧3–5 for screenshots before the app sees them.
     out.extend((1..=9).map(|n| bind(&format!("ctrl-{n}"), JumpTo(n), None)));
-    // ⌃n is the session jump above, so spaces take ⌃⌘n.
-    out.extend((1..=9).map(|n| bind(&format!("cmd-ctrl-{n}"), SwitchSpace(n), None)));
+    // ⌃n is the session jump above, so machines take ⌃⌘n.
+    out.extend((0..=9).map(|n| bind(&format!("cmd-ctrl-{n}"), FilterMachine(n), None)));
     // Last, so it beats Back to parent in Settings and a field's own ⌘[ (Outdent), which a one-line field has no use for.
     out.push(bind("cmd-[", SettingsUp, Some(settings::CONTEXT)));
     out.push(bind("cmd-[", SettingsUp, Some(&format!("{} > Input", settings::CONTEXT))));
@@ -245,7 +245,7 @@ pub fn action_id(a: &dyn Action) -> String {
         .map(|a| a.0.to_string())
         .or_else(|| any.downcast_ref::<JumpToTab>().map(|a| a.0.to_string()))
         .or_else(|| any.downcast_ref::<TogglePanel>().map(|a| a.0.to_string()))
-        .or_else(|| any.downcast_ref::<SwitchSpace>().map(|a| a.0.to_string()))
+        .or_else(|| any.downcast_ref::<FilterMachine>().map(|a| a.0.to_string()))
         .or_else(|| any.downcast_ref::<FocusPane>().map(|a| format!("{:?}", a.0)));
     match arg {
         Some(arg) => format!("{}({arg})", a.name()),
@@ -401,8 +401,11 @@ mod tests {
     }
 
     #[test]
-    fn cmd_ctrl_n_switches_to_a_space() {
-        assert_eq!([bound("cmd-ctrl-1"), bound("cmd-ctrl-9")], [["desktop::SwitchSpace"], ["desktop::SwitchSpace"]]);
+    fn cmd_ctrl_n_filters_the_sidebar_to_a_machine_and_0_to_all() {
+        assert_eq!(
+            [bound("cmd-ctrl-0"), bound("cmd-ctrl-1"), bound("cmd-ctrl-9")],
+            [["desktop::FilterMachine"], ["desktop::FilterMachine"], ["desktop::FilterMachine"]]
+        );
     }
 
     #[test]
@@ -461,7 +464,8 @@ mod tests {
         for id in [
             "desktop::JumpTo(3)",
             "desktop::JumpToTab(9)",
-            "desktop::SwitchSpace(1)",
+            "desktop::FilterMachine(0)",
+            "desktop::FilterMachine(1)",
             "desktop::TogglePanel(6)",
             "desktop::FocusPane(Left)",
             "desktop::FocusPane(Top) in Input",

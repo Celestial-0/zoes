@@ -43,6 +43,10 @@ func (s *Server) hostOp(ctx context.Context, m Msg) Msg {
 		r.Data, r.Size, r.Truncated, err = hostop.Read(m.Path, m.Offset, m.Max)
 	case "env.get":
 		r.Values = hostop.Getenv(s.loginEnv(), m.Names)
+	case "git.origin":
+		r.Text, err = hostop.Origin(ctx, s.loginEnv(), m.Path)
+	case "fs.fingerprint":
+		r.Text, err = hostop.Fingerprint(m.Path)
 	case "fs.realpath":
 		r.Path, err = hostop.Realpath(m.Path)
 	case "fs.find":

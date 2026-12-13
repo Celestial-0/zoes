@@ -167,6 +167,11 @@ SCENARIOS.activity = { ...SCENARIOS.sessions, agents: SCENARIOS.sessions.agents.
 SCENARIOS.restored = { ...SCENARIOS.sessions, agents: SCENARIOS.sessions.agents.map((a) => ({ ...a, restore: RESTORED[a.id] })) };
 
 const [name, arg] = process.argv.slice(2);
+const ONE_SIDEBAR = !!process.env.FIXTURE_ONE_SIDEBAR;
+if (ONE_SIDEBAR) {
+  process.env.FIXTURE_HOST_FILES = "1";
+  process.env.FIXTURE_HOST_AGENTS = "1";
+}
 if (process.env.FIXTURE_HANDOFF) (process.env.FIXTURE_HOST_FILES = "1"), (process.env.FIXTURE_HOST_AGENTS = "1");
 const scenario = SCENARIOS[name];
 if (!scenario || !arg) throw new Error(`usage: bun fixture.ts <${Object.keys(SCENARIOS).join("|")}> <dir>`);
@@ -397,6 +402,7 @@ for (const [i, a] of scenario.agents.entries()) {
 
 const children = scenario.agents.flatMap((a) => (a.children ?? []).map((argv, i) => ({ id: `${a.id}-tab${i}`, parent: a.id, argv, cwd: cwd(a) })));
 const sessions = [
+  ...(ONE_SIDEBAR ? [{ id: "10-0-4-12/holder", cmd: "claude", args: [], cwd: "//10-0-4-12/home/dev/code/app-android-holder" }] : []),
   ...scenario.agents.map((a) => ({ id: a.id, cmd: a.term ?? a.provider, args: [], cwd: cwd(a) })),
   ...children.map((c) => ({ id: c.id, cmd: c.argv[0], args: c.argv.slice(1), cwd: c.cwd })),
   ...(process.env.FIXTURE_LOOSE ? [{ id: "loose-shell", cmd: "/bin/zsh", args: ["-l"], cwd: join(home, "notes") }] : []),
@@ -411,6 +417,15 @@ let cloud: Record<string, unknown> = (process.env.FIXTURE_CLOUD ?? "in") === "in
   : process.env.FIXTURE_CLOUD === "kicked"
     ? { ...CLOUD_OUT, signedOut: { by: "Lena's iPhone", at: nineTwelve } }
     : { ...CLOUD_OUT, ...(process.env.FIXTURE_CLOUD === "failed" && { error: "the api answered 500" }) };
+const CLOUD_SESSIONS = !!process.env.FIXTURE_CLOUD_SESSIONS;
+const cloudPort = 50000 + Math.floor(Math.random() * 10000);
+const cloudToken = "fixture-cloud-token";
+const cloudKey = join(pocket, "cloud.key");
+const cloudCert = join(pocket, "cloud.pem");
+if (CLOUD_SESSIONS) {
+  const made = Bun.spawnSync(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", cloudKey, "-out", cloudCert, "-days", "1", "-subj", "/CN=fixture", "-addext", "subjectAltName=IP:127.0.0.1"]);
+  if (made.exitCode !== 0) throw new Error(made.stderr.toString());
+}
 const CLOUD_CODE = { userCode: "WDJ-MJH", verificationUri: "https://api.zoes.app/device", verificationUriComplete: "https://api.zoes.app/device?code=WDJ-MJH", expiresAt: Date.now() + 581_000 };
 // The design's account; with FIXTURE_MACHINES, the Machines design's a1-free beside this Mac.
 const cloudMachines: Record<string, unknown>[] = [
@@ -423,6 +438,10 @@ const cloudMachines: Record<string, unknown>[] = [
         { hostId: "office", name: "office-mini", publicKey: "MFky", addresses: ["100.64.0.14:4518"], updatedAt: Date.now() - 86_400_000, os: "macOS 14.7", lastSeenAt: Date.now() - 3 * 3_600_000, route: "network" },
       ]),
 ];
+if (CLOUD_SESSIONS) cloudMachines.push({
+  hostId: "cloud-runner", name: "cloud-runner", publicKey: Bun.spawnSync(["openssl", "pkey", "-in", cloudKey, "-pubout", "-outform", "DER"]).stdout.toString("base64"),
+  addresses: [`127.0.0.1:${cloudPort}`], updatedAt: Date.now(), route: "network",
+});
 const machinesFrame = (id: string) => JSON.stringify({ type: "cloud.machines", id, machines: cloudMachines, relay: { used: 0, limit: 2 } });
 let cloudDevices = [
   { id: "d1", kind: "desktop", name: CLOUD_NAME, lastSeenAt: Date.now(), current: true },
@@ -435,16 +454,17 @@ const port = 45000 + Math.floor(Math.random() * 5000);
 write(join(pocket, "config.json"), JSON.stringify({ token: "fixture", port }));
 const tracked = [...trees.keys()].map((key) => treePath(...(key.split("\t") as [string, string])));
 const legacyHosts = process.env.FIXTURE_NO_HOSTS ? [{ id: "devbox", name: "devbox", target: { kind: "alias", name: "devbox" } }] : [];
-const hostProjects = process.env.FIXTURE_HANDOFF_UNLISTED ? [] : process.env.FIXTURE_HANDOFF ? handoffHosts.filter((h) => h.clone).map((h) => `//${h.id}${h.home}/code/app-android`) : process.env.FIXTURE_HOST_FILES ? ["//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/api"] : [];
+const hostProjects = ONE_SIDEBAR ? ["//devbox/home/dev/code/app-android", "//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/code/app-android"] : process.env.FIXTURE_HANDOFF_UNLISTED ? [] : process.env.FIXTURE_HANDOFF ? handoffHosts.filter((h) => h.clone).map((h) => `//${h.id}${h.home}/code/app-android`) : process.env.FIXTURE_HOST_FILES ? ["//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/api"] : [];
+if (ONE_SIDEBAR) tracked.push("//devbox/home/dev/code/app-android-search", "//10-0-4-12/home/dev/code/app-android-holder");
 if (process.env.FIXTURE_HOST_GH) tracked.push("//devbox/home/dev/code/app-ios-login");
-write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects], children: children.map((c) => [c.id, c.parent]), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
+write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects], origins: ONE_SIDEBAR ? Object.fromEntries([...scenario.repos.map(repoPath), ...hostProjects].map(p => [p, `git@github.com:mingo023/${p.split("/").at(-1)}.git`])) : undefined, children: children.map((c) => [c.id, c.parent]), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
 
 // As pocketd's registry: the projects it holds, by path, each with the id it minted.
 const registered = new Map<string, { id: string; repo: Record<string, unknown> }>(
   [...scenario.repos.map(repoPath), join(home, "code", "app-extra"), ...(process.env.FIXTURE_THREAD ? [threadPath] : [])].map((path, i) => [path, { id: `p${i + 1}`, repo: {} }]),
 );
 const registrySettings = { git: { remote: "", commit_all: null, force_with_lease: false }, access: "", worktree_root: "" };
-const registryList = () => JSON.stringify({ type: "registry.list", projects: [...registered].map(([path, p]) => ({ id: p.id, path, repo: p.repo })), tracked, settings: registrySettings });
+const registryList = () => JSON.stringify({ type: "registry.list", projects: [...registered].map(([path, p]) => ({ id: p.id, path, repo: p.repo, ...(ONE_SIDEBAR ? { origin: `git@github.com:mingo023/${path.split("/").at(-1)}.git` } : {}) })), tracked, settings: registrySettings });
 const registryVerb = (f: { type: string; path?: string; repo?: Record<string, unknown>; settings?: typeof registrySettings; tracked?: boolean }) => {
   if (f.type === "project.add" && f.path && !registered.has(f.path)) registered.set(f.path, { id: `p${registered.size + 1}`, repo: f.repo ?? {} });
   else if (f.type === "project.remove" && f.path) registered.delete(f.path);
@@ -470,10 +490,10 @@ const projectList = () => {
   const projects = process.env.FIXTURE_REGISTRY ? [...registered.keys()] : scenario.repos.map(repoPath);
   return JSON.stringify({
     type: "project.list",
-    projects: projects.map((path) => ({
+    projects: [...projects.map((path) => ({
       path,
-      worktrees: worktreesOf(path).filter((w) => w.isMain || tracked.includes(w.path)).map((w) => ({ ...w, createdAt: born(w.path) })).sort((a, b) => +b.isMain - +a.isMain || (a.createdAt ?? 0) - (b.createdAt ?? 0)),
-    })),
+      worktrees: worktreesOf(path).filter((w) => (w.isMain || tracked.includes(w.path)) && ![...moveStates.values()].some(m=>m.state==="moved"&&m.sourceMachine===""&&m.sourcePath===w.path)).map((w) => ({ ...w, createdAt: born(w.path) })).sort((a, b) => +b.isMain - +a.isMain || (a.createdAt ?? 0) - (b.createdAt ?? 0)),
+    })), ...(ONE_SIDEBAR ? [{ path: "//10-0-4-12/home/dev/code/app-android", worktrees: [{ path: "//10-0-4-12/home/dev/code/app-android", branch: "main", isMain: true }, { path: "//10-0-4-12/home/dev/code/app-android-holder", branch: "holder-crash", isMain: false }] }] : [])],
   });
 };
 // worktree.inspect and worktree.delete for this Mac's worktrees, by git; subagents' trees aren't followed.
@@ -502,8 +522,8 @@ const hosts: Host[] = process.env.FIXTURE_MACHINES ? [
   { ...hostEntry("pc", "PC", { kind: "address", addr: "100.122.31.113", port: 22, user: "mingogl" }, { state: "connecting" }), windows: true },
   hostEntry("linux", "Linux", { kind: "address", addr: "linux.local", port: 22, user: "mingo" }, ONLINE),
 ] : [
-  hostEntry("devbox", "devbox", { kind: "alias", name: "devbox" }, ONLINE),
-  hostEntry("10-0-4-12", "10.0.4.12", { kind: "address", addr: "10.0.4.12", port: 2222, user: "dev" }, { state: "retrying", failure: "not_running" }),
+  hostEntry("devbox", ONE_SIDEBAR ? "vps" : "devbox", { kind: "alias", name: "devbox" }, ONLINE),
+  hostEntry("10-0-4-12", ONE_SIDEBAR ? "build-box" : "10.0.4.12", { kind: "address", addr: "10.0.4.12", port: 2222, user: "dev" }, { state: "retrying", failure: "not_running" }),
   ...handoffHosts.slice(1).map((h) => hostEntry(h.id, h.id, { kind: "address", addr: h.id === "mac-mini" ? "100.67.254.9" : "gpu.local", port: 22, user: "mingo" }, ONLINE)),
   ...Array.from({ length: Number(process.env.FIXTURE_EXTRA_HOSTS ?? 0) }, (_, i) => hostEntry(`box-${i + 1}`, `box-${i + 1}`, { kind: "alias", name: `box-${i + 1}` }, { state: "retrying", failure: "not_running" })),
   ...(process.env.FIXTURE_BOAT ? [boatEntry("cloud-1", { state: "asleep" })] : []),
@@ -568,7 +588,7 @@ const hostVerb = (ws: Ws, f: { type: string; id: string; hostId: string; target:
   }
   if (f.type === "host.retry") {
     ack();
-    if (f.hostId === "10-0-4-12") setLink(ws, f.hostId, { state: "failed", failure: "auth" });
+    if (f.hostId === "10-0-4-12") setLink(ws, f.hostId, { state: "failed", failure: process.env.FIXTURE_RECONNECT ?? "auth" });
   }
   if (f.type === "host.sign_in" && f.password === "hunter2") {
     ack();
@@ -920,7 +940,7 @@ const ops = (c: Socket, first: Buffer) => {
       const op = JSON.parse(line);
       const reply = (msg: object) => c.write(JSON.stringify(msg) + "\n");
       if (op.op === "list") reply({ ev: "terminals", items: sessions });
-      if (op.op === "status") reply({ ev: "status", status: { os: "darwin", caps: ["stats.v1"] } });
+      if (op.op === "status") reply({ ev: "status", status: { hostId: CLOUD_SESSIONS ? "fixture" : undefined, os: "darwin", caps: ["stats.v1"] } });
       if (op.op === "stats") reply({ ev: "stats", id: op.id, stats: statsReading("here", !!op.procs) });
       if (op.op === "accounts" || op.op === "accounts.usage") reply({ ev: "accounts", accounts: ACCOUNTS, autoSwitch: true });
       if (op.op === "attach") reply({ ev: "snapshot", id: op.id, cols: 140, rows: ROWS, data: Buffer.from(screen(op.id)).toString("base64") });
@@ -1008,6 +1028,12 @@ const HOST_FILES: Record<string, string[] | string> = {
 };
 const HOST_LOGIN = "/home/dev/code/app-ios-login";
 if (process.env.FIXTURE_HOST_GH) Object.assign(HOST_FILES, { [HOST_LOGIN]: [".git", "Sources/"], [`${HOST_LOGIN}/.git`]: [], [`${HOST_LOGIN}/Sources`]: [] });
+if (ONE_SIDEBAR) {
+  HOST_FILES["/home/dev/code/app-android"] = [".git/", "README.md"];
+  HOST_FILES["/home/dev/code/app-android/.git"] = [];
+  HOST_FILES["/home/dev/code/app-android-search"] = [".git/", "README.md"];
+  HOST_FILES["/home/dev/code/app-android-search/.git"] = [];
+}
 const hostEntryOf = (dir: string, name: string) => {
   const folder = name.endsWith("/");
   const path = `${dir === "/" ? "" : dir}/${name.replace(/\/$/, "")}`;
@@ -1020,6 +1046,7 @@ const hostGit = ([, , dir, ...args]: string[]) => {
   const run = args.join(" ");
   const at = Math.floor(now / 1000);
   const login = process.env.FIXTURE_HOST_GH && dir.startsWith("/home/dev/code/app-ios") ? `worktree ${HOST_LOGIN}\nHEAD ${"1".repeat(40)}\nbranch refs/heads/fix/login\n\n` : "";
+  if (ONE_SIDEBAR && run.startsWith("worktree list") && dir.startsWith("/home/dev/code/app-android")) return `worktree /home/dev/code/app-android\nHEAD ${"0".repeat(40)}\nbranch refs/heads/main\n\nworktree /home/dev/code/app-android-search\nHEAD ${"1".repeat(40)}\nbranch refs/heads/${process.env.FIXTURE_MOVE === "moved" ? "refactor/fold" : "search-all"}\n\n`;
   if (run.startsWith("worktree list")) return `worktree ${dir === HOST_LOGIN ? "/home/dev/code/app-ios" : dir}\nHEAD ${"0".repeat(40)}\nbranch refs/heads/main\n\n${login}`;
   if (run === "rev-parse --abbrev-ref HEAD") return dir === HOST_LOGIN ? "fix/login\n" : "main\n";
   if (run.startsWith("for-each-ref") && run.endsWith(" refs/heads")) return run.includes("committerdate:unix") ? `${at} main\n${at - 86_400} develop\n` : "main\ndevelop\n";
@@ -1195,8 +1222,10 @@ if (process.env.FIXTURE_HOST_FILES) {
         } else if (op.op === "exec") {
           const out = hostGit(op.argv);
           reply(out === null ? { ev: "exec", code: 128, stderr: Buffer.from("fatal: not a git repository\n").toString("base64") } : { ev: "exec", stdout: Buffer.from(out).toString("base64") });
-        } else if (op.op === "list") hostConns.add(c), reply({ ev: "terminals", items: hostTerms });
-        else if (op.op === "accounts" || op.op === "accounts.usage") reply({ ev: "accounts", accounts: [] });
+        } else if (ONE_SIDEBAR && op.op === "attach") reply({ ev: "snapshot", cols: 140, rows: ROWS, data: "" });
+        else if (ONE_SIDEBAR && ["detach", "resize"].includes(op.op)) reply({});
+        else if (op.op === "list") hostConns.add(c), reply({ ev: "terminals", items: hostTerms });
+        else if (op.op === "accounts" || op.op === "accounts.usage") reply({ ev: "accounts", accounts: ONE_SIDEBAR ? ACCOUNTS : [] });
         else reply({ ev: "error", error: `${op.op} isn't in the fixture` });
       }
     });
@@ -1223,11 +1252,11 @@ if (process.env.FIXTURE_HOST_FILES) {
 }
 
 // devbox's terminals: one per agent it starts, announced to each connection that listed them.
-const hostTerms: { id: string; cmd: string; args: string[]; cwd: string; local: string }[] = [];
+const hostTerms: { id: string; cmd: string; args: string[]; cwd: string; local: string }[] = ONE_SIDEBAR ? [{ id: "search", cmd: "claude", args: [], cwd: "/home/dev/code/app-android-search", local: "" }] : [];
 const hostConns = new Set<{ write(s: string): unknown }>();
 if (process.env.FIXTURE_HOST_AGENTS) {
   const log = process.env.FIXTURE_LOG?.replace(/\.jsonl$/, "-devbox-ws.jsonl");
-  const agents: typeof summaries = [];
+  const agents: typeof summaries = ONE_SIDEBAR ? [{ ...summaries[0], id: "search", terminalId: "search", cwd: "/home/dev/code/app-android-search", title: process.env.FIXTURE_MOVE === "moved" ? summaries[0].title : "Search sessions on every machine", status: "idle", chatOnly: true }] : [];
   let locals: { id: string; project: string; name: string }[] = [];
   Bun.serve({
     port: port + 1,
@@ -1237,16 +1266,43 @@ if (process.env.FIXTURE_HOST_AGENTS) {
         const f = JSON.parse(raw.toString());
         if (log) appendFileSync(log, raw + "\n");
         if (f.type === "hello") {
-          ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+          ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(ONE_SIDEBAR ? ["project-setup.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
           ws.send(JSON.stringify({ type: "agent.list", agents }));
+          if (ONE_SIDEBAR) ws.send(JSON.stringify({ type: "agent.providers", providers: ["claude", "codex", "pi"].map(id => ({ id, available: true })) }));
           if (process.env.FIXTURE_HOST_LOCALS) ws.send(JSON.stringify({ type: "local.list", locals }));
           if (process.env.FIXTURE_REGISTRY) ws.send(JSON.stringify({ type: "registry.list", projects: [], tracked: [], settings: registrySettings }));
           // Without worktrees.v1: devbox lists its worktrees but can't delete them.
           const listed = hostProjects.filter((p) => p.startsWith("//devbox/")).map((p) => p.slice("//devbox".length));
-          const login = (path: string) => (process.env.FIXTURE_HOST_GH && path === "/home/dev/code/app-ios" ? [{ path: HOST_LOGIN, branch: "fix/login", isMain: false }] : []);
+          const login = (path: string) => ONE_SIDEBAR && path === "/home/dev/code/app-android" ? [{ path: "/home/dev/code/app-android-search", branch: process.env.FIXTURE_MOVE === "moved" ? "refactor/fold" : "search-all", isMain: false }] : (process.env.FIXTURE_HOST_GH && path === "/home/dev/code/app-ios" ? [{ path: HOST_LOGIN, branch: "fix/login", isMain: false }] : []);
           ws.send(JSON.stringify({ type: "project.list", projects: listed.map((path) => ({ path, worktrees: [{ path, branch: "main", isMain: true }, ...login(path)] })) }));
         }
+        if (ONE_SIDEBAR && (f.type === "project.setup" || f.type === "project.unbundle")) {
+          if (typeof f.id !== "string") return ws.send(JSON.stringify({ type: "error", id: "", message: "Malformed message" }));
+          const send = (type: string, fields: object) => ws.send(JSON.stringify({ type, requestId: f.requestId, ...fields }));
+          ["connect", "clone", "checkout"].forEach(step => send("project.setup.progress", { step, state: "waiting" }));
+          send("project.setup.progress", { step: "connect", state: "now" });
+          setTimeout(() => {
+            if (process.env.FIXTURE_SETUP === "deny") return send("project.setup.failed", { step: "connect", kind: "no-access", reason: "Repository not found." });
+            send("project.setup.progress", { step: "connect", state: "done" });
+            send("project.setup.progress", { step: "clone", state: "now" });
+            if (process.env.FIXTURE_SETUP === "steps") return;
+            setTimeout(() => {
+              send("project.setup.progress", { step: "clone", state: "done", bytes: 14680064 });
+              send("project.setup.progress", { step: "checkout", state: "done" });
+              const path = (f.path || "~/code/marketing").replace(/^~\//, "/home/dev/");
+              HOST_FILES[path] = [".git/"];
+              HOST_FILES[`${path}/.git`] = [];
+              if (!hostProjects.includes(`//devbox${path}`)) hostProjects.push(`//devbox${path}`);
+              send("project.setup.done", { projectId: "setup-project", path });
+              ws.send(JSON.stringify({ type: "project.list", projects: hostProjects.filter(p => p.startsWith("//devbox/")).map(p => ({ path: p.slice("//devbox".length), worktrees: [{ path: p.slice("//devbox".length), branch: "main", isMain: true }] })) }));
+            }, 700);
+          }, 150);
+        }
         if (f.type.startsWith("project.")) ws.send(JSON.stringify({ type: "ack", id: f.id }));
+        if (process.env.FIXTURE_MOVE === "moved" && f.type === "agent.timeline" && f.agentId === "search") {
+          const items = stamp("search", firstChat).filter(i => f.beforeSeq == null || i.seq < f.beforeSeq);
+          ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: "search", ...paged(items, f.limit) }));
+        }
         if (process.env.FIXTURE_HOST_LOCALS && f.type.startsWith("local.")) {
           if (f.type === "local.create") locals.push({ id: f.localId, project: f.project, name: f.name });
           if (f.type === "local.rename") locals = locals.map((l) => (l.id === f.localId ? { ...l, name: f.title } : l));
@@ -1271,6 +1327,79 @@ if (process.env.FIXTURE_HOST_AGENTS) {
           if (prompt) item(ws, id, { id: `u-${Date.now()}`, kind: "user", text: prompt });
           if (process.env.FIXTURE_HANDOFF && fork && conversation.providerSessionId) handoffTurns.forEach((t, i) => item(ws, id, { id: `h-${i}`, kind: t.kind, text: t.text }));
         }
+      },
+    },
+  });
+}
+
+if (CLOUD_SESSIONS) {
+  const projects = new Map([["/home/dev/code/app-android", "git@github.com:mingo023/app-android.git"]]);
+  const agents: typeof summaries = [];
+  const cloudCaps = ["scopes.v1", "summary.v2", "terminal.v1", ...(process.env.FIXTURE_CLOUD_OLD ? [] : ["workspace.v1"]), "registry.v2", "project-setup.v1", "access.v1"];
+  Bun.serve({
+    hostname: "127.0.0.1", port: cloudPort,
+    tls: { key: Bun.file(cloudKey), cert: Bun.file(cloudCert) },
+    fetch(req, server) {
+      if (req.headers.get("Authorization") !== `Bearer ${cloudToken}`) return new Response("Unauthorized", { status: 401 });
+      return server.upgrade(req) ? undefined : new Response("WebSocket required", { status: 400 });
+    },
+    websocket: {
+      message(ws, raw) {
+        const f = JSON.parse(raw.toString());
+        appendFileSync(join(pocket, "cloud-frames.jsonl"), raw + "\n");
+        const send = (type: string, fields: object) => {
+          const reply = JSON.stringify({ type, ...fields });
+          appendFileSync(join(pocket, "cloud-replies.jsonl"), reply + "\n");
+          ws.send(reply);
+        };
+        const terminals = () => send("terminal.list", { terminals: agents.map(a => ({ id: a.terminalId, cwd: a.cwd, title: a.provider, agentId: a.id, cols: 120, rows: 36 })) });
+        const listed = () => send("project.list", { projects: [...projects.keys()].map(path => ({ path, worktrees: [{ path, branch: "main", isMain: true }, ...agents.filter(a => a.cwd.startsWith(path + "-")).map(a => ({ path: a.cwd, branch: a.cwd.slice(path.length + 1), isMain: false }))] })) });
+        const malformed = () => send("error", { id: typeof f.id === "string" ? f.id : "", message: "Malformed message" });
+        if (typeof f.id !== "string" || !f.id) return malformed();
+        const registry = () => send("registry.list", { projects: [...projects].map(([path, origin]) => ({ id: path, path, origin, repo: {} })), tracked: [], settings: registrySettings });
+        if (f.type === "hello") {
+          send("hello.ok", { id: f.id, protocolVersion: 3, caps: cloudCaps.filter(c => f.caps?.includes(c)), scopes: SCOPES, version: "fixture" });
+          registry();
+          send("project.list", { projects: [...projects.keys()].map(path => ({ path, worktrees: [{ path, branch: "main", isMain: true }] })) });
+          send("agent.providers", { providers: ["claude", "codex", "pi"].map(id => ({ id, available: true })) });
+          return send("agent.list", { agents });
+        }
+        if (!SCOPES.includes("owner")) return send("error", { id: f.id, code: "access_not_allowed", message: "Owner required" });
+        if (["branch.list", "account.list"].includes(f.type) && !cloudCaps.includes("workspace.v1")) return malformed();
+        if (f.type === "terminal.list") return terminals();
+        if (f.type === "branch.list") {
+          if (!projects.has(f.tree)) return send("error", { id: f.id, code: "not_a_tree", message: "Unknown project" });
+          return send("branch.list", { id: f.id, current: "main", local: [{ name: "main", at: 1790000000 }], remote: [{ name: "origin/main", at: 1790000000 }] });
+        }
+        if (f.type === "account.list") return send("account.list", { id: f.id, accounts: ["claude", "codex"].map(provider => ({ id: "builtin", provider, name: provider, signedIn: !process.env.FIXTURE_CLOUD_SIGNED_OUT, isDefault: true })) });
+        if (f.type === "project.setup") {
+          if (typeof f.requestId !== "string" || !f.requestId || typeof f.origin !== "string" || typeof f.path !== "string") return malformed();
+          if (process.env.FIXTURE_SETUP === "deny") return send("project.setup.failed", { requestId: f.requestId, step: "connect", kind: "no-access", reason: "Repository not found." });
+          for (const step of ["connect", "clone", "checkout"]) send("project.setup.progress", { requestId: f.requestId, step, state: "done" });
+          const path = f.path.replace(/^~\//, "/home/dev/");
+          projects.set(path, f.origin);
+          registry();
+          return send("project.setup.done", { requestId: f.requestId, projectId: path, path });
+        }
+        if (f.type === "agent.create") {
+          if (typeof f.requestId !== "string" || !projects.has(f.spec?.project) || !f.spec?.provider || !f.spec?.checkout) return malformed();
+          const id = `cloud-${f.requestId}`;
+          const cwd = f.spec.checkout.new ? `${f.spec.project}-${f.spec.checkout.new.name}` : f.spec.project;
+          agents.push({ ...summaries[0], id, terminalId: id, title: f.spec.prompt || "New session", provider: f.spec.provider, cwd, status: "idle", chatOnly: true, createdAt: Date.now(), updatedAt: Date.now() });
+          send("agent.creating", { id: f.id, requestId: f.requestId, terminalId: id, cwd, setup: false });
+          send("agent.list", { agents });
+          listed();
+          terminals();
+          return send("agent.created", { id: f.id, requestId: f.requestId, agentId: id, terminalId: id });
+        }
+        if (f.type === "agent.timeline") return send("agent.timeline", { id: f.id, agentId: f.agentId, items: [{ id: "cloud-user", agentId: f.agentId, seq: 1, ts: Date.now(), kind: "user", text: "Search sessions on every machine" }], maxSeq: 1, hasOlder: false });
+        if (f.type === "skills.list") return send("skills.list", { id: f.id, provider: f.provider, account: f.account, project: f.project, commands: [] });
+        if (f.type === "agent.commands") return send("agent.commands", { id: f.id, agentId: f.agentId, commands: [] });
+        if (f.type === "agent.mcp") return send("agent.mcp", { id: f.id, agentId: f.agentId, servers: [] });
+        if (f.type === "agent.delegations") return send("agent.delegations", { id: f.id, agentId: f.agentId, items: [] });
+        if (f.type === "registry.list") return registry();
+        if (["agent.providers", "agent.view", "agent.seen", "project.set", "worktree.track"].includes(f.type)) return send("ack", { id: f.id });
+        return send("error", { id: f.id, message: "Unknown fixture verb" });
       },
     },
   });
@@ -1450,7 +1579,7 @@ const reply = (ws: Ws, agentId: string, text = REPLY, chunks = Number(process.en
   streams.set(agentId, timer);
 };
 // As pocketd's orchestrator: the agent delegates three tasks, each a session of its own, and what they report comes back as deliveries in its timeline.
-type Task = { taskId: string; parentId: string; childId: string; title: string; agent: string; model?: string; status: string; summary?: string; error?: string; question?: string; createdAt: number; settledAt?: number };
+type Task = { environmentId?: string; machineName?: string; placedAuto?: boolean; resultBranch?: string; taskId: string; parentId: string; childId: string; title: string; agent: string; model?: string; status: string; summary?: string; error?: string; question?: string; createdAt: number; settledAt?: number };
 const tasks = new Map<string, Task[]>();
 const taskOf = (childId: string) => [...tasks.values()].flat().find((t) => t.childId === childId);
 const childTimelines = new Map<string, Item[]>();
@@ -1465,7 +1594,13 @@ const ALL_TASKS: [string, Provider, string, string][] = [
 const MANY = Number(process.env.FIXTURE_DELEGATE_MANY ?? 0);
 const MORE = ["Profile the diff highlighter", "Virtualize the Explorer tree", "Port the board verbs", "Fix the sidebar hover flicker", "Bump the tree-sitter grammars", "Audit reduce-transparency fallbacks", "Trace the git refresh on Linux"];
 const many = (i: number): (typeof ALL_TASKS)[number] => (i < 3 ? ALL_TASKS[i] : [`${MORE[i % MORE.length]} ${i}`, ALL_TASKS[i % 3][1], ALL_TASKS[i % 3][2], "Take this one in your own worktree."]);
-const TASKS = process.env.FIXTURE_DELEGATE_ONE ? [["Review the diff on this branch and list what could break", ALL_TASKS[1][1], ALL_TASKS[1][2], ALL_TASKS[1][3]] as (typeof ALL_TASKS)[number]] : MANY ? Array.from({ length: Math.max(MANY, 3) }, (_, i) => many(i)) : ALL_TASKS;
+const SHARE = !!process.env.FIXTURE_SHARE_WORK;
+const TASKS = SHARE ? [
+ ["Run the Linux tests", "claude", "claude-sonnet-5-5", "Run the Linux tests"],
+ ["Check the UI", "claude", "claude-sonnet-5-5", "Check the UI"],
+ ["Desktop tests", "claude", "claude-sonnet-5-5", "Desktop tests"],
+ ["Review the diff", "codex", "gpt-5.5", "Review the diff"],
+] as typeof ALL_TASKS : process.env.FIXTURE_DELEGATE_ONE ? [["Review the diff on this branch and list what could break", ALL_TASKS[1][1], ALL_TASKS[1][2], ALL_TASKS[1][3]] as (typeof ALL_TASKS)[number]] : MANY ? Array.from({ length: Math.max(MANY, 3) }, (_, i) => many(i)) : ALL_TASKS;
 if (conversation) {
   const parent = summaries.find((s) => s.id === CHAT_AGENT)!;
   const total = conversation === "many" || conversation === "popover" ? 48 : 3;
@@ -1598,7 +1733,8 @@ const delegate = (ws: Ws, parentId: string) => {
     const taskId = `${parentId}-task${i + 1}`;
     const childId = `${parentId}-c${i + 1}`;
     setTimeout(() => {
-      const t: Task = { taskId, parentId, childId, title, agent, model, status: "starting", createdAt: Date.now() };
+      const t: Task = { taskId, parentId, childId, title, agent, model, status: "starting", createdAt: Date.now() - (SHARE ? 108000 : 0),
+ ...(SHARE ? {environmentId: i===1 ? undefined : "devbox",machineName:i===1 ? undefined : "vps",placedAuto:true,resultBranch:i===2 ? "zoes/task-desktop-tests" : undefined} : {}) };
       list.push(t);
       const { cwd, local } = childCheckout(parentId, parent.cwd, title);
       sessions.push({ id: childId, cmd: agent, args: [], cwd, local });
@@ -1611,6 +1747,13 @@ const delegate = (ws: Ws, parentId: string) => {
     }, 250 + i * 150);
   });
   const at = (ms: number, f: () => void) => setTimeout(f, ms);
+  if (SHARE) {
+    at(900, () => list.forEach((t,i)=>{
+      setTask(ws,t,i<2 ? {status:"working"} : {status:"completed",summary:"Done",settledAt:Date.now()});
+      if(i>=2) deliver(ws,t,"done");
+    }));
+    return;
+  }
   at(900, () => list.forEach((t) => setTask(ws, t, { status: "working" })));
   if (process.env.FIXTURE_DELEGATE_ONE) {
     at(1700, () => {
@@ -1650,6 +1793,61 @@ const delegate = (ws: Ws, parentId: string) => {
     });
 };
 
+const machinePolicies = new Map(["", ...hosts.map(h => h.id)].map(machineId => [machineId, {
+  machineId,
+  agentsFromOthers: machineId ? (process.env.FIXTURE_MACHINE_POLICY ?? "ask") : "nothing",
+  highestAccess: machineId ? "edits" : "ask",
+}]));
+const machinePolicyList = () => JSON.stringify({ type: "machine.policy.list", policies: [...machinePolicies.values()] });
+const machineAsks = new Map<string, any>();
+const taskClients = new WeakSet<Ws>();
+const taskSettings = new Map(["",...hosts.map(h=>h.id)].map(machineId=>[machineId,{machineId,limit:machineId ? 8 : 4,throughMac:false}]));
+const taskSettingsList = () => JSON.stringify({type:"machine.tasks.list",items:[...taskSettings.values()]});
+const hostLinkClients = new WeakSet<Ws>();
+const hostLinks = new Map<string, {id:string;sourceId:string;targetId:string;enabled:boolean;lastUsed:number}>();
+if (process.env.FIXTURE_HOST_LINKS) {
+  const source = hosts.find(h => h.id === "devbox");
+  const target = hosts.find(h => h.id === "10-0-4-12");
+  if (source) source.name = "vps";
+  if (target) target.name = "build-box";
+  hostLinks.set("devbox/10-0-4-12", {id:"link-one",sourceId:"devbox",targetId:"10-0-4-12",enabled:process.env.FIXTURE_HOST_LINKS === "on",lastUsed:Date.now()});
+}
+const hostLinksList = () => JSON.stringify({type:"host.links.list",links:[...hostLinks.values()]});
+const machineClients = new WeakSet<Ws>();
+const moveClients = new WeakSet<Ws>();
+const MOVE = process.env.FIXTURE_MOVE;
+if (MOVE) {const host=hosts.find(h=>h.id==="devbox");if(host)host.name="vps";}
+const sourceMove = () => summaries.find(a => a.id === "parser") ?? summaries[0];
+const moveStates = new Map<string, any>();
+if (MOVE && MOVE !== "picker" && MOVE !== "choice") {
+  const a=sourceMove();
+  const state=MOVE === "from-host" ? "moved" : MOVE;
+  moveStates.set("move-fixture", {requestId:"move-fixture",agentId:MOVE === "from-host" ? "devbox/old-parser" : a.id,machineId:MOVE === "from-host" ? "" : "devbox",machineName:MOVE === "from-host" ? "this Mac" : "vps",sourceMachine:MOVE === "from-host" ? "devbox" : "",sourceName:MOVE === "from-host" ? "vps" : "this Mac",sourcePath:MOVE === "from-host" ? "/home/dev/code/app-android-old" : a.cwd,provider:"claude",state,step:state === "failed" ? "sending" : state === "moved" ? "opening" : state === "waiting" ? "packing" : "sending",commits:3,files:4,bytes:217088,newAgentId:state === "moved" ? (MOVE === "from-host" ? a.id : "devbox/search") : undefined,newPath:state === "moved" ? (MOVE === "from-host" ? a.cwd : "/home/dev/code/app-android-search") : undefined,reason:state === "failed" ? "The connection to vps closed." : undefined,movedAt:state === "moved" ? new Date().setHours(14,32,0,0) : undefined,summaryOnly:false,canDelete:MOVE !== "from-host",oldDeleted:false,needsConfirm:false,held:state === "waiting" ? [{id:"held-fixture",text:"Run the tests before you continue."}] : [],askedBy:"owner:fixture",allowedBy:"owner:fixture"});
+  if (state === "waiting") a.status="working";
+}
+const moveList = () => JSON.stringify({type:"session.move.list",moves:[...moveStates.values()].filter(m=>m.state!=="cancelled")});
+const moveUpdate = (ws:Ws,m:any) => ws.send(JSON.stringify({type:"session.move.update",move:m}));
+function moveVerb(ws:Ws,f:any) {
+  if (!f.type.startsWith("session.move")) return false;
+  const fail=(message:string)=>ws.send(JSON.stringify({type:"error",id:f.id,message}));
+  if (!moveClients.has(ws)) {fail("Session moves need a capable owner client");return true;}
+  if (f.type === "session.move.list") {ws.send(moveList());return true;}
+  if (typeof f.requestId!=="string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(f.requestId)) {fail("Invalid move id");return true;}
+  let m=moveStates.get(f.requestId);
+  if (f.type === "session.move") {
+    const a=summaries.find(a=>a.id===f.agentId);
+    const host=hosts.find(h=>h.id===f.machineId);
+    if (!a || !host || host.link.state!=="online" || typeof f.now!=="boolean") {fail("Invalid move destination");return true;}
+    if (!m) {m={requestId:f.requestId,agentId:a.id,machineId:host.id,machineName:host.name,sourceMachine:"",sourceName:"this Mac",sourcePath:a.cwd,provider:a.provider,state:"waiting",step:"packing",commits:3,files:4,bytes:217088,summaryOnly:false,canDelete:true,oldDeleted:false,needsConfirm:false,held:[],askedBy:"owner:fixture",allowedBy:"owner:fixture"};moveStates.set(f.requestId,m);}
+  } else if (!m) {fail("Unknown move");return true;}
+  else if (f.type === "session.move.cancel" && m.state === "waiting") m.state="cancelled";
+  else if (f.type === "session.move.now" && m.state === "waiting" || f.type === "session.move.retry" && m.state === "failed") {m.state="packing";m.step="packing";m.reason=undefined;}
+  else if (f.type === "session.move.delete" && m.state === "moved" && m.canDelete && typeof f.force === "boolean") {m.oldDeleted=true;}
+  else {fail("Invalid move transition");return true;}
+  ws.send(JSON.stringify({type:"ack",id:f.id}));moveUpdate(ws,m);return true;
+}
+
+
 const QUESTIONS = JSON.parse(readFileSync(join(import.meta.dir, "chat", "every-tool-kind.json"), "utf8")).find((i: Item) => i.id === "t9").call.detail;
 const ask = (ws: Ws, agentId: string, kind: "permission" | "question") => {
   const detail = kind === "permission" ? { kind: "shell", command: "pnpm test --filter parser", description: "Run the parser tests" } : QUESTIONS;
@@ -1660,7 +1858,16 @@ const ask = (ws: Ws, agentId: string, kind: "permission" | "question") => {
 const prompted = (ws: Ws, f: any) => {
   release(ws, f.agentId);
   const name = f.text.match(/^\/fixture (\S+)$/)?.[1];
-  if (name === "permission" || name === "question") ask(ws, f.agentId, name);
+  if (name === "machine-permission") {
+    const host = hosts.find(h => h.id === "devbox");
+    if (!host) throw new Error("machine permission fixture needs devbox");
+    const request = { requestId: `machine-${f.agentId}`, agentId: f.agentId, toolName: "Machine", detail: {kind:"other",name:"Machine",input:null},
+      machine: { machineId:host.id,machineName:host.name,action:process.env.FIXTURE_SHARE_LARGE ? "send" : "run",...(process.env.FIXTURE_SHARE_LARGE ? {bytes:60*1024*1024,files:4}:{}),title:"Run the Linux tests",projectId:"p-zoes",projectName:"zoes",access:"edits",worktree:true },
+      options:process.env.FIXTURE_SHARE_LARGE ? [] : [{id:"always",label:"Always for zoes"}] };
+    machineAsks.set(request.requestId,request);
+    ws.send(JSON.stringify({type:"permission.request",request}));
+  }
+  else if (name === "permission" || name === "question") ask(ws, f.agentId, name);
   else if (name === "exit") exit(ws, f.agentId);
   else if (name === "clear") clear(ws, f.agentId);
   else if (name === "restart") restart(ws, f.agentId);
@@ -1727,12 +1934,20 @@ Bun.serve({
       // What the desktop sent, for checks that a click or key reached pocketd.
       if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, raw + "\n");
       if (f.type === "hello") {
+        if (f.caps?.includes("session-move.v1") && SCOPES.includes("owner")) moveClients.add(ws);
         const remoteState = f.caps?.includes("remote-control-state.v1") ? ["remote-control-state.v1"] : [];
+        if (f.caps?.includes("machine-policy.v1") && SCOPES.includes("owner")) {
+          remoteState.push("machine-policy.v1");
+          machineClients.add(ws);
+        }
+        if(f.caps?.includes("share-work.v1") && SCOPES.includes("owner")) {taskClients.add(ws);remoteState.push("share-work.v1");}
+        if (f.caps?.includes("host-links.v1") && SCOPES.includes("owner")) {hostLinkClients.add(ws);remoteState.push("host-links.v1");}
+        if (moveClients.has(ws)) remoteState.push("session-move.v1");
         if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
         if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
         ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
-        ws.send(JSON.stringify({ type: "agent.list", agents: summaries.map(withRemote) }));
+        ws.send(JSON.stringify({ type: "agent.list", agents: [...summaries.map(withRemote), ...(ONE_SIDEBAR ? [{ ...summaries[0], id: "10-0-4-12/holder", terminalId: "10-0-4-12/holder", title: "Holder survives a pocketd crash", cwd: "//10-0-4-12/home/dev/code/app-android-holder", status: "idle", chatOnly: true, attached: true }] : [])] }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
         ws.send(projectList());
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
@@ -1741,6 +1956,10 @@ Bun.serve({
         if (boardMode === "loading") setTimeout(() => ws.send(boardSnapshot()), 8000);
         else ws.send(boardSnapshot());
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));
+        if (machineClients.has(ws)) ws.send(machinePolicyList());
+        if (taskClients.has(ws)) ws.send(taskSettingsList());
+        if (hostLinkClients.has(ws)) ws.send(hostLinksList());
+        if (moveClients.has(ws)) ws.send(moveList());
         hostsWs = ws;
         // FIXTURE_SUBAGENT_CLOSE_MS=<ms>: the FIXTURE_SUBAGENT session and its subagent close after that long.
         if (process.env.FIXTURE_SUBAGENT && process.env.FIXTURE_SUBAGENT_CLOSE_MS) {
@@ -1756,6 +1975,13 @@ Bun.serve({
         for (const a of scenario.agents.filter((a) => a.waiting)) {
           if (boardMode === "question" && a.id === "fix") ask(ws, a.id, "question");
           else ws.send(JSON.stringify({ type: "permission.request", request: { requestId: `ask-${a.id}`, agentId: a.id, toolName: "Bash", detail: { kind: "shell", command: a.waiting } } }));
+        }
+      }
+      if (moveVerb(ws,f)) return;
+      if (f.type === "agent.prompt") {
+        const m=[...moveStates.values()].find(m=>m.agentId===f.agentId && ["waiting","packing","sending","opening"].includes(m.state));
+        if (m) {if (!moveClients.has(ws) || m.state!=="waiting") {ws.send(JSON.stringify({type:"error",id:f.id,message:"Prompts wait until the move finishes"}));return;}
+          if (!m.held.some((h:any)=>h.id===f.id)) m.held.push({id:f.id,text:f.text});ws.send(JSON.stringify({type:"ack",id:f.id}));moveUpdate(ws,m);return;
         }
       }
       if (process.env.FIXTURE_BOAT && (f.type.startsWith("boat.") || f.type === "host.wake" || f.type === "host.sleep")) boatVerb(ws, f);
@@ -1790,6 +2016,11 @@ Bun.serve({
       if (f.type === "cloud.cancel" || f.type === "cloud.logout" || f.type === "cloud.deleteAccount") {
         cloud = CLOUD_OUT;
         ws.send(JSON.stringify({ type: "cloud.status", id: f.id, ...cloud }));
+      }
+      if (CLOUD_SESSIONS && f.type === "cloud.token") {
+        ws.send(JSON.stringify(f.hostId === "cloud-runner"
+          ? { type: "cloud.token", id: f.id, token: cloudToken, expiresAt: Date.now() + 3_600_000 }
+          : { type: "error", id: f.id, message: "Unknown fixture machine" }));
       }
       if (f.type === "cloud.machines") ws.send(machinesFrame(f.id));
       if (f.type === "cloud.devices") ws.send(JSON.stringify({ type: "cloud.devices", id: f.id, devices: cloudDevices }));
@@ -2001,7 +2232,56 @@ Bun.serve({
           takeSteers(ws, f.agentId);
         }
       }
-      if (f.type === "permission.resolve") ws.send(JSON.stringify({ type: "permission.resolved", requestId: f.requestId, decision: f.decision }));
+      if (f.type.startsWith("host.links.")) {
+        if (!hostLinkClients.has(ws) || !["host.links.list","host.links.set"].includes(f.type) || f.type === "host.links.set" &&
+            (typeof f.enabled !== "boolean" || f.sourceId === f.targetId || !hosts.some(h => h.id === f.sourceId) || !hosts.some(h => h.id === f.targetId))) {
+          ws.send(JSON.stringify({type:"error",id:f.id,message:"Invalid host link or missing owner capability"}));
+        } else {
+          if (f.type === "host.links.set") {
+            const pair = `${f.sourceId}/${f.targetId}`;
+            hostLinks.set(pair,{id:`link-${f.sourceId}-${f.targetId}`,sourceId:f.sourceId,targetId:f.targetId,enabled:f.enabled,lastUsed:Date.now()});
+            ws.send(JSON.stringify({type:"ack",id:f.id}));
+          }
+          ws.send(hostLinksList());
+        }
+        return;
+      }
+      if(f.type.startsWith("machine.tasks.")) {
+        const p=f.settings;
+        if(!taskClients.has(ws) || f.type==="machine.tasks.set" && (!p || !taskSettings.has(p.machineId) || !Number.isInteger(p.limit) || p.limit<1 || p.limit>32 || typeof p.throughMac!=="boolean" || !p.machineId && p.throughMac)) {
+          ws.send(JSON.stringify({type:"error",id:f.id,message:"Invalid task settings or missing owner capability"}));
+        } else {
+          if(f.type==="machine.tasks.set") {taskSettings.set(p.machineId,p);ws.send(JSON.stringify({type:"ack",id:f.id}));}
+          ws.send(taskSettingsList());
+        }
+      }
+      if (f.type.startsWith("machine.policy.") && !machineClients.has(ws)) {
+        ws.send(JSON.stringify({type:"error",id:f.id,message:"Machine policies need a capable owner client"}));
+        return;
+      }
+      if (f.type === "machine.policy.list") ws.send(machinePolicyList());
+      if (f.type === "machine.policy.set") {
+        const p = f.policy;
+        if (!p || !machinePolicies.has(p.machineId) || !["ask","run","nothing"].includes(p.agentsFromOthers) || !["ask","edits","auto","full"].includes(p.highestAccess)) {
+          ws.send(JSON.stringify({type:"error",id:f.id,message:"Invalid machine policy"}));
+        } else {
+          machinePolicies.set(p.machineId,p);
+          ws.send(JSON.stringify({type:"ack",id:f.id}));
+        }
+        ws.send(machinePolicyList());
+      }
+      if (f.type === "permission.resolve") {
+        const request = machineAsks.get(f.requestId);
+        if (request && (!machineClients.has(ws) || !["allow","deny"].includes(f.decision) || (f.option && f.option !== "always"))) {
+          ws.send(JSON.stringify({type:"error",id:f.id,message:"Invalid machine approval"}));
+          return;
+        }
+        ws.send(JSON.stringify({ type: "permission.resolved", requestId: f.requestId, decision: f.decision }));
+        if (request && f.decision === "allow" && f.option === "always") {
+          item(ws,request.agentId,{id:`grant-${Date.now()}`,kind:"notice",origin:`machine-grant:${request.machine.machineId}`,text:`Claude can use ${request.machine.machineName} for zoes`});
+        }
+        machineAsks.delete(f.requestId);
+      }
     },
   },
 });

@@ -1,3 +1,7 @@
+import { ShareWorkClient, ShareWorkServer } from "./share-work.js";
+import { HostLinksClient, HostLinksServer } from "./host-links.js";
+import { SessionMoveClient, SessionMoveServer } from "./move.js";
+import { MachinePolicyClient, MachinePolicyServer } from "./machine-policy.js";
 import { Schema } from "effect";
 import { AgentSummary, Decision, PermissionRequest, TimelineItem } from "./timeline.js";
 import { Delegation, QueueEntry } from "./orchestrator.js";
@@ -51,6 +55,10 @@ export const Range = Schema.Struct({ min: Schema.Int, max: Schema.Int });
 export const Scope = Schema.Literal("observe", "drive", "approve", "spawn", "owner");
 
 export const ClientMessage = Schema.Union(
+ ...HostLinksClient,
+ ...MachinePolicyClient,
+ ...ShareWorkClient,
+ ...SessionMoveClient,
   Schema.Struct({
     type: Schema.Literal("hello"),
     id: Schema.String,
@@ -208,6 +216,10 @@ export const HostState = Schema.Struct({ tailnet: Schema.Boolean, keepingAwake: 
 export type HostState = typeof HostState.Type;
 
 export const ServerMessage = Schema.Union(
+ ...MachinePolicyServer,
+ ...ShareWorkServer,
+ ...HostLinksServer,
+ ...SessionMoveServer,
   Schema.Struct({
     type: Schema.Literal("hello.ok"),
     id: Schema.String,

@@ -100,6 +100,7 @@ type Registry struct {
 	st       State
 	file     File
 	onRemove []func(projectID string)
+	origins  originCache
 }
 
 // Open loads the registry from db's projects, worktrees and shared_settings. It only reads, so db may be read-only.
@@ -196,12 +197,21 @@ func (r *Registry) Load() File {
 // List is everything a client with registry.v2 is sent.
 func (r *Registry) List() proto.RegistryList {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return list(r.st)
+	st := r.st
+	r.mu.Unlock()
+	return r.list(st)
 }
 
 func list(s State) proto.RegistryList {
 	return proto.NewRegistryList(s.Projects, s.Tracked, s.Settings)
+}
+
+func (r *Registry) list(s State) proto.RegistryList {
+	l := list(s)
+	for i := range l.Projects {
+		l.Projects[i].Origin = r.origins.of(l.Projects[i].Path)
+	}
+	return l
 }
 
 // AddProject lists the folder at path; one already listed is left as it is.
@@ -327,9 +337,9 @@ func (r *Registry) save(next State) error {
 	if err := r.write(r.st, next); err != nil {
 		return err
 	}
-	before := list(r.st)
+	before := r.list(r.st)
 	r.st, r.file = next, next.File()
-	if after := list(next); !reflect.DeepEqual(after, before) {
+	if after := r.list(next); !reflect.DeepEqual(after, before) {
 		r.hub.Publish(after)
 	}
 	return nil

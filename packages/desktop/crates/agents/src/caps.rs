@@ -29,8 +29,9 @@ pub(super) const BOAT_CAP: &str = "boat.v1";
 pub(super) const SUGGEST_CAP: &str = "suggest.v1";
 
 /// What this client understands beyond protocol 3.
-pub(super) const CAPS: [&str; 34] = [
+pub(super) const CAPS: [&str; 39] = [
     PAIR_CAP,
+    "session-move.v1",
     "scopes.v1",
     "summary.v2",
     "host.v1",
@@ -56,6 +57,9 @@ pub(super) const CAPS: [&str; 34] = [
     ORCHESTRATOR_CAP,
     HOSTS_CAP,
     REGISTRY_CAP,
+    "machine-policy.v1",
+    "share-work.v1",
+    "host-links.v1",
     "workspace.v1",
     WORKTREES_CAP,
     DELIVERY_CAP,
@@ -64,4 +68,5 @@ pub(super) const CAPS: [&str; 34] = [
     PORTS_CAP,
     SIM_CAP,
     crate::checkpoints::CHECKPOINT_CAP,
+    crate::setup::SETUP_CAP,
 ];

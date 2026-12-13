@@ -48,7 +48,7 @@ pub(crate) fn label(action: &str) -> Option<(&'static str, Topic)> {
         "NextTab" => ("Next tab", Panels),
         "JumpToTab" => ("Jump to tab", Panels),
         "TogglePanel" => ("Toggle panel", Panels),
-        "SwitchSpace" => ("Switch host", Navigation),
+        "FilterMachine" => ("Show machine", Navigation),
         "SplitRight" => ("Split right", Panels),
         "SplitDown" => ("Split down", Panels),
         "FocusPane" => ("Focus pane", Panels),

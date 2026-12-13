@@ -47,6 +47,8 @@ func main() {
 	var err error
 	code := 0
 	switch {
+	case len(os.Args) == 4 && os.Args[1] == "link" && os.Args[2] == "serve":
+		err = linkServe(sock, os.Args[3], os.Stdin, os.Stdout)
 	case slices.Equal(os.Args[1:], []string{"--version"}):
 		fmt.Println("pocketd", versionString())
 	case slices.Equal(os.Args[1:], []string{"version", "--json"}):

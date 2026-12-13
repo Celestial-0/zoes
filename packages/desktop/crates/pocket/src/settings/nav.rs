@@ -65,8 +65,6 @@ impl Settings {
                 .children(items)
         });
         let empty = self.search.read(cx).value().is_empty();
-        let washed = self.side.washed;
-        let reduce_transparency = cx.try_global::<crate::desktop::ReduceTransparency>().is_some_and(|r| r.0);
         let search = div()
             .h(px(30.))
             .px(px(9.))
@@ -75,7 +73,6 @@ impl Settings {
             .gap(px(7.))
             .rounded(px(8.))
             .bg(FILL_3)
-            .when(washed, |d| crate::spaces::wash::field_glass(d, reduce_transparency))
             .child(icon("search", 14., TEXT_3))
             .child(div().flex_1().min_w_0().text_size(px(13.)).child(Input::new(&self.search).appearance(false).p_0().text_size(px(13.))))
             .when(empty, |d| d.child(div().flex_none().text_size(px(11.5)).text_color(TEXT_4).child(ui::os_keys("⌘F"))));
@@ -95,7 +92,6 @@ impl Settings {
             .overflow_y_scroll()
             .child(div().pt(px(4.)).px(px(10.)).pb(px(16.)).flex().flex_col().gap(px(14.)).children(groups));
         ui::side(div())
-            .when(washed, |d| d.bg(transparent_black()).border_r_0())
             .w(px(width))
             .flex_none()
             .h_full()
@@ -110,7 +106,7 @@ impl Settings {
                 }
             })
             .child(div().flex_none().px(px(12.)).pb(px(6.)).child(search))
-            .child(div().relative().flex_1().min_h_0().child(list).when(!washed, |d| d.child(fade(true)).child(fade(false))))
+            .child(div().relative().flex_1().min_h_0().child(list).child(fade(true)).child(fade(false)))
     }
 }
 

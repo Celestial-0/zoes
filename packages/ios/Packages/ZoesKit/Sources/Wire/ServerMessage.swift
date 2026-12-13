@@ -33,6 +33,13 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case board(Board)
     case projectList(ProjectList)
     case registryList(RegistryList)
+    case sessionMoveList(SessionMoveList)
+    case sessionMoveUpdate(SessionMoveUpdate)
+    case machinePolicyList(MachinePolicyList)
+    case hostLinksList(DirectLinkList)
+    case hostLinksConfigured(DirectLinkConfigured)
+    case machineTasksList(MachineTasksList)
+    case taskRequest(TaskRequest)
     case terminalList(TerminalList)
     case terminalAttached(TerminalAttached)
     case terminalResized(TerminalResized)
@@ -117,6 +124,13 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "automations": self = .automations(try Automations(from: decoder))
         case "board": self = .board(try Board(from: decoder))
         case "project.list": self = .projectList(try ProjectList(from: decoder))
+        case "session.move.list": self = .sessionMoveList(try SessionMoveList(from: decoder))
+        case "session.move.update": self = .sessionMoveUpdate(try SessionMoveUpdate(from: decoder))
+        case "task.request": self = .taskRequest(try TaskRequest(from: decoder))
+        case "host.links.list": self = .hostLinksList(try DirectLinkList(from: decoder))
+        case "host.links.configured": self = .hostLinksConfigured(try DirectLinkConfigured(from: decoder))
+        case "machine.tasks.list": self = .machineTasksList(try MachineTasksList(from: decoder))
+        case "machine.policy.list": self = .machinePolicyList(try MachinePolicyList(from: decoder))
         case "registry.list": self = .registryList(try RegistryList(from: decoder))
         case "terminal.list": self = .terminalList(try TerminalList(from: decoder))
         case "terminal.attached": self = .terminalAttached(try TerminalAttached(from: decoder))
@@ -205,6 +219,13 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .automations(let m): try m.encode(to: encoder)
         case .board(let m): try m.encode(to: encoder)
         case .projectList(let m): try m.encode(to: encoder)
+        case .sessionMoveList(let m): try m.encode(to: encoder)
+        case .sessionMoveUpdate(let m): try m.encode(to: encoder)
+        case .taskRequest(let m): try m.encode(to: encoder)
+        case .hostLinksList(let m): try m.encode(to: encoder)
+        case .hostLinksConfigured(let m): try m.encode(to: encoder)
+        case .machineTasksList(let m): try m.encode(to: encoder)
+        case .machinePolicyList(let m): try m.encode(to: encoder)
         case .registryList(let m): try m.encode(to: encoder)
         case .terminalList(let m): try m.encode(to: encoder)
         case .terminalAttached(let m): try m.encode(to: encoder)
@@ -290,6 +311,13 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .automations: "automations"
         case .board: "board"
         case .projectList: "project.list"
+        case .sessionMoveList: "session.move.list"
+        case .sessionMoveUpdate: "session.move.update"
+        case .taskRequest: "task.request"
+        case .hostLinksList: "host.links.list"
+        case .hostLinksConfigured: "host.links.configured"
+        case .machineTasksList: "machine.tasks.list"
+        case .machinePolicyList: "machine.policy.list"
         case .registryList: "registry.list"
         case .terminalList: "terminal.list"
         case .terminalAttached: "terminal.attached"

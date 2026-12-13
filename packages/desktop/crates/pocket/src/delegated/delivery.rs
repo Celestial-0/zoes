@@ -44,14 +44,21 @@ fn faded_in(age: Duration) -> f32 {
 }
 
 /// What pocketd told the chat of the sessions it delegated to, one quiet line each: their logo and title, then how it went. A click opens the session.
-pub(crate) fn delivered(id: &str, d: &Delivered, age: Option<Duration>, window: &mut Window, cx: &mut Context<View>) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .items_start()
-        .gap(px(1.))
-        .ml(px(-8.))
-        .children(d.children.iter().enumerate().map(|(i, child)| line(&format!("{id}-{i}"), child, d, age, window, cx)))
+pub(crate) fn delivered(
+    id: &str,
+    d: &Delivered,
+    age: Option<Duration>,
+    tasks: &[agents::delegations::Delegation],
+    faces: &HashMap<String, super::MachineFace>,
+    window: &mut Window,
+    cx: &mut Context<View>,
+) -> Div {
+    div().flex().flex_col().items_start().gap(px(1.)).ml(px(-8.)).children(
+        d.children
+            .iter()
+            .enumerate()
+            .map(|(i, child)| line(&format!("{id}-{i}"), child, d, age, (tasks.iter().find(|task| task.task_id == child.task_id), faces), window, cx)),
+    )
 }
 
 fn verb(d: &Delivered) -> (String, Token) {
@@ -62,8 +69,22 @@ fn verb(d: &Delivered) -> (String, Token) {
     }
 }
 
-fn line(key: &str, child: &Child, d: &Delivered, age: Option<Duration>, window: &mut Window, cx: &mut Context<View>) -> SpringAnimationElement<Stateful<Div>> {
+fn line(
+    key: &str,
+    child: &Child,
+    d: &Delivered,
+    age: Option<Duration>,
+    place: (Option<&agents::delegations::Delegation>, &HashMap<String, super::MachineFace>),
+    window: &mut Window,
+    cx: &mut Context<View>,
+) -> SpringAnimationElement<Stateful<Div>> {
     let (said, colour) = verb(d);
+    let (task, faces) = place;
+    let machine = task.as_ref().filter(|task| !task.environment_id.is_empty());
+    let result = task
+        .as_ref()
+        .filter(|task| d.outcome == Outcome::Done && (!task.machine_name.is_empty() || task.placed_auto))
+        .map(|task| if task.result_branch.is_empty() { "No changes".to_string() } else { format!("Branch {}", task.result_branch) });
     let open = child.id.clone();
     let title = if child.title.is_empty() { "Session".to_string() } else { child.title.clone() };
     let hover = window.use_keyed_state(SharedString::from(format!("delivery-hover-{key}")), cx, |_, _| false);
@@ -104,7 +125,19 @@ fn line(key: &str, child: &Child, d: &Delivered, age: Option<Duration>, window: 
         .on_click(cx.listener(move |_, _, _, cx| cx.emit(ViewEvent::OpenSession(open.clone()))))
         .child(provider_icon(&child.agent, 13., TEXT_3))
         .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT_BODY).child(title))
-        .child(div().min_w_0().truncate().text_color(colour).when(d.outcome == Outcome::Asks, |s| s.max_w(px(340.))).child(said))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(colour)
+                .when(d.outcome == Outcome::Asks, |s| s.max_w(px(340.)))
+                .child(if machine.is_some() && d.outcome == Outcome::Done { "done on".to_string() } else { said }),
+        )
+        .children(
+            machine
+                .map(|task| div().flex().items_center().gap(px(5.)).child(super::machine_icon(faces, &task.environment_id)).child(task.machine_name.clone())),
+        )
+        .children(result.map(|text| div().text_color(TEXT_3).child(format!("· {text}"))))
         .child(chevron)
         .with_spring(SharedString::from(format!("delivery-rise-{key}")), rise, move |d, t| {
             d.relative().top(px(RISE * (1. - t.0))).opacity(t.0.clamp(0., 1.).min(fade))

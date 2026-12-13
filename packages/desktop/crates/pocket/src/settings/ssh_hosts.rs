@@ -28,7 +28,7 @@ pub(super) const ROWS: &[Setting] = &[
 
 /// What a host's row can do, most relevant first: the first is the row's button, all of them are in its menu.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum HostAction {
+pub(crate) enum HostAction {
     Update,
     Open,
     UsePassword,
@@ -49,7 +49,7 @@ impl HostAction {
 }
 
 /// What decides a host's actions.
-pub(super) struct Facts<'a> {
+pub(crate) struct Facts<'a> {
     pub link: Option<&'a Link>,
     /// An install or update's steps are showing.
     pub installing: bool,
@@ -60,7 +60,7 @@ pub(super) struct Facts<'a> {
 }
 
 /// The actions a host offers now, most relevant first; Remove is always in the menu and isn't listed.
-pub(super) fn actions(f: &Facts) -> Vec<HostAction> {
+pub(crate) fn actions(f: &Facts) -> Vec<HostAction> {
     let not_running = matches!(f.link, Some(Link::Retrying(Failure::NotRunning) | Link::Failed(Failure::NotRunning)));
     // A reconnect while a password sign-in runs would spend sshd's penalty budget twice.
     let reconnect = f.link.is_some_and(|l| !matches!(l, Link::Connecting)) && !f.signing_in;
@@ -105,7 +105,7 @@ fn link_line(link: Option<&Link>, name: &str) -> String {
 }
 
 /// What the install's panel is headed: for a finished install, that the host is ready.
-fn checklist_title(list: &Checklist, name: &str) -> String {
+pub(super) fn checklist_title(list: &Checklist, name: &str) -> String {
     match (&list.outcome, list.update) {
         (None, false) => "Installing pocketd".into(),
         (None, true) => "Updating pocketd".into(),

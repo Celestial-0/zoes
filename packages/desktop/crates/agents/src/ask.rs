@@ -21,6 +21,7 @@ pub struct Choice {
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Permission {
+    pub machine: Option<Box<crate::machine_policy::Request>>,
     pub request_id: String,
     pub agent_id: String,
     pub tool_name: String,

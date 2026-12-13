@@ -1,0 +1,13 @@
+{
+  "type": "agent.stream",
+  "agentId": "a1",
+  "epoch": 1,
+  "item": {
+    "kind": "notice",
+    "id": "i1",
+    "seq": 1,
+    "ts": 1,
+    "origin": "machine-grant:vps",
+    "text": "Claude can use vps for zoes"
+  }
+}

@@ -1,0 +1,1 @@
+{"type":"machine.policy.set","id":"p1","policy":{"machineId":"vps","agentsFromOthers":"ask","highestAccess":"edits"}}

@@ -1,0 +1,18 @@
+{
+  "type": "host.links.configure",
+  "id": "connect1",
+  "config": {
+    "id": "link-one",
+    "sourceId": "vps",
+    "targetId": "build-box",
+    "action": "connect",
+    "sourceName": "vps",
+    "targetName": "Build box",
+    "destination": {
+      "address": "build.example.com",
+      "port": 22,
+      "user": "dev",
+      "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "type": "session.move.list",
+  "moves": [
+    {
+      "requestId": "move-1",
+      "agentId": "a1",
+      "machineId": "vps",
+      "machineName": "vps",
+      "sourceMachine": "",
+      "sourceName": "this Mac",
+      "sourcePath": "/Users/me/app/feat",
+      "provider": "claude",
+      "state": "waiting",
+      "step": "packing",
+      "commits": 0,
+      "files": 0,
+      "bytes": 0,
+      "summaryOnly": false,
+      "canDelete": true,
+      "oldDeleted": false,
+      "needsConfirm": false,
+      "held": [
+        {
+          "id": "p1",
+          "text": "Run the tests"
+        }
+      ],
+      "askedBy": "owner:desktop",
+      "allowedBy": "owner:desktop"
+    }
+  ]
+}

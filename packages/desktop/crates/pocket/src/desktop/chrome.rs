@@ -26,6 +26,23 @@ pub use store::Layout;
 
 pub(crate) const SEAM: f32 = 20.;
 
+const INSET: f32 = 8.;
+pub(crate) const CARD_RADIUS: f32 = 12.;
+
+/// The page's own colour: dark pages are glass, so the solid window colour stands in.
+pub(crate) fn card_fill() -> Hsla {
+    if is_dark() { WINDOW_SOLID.into() } else { PAGE.into() }
+}
+
+/// A screen's page, inset and outlined as the panes' card is while the window shows through, where the page's fill alone draws no edge.
+pub(crate) fn page_frame(page: Div) -> AnyElement {
+    if theme::see_through() {
+        div().flex_1().min_w_0().h_full().flex().p(px(INSET)).child(page.border_1().border_color(SEPARATOR).rounded(px(CARD_RADIUS))).into_any_element()
+    } else {
+        page.into_any_element()
+    }
+}
+
 /// Where content starts to clear the window's traffic lights, at 100%.
 pub(crate) const LIGHTS: f32 = 91.;
 
@@ -157,6 +174,7 @@ pub enum Confirm {
 #[derive(Clone, PartialEq)]
 pub enum RowMenu {
     Project(String),
+    ProjectMerge(String),
     Tree {
         project: String,
         tree: String,

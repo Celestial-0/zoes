@@ -1,0 +1,1 @@
+{"type":"machine.tasks.set","id":"t1","settings":{"machineId":"vps","limit":8,"throughMac":true}}

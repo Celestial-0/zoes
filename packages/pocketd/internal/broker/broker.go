@@ -28,6 +28,7 @@ type pending struct {
 // keyed by question.
 type Answer struct {
 	Decision, Option, Message string
+	Who                       string
 	Answers                   map[string]string
 }
 

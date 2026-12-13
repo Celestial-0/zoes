@@ -1,4 +1,4 @@
-use super::super::side::{MachineSide, SignInSide};
+use super::super::side::SignInSide;
 use super::super::{AccountsAct, Section, Settings, SettingsEvent, field_box};
 use super::enter_visible;
 use crate::accounts;
@@ -33,7 +33,7 @@ impl Settings {
     /// The first sign-in running on any machine, over Settings; the next shows once it ends.
     pub(crate) fn sign_in_sheet(&self, cx: &mut Context<Self>) -> Option<Div> {
         let (m, s) = self.side.accounts.machines.iter().find_map(|m| m.signins.first().map(|s| (m, s)))?;
-        let body = self.sign_in_body(m, s, cx);
+        let body = self.sign_in_body(&m.host, &m.name, s, cx);
         let (host, provider) = (m.host.clone(), s.provider.clone());
         let close = ui::icon_button_sized("signin-close", "x", 24., TEXT_3).on_click(cx.listener({
             let (host, provider) = (host.clone(), provider.clone());
@@ -62,9 +62,51 @@ impl Settings {
         )
     }
 
+    pub(crate) fn composer_sign_in(&self, host: &accounts::Host, machine: &str, s: &SignInSide, cx: &mut Context<Self>) -> Div {
+        let body = self.sign_in_body(host, machine, s, cx);
+        let (host, provider) = (host.clone(), s.provider.clone());
+        let cancel = move |_: &mut Self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>| {
+            cx.emit(SettingsEvent::Accounts(AccountsAct::Cancel { host: host.clone(), provider: provider.clone() }));
+        };
+        let close = ui::icon_button_sized("composer-signin-close", "x", 24., TEXT_3).on_click(cx.listener(cancel.clone()));
+        let footer = ui::large(ui::button("composer-signin-cancel", Variant::Secondary, None, "Cancel")).on_click(cx.listener(cancel.clone()));
+        let sheet = ui::sheet(div().w(px(560.)).flex().flex_col())
+            .rounded(px(R_DIALOG))
+            .occlude()
+            .child(
+                div()
+                    .px(px(20.))
+                    .pt(px(16.))
+                    .pb(px(18.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_size(px(14.))
+                                    .child(format!("Sign in to {} on {machine}", provider_name(&s.provider))),
+                            )
+                            .child(close),
+                    )
+                    .child(body),
+            )
+            .child(div().px(px(16.)).py(px(12.)).border_t(px(0.5)).border_color(SEPARATOR).flex().justify_end().child(footer));
+        div()
+            .absolute()
+            .inset_0()
+            .child(ui::scrim("composer-signin-scrim").on_click(cx.listener(cancel.clone())))
+            .child(div().absolute().top(px(120.)).left_0().right_0().flex().justify_center().child(sheet))
+    }
+
     /// What the sign-in waits for, the link and code it printed, a field for a code to type back, and its terminal's lines on demand.
-    fn sign_in_body(&self, m: &MachineSide, s: &SignInSide, cx: &mut Context<Self>) -> Div {
-        let (host, provider) = (m.host.clone(), s.provider.clone());
+    pub(in crate::settings) fn sign_in_body(&self, host: &accounts::Host, machine: &str, s: &SignInSide, cx: &mut Context<Self>) -> Div {
+        let (host, provider) = (host.clone(), s.provider.clone());
         let (code_input, output_open, lines) = (s.code.clone(), s.output_open, s.lines.clone());
         let (link, device) = (accounts::sign_in_link(&lines), accounts::device_code(&lines));
         let id = |part: &str| SharedString::from(format!("signin-{}-{provider}-{part}", host.as_deref().unwrap_or_default()));
@@ -81,7 +123,7 @@ impl Settings {
             .text_color(TEXT)
             .child(spinner(id("spin"), 13., TEXT_3))
             .child(div().min_w_0().truncate().child(waiting))
-            .child(div().flex_none().ml_auto().font_weight(FontWeight::NORMAL).text_size(px(12.)).text_color(TEXT_3).child(m.name.clone()));
+            .child(div().flex_none().ml_auto().font_weight(FontWeight::NORMAL).text_size(px(12.)).text_color(TEXT_3).child(machine.to_string()));
         let device = device.map(|code| {
             let copy = code.clone();
             div()

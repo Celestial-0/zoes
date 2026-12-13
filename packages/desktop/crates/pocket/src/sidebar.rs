@@ -5,6 +5,9 @@ mod filter;
 pub(crate) mod fold;
 pub(crate) mod header;
 pub(crate) mod host;
+pub(crate) mod machine_menu;
+pub(crate) mod merged;
+pub(crate) mod open;
 pub(crate) mod rail;
 pub(crate) mod rename;
 mod reorder;
@@ -25,6 +28,7 @@ use crate::region;
 use crate::renames::{self, Renames, Slot};
 use crate::sidebar::fold::{Closing, Fold};
 use crate::sidebar::header::{HeaderEvent, ProjectsHeader};
+use crate::sidebar::machine_menu::MachineMenu;
 use crate::sidebar::rail::Rail;
 use crate::sidebar::rename::Rename;
 use crate::sidebar::reorder::Reorder;
@@ -32,13 +36,11 @@ use crate::sidebar::sections::{Kind, Organize, TreeRow};
 use crate::sidebar::sessions::SessionList;
 use crate::sidebar::tree_card::Hover;
 use crate::spaces::Space;
-use crate::spaces::header::SpaceHeader;
-use crate::spaces::switcher::Switcher;
-use crate::spaces::theme_card::ThemeCard;
 use crate::status::{self, Card};
 use crate::util::{ago_long, basename, now_ms};
 use agents::Agents;
-use aside::{AsideFrame, CardFrame, RowMark, SidebarEvent, Tools, TreeFrame};
+use agents::hosts::Link;
+use aside::{AsideFrame, CardFrame, MachineMark, RowMark, SidebarEvent, Tools, TreeFrame};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -47,6 +49,18 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use store::sections::Sort;
 use theme::*;
+
+pub(crate) struct State {
+    pub machines: crate::machines::Machines,
+    pub merges: merged::Merges,
+    pub flashed: open::Flash,
+}
+
+impl State {
+    pub fn new(store: &store::Store) -> Self {
+        Self { machines: crate::machines::Machines::new(store.sidebar.machine.as_deref()), merges: merged::Merges::default(), flashed: open::Flash::default() }
+    }
+}
 
 fn rolled_state(cards: &[Card]) -> Option<ui::State> {
     rolled(cards).map(|(s, _)| s)
@@ -170,9 +184,7 @@ fn done_name(label: AnyElement, state: Option<ui::State>) -> AnyElement {
 pub struct Sidebar {
     pub(crate) search: Entity<InputState>,
     pub(crate) sessions: Entity<SessionList>,
-    pub(crate) space_header: Entity<SpaceHeader>,
-    pub(crate) theme_card: Entity<ThemeCard>,
-    pub(crate) rail_spaces: Entity<Switcher>,
+    pub(crate) machine_menu: Entity<MachineMenu>,
     /// Where a right-click opened the row menu; `None` drops it under its `···` button.
     pub(crate) menu_at: Option<Point<Pixels>>,
     pub(crate) inbox: Entity<Inbox>,
@@ -201,15 +213,11 @@ impl Sidebar {
         let inbox = cx.new(|cx| Inbox::new(window, cx));
         let rail = cx.new(|_| Rail::default());
         let header = cx.new(|cx| ProjectsHeader::new(window, cx));
-        let theme_card = cx.new(|_| ThemeCard::new());
-        let space_header = cx.new(|cx| SpaceHeader::new(theme_card.clone(), cx));
-        let rail_spaces = cx.new(|_| Switcher::default());
+        let machine_menu = cx.new(|_| MachineMenu::new());
         Self {
             search,
             sessions,
-            space_header,
-            theme_card,
-            rail_spaces,
+            machine_menu,
             menu_at: None,
             inbox,
             rail,
@@ -225,10 +233,6 @@ impl Sidebar {
             reorder: Reorder::default(),
             drawer: Default::default(),
         }
-    }
-
-    pub(crate) fn list_scrolls(&self) -> [ScrollHandle; 2] {
-        [self.reorder.threads.clone(), self.reorder.projects.clone()]
     }
 
     /// Steps the lead column toward `layout`; true while it still moves.
@@ -253,7 +257,7 @@ impl Sidebar {
     }
 
     pub(crate) fn menu_open(&self, cx: &App) -> bool {
-        self.inbox.read(cx).open || self.header.read(cx).menu_open() || self.space_header.read(cx).menu_open(cx)
+        self.inbox.read(cx).open || self.header.read(cx).menu_open() || self.machine_menu.read(cx).is_open()
     }
 
     pub(crate) fn close(&mut self, fold: Fold, cx: &mut Context<Self>) {
@@ -271,24 +275,15 @@ impl Sidebar {
         self.menu_at = None;
         self.inbox.update(cx, |i, cx| i.shut(cx));
         self.header.update(cx, |h, cx| h.shut(cx));
-        self.space_header.update(cx, |h, cx| h.shut(cx));
+        self.machine_menu.update(cx, |m, cx| m.shut(cx));
     }
 }
 
 impl Desktop {
     pub(crate) fn sidebar_subs(sidebar: &Entity<Sidebar>, window: &mut Window, cx: &mut Context<Self>) -> Vec<Subscription> {
-        let (search, sessions, space_header, theme_card, rail_spaces, inbox, rail, header) = {
+        let (search, sessions, machine_menu, inbox, rail, header) = {
             let s = sidebar.read(cx);
-            (
-                s.search.clone(),
-                s.sessions.clone(),
-                s.space_header.clone(),
-                s.theme_card.clone(),
-                s.rail_spaces.clone(),
-                s.inbox.clone(),
-                s.rail.clone(),
-                s.header.clone(),
-            )
+            (s.search.clone(), s.sessions.clone(), s.machine_menu.clone(), s.inbox.clone(), s.rail.clone(), s.header.clone())
         };
         vec![
             cx.observe(sidebar, |_, _, cx| cx.notify()),
@@ -299,9 +294,8 @@ impl Desktop {
             cx.observe(&header, |_, _, cx| cx.notify()),
             cx.subscribe_in(&inbox, window, Self::on_inbox_event),
             cx.observe(&inbox, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&space_header, window, Self::on_space_header_event),
-            cx.subscribe_in(&theme_card, window, Self::on_theme_card_event),
-            cx.subscribe_in(&rail_spaces, window, Self::on_switcher_event),
+            cx.subscribe_in(&machine_menu, window, Self::on_machine_menu_event),
+            cx.observe(&machine_menu, |_, _, cx| cx.notify()),
             cx.subscribe_in(&rail, window, Self::on_rail_event),
         ]
     }
@@ -322,13 +316,11 @@ impl Desktop {
                 self.store.save();
             }
             HeaderEvent::FoldAll(fold) => {
-                let folds: Vec<Fold> = if *fold {
-                    self.store.projects.iter().filter(|p| !self.store.collapsed.contains(*p)).cloned().map(Fold::Project).collect()
-                } else {
-                    vec![]
-                };
+                let ids: Vec<String> = self.aside.merges.projects().iter().map(|m| m.id.clone()).collect();
+                let folds: Vec<Fold> =
+                    if *fold { ids.iter().filter(|p| !self.store.collapsed.contains(*p)).cloned().map(Fold::Project).collect() } else { vec![] };
                 self.sidebar.update(cx, |s, cx| folds.into_iter().for_each(|f| s.close(f, cx)));
-                self.store.collapsed = if *fold { self.store.projects.iter().cloned().collect() } else { Default::default() };
+                self.store.collapsed = if *fold { ids.into_iter().collect() } else { Default::default() };
                 self.store.save();
             }
             HeaderEvent::OpenFolder => self.open_folder(Opener::Sidebar, window, cx),
@@ -366,7 +358,7 @@ impl Desktop {
                 cx.notify();
             }
             SidebarEvent::DropTree { project, from, to } => {
-                let keys = self.tree_rows(project, &self.trees_shown(project, cx).unwrap_or_default(), cx).into_iter().map(|r| r.key).collect();
+                let keys = self.row_keys(project, cx);
                 self.store.sections.move_tree(project, keys, from, to);
                 self.store.save();
                 cx.notify();
@@ -417,7 +409,6 @@ impl Desktop {
                 cx.notify();
             }
             SidebarEvent::Menu(ev) => self.on_menu_event(ev.clone(), window, cx),
-            SidebarEvent::Swipe(e) => self.swipe_spaces(e, window, cx),
             SidebarEvent::RestartToUpdate => self.restart_to_update(cx),
             SidebarEvent::DismissWhatsNew => self.dismiss_whats_new(cx),
             SidebarEvent::OpenFolder => self.open_folder(Opener::Sidebar, window, cx),
@@ -480,30 +471,23 @@ impl Desktop {
     }
 
     pub(crate) fn sync_aside(&self, cx: &mut Context<Self>) {
-        let space = self.space();
-        self.space_header_set(&space, cx);
+        self.machine_menu_set(cx);
         self.projects_header(cx);
-        let frame = self.placed(cx, |cx| self.aside_frame(&space, cx));
+        let frame = self.placed(cx, |cx| self.aside_frame(cx));
         self.sidebar.update(cx, |s, cx| s.set_frame(frame, cx));
     }
 
-    fn aside_frame(&self, space: &Space, cx: &mut Context<Self>) -> AsideFrame {
+    fn aside_frame(&self, cx: &mut Context<Self>) -> AsideFrame {
         let reduce_motion = cx.reduce_motion();
-        let locked = self.locked_space().is_some();
-        // A locked header hides the filter field, so its query mustn't keep filtering.
-        let query = if locked { String::new() } else { self.sidebar.read(cx).query(cx) };
+        let query = self.sidebar.read(cx).query(cx);
         let sidebar = self.sidebar.read(cx);
         let title = crate::desktop::chrome::aside_title(HAS_LIGHTS, self.layout, sidebar.lead.at(), sidebar.drawer.open);
         AsideFrame {
             width: self.aside_width(),
             seam: self.overlay.is_none(),
-            washed: self.wash().is_some(),
             reduce_motion,
-            scratch: self.scratch_frame(&query, space, cx),
-            locked,
-            body: self.body_frame(&query, space, cx),
-            slide: self.spaces.sliding(Instant::now()).filter(|_| !reduce_motion && !self.capturing),
-            unwashing: self.unwashing(cx),
+            scratch: self.scratch_frame(&query, cx),
+            body: self.body_frame(&query, cx),
             collapse: title.toggle,
             rule: title.rule,
             head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.store.appearance.zoom_factor()),
@@ -516,6 +500,18 @@ impl Desktop {
             star: self.star.read(cx).visible().then(|| self.star.clone()),
             menu: self.row_menu.as_ref().filter(|m| !matches!(m, RowMenu::Session(_))).and(self.menu_frame(cx)),
         }
+    }
+
+    fn row_machine(&self, project: &str) -> Option<MachineMark> {
+        let host = hosts::split(project).0?;
+        let space = Space::Host(host.to_string());
+        let asleep = self.is_boat(host) && self.fleet.hosts.links.get(host) == Some(&Link::Asleep);
+        Some(MachineMark {
+            glyph: if asleep { "moon" } else { self.space_glyph(&space) },
+            tint: self.space_colour(&space),
+            name: self.host_name(host),
+            offline: self.space_offline(&space),
+        })
     }
 
     /// A tree's pull request icon, if it has one.
@@ -536,7 +532,7 @@ impl Desktop {
         let selected = current == Some(key);
         let hovered = self.sidebar.read(cx).hover.shows(key).is_some();
         let when = || self.tree_cards(p, key, cx).iter().map(|c| c.at).max().map(|at| ago_long(at, now_ms())).filter(|w| !w.is_empty());
-        let lit = self.sidebar.read(cx).lit(cx, p, Some(key));
+        let lit = self.sidebar.read(cx).lit(cx, self.aside.merges.id_of(p), Some(key));
         let base = |label: String, state, mark, pr, renames, menus, shows_pr: bool| TreeFrame {
             project: p.to_string(),
             key: key.to_string(),
@@ -547,7 +543,7 @@ impl Desktop {
             kind: row.kind,
             ix: row.ix,
             sub: None,
-            glyph: None,
+            machine: self.row_machine(p),
             selected,
             state,
             mark,

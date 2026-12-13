@@ -224,6 +224,9 @@ fn block(item: &Item) -> Option<Block> {
         "delivery" => Block::Delivered(delivered(item)?),
         "host_link" => Block::HostLink { id: item.id.clone(), hint: item.hint.clone(), reason: item.reason.clone() },
         "compact" => Block::Compacted { id: item.id.clone(), auto: item.trigger == "auto" },
+        "notice" if item.origin.starts_with("machine-grant:") => {
+            Block::MachineGrant { message: message(item), machine: item.origin.trim_start_matches("machine-grant:").to_string() }
+        }
         "notice" if !item.error.is_empty() => Block::Notice { message: Message { text: item.error.clone(), ..message(item) }, error: true },
         "notice" if !blank => Block::Notice { message: message(item), error: false },
         _ => return None,
@@ -338,7 +341,13 @@ fn questions(qs: Vec<agents::Question>) -> Vec<Question> {
 }
 
 pub(crate) fn ask(p: &Permission) -> Ask {
-    Ask { request_id: p.request_id.clone(), tool: kind(&p.tool_name, &p.detail), tool_name: p.tool_name.clone(), questions: questions(p.questions()) }
+    Ask {
+        machine: p.machine.clone(),
+        request_id: p.request_id.clone(),
+        tool: kind(&p.tool_name, &p.detail),
+        tool_name: p.tool_name.clone(),
+        questions: questions(p.questions()),
+    }
 }
 
 #[cfg(test)]
@@ -370,6 +379,12 @@ mod tests {
             [Block::Tool(call)] => call,
             other => panic!("one tool, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_project_grant_keeps_the_machine_its_change_action_opens() {
+        let t = fold(&items(json!([{"kind":"notice","text":"Claude can use vps for zoes","origin":"machine-grant:vps"}])));
+        assert!(matches!(&t.turns[0].blocks[0], Block::MachineGrant { machine, message } if machine == "vps" && message.text == "Claude can use vps for zoes"));
     }
 
     #[test]
@@ -768,6 +783,7 @@ mod tests {
         assert_eq!(
             ask(&p),
             Ask {
+                machine: None,
                 request_id: "r1".into(),
                 tool: ToolKind::Shell { command: "rm x".into(), description: "remove".into() },
                 tool_name: "Bash".into(),

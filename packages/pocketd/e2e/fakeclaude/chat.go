@@ -203,6 +203,26 @@ func (c *chatter) turn(text string) {
 		failed = c.slow(model, "done")
 	case text == "resume workflow":
 		c.resumeWorkflow(model, id)
+	case strings.HasPrefix(text, "copy-file "):
+		source, target, _ := strings.Cut(strings.TrimPrefix(text, "copy-file "), " ")
+		data, err := os.ReadFile(filepath.Join(c.s.cwd, source))
+		if err != nil {
+			c.reply(model, err.Error())
+			break
+		}
+		if err = os.WriteFile(filepath.Join(c.s.cwd, target), data, 0600); err != nil {
+			c.reply(model, err.Error())
+			break
+		}
+		c.reply(model, "copied "+string(data))
+	case strings.HasPrefix(text, "mcp-ten "):
+		tool := strings.TrimPrefix(text, "mcp-ten ")
+		var wg sync.WaitGroup
+		for range 10 {
+			wg.Go(func() { callMCP(tool) })
+		}
+		wg.Wait()
+		c.reply(model, "ten tasks sent")
 	case strings.HasPrefix(text, "put-file "):
 		path, body, _ := strings.Cut(strings.TrimPrefix(text, "put-file "), " ")
 		os.MkdirAll(filepath.Dir(filepath.Join(c.s.cwd, path)), 0o755)

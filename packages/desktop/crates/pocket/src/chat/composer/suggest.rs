@@ -388,7 +388,7 @@ impl Desktop {
             }),
             Prompt::Launch => {
                 let form = self.new_form.read(cx);
-                let (cwd, lists_files) = launch_place(form.project(), form.no_project(), || self.host_agents.home_key(self.space().host()))?;
+                let (cwd, lists_files) = launch_place(form.project(), form.no_project(), || self.host_agents.home_key(self.draft_machine(cx)))?;
                 let pick = self.new_form_pick(cx);
                 Some(Target { key: launch_key(&pick.provider, &pick.account, &cwd), provider: pick.provider, account: pick.account, cwd, lists_files })
             }

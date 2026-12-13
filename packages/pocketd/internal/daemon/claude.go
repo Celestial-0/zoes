@@ -693,3 +693,12 @@ func (d *Daemon) Retitle(match func(terminal.Info) bool, title string) {
 		}
 	}
 }
+
+func nearestClaudeIn(chain []proc.Proc, root int) int {
+	for i, p := range chain {
+		if p.Pid == root {
+			return NearestClaude(chain[:i+1])
+		}
+	}
+	return 0
+}

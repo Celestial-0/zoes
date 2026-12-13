@@ -448,34 +448,25 @@ func TestAHostRemovedAsATaskIsDelegatedThereRefusesTheTask(t *testing.T) {
 	}
 }
 
-func TestOnlyASessionWithFullAccessUnlinksAHost(t *testing.T) {
+func TestUnlinkWithoutACardServiceRefusesAtEveryAccess(t *testing.T) {
 	for _, access := range []string{"ask", "edits", "auto", "full"} {
 		f := newFixtureAs(t, "working", access)
 		envs := &fakeEnvironments{list: []Environment{{ID: "devbox", Label: "Dev Box", State: "online"}}}
 		f.host.envs = envs
-
 		sc, isErr := f.call(t, "anywhere_environment_unlink", `{"environmentId":"devbox"}`)
-
-		if full := access == "full"; isErr == full || full != (len(envs.removed) == 1) || !full && errorCode(sc) != orch.CodeForbidden {
-			t.Errorf("%s: %v, removed %q", access, sc, envs.removed)
+		if !isErr || errorCode(sc) != orch.CodeForbidden || len(envs.removed) != 0 {
+			t.Fatalf("%s: %v removed %v", access, sc, envs.removed)
 		}
 	}
 }
 
-func TestLinkingAHostAlreadyOnlineSaysItIsLinked(t *testing.T) {
-	envs := &fakeEnvironments{list: []Environment{{ID: "devbox", Label: "Dev Box", State: "online"}, {ID: "vps", Label: "vps", State: "failed"}}}
-	parent := proto.AgentSummary{ID: "parent", TerminalID: "t", Provider: "claude", Access: "full", Status: "working"}
-	k := NewToolkit(&host{parent: parent, envs: envs})
-	link := func(args string) map[string]any {
-		out, _ := k.Call(context.Background(), Grant{Terminal: "t"}, "anywhere_environment_link", json.RawMessage(args))
-		got, _ := out["structuredContent"].(map[string]any)
-		return got
-	}
-	if got := link(`{"hint":"Dev Box"}`); got["status"] != "linked" || got["environmentId"] != "devbox" || got["label"] != "Dev Box" || len(envs.cards) != 0 {
-		t.Fatalf("linking devbox: %v, cards %v", got, envs.cards)
-	}
-	if got := link(`{"environmentId":"vps","reason":"The build needs the GPU box."}`); got["status"] != "pending" || len(envs.cards) != 1 || envs.cards[0].Reason != "The build needs the GPU box." {
-		t.Fatalf("linking vps, which isn't online: %v, cards %v", got, envs.cards)
+func TestLinkingEvenAnOnlineHostNeedsACardService(t *testing.T) {
+	f := newFixture(t)
+	envs := &fakeEnvironments{list: []Environment{{ID: "devbox", Label: "Dev Box", State: "online"}}}
+	f.host.envs = envs
+	sc, isErr := f.call(t, "anywhere_environment_link", `{"environmentId":"devbox"}`)
+	if !isErr || errorCode(sc) != orch.CodeForbidden || len(envs.cards) != 0 {
+		t.Fatalf("%v cards %v", sc, envs.cards)
 	}
 }
 

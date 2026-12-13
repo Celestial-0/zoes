@@ -411,3 +411,37 @@ func TestABotStartsNoSessionAndNoForkOutsideItsTeam(t *testing.T) {
 		}
 	}
 }
+
+func TestAPlacementStillWaitingInPocketdRestartsItsLaunchAfterACrash(t *testing.T) {
+	s := openTest(t)
+	putSession(t, s, Session{ID: "parent", Agent: "claude", Access: "full", Status: "working", Project: "p"})
+	e := NewEngine(s, nil)
+	defer e.Close()
+	e.Agent = func(string) AgentInfo { return AgentInfo{Known: true, Access: []string{"full"}} }
+	r, err := e.Dispatch(NewCommand("waiting", CmdDelegate, "parent", DelegatePayload{TaskID: "queued-task", Agent: "claude", Brief: "tests", Environment: "auto"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(`UPDATE outbox SET state='running' WHERE id=?`, r.Effects[0]); err != nil {
+		t.Fatal(err)
+	}
+	e.RecoverLaunch = func(id string) bool { return id == "queued-task" }
+	if err = e.Recover(); err != nil {
+		t.Fatal(err)
+	}
+	if _, state, _ := e.Result(r.Effects[0]); state != "pending" {
+		t.Fatal(state)
+	}
+}
+
+func TestAPlacedTaskReportsTheAccessItsMachineActuallyAllowed(t *testing.T) {
+	st := parentState("working", 0)
+	st.Task = &Delegation{TaskID: "task", ParentID: "p", Status: TaskStarting, Access: "full"}
+	d, err := decide(st, NewCommand("started", CmdDelegateStarted, "p", TaskPayload{TaskID: "task", ChildID: "vps/child", Environment: "vps", MachineName: "vps", Access: "edits"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Delegations[0].Access != "edits" {
+		t.Fatal(d.Delegations[0].Access)
+	}
+}

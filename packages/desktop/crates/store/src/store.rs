@@ -1,3 +1,4 @@
+use project::merged::{Checkout, Merged};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -8,6 +9,7 @@ pub mod prefs;
 pub mod registry;
 pub mod scope;
 pub mod sections;
+pub mod shared_projects;
 pub mod themes;
 
 /// Under the home of the machine holding the project; pocketd makes the same folder.
@@ -434,9 +436,14 @@ macro_rules! settings_fields {
 #[serde(default)]
 pub struct Store {
     pub projects: Vec<String>,
-    /// The hosts' ids in the order the rail shows them; a host missing here follows the ones in it.
     #[serde(deserialize_with = "lenient")]
     pub host_order: Vec<String>,
+    #[serde(deserialize_with = "lenient", skip_serializing_if = "BTreeMap::is_empty")]
+    pub project_machines: BTreeMap<String, String>,
+    #[serde(deserialize_with = "lenient", skip_serializing_if = "BTreeMap::is_empty")]
+    pub project_copies: BTreeMap<String, BTreeSet<String>>,
+    pub shared_projects: shared_projects::SharedProjects,
+    pub project_merges: project::merged::Overrides,
     /// Keyed by the repository's path in `projects`.
     pub repos: BTreeMap<String, RepoConfig>,
     /// Project paths whose worktrees are hidden on the sidebar.
@@ -525,6 +532,9 @@ pub struct Store {
     /// Hosts sent their cached projects once, when their pocketd first listed its own.
     #[serde(deserialize_with = "lenient")]
     pub registry_pushed: BTreeSet<String>,
+    /// Each project's git origin, by its path, as its pocketd last listed it. Kept so a machine that is off at launch still merges.
+    #[serde(deserialize_with = "lenient", skip_serializing_if = "BTreeMap::is_empty")]
+    pub origins: BTreeMap<String, String>,
     /// Each project's id, by its path, as its pocketd last listed it.
     #[serde(skip)]
     pub ids: BTreeMap<String, String>,
@@ -543,7 +553,6 @@ impl Store {
         }
         let mut s: Self = raw.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
         s.path = path;
-        s.sections.settle_hosts();
         s
     }
 
@@ -694,13 +703,28 @@ impl Store {
         if self.worktree.clone_root.is_empty() { format!("{home}/code") } else { self.worktree.clone_root.trim_end_matches('/').to_string() }
     }
 
-    /// Puts host `from` where host `to` is in the rail's order, which `shown` lists as it stands.
-    pub fn move_host(&mut self, shown: &[String], from: &str, to: &str) {
-        let (Some(i), Some(j)) = (shown.iter().position(|h| h == from), shown.iter().position(|h| h == to)) else { return };
-        let mut order = shown.to_vec();
-        let h = order.remove(i);
-        order.insert(j, h);
-        self.host_order = order;
+    pub fn checkouts(&self) -> Vec<Checkout> {
+        self.projects.iter().filter(|p| !self.is_scratch(p)).map(|p| Checkout { key: p.clone(), origin: self.origins.get(p).cloned() }).collect()
+    }
+
+    pub fn settle_merged(&mut self, merged: &[Merged]) {
+        let id_of = |key: &str| merged.iter().find(|m| m.checkouts.iter().any(|c| c == key)).map_or_else(|| key.to_string(), |m| m.id.clone());
+        for group in merged {
+            let machine = group.checkouts.iter().find_map(|c| self.project_machines.get(c).cloned());
+            let copies: BTreeSet<String> = group.checkouts.iter().filter_map(|c| self.project_copies.remove(c)).flatten().collect();
+            for key in &group.checkouts {
+                self.project_machines.remove(key);
+            }
+            if let Some(machine) = machine {
+                self.project_machines.insert(group.id.clone(), machine);
+            }
+            if !copies.is_empty() {
+                self.project_copies.insert(group.id.clone(), copies);
+            }
+        }
+        self.sections.rekey(id_of);
+        let folded: BTreeSet<String> = self.collapsed.iter().map(|k| id_of(k)).collect();
+        self.collapsed = folded;
     }
 
     /// Puts project `from` where `to` is, shifting the ones between.
@@ -788,16 +812,6 @@ fn write_private(path: &Path, raw: &[u8]) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_host_dropped_on_another_takes_its_place_in_the_rail_order() {
-        let shown: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
-        let mut s = Store::default();
-        s.move_host(&shown, "a", "c");
-        assert_eq!(s.host_order, ["b", "c", "a"]);
-        s.move_host(&shown, "gone", "c");
-        assert_eq!(s.host_order, ["b", "c", "a"]);
-    }
-
     use super::*;
 
     #[test]
@@ -969,7 +983,7 @@ mod tests {
         s.graph_share = Some(0.3);
         s.track("/t/fix");
         s.hosts.push(serde_json::json!({"id": "devbox", "name": "devbox", "target": {"kind": "alias", "name": "devbox"}}));
-        let work = s.sections.add_group("Work", None);
+        let work = s.sections.add_group("Work");
         s.sections.set_group("/w", Some(work));
         s.sections.toggle_pin(sections::Pin::Tree { project: "/w".into(), tree: "/t/fix".into() });
         s.sections.sort = sections::Sort::Recent;

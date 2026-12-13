@@ -332,6 +332,9 @@ pub(crate) enum SettingsEvent {
 }
 
 pub(crate) enum HostsAct {
+    Link { source: String, target: String, enabled: bool },
+    Tasks(::agents::machine_policy::Tasks),
+    Policy(::agents::machine_policy::Policy),
     Open(crate::spaces::Space),
     Install { id: String, update: bool },
     Retry(String),
@@ -343,6 +346,11 @@ pub(crate) enum HostsAct {
     PickKeyFile,
     CloseAdd,
     Add,
+    Continue,
+    InstallAgent(&'static str),
+    CancelAgentInstall(&'static str),
+    SignInAgent(&'static str),
+    Done,
     DismissInstall(String),
     OpenEdit(String),
     CloseEdit,
@@ -1436,7 +1444,6 @@ impl Settings {
         let column = div().flex().flex_col().children(hero).child(column.w_full());
         let column = column.w_full().max_w(px(width)).px(px(32.)).pt(px(if wide { 0. } else { 22. })).pb(px(96.)).flex().flex_col().gap(px(22.));
         ui::page(div())
-            .when(self.side.washed, |d| d.rounded(px(crate::spaces::wash::CARD_RADIUS)))
             .relative()
             .flex_1()
             .min_w_0()
@@ -1585,7 +1592,7 @@ impl Desktop {
             Layer::Sheet => {
                 if !self.settings.update(cx, |s, cx| s.cancel_sign_in(cx)) {
                     if self.fleet.form.open {
-                        self.close_add_host(window, cx);
+                        self.dismiss_add_sheet(window, cx);
                     } else {
                         self.close_edit_host(cx);
                     }
@@ -1690,7 +1697,10 @@ impl Desktop {
             self.close_edit_host(cx);
         }
         match act {
-            HostsAct::Open(space) => self.switch_space(space.clone(), window, cx),
+            HostsAct::Link { source, target, enabled } => self.outbox.local.host_link(source, target, *enabled),
+            HostsAct::Tasks(settings) => self.outbox.local.machine_tasks(settings),
+            HostsAct::Policy(policy) => self.outbox.local.machine_policy(policy),
+            HostsAct::Open(space) => self.show_machine(space.clone(), cx),
             HostsAct::Install { id, update } => self.install_host(id, *update, cx),
             HostsAct::Retry(id) => self.retry_host(id),
             HostsAct::OpenPassword(id) => self.open_password(id.clone(), window, cx),
@@ -1702,8 +1712,13 @@ impl Desktop {
                 cx.notify();
             }
             HostsAct::PickKeyFile => self.pick_key_file(window, cx),
-            HostsAct::CloseAdd => self.close_add_host(window, cx),
+            HostsAct::CloseAdd => self.dismiss_add_sheet(window, cx),
             HostsAct::Add => self.add_host(cx),
+            HostsAct::Continue => self.onboard_continue(cx),
+            HostsAct::InstallAgent(provider) => self.install_agent_on_host(provider, cx),
+            HostsAct::CancelAgentInstall(provider) => self.cancel_agent_install(provider, cx),
+            HostsAct::SignInAgent(provider) => self.onboard_sign_in(provider, window, cx),
+            HostsAct::Done => self.onboard_done(window, cx),
             HostsAct::DismissInstall(id) => {
                 self.fleet.installs.remove(id);
                 cx.notify();

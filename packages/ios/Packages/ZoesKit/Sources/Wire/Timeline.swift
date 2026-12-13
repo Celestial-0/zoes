@@ -351,6 +351,7 @@ public struct PermissionOption: Codable, Hashable, Sendable {
 }
 
 public struct PermissionRequest: Codable, Hashable, Sendable, Identifiable {
+    public var machine: MachineRequest?
     public var requestId: String
     public var agentId: String
     public var toolName: String

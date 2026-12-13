@@ -26,9 +26,10 @@ func linkedHost(t *testing.T, hostOpts ...func(*Harness)) (mac, host *Harness) {
 	host = Start(t, append([]func(*Harness){launchReady(""), asHost}, hostOpts...)...)
 	mac = Start(t, fakeSSH)
 	reach(t, mac, host)
-	owner := mac.Owner(proto.CapHosts)
+	owner := mac.Owner(proto.CapHosts, proto.CapMachinePolicy)
 	addDevbox(owner)
 	waitLink(owner, "devbox", proto.LinkOnline, "")
+	setMachinePolicy(owner, "run", "full")
 	owner.ws.CloseNow()
 	return mac, host
 }
@@ -136,8 +137,8 @@ func TestATaskOnAHostUsesTheProjectNamedLikeTheParentsOrTheOneGiven(t *testing.T
 
 	other, _ := filepath.EvalSymlinks(filepath.Join(host.UserHome(), "other"))
 	for child, want := range map[string]string{named.ChildID: host.Repo, given.ChildID: other} {
-		if a, ok := hostAgent(t, host, child); !ok || a.Cwd != want {
-			t.Errorf("%s runs in %q (listed %v), want %s", child, a.Cwd, ok, want)
+		if a, ok := hostAgent(t, host, child); !ok || a.Cwd == want || !strings.Contains(a.Cwd, "/worktrees/tasks/") || a.Project != map[bool]string{true: "wt", false: "other"}[want == host.Repo] {
+			t.Errorf("%s runs in %q (listed %v), want a task worktree in %s", child, a.Cwd, ok, want)
 		}
 	}
 }
@@ -469,7 +470,7 @@ func TestClosingAParentClosesItsChildsTerminalOnALinkedHost(t *testing.T) {
 	host.eventually("the child's terminal on the host to end", func() bool { return !host.lists(child.TerminalID) })
 }
 
-func TestDeletingTheParentsWorktreeFromThePhoneTakesItsSubagentsWorktreeOnALinkedHost(t *testing.T) {
+func TestAHostTaskReturnsItsWorktreeBeforeTheParentsWorktreeIsDeleted(t *testing.T) {
 	mac, host := linkedHost(t)
 	phone, parent := chatOn(t, mac, mac.Paired(proto.CapLaunch, proto.CapOrchestrator), map[string]any{"chat": true, "checkout": map[string]any{"new": map[string]any{"name": "calm-otter"}}})
 	phone.Prompt(parent, `mcp delegate_task {"task":"hello","title":"Notes","target":{"environmentId":"devbox"}}`)
@@ -478,8 +479,8 @@ func TestDeletingTheParentsWorktreeFromThePhoneTakesItsSubagentsWorktreeOnALinke
 	if !ok {
 		t.Fatalf("the host doesn't list %s", task.ChildID)
 	}
-	if !strings.Contains(gitOut(t, host.Repo, "worktree", "list"), child.Cwd) {
-		t.Fatalf("the child's folder %s isn't a worktree on the host", child.Cwd)
+	if strings.Contains(gitOut(t, host.Repo, "worktree", "list"), child.Cwd) {
+		t.Fatalf("the returned task kept its worktree %s", child.Cwd)
 	}
 	p, _ := mac.listed(parent)
 
@@ -642,35 +643,48 @@ func TestAParentClosedWhileItsHostIsDownClosesTheChildThereAndTakesItsWorktreeOn
 	})
 }
 
-func TestATaskOnAHostInAFolderNotListedThereListsTheFolderAndRunsInIt(t *testing.T) {
-	mac, host := linkedHost(t)
-	dir := filepath.Join(host.UserHome(), "unlisted")
-	os.MkdirAll(dir, 0o755)
-	dir, _ = filepath.EvalSymlinks(dir)
-	phone, parent := phoneChat(t, mac)
-
-	phone.Prompt(parent, `mcp delegate_task {"task":"in unlisted","target":{"environmentId":"devbox","projectId":"`+dir+`/"},"isolation":"shared"}`)
-	task := hostTask(mac, phone, parent, 1, "completed")
-
-	if a, ok := hostAgent(t, host, task.ChildID); !ok || a.Cwd != dir {
-		t.Errorf("the child runs in %q (listed %v), want %s", a.Cwd, ok, dir)
-	}
-	host.Owner(proto.CapRegistryV2).WaitFor("the folder in the host's projects", func(m Message) bool {
-		return m.Type == "registry.list" && strings.Contains(m.Raw, `"path":"`+dir+`"`)
+func failedHostTask(h *Harness, p *Phone, parent string, n int) proto.Delegation {
+	h.t.Helper()
+	var task proto.Delegation
+	h.eventually("failed task", func() bool {
+		tasks := delegationsOf(p, parent)
+		if len(tasks) < n {
+			return false
+		}
+		task = tasks[n-1]
+		return task.Status == "failed"
 	})
+	if task.ChildID != "" {
+		h.t.Fatal("failed task started a child", task)
+	}
+	return task
 }
 
-func TestATaskOnAHostIsRefusedForAFolderMissingThereOrANameItDoesNotList(t *testing.T) {
+func TestATaskCannotRunOtherCodeInAnUnlistedHostFolder(t *testing.T) {
+	mac, host := linkedHost(t)
+	dir := filepath.Join(host.UserHome(), "unlisted")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	dir, _ = filepath.EvalSymlinks(dir)
+	phone, parent := phoneChat(t, mac)
+	phone.Prompt(parent, `mcp delegate_task {"task":"in unlisted","target":{"environmentId":"devbox","projectId":"`+dir+`/"},"isolation":"shared"}`)
+	task := failedHostTask(mac, phone, parent, 1)
+	if !strings.Contains(task.Error, dir) || !strings.Contains(task.Error, "no project") {
+		t.Fatal(task)
+	}
+	host.Owner(proto.CapRegistryV2).WaitFor("the unlisted folder stays out of the registry", func(m Message) bool { return m.Type == "registry.list" && !strings.Contains(m.Raw, `"path":"`+dir+`"`) })
+}
+
+func TestATaskOnAHostFailsForAMissingFolderOrAnUnlistedProjectName(t *testing.T) {
 	mac, host := linkedHost(t)
 	missing := filepath.Join(host.UserHome(), "missing")
 	phone, parent := phoneChat(t, mac)
-
-	phone.Prompt(parent, `mcp delegate_task {"task":"in missing","target":{"environmentId":"devbox","projectId":"`+missing+`"}}`)
-	phone.WaitFor("the missing folder's refusal", saysAbout(parent, "Couldn't add "+missing+" on devbox: "))
-	phone.Prompt(parent, `mcp delegate_task {"task":"in nope","target":{"environmentId":"devbox","projectId":"nope"}}`)
-	phone.WaitFor("the unknown name's refusal", saysAbout(parent, "devbox has no project", "nope", "Pass the folder's absolute path on devbox to add it."))
-
-	if ts := delegationsOf(phone, parent); len(ts) != 0 {
-		t.Fatalf("tasks %+v", ts)
+	for i, hint := range []string{missing, "nope"} {
+		phone.Prompt(parent, `mcp delegate_task {"task":"missing project","target":{"environmentId":"devbox","projectId":"`+hint+`"}}`)
+		task := failedHostTask(mac, phone, parent, i+1)
+		if !strings.Contains(task.Error, hint) || !strings.Contains(task.Error, "no project") {
+			t.Fatal(task)
+		}
 	}
 }

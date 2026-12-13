@@ -17,6 +17,7 @@ pub(super) struct Face {
     pub(super) terminal: String,
     pub(super) locked: Option<&'static str>,
     pub(super) busy: bool,
+    pub(super) offline: bool,
     pub(super) stopping: bool,
     pub(super) caps: chat::Capabilities,
     pub(super) pill: Pill,
@@ -37,6 +38,7 @@ impl Desktop {
             terminal: terminal.to_string(),
             locked,
             busy: self.chat_busy(agent, cx),
+            offline: self.offline_note(hosts::split(&agent.cwd).0).is_some(),
             stopping: self.chat_stopping(agent, cx),
             caps: self.chat_caps(&agent.provider),
             pill: self.chat_model(agent, view_only, &composer, cx),
@@ -51,14 +53,14 @@ impl Desktop {
 
 impl ComposerState {
     pub(super) fn prompt_box(&self, agent: &Summary, face: Face, ghost: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Face { terminal, locked, busy, stopping, caps, pill, access, map, listed, suggestions, attachments: dir } = face;
+        let Face { terminal, locked, busy, offline, stopping, caps, pill, access, map, listed, suggestions, attachments: dir } = face;
         let view_only = locked.is_some();
         let held = self.holds(&agent.id);
         let (typed, draft) = self.draft_of(&agent.id, cx);
         let empty = typed.trim().is_empty() && !draft.is_some_and(crate::composer::Draft::sends_without_text);
         let typing = !empty || (held && self.input.read(cx).focus_handle(cx).is_focused(window));
         let action = chat::action(busy, stopping, empty);
-        let blocked = !caps.allows(action);
+        let blocked = offline || !caps.allows(action);
         let press = |t: &str| {
             let t = t.to_string();
             cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatBoxEvent::Press { terminal: t.clone(), action }))
@@ -92,7 +94,7 @@ impl ComposerState {
             div().px(px(10.)).py(px(8.)).text_color(TEXT_3).child(why).into_any_element()
         } else if !held {
             // Another chat's draft is in the input; this one's shows until a press here takes the input.
-            let shown = if typed.is_empty() { (self.placeholder.get().to_string(), TEXT_3) } else { (readable(&typed, draft), TEXT) };
+            let shown = if typed.is_empty() { (self.placeholder.borrow().clone(), TEXT_3) } else { (readable(&typed, draft), TEXT) };
             div()
                 .px(px(10.))
                 .py(px(8.))

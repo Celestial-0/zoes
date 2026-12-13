@@ -8,7 +8,6 @@ mod reports;
 mod session;
 
 pub(crate) use delivery::{Arrivals, delivered};
-pub(crate) use panel::{Material, material};
 pub(crate) use reports::{Group, Report, drawn, group, reading, spans, standing};
 
 use crate::desktop::Desktop;
@@ -458,5 +457,30 @@ mod tests {
         assert_eq!(state.shown_term(&list, "t-p"), "t-p");
         state.leave("p");
         assert!(state.viewing.is_empty());
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MachineFace {
+    glyph: &'static str,
+    tint: Option<u32>,
+}
+
+pub(crate) fn machine_icon(faces: &std::collections::HashMap<String, MachineFace>, id: &str) -> gpui_kit::Div {
+    let face = faces.get(id);
+    div().child(theme::icon(face.map_or("server", |f| f.glyph), 12., face.and_then(|f| f.tint).map_or(theme::TEXT_3.into(), |c| Hsla::from(rgb(c)))))
+}
+
+impl crate::desktop::Desktop {
+    pub(crate) fn task_machine_faces(&self) -> std::collections::HashMap<String, MachineFace> {
+        self.fleet
+            .hosts
+            .list
+            .iter()
+            .map(|host| {
+                let space = crate::spaces::Space::Host(host.id.clone());
+                (host.id.clone(), MachineFace { glyph: self.space_glyph(&space), tint: self.space_colour(&space) })
+            })
+            .collect()
     }
 }

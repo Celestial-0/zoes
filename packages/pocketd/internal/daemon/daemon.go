@@ -267,8 +267,12 @@ func (d *Daemon) Hook(ctx context.Context, p peer.Principal, m ops.Msg) ([]byte,
 	if json.Unmarshal(m.Data, &in) != nil {
 		return nil, nil
 	}
+	terminal := d.Terminals.Get(m.ID)
+	if terminal == nil {
+		return nil, errHookForged
+	}
 	chain, _ := peer.Ancestors(p.Pid)
-	pr := d.claudeAt(m.ID, NearestClaude(chain))
+	pr := d.claudeAt(m.ID, nearestClaudeIn(chain, terminal.Pid()))
 	if pr == nil {
 		return nil, errHookForged
 	}

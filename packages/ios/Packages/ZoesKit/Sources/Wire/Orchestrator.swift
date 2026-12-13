@@ -40,6 +40,9 @@ public struct Delegation: Codable, Hashable, Sendable, Identifiable {
     public var settledAt: Int?
     /// The host a task runs on; `childId` then carries that host's tag, `<hostId>/<theirId>`.
     public var environmentId: String?
+    public var machineName: String?
+    public var placedAuto: Bool?
+    public var resultBranch: String?
 
     public var id: String { taskId }
 
@@ -60,6 +63,9 @@ public struct Delegation: Codable, Hashable, Sendable, Identifiable {
         self.createdAt = createdAt
         self.settledAt = settledAt
         self.environmentId = environmentId
+    self.machineName = nil
+    self.placedAuto = nil
+    self.resultBranch = nil
     }
 }
 

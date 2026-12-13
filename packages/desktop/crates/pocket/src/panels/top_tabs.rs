@@ -41,7 +41,7 @@ impl Desktop {
 
     /// The worktree on screen whose top tabs the New session page keeps before its own.
     pub(super) fn behind_new_session(&self, cx: &App) -> Option<String> {
-        let tree = self.place(cx).filter(|t| self.shows_session(t))?;
+        let tree = self.place(cx)?;
         let w = self.workspaces.read(cx).get(&tree)?;
         w.tops().iter().any(|t| t.panes().iter().any(|p| !p.tabs.is_empty())).then_some(tree)
     }

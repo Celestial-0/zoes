@@ -78,7 +78,17 @@ impl ComposerState {
     }
 
     pub(super) fn permission_card(&self, agent: &str, name: &str, ask: &Ask, feedback: bool, answerable: bool, cx: &mut Context<Self>) -> Div {
-        let (glyph, verb, what) = subject(&ask.tool, &ask.tool_name);
+        let machine = ask.machine.as_ref();
+        let name = if machine.is_some() && name == "Claude Code" { "Claude" } else { name };
+        let machine_verb = machine.map(|m| match m.action.as_str() {
+            "link" => format!("Add {}", m.machine_name),
+            "unlink" => format!("Remove {}", m.machine_name),
+            _ => format!("Run on {}", m.machine_name),
+        });
+        let (glyph, verb, what) = match machine {
+            Some(m) => ("server", machine_verb.as_deref().unwrap_or_default(), m.title.as_str()),
+            None => subject(&ask.tool, &ask.tool_name),
+        };
         let replying = answerable && self.replying.as_deref() == Some(ask.request_id.as_str());
         let header = div()
             .flex()
@@ -88,7 +98,15 @@ impl ComposerState {
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(TEXT)
             .child(ui::dot(8., WAITING).shadow(vec![ui::ring(WAITING_BG, 3.)]))
-            .child(format!("Allow {}?", ask.tool_name))
+            .child(
+                machine
+                    .map(|m| match m.action.as_str() {
+                        "link" => format!("Allow {name} to add {}?", m.machine_name),
+                        "unlink" => format!("Allow {name} to remove {}?", m.machine_name),
+                        _ => format!("Allow {name} to use {}?", m.machine_name),
+                    })
+                    .unwrap_or_else(|| format!("Allow {}?", ask.tool_name)),
+            )
             .child(
                 div()
                     .min_w_0()
@@ -107,7 +125,7 @@ impl ComposerState {
             .rounded(px(8.))
             .bg(FILL_2)
             .child(div().flex_none().pt(px(2.)).child(icon(glyph, 14., TEXT_2)))
-            .child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(verb))
+            .child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(verb.to_string()))
             .child(div().flex_1().min_w_0().max_h(px(120.)).overflow_hidden().font_family(MONO).text_size(px(13.)).text_color(TEXT).child(what.to_string()));
         let reply = replying.then(|| div().mx(px(-6.)).text_size(px(14.)).child(Textarea::new(&self.answer).appearance(false)));
         let (keys, key_request) = (agent.to_string(), ask.request_id.clone());
@@ -128,6 +146,19 @@ impl ComposerState {
                         .child(ui::button_kbd("esc"))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.resolve(&deny.0, &deny.1, false, cx))),
                 )
+                .when_some(machine.filter(|m| !m.project_id.is_empty() && matches!(m.action.as_str(), "run" | "remove")), |el, m| {
+                    let request = ask.request_id.clone();
+                    let agent = agent.to_string();
+                    el.child(
+                        ui::button(id(format!("chat-permission-always:{agent}")), Variant::Ghost, None, format!("Always for {}", m.project_name))
+                            .h(px(30.))
+                            .px(px(14.))
+                            .rounded(px(15.))
+                            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                                cx.emit(ChatBoxEvent::Command { agent: agent.clone(), command: Command::Always(request.clone()) })
+                            })),
+                    )
+                })
                 .when(feedback && !replying, |el| {
                     el.child(
                         button("reply", Variant::Ghost, "Reply")
@@ -163,6 +194,21 @@ impl ComposerState {
             .shadow(vec![ui::shadow(SHADOW, 8., 24.)])
             .child(header)
             .child(body)
+            .children(machine.filter(|m| matches!(m.action.as_str(), "run" | "remove" | "send")).map(|m| {
+                let access = match m.access.as_str() {
+                    "edits" => "Edits only",
+                    "auto" => "Auto access",
+                    "full" => "Full access",
+                    _ => "Ask access",
+                };
+                let mut text = if m.worktree { format!("{access}, in its own worktree.") } else { format!("{access}.") };
+                if m.bytes > 0 {
+                    text.push_str(&format!(" Sends {:.1} MB. Allow before sending.", m.bytes as f64 / 1_048_576.));
+                } else if m.files > 0 {
+                    text.push_str(&format!(" Sends your {} uncommitted files with it.", m.files));
+                }
+                div().text_size(px(12.5)).text_color(TEXT_3).child(text)
+            }))
             .children(reply)
             .children(footer)
     }

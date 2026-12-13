@@ -27,7 +27,8 @@
         "hidden": [
           "codex"
         ]
-      }
+      },
+      "origin": "git@github.com:me/app.git"
     },
     {
       "id": "q9b8c7d6e5f4a3b2",

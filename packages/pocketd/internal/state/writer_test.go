@@ -80,3 +80,19 @@ func TestFreezeStopsLaterWrites(t *testing.T) {
 		t.Fatalf("the file holds %q after Freeze, want 1", got)
 	}
 }
+
+func TestACheckpointSavesBeforeItReturnsAndCannotUndoAShutdownSnapshot(t *testing.T) {
+	path := Path(t.TempDir())
+	n := "before"
+	w := NewWriter(path, func() File { return File{Version: Version, Terminals: []Terminal{{TerminalID: n}}} })
+	if err := w.Checkpoint(); err != nil || saved(path) != "before" {
+		t.Fatal("checkpoint returned before saving", err)
+	}
+	if err := w.Freeze(); err != nil {
+		t.Fatal(err)
+	}
+	n = "after"
+	if err := w.Checkpoint(); err == nil || saved(path) != "before" {
+		t.Fatal("checkpoint overwrote the shutdown snapshot", err)
+	}
+}

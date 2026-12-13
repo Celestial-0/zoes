@@ -1,0 +1,7 @@
+{
+  "type": "host.links.set",
+  "id": "link1",
+  "sourceId": "vps",
+  "targetId": "build-box",
+  "enabled": true
+}
