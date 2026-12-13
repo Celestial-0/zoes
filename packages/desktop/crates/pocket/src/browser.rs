@@ -85,7 +85,7 @@ impl Browsers {
                 let image = cx.background_spawn(async move { tiff.and_then(|t| shot(&t)) }).await;
                 let applied = this.update_in(cx, |d: &mut Desktop, window, cx| {
                     // Kept only while a tab is held or a cover is up: one landing later would cover the live page.
-                    if (d.panels.read(cx).holding(cx) || d.browsers.covered)
+                    if (d.panels.read(cx).holding() || d.browsers.covered)
                         && let Some(b) = d.browsers.tabs.get_mut(&id)
                     {
                         if let Some(old) = std::mem::replace(&mut b.shot, image) {
@@ -183,7 +183,7 @@ impl Desktop {
             return;
         }
         // Before the pages park: a parked page has nothing on screen to picture. A held tab took its pictures as it was picked up.
-        if began && !self.panels.read(cx).holding(cx) {
+        if began && !self.panels.read(cx).holding() {
             self.freeze_pages(window, cx);
         }
         let covered = self.covers_pages_but_more(cx);
@@ -193,7 +193,7 @@ impl Desktop {
         };
         let live: HashSet<u64> =
             self.workspaces.read(cx).values().flat_map(|w| w.tops()).flat_map(|t| t.panes()).flat_map(|p| &p.tabs).filter_map(web).collect();
-        let ended = !self.panels.read(cx).holding(cx) && !self.browsers.covered;
+        let ended = !self.panels.read(cx).holding() && !self.browsers.covered;
         for shot in self.browsers.tabs.iter_mut().filter(|(id, _)| ended || !live.contains(*id)).filter_map(|(_, b)| b.shot.take()) {
             window.drop_image(shot).ok();
         }

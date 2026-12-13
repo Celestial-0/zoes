@@ -1,5 +1,4 @@
 use super::tab_face::Lead;
-use super::top_bar::Face;
 use super::{Panels, PanelsEvent};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Overlay, observe_banner};
@@ -8,7 +7,7 @@ use gpui_kit::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 use workspace::tree::{Pane, PaneId};
-use workspace::{Doc, Panel, Place, Tab};
+use workspace::{Doc, Panel, Tab};
 
 pub(crate) struct Frame {
     /// The side panel beside the framed panes, pushing them aside.
@@ -27,18 +26,17 @@ pub(crate) struct Drawing {
     /// Whether the seams between panes may be dragged: not under an overlay, which they would steal clicks from.
     pub(super) seams: bool,
     pub(super) menus: Menus,
+    /// What the first strip starts with, and the pane whose strip it is.
+    pub(super) lead: Option<(PaneId, Div)>,
+    /// What the last strip on the card's top edge ends with, and its pane.
+    pub(super) trail: Option<(PaneId, AnyElement)>,
 }
 
 pub(crate) struct BarFrame {
-    pub(super) at: usize,
-    pub(super) closable: bool,
-    pub(super) tabs: Vec<Face>,
     pub(super) pad: f32,
     pub(super) toggle: Option<Stateful<Div>>,
-    /// The side panel's toggle, at the bar's right end.
+    /// The side panel's toggle, at the top strips' right end.
     pub(super) side_toggle: AnyElement,
-    /// The tabs can be neither switched nor dragged: the New session page's lone tab stands for no workspace.
-    pub(super) fixed: bool,
 }
 
 pub(crate) type Press = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
@@ -86,7 +84,6 @@ pub(crate) struct TabFace {
 pub(crate) struct Menus {
     pub(super) new_tab: Option<NewTab>,
     pub(super) actions: Option<TabFile>,
-    pub(super) top: Option<TopActions>,
 }
 
 pub(crate) struct NewTab {
@@ -108,11 +105,6 @@ pub(crate) struct PanelRow {
 #[derive(Default)]
 pub(crate) struct TabFile(pub(super) Option<(String, String)>);
 
-pub(crate) struct TopActions {
-    pub(super) agent: String,
-    pub(super) fork: bool,
-}
-
 impl Desktop {
     pub(crate) fn panels_view(&mut self, tree: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let shown: Vec<Pane<Tab>> = {
@@ -123,8 +115,7 @@ impl Desktop {
             }
         };
         let panes = shown.iter().map(|pane| (pane.id, self.dress(tree, pane, window, cx))).collect();
-        let (pad, toggle) = self.bar_start(6., cx);
-        let bar = self.bar_frame(tree, pad, toggle, cx);
+        let bar = self.bar_frame(cx);
         let ghost = self.panels.read(cx).ghost_tab(cx).map(|tab| self.tab_lead(&tab, false, true, cx));
         let frame = Frame {
             side: self.side_panel_view(None, window, cx),
@@ -133,17 +124,22 @@ impl Desktop {
             fill: None,
             banner: self.agents.observe_only().then(observe_banner),
             ghost,
-            draw: Drawing { panes, seams: self.overlay.is_none(), menus: self.panel_menus(cx) },
+            draw: Drawing { panes, seams: self.overlay.is_none(), menus: self.panel_menus(cx), lead: None, trail: None },
         };
         self.panels.update(cx, |p, cx| p.view(frame, window, cx))
     }
 
-    /// The New session form, framed as a session's panes are, under a tab for the session it starts.
+    fn bar_frame(&self, cx: &mut Context<Self>) -> BarFrame {
+        let (pad, toggle) = self.bar_start(6., cx);
+        BarFrame { pad, toggle, side_toggle: self.side_toggle(cx) }
+    }
+
+    /// The New session form, framed as a session's panes are.
     pub(crate) fn new_session_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let bar = self.new_session_bar(cx);
+        let bar = self.bar_frame(cx);
         let side = self.side_panel_view(None, window, cx);
         let form = self.new_form.clone().into_any_element();
-        self.panels.update(cx, |p, cx| p.page(bar, None, side, form, window, cx))
+        self.panels.update(cx, |p, _| p.page(bar, None, side, form))
     }
 
     fn dress(&mut self, tree: &str, pane: &Pane<Tab>, window: &mut Window, cx: &mut Context<Self>) -> Dress {
@@ -156,7 +152,7 @@ impl Desktop {
         };
         let body = self.pane_body(p, focused, pane.active().cloned(), window, cx);
         // After the body, which makes a new chat's view, so a fresh chat is bare from its first frame.
-        let bare = super::bare(&pane.tabs, |t| self.fresh_chat(t, cx));
+        let bare = super::bare(&pane.tabs, |t| self.fresh_chat(t, cx) && !self.is_sidechat(t));
         let session = match pane.active() {
             Some(Tab::Term(t)) => {
                 self.summary(t).map(|a| a.id.clone()).and_then(|a| self.delegated_panel(&a, window, cx)).map(|v| v.update(cx, |v, cx| v.trigger(cx)))
@@ -237,7 +233,7 @@ impl Desktop {
             Panel::Files => self.explorer_view(cx).into_any_element(),
             Panel::Changes => self.changes_list(cx).into_any_element(),
             Panel::PullRequest => self.pr.clone().into_any_element(),
-            Panel::Browser | Panel::Terminal | Panel::Simulator => div().into_any_element(),
+            Panel::Browser | Panel::Terminal | Panel::Simulator | Panel::Sidechat => div().into_any_element(),
         };
         div().w_full().flex_1().min_h_0().flex().flex_col().child(body).into_any_element()
     }
@@ -251,15 +247,11 @@ impl Desktop {
     }
 
     fn panel_menus(&self, cx: &App) -> Menus {
-        let (menu, actions, top) = {
+        let (menu, actions) = {
             let p = self.panels.read(cx);
-            (p.menu, p.actions.clone(), p.top_actions.clone())
+            (p.menu, p.actions.clone())
         };
-        Menus {
-            new_tab: menu.map(|_| self.new_tab_rows(cx)),
-            actions: actions.map(|(_, tab, _)| self.tab_file(&tab, cx)),
-            top: top.and_then(|(agent, _)| self.top_actions_rows(agent)),
-        }
+        Menus { new_tab: menu.map(|_| self.new_tab_rows(cx)), actions: actions.map(|(_, tab, _)| self.tab_file(&tab, cx)) }
     }
 
     fn new_tab_rows(&self, cx: &App) -> NewTab {
@@ -291,12 +283,6 @@ impl Desktop {
             let rel = relative(&path, &self.explore_root(cx).unwrap_or_default());
             (path, rel)
         }))
-    }
-
-    fn top_actions_rows(&self, agent: String) -> Option<TopActions> {
-        let s = self.agents.get(&agent)?;
-        let fork = self.chat_shown(&s.terminal_id) && self.can_fork(s);
-        Some(TopActions { agent, fork })
     }
 
     /// Closes every tab of `pane` but tab `keep`, highest index first so the rest keep theirs, stopping at the first that asks to be confirmed.
@@ -335,11 +321,6 @@ impl Desktop {
                 self.panels.update(cx, |p, _| p.actions = Some((*pane, tab.clone(), *at)));
                 cx.notify();
             }
-            PanelsEvent::TopMenu(agent, at) => {
-                self.close_menus(cx);
-                self.panels.update(cx, |p, _| p.top_actions = Some((agent.clone(), *at)));
-                cx.notify();
-            }
             PanelsEvent::NewTabMenu => self.row_menu = None,
             PanelsEvent::Panel(panel, place) => self.pick_panel(*panel, self.beside_chat(*place, cx), window, cx),
             PanelsEvent::Tool(panel, pane) => self.pick_tool(*panel, *pane, window, cx),
@@ -347,32 +328,7 @@ impl Desktop {
                 self.drop_panel(*panel, *to, window, cx);
                 self.show_placed(window, cx);
             }
-            PanelsEvent::NewSession => {
-                let on_tree = self.screen == crate::desktop::chrome::Screen::Sessions && !self.new_form.read(cx).shown();
-                match self.place(cx).filter(|_| on_tree) {
-                    Some(tree) => self.start_here_action(tree, window, cx),
-                    None => self.start_session_action(window, cx),
-                }
-            }
             PanelsEvent::Ask(prompt) => self.new_session(Some(prompt.clone()), false, window, cx),
-            PanelsEvent::Fork(agent) => {
-                self.fork_session(agent, Some(Place::Top), cx);
-                cx.notify();
-            }
-            PanelsEvent::TopSwitch(i) if self.new_form.read(cx).shown() => {
-                self.leave_new_session(window, cx);
-                self.switch_top(*i, window, cx);
-            }
-            PanelsEvent::TopSwitch(i) => self.switch_top(*i, window, cx),
-            // With the form up, the last top tab is the New session page's.
-            PanelsEvent::TopClose(i) if self.new_form.read(cx).shown() && *i < self.tops_behind_new_session(cx) => self.close_top(*i, cx),
-            PanelsEvent::TopClose(_) if self.new_form.read(cx).shown() => self.leave_new_session(window, cx),
-            PanelsEvent::TopClose(i) => self.close_top(*i, cx),
-            PanelsEvent::Moved => {
-                self.show_placed(window, cx);
-                self.save_soon(cx);
-                cx.notify();
-            }
             PanelsEvent::Shown => self.show_placed(window, cx),
             PanelsEvent::Changed => {
                 self.save_soon(cx);

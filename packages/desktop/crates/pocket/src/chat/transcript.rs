@@ -764,6 +764,9 @@ impl View {
         }
         if self.scrolled.get().is_some() {
             self.seek = None;
+            // Held, the room under a pinned prompt fills the viewport while the rows under it remeasure: a wheel would
+            // scroll into it, let go of the prompt, and snap back the next frame.
+            self.held = None;
         }
         self.hold_row(window);
         self.hold_pin(!cx.reduce_motion(), window);

@@ -47,6 +47,9 @@ impl Desktop {
             cx.notify();
             return;
         }
+        if panel == Panel::Sidechat {
+            return self.new_sidechat(cx);
+        }
         let here = self.focused_pane(cx);
         self.focus_or_open(panel, Place::Pane(Some(here)), window, cx);
     }
@@ -85,6 +88,7 @@ impl Desktop {
         let (pane, i) = match (pick(panel, open), place) {
             (Pick::NewInstance, _) if panel == Panel::Simulator => return self.focus_or_open(panel, place, window, cx),
             (Pick::NewInstance, _) if panel == Panel::Browser => return self.open_browser_at(place, None, window, cx),
+            (Pick::NewInstance, _) if panel == Panel::Sidechat => return self.open_sidechat(place, None, cx),
             (Pick::NewInstance, _) => return self.new_shell(place, cx),
             (Pick::Show, _) => self.workspace(&tree, cx, |w| w.open_panel(panel, None)),
             (Pick::Open, Place::Split(pane, edge)) => {
@@ -100,7 +104,7 @@ impl Desktop {
     }
 
     /// A + menu on a chat's pane opens what it picks in the pane beside the chat.
-    pub(super) fn beside_chat(&self, place: Place, cx: &App) -> Place {
+    pub(crate) fn beside_chat(&self, place: Place, cx: &App) -> Place {
         let Place::Pane(Some(here)) = place else { return place };
         let Some(w) = self.place(cx).and_then(|tree| self.workspaces.read(cx).get(&tree)) else { return place };
         let chat = w.tree.pane(here).is_some_and(|p| p.tabs.iter().any(|t| matches!(t, Tab::Term(id) if self.summary(id).is_some())));
@@ -141,6 +145,7 @@ impl Desktop {
         match panel {
             Panel::Browser => self.open_browser_at(place, None, window, cx),
             Panel::Simulator => self.focus_or_open(panel, place, window, cx),
+            Panel::Sidechat => self.open_sidechat(place, None, cx),
             _ => self.new_shell(place, cx),
         }
     }

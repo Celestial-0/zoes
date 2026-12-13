@@ -45,6 +45,7 @@ mod renames;
 mod settings;
 mod side_panel;
 mod sidebar;
+mod sidechat;
 mod sign_in;
 mod slide;
 mod spaces;

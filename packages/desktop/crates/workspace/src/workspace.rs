@@ -6,7 +6,7 @@ pub use panel::{Panel, Pressed};
 pub use workspaces::Workspaces;
 
 use serde::{Deserialize, Serialize};
-use tree::{Edge, Node, Pane, PaneId, Rect, Tree};
+use tree::{Edge, PaneId, Rect, Tree};
 
 /// What a doc tab shows: a file by its absolute path, a file's changes by its path in the worktree, a file's changes in commit `sha`, every change of a commit, a file's changes since the branch left `base`, as its PR shows them, or a file's changes since the branch left `against`, as the Changes panel's Compare shows them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -312,39 +312,6 @@ impl Workspace {
         self.at += 1;
     }
 
-    /// Adds the panes of `root` as a top tab at bar index `to`, numbered clear of the rest, leaving the shown one shown.
-    fn add_top(&mut self, root: Node<Tab>, focused: PaneId, to: usize) {
-        let tree = Tree::from_root_at(root, focused, self.next_id());
-        let to = to.min(self.others.len() + 1);
-        let j = if to <= self.at {
-            self.at += 1;
-            to
-        } else {
-            to - 1
-        };
-        self.others.insert(j, tree);
-        self.reserve();
-    }
-
-    /// Moves top tab `from` to bar index `to`, the shown one staying shown.
-    pub fn move_top(&mut self, from: usize, to: usize) {
-        let n = self.others.len() + 1;
-        if from >= n || to >= n || from == to {
-            return;
-        }
-        let a = self.at;
-        let at = match a {
-            a if a == from => to,
-            a if from < a && a <= to => a - 1,
-            a if to <= a && a < from => a + 1,
-            a => a,
-        };
-        let mut bar = self.take_bar();
-        let t = bar.remove(from);
-        bar.insert(to, t);
-        self.put_bar(bar, at);
-    }
-
     /// Closes top tab `i` and hands back the tabs it held; the one after it shows, else the one before. The last top tab empties instead.
     pub fn close_top(&mut self, i: usize) -> Vec<Tab> {
         if i > self.others.len() {
@@ -362,42 +329,6 @@ impl Workspace {
             }
         }
         tabs
-    }
-
-    /// Moves `pane` out of the shown top tab into a top tab of its own at bar index `to`; the last pane stays.
-    pub fn detach_pane(&mut self, pane: PaneId, to: usize) {
-        if let Some(p) = self.tree.detach(pane) {
-            let id = p.id;
-            self.add_top(Node::Pane(p), id, to);
-        }
-    }
-
-    /// Moves tab `i` of `pane` into a top tab of its own at bar index `to`. A pane's only tab takes its pane along; the shown tree's last tab stays.
-    pub fn detach_tab(&mut self, pane: PaneId, i: usize, to: usize) {
-        let Some(n) = self.tree.pane(pane).map(|p| p.tabs.len()).filter(|&n| i < n) else { return };
-        if n == 1 {
-            return self.detach_pane(pane, to);
-        }
-        let tab = self.tree.take(pane, i).expect("checked above");
-        self.add_top(Node::Pane(Pane { id: 0, tabs: vec![tab], active: 0 }), 0, to);
-    }
-
-    /// Moves top tab `i`'s panes into the shown one at `edge` of `pane`, focusing the pane it had focused.
-    pub fn place_top(&mut self, i: usize, pane: PaneId, edge: Edge) {
-        if i == self.at || i > self.others.len() || self.tree.pane(pane).is_none() {
-            return;
-        }
-        let j = if i < self.at {
-            self.at -= 1;
-            i
-        } else {
-            i - 1
-        };
-        let t = self.others.remove(j);
-        let t = Tree::from_root_at(t.root, t.focused, self.next_id());
-        let focus = t.focused;
-        // `pane` was checked above.
-        _ = self.tree.attach(pane, edge, t.root, focus);
     }
 
     /// Whether any top tab holds terminal `id`.
@@ -780,22 +711,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pane_split_after_one_left_for_the_bar_gets_an_id_of_its_own() {
-        let mut w = with(&["a"]);
-        let b = w.tree.split(w.tree.focused, Edge::Right, term("b")).unwrap();
-        w.detach_pane(b, 1);
-        w.open_term("c".into(), Place::Split(w.tree.focused, Edge::Right));
-        let (d, _) = w.open_doc(file("/x"), true, None);
-        w.detach_tab(d, 0, 2);
-        w.open_term("e".into(), Place::Split(w.tree.focused, Edge::Bottom));
-        let ids = ids_of(&w);
-        let mut unique = ids.clone();
-        unique.sort();
-        unique.dedup();
-        assert_eq!(ids.len(), unique.len());
-    }
-
-    #[test]
     fn a_terminal_in_a_hidden_top_tab_is_not_given_a_second_tab() {
         let mut w = three();
         w.sync(&ids(&["a", "b", "c"]), &[]);
@@ -850,51 +765,6 @@ mod tests {
         assert_eq!(w.tops().len(), 1);
         w.remove(&ids(&["c"]));
         assert_eq!((w.tops().len(), w.is_empty()), (1, true));
-    }
-
-    #[test]
-    fn a_top_tab_moves_and_the_shown_one_stays_shown() {
-        let mut w = three();
-        w.move_top(0, 2);
-        assert_eq!(bar(&w), vec![vec![vec![term("b")]], vec![vec![term("c")]], vec![vec![term("a")]]]);
-        assert_eq!((w.at, shown(&w)), (0, Some(&term("b"))));
-        w.move_top(0, 1);
-        assert_eq!((w.at, shown(&w)), (1, Some(&term("b"))));
-    }
-
-    #[test]
-    fn a_pane_detached_to_the_bar_becomes_a_top_tab_there() {
-        let mut w = with(&["a"]);
-        let (d, _) = w.open_doc(file("/x"), true, None);
-        w.detach_pane(d, 0);
-        assert_eq!(bar(&w), vec![vec![vec![Tab::Doc(file("/x"))]], vec![vec![term("a")]]]);
-        assert_eq!((w.at, shown(&w)), (1, Some(&term("a"))));
-        w.detach_pane(w.tree.focused, 0);
-        assert_eq!(w.tops().len(), 2);
-    }
-
-    #[test]
-    fn a_tab_detached_to_the_bar_leaves_alone_unless_it_is_its_panes_only_tab() {
-        let mut w = with(&["a"]);
-        let (d, _) = w.open_doc(file("/x"), true, None);
-        w.open_doc(file("/y"), true, Some(d));
-        w.detach_tab(d, 1, 1);
-        assert_eq!(bar(&w), vec![vec![vec![term("a")], vec![Tab::Doc(file("/x"))]], vec![vec![Tab::Doc(file("/y"))]]]);
-        w.detach_tab(d, 0, 2);
-        assert_eq!(bar(&w), vec![vec![vec![term("a")]], vec![vec![Tab::Doc(file("/y"))]], vec![vec![Tab::Doc(file("/x"))]]]);
-        w.detach_tab(w.tree.focused, 0, 3);
-        assert_eq!(w.tops().len(), 3);
-    }
-
-    #[test]
-    fn a_top_tab_placed_on_a_pane_joins_the_shown_tree_at_that_edge() {
-        let mut w = three();
-        let b = w.tree.focused;
-        w.place_top(2, b, Edge::Right);
-        assert_eq!(bar(&w), vec![vec![vec![term("a")]], vec![vec![term("b")], vec![term("c")]]]);
-        assert_eq!((w.at, shown(&w)), (1, Some(&term("c"))));
-        w.place_top(0, b, Edge::Bottom);
-        assert_eq!((w.at, tabs(&w)), (0, vec![vec![term("b")], vec![term("a")], vec![term("c")]]));
     }
 
     #[test]

@@ -33,6 +33,7 @@ pub(crate) fn label(action: &str) -> Option<(&'static str, Topic)> {
         "JumpTo" => ("Jump to session", Sessions),
         "BackToParent" => ("Back to the chat that delegated this one", Sessions),
         "AddToChat" => ("Add selection to chat", Sessions),
+        "AskInSidechat" => ("Ask about selection in a sidechat", Sessions),
         "PrevPrompt" => ("Previous prompt in chat", Sessions),
         "NextPrompt" => ("Next prompt in chat", Sessions),
         "FindInChat" => ("Find in chat", Sessions),
@@ -88,6 +89,7 @@ fn panel_label(a: &dyn gpui_kit::Action) -> Option<&'static str> {
         workspace::Panel::Browser => "Browser panel",
         workspace::Panel::Terminal => "Terminal panel",
         workspace::Panel::Simulator => "Simulator panel",
+        workspace::Panel::Sidechat => "New sidechat",
     })
 }
 

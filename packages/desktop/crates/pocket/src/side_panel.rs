@@ -23,7 +23,7 @@ const GAP: f32 = 8.;
 const RESPONSE: f32 = 0.42;
 
 /// The panel beside the panes, Sessions and Ports, which pushes them aside as it opens; and the Open in menu, which hangs
-/// from the same end of the bar as its toggle.
+/// from its toggle.
 pub(crate) struct SidePanel {
     shown: store::SidePanel,
     /// How open it is, 0 to 1.
@@ -135,23 +135,23 @@ impl Desktop {
         cx.notify();
     }
 
-    /// The bar's right end: the toggle, and the Open in menu hung from it.
+    /// The top strips' right end: the toggle, and the Open in menu hung from it.
     pub(crate) fn side_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
         let open = self.side_panel.shown.open;
         let tip = if open { "Hide side panel" } else { "Show side panel" };
         let button = ui::control(div().id("side-panel-toggle"))
             .group("side-panel-toggle")
-            .size(px(28.))
+            .size(px(24.))
             .flex()
             .flex_none()
             .items_center()
             .justify_center()
-            .rounded(px(7.))
+            .rounded(px(6.))
             .cursor_pointer()
             .when(open, |d| d.bg(FILL_2))
             .hover(|s| s.bg(FILL_2))
             .active(|s| s.bg(FILL_3))
-            .child(icon("sidebar-right", 16., if open { TEXT } else { TEXT_2 }).group_hover("side-panel-toggle", |s| s.text_color(TEXT)))
+            .child(icon("sidebar-right", 14., if open { TEXT } else { TEXT_2 }).group_hover("side-panel-toggle", |s| s.text_color(TEXT)))
             .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
             // Else the bar's drag_area takes the press and moves the window.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

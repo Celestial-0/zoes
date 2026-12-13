@@ -56,7 +56,7 @@ impl Panels {
             button,
             open,
             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                (this.tools, this.menu, this.actions, this.top_actions) = (Some(p), None, None, None);
+                (this.tools, this.menu, this.actions) = (Some(p), None, None);
                 cx.notify();
             }),
         );

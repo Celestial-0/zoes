@@ -240,10 +240,6 @@ fn danger(id: &'static str, icon: &'static str, label: &str, action: MenuAction)
 }
 
 impl Desktop {
-    pub(crate) fn can_fork(&self, s: &Summary) -> bool {
-        offers_fork(s, self.agents.observe_only(), &self.store.agents, self.agents.fork_offered())
-    }
-
     /// Starts a copy of agent `id`'s session; with a `terminal` place, in its agent's TUI with its tab there (see `fork_spec`).
     pub(crate) fn fork_session(&mut self, id: &str, terminal: Option<Place>, cx: &mut Context<Self>) {
         if self.terminals.read(cx).link.stale().is_some() {

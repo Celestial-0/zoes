@@ -3,22 +3,19 @@ mod drop;
 mod drop_marks;
 mod expand;
 mod frame;
+mod head;
 mod layouts;
 mod mirror_tab;
-mod pane_drag;
 mod panel_tabs;
 mod shortcuts;
 mod strip;
 mod tab_actions;
 pub(crate) mod tab_face;
 mod tab_menu;
-mod tools;
-mod top_actions;
-mod top_bar;
-mod top_tabs;
+pub(crate) mod tools;
 
 use crate::creating::{self, Creates};
-use crate::desktop::chrome::id;
+use crate::desktop::chrome::{drag_area, id, move_area};
 use crate::glide::Glide;
 use crate::modals::more::MoreMenu;
 use crate::slide::Slide;
@@ -30,7 +27,6 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use theme::*;
-use top_bar::TopBar;
 use workspace::tree::{Axis, Divider, Node, Pane, PaneId, Rect};
 use workspace::{Doc, Place, Tab, Workspaces};
 
@@ -56,19 +52,13 @@ pub(crate) enum PanelsEvent {
     Grab(PaneId, usize),
     Freeze,
     TabMenu(PaneId, Tab, Point<Pixels>),
-    TopMenu(String, Point<Pixels>),
     NewTabMenu,
     Panel(workspace::Panel, Place),
     /// A Tools menu tile, opened from the corner pane.
     Tool(workspace::Panel, PaneId),
     /// A + menu row dropped on a strip or a pane's edge.
     Place(workspace::Panel, workspace::tree::Target),
-    NewSession,
     Ask(String),
-    Fork(String),
-    TopSwitch(usize),
-    TopClose(usize),
-    Moved,
     Shown,
     Changed,
 }
@@ -89,8 +79,6 @@ pub(crate) struct Panels {
     fade: tab_menu::Fade<tab_menu::Look>,
     /// The tab whose right-click menu is open, its pane, and where the click was.
     actions: Option<(PaneId, Tab, Point<Pixels>)>,
-    /// The agent whose top tab's right-click menu is open, and where the click was.
-    top_actions: Option<(String, Point<Pixels>)>,
     /// The tab held on a strip, and the strip's pane.
     drag: Option<(PaneId, Slide)>,
     pub(crate) more: Entity<MoreMenu>,
@@ -106,9 +94,6 @@ pub(crate) struct Panels {
     slots: drop::Slots,
     /// The worktree and top tab whose panes were last synced; pane ids differ between them, so a held tab can't outlive a switch.
     tree: Option<(String, usize)>,
-    pub(crate) top: Entity<TopBar>,
-    /// The pane held by its head, and where it would drop.
-    pane_drag: Option<pane_drag::Held>,
     /// The panes last synced, to tell when a split makes one.
     panes: Vec<PaneId>,
     /// The pane a split just made, and how far it has grown to its share.
@@ -130,7 +115,6 @@ pub(crate) struct Panels {
 
 impl Panels {
     pub(crate) fn new(workspaces: Entity<Workspaces>, creates: Entity<Creates>, cx: &mut Context<Self>) -> Self {
-        let top = cx.new(|_| TopBar::default());
         let more = cx.new(|_| MoreMenu::default());
         // Timed from the shut, not its next draw: a menu shut as its strip leaves the screen must not fade once it returns.
         let shut = cx.observe_self(|this: &mut Self, _| {
@@ -138,7 +122,7 @@ impl Panels {
                 this.fade.shut(Instant::now());
             }
         });
-        let _subs = vec![cx.subscribe(&top, Self::on_top_event), cx.observe(&top, |_, _, cx| cx.notify()), shut];
+        let _subs = vec![shut];
         Self {
             workspaces,
             creates,
@@ -148,7 +132,6 @@ impl Panels {
             tools: None,
             fade: Default::default(),
             actions: None,
-            top_actions: None,
             drag: None,
             more,
             search: None,
@@ -157,8 +140,6 @@ impl Panels {
             at: None,
             slots: Default::default(),
             tree: None,
-            top,
-            pane_drag: None,
             panes: Vec::new(),
             born: None,
             bare: HashSet::new(),
@@ -171,9 +152,9 @@ impl Panels {
         }
     }
 
-    /// Whether a held tab, pane or top tab may drop over a page, whose native view would hide the marks.
+    /// Whether a held tab may drop over a page, whose native view would hide the marks.
     pub(crate) fn parks_pages(&self) -> bool {
-        self.drag.as_ref().is_some_and(|(_, d)| d.away) || self.pane_drag.is_some() || self.row.is_some() || self.flip.is_some()
+        self.drag.as_ref().is_some_and(|(_, d)| d.away) || self.row.is_some() || self.flip.is_some()
     }
 
     /// Whether a pane flies into the card or out of it, so every pane is drawn under it.
@@ -195,13 +176,13 @@ impl Panels {
         growing | flying
     }
 
-    /// Whether a tab, pane or top tab is held, so the pictures of pages taken for it are still wanted.
-    pub(crate) fn holding(&self, cx: &App) -> bool {
-        self.drag.is_some() || self.pane_drag.is_some() || self.row.is_some() || self.top.read(cx).holding()
+    /// Whether a tab is held, so the pictures of pages taken for it are still wanted.
+    pub(crate) fn holding(&self) -> bool {
+        self.drag.is_some() || self.row.is_some()
     }
 
     pub(crate) fn menu_open(&self) -> bool {
-        self.menu.is_some() || self.tools.is_some() || self.actions.is_some() || self.top_actions.is_some()
+        self.menu.is_some() || self.tools.is_some() || self.actions.is_some()
     }
 
     /// Esc: gives an expanded pane back; true if one was.
@@ -215,7 +196,7 @@ impl Panels {
 
     pub(crate) fn close_menus(&mut self, cx: &mut Context<Self>) {
         if self.menu_open() {
-            (self.menu, self.tools, self.actions, self.top_actions) = (None, None, None, None);
+            (self.menu, self.tools, self.actions) = (None, None, None);
             cx.notify();
         }
     }
@@ -234,22 +215,14 @@ impl Panels {
         }
     }
 
-    pub(crate) fn set_top_actions(&mut self, actions: Option<(String, Point<Pixels>)>, cx: &mut Context<Self>) {
-        if self.top_actions != actions {
-            self.top_actions = actions;
-            cx.notify();
-        }
+    pub(crate) fn menus_open(&self) -> [bool; 2] {
+        [self.menu.is_some(), self.actions.is_some()]
     }
 
-    pub(crate) fn menus_open(&self) -> [bool; 3] {
-        [self.menu.is_some(), self.actions.is_some(), self.top_actions.is_some()]
-    }
-
-    /// Lets go of a held pane, top tab or tab without moving it; true if one was held.
-    pub(crate) fn cancel_drag(&mut self, cx: &mut App) -> bool {
+    /// Lets go of a held tab without moving it; true if one was held.
+    pub(crate) fn cancel_drag(&mut self) -> bool {
         let tab = self.drag.take_if(|(_, d)| !d.released).is_some();
-        let top = self.top.update(cx, |b, _| b.cancel());
-        self.pane_drag.take().is_some() | self.row.take().is_some() | tab | top
+        self.row.take().is_some() | tab
     }
 
     fn tree(&self) -> Option<&str> {
@@ -319,7 +292,6 @@ impl Panels {
         let Frame { side, tree, bar, fill, banner, ghost, mut draw } = frame;
         // gpui ends a drag on any mouse up, and one outside the panels never reaches the drop.
         if !cx.has_active_drag() {
-            self.pane_drag = None;
             self.row = None;
         }
         self.bare = draw.panes.iter().filter(|(_, d)| d.bare).map(|(p, _)| *p).collect();
@@ -329,6 +301,10 @@ impl Panels {
         };
         let card = fill.unwrap_or_else(pane_fill);
         draw.seams &= zoomed.is_none() && self.flip.is_none();
+        let head = self.head(bar);
+        let layout = self.workspaces.read(cx)[tree.as_str()].tree.drawn_layout(self.bounds);
+        let ends = head::ends(&layout, self.bounds);
+        (draw.lead, draw.trail) = (ends.map(|(first, _)| (first, head.lead)), ends.map(|(_, last)| (last, head.trail)));
         let body = match (self.flip_view(&mut draw, &tree, card, window, cx), zoomed) {
             (Some(flying), _) => flying,
             (None, Some(p)) => self.pane_view(&mut draw, &tree, &p, window, cx).into_any_element(),
@@ -343,12 +319,10 @@ impl Panels {
         )
         .absolute()
         .size_full();
-        let bar = self.top_bar(&tree, bar, draw.menus.top.as_ref(), window, cx);
         let marks = self.drop_marks(&tree, ghost, cx);
         // The measure goes in the card, so the panes' bounds leave out the side panel beside it.
-        shell(bar, fill, [measure.into_any_element(), body], side.into_iter().chain(marks.map(IntoElement::into_any_element)))
+        shell(fill, [measure.into_any_element(), body], side.into_iter().chain(marks.map(IntoElement::into_any_element)))
             .when_some(banner, |d, banner| d.child(banner))
-            .children(self.pane_marks(&tree, cx))
             .on_drag_move(
                 cx.listener(|this, e: &DragMoveEvent<strip::DragTab>, _, cx| this.aim_tab((e.event.position.x.into(), e.event.position.y.into()), cx)),
             )
@@ -358,18 +332,11 @@ impl Panels {
             .on_drop(cx.listener(|this, _: &tab_menu::DragRow, _, cx| this.drop_row(cx)))
     }
 
-    /// The New session form, framed as the panes are, under a bar holding its one tab.
-    pub(crate) fn page(
-        &mut self,
-        bar: BarFrame,
-        fill: Option<Hsla>,
-        side: Option<AnyElement>,
-        body: AnyElement,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let bar = self.top_bar("", bar, None, window, cx);
-        shell(bar, fill, [body], side)
+    /// The New session form, framed as the panes are, under a row holding the head.
+    pub(crate) fn page(&mut self, bar: BarFrame, fill: Option<Hsla>, side: Option<AnyElement>, body: AnyElement) -> Div {
+        let head::Head { lead, trail } = self.head(bar);
+        let card = div().size_full().flex().flex_col().child(head_row(Some(lead), Some(trail))).child(div().flex_1().min_h_0().flex().child(body));
+        shell(fill, [card.into_any_element()], side)
     }
 
     fn node_view(&mut self, draw: &mut Drawing, tree: &str, node: &Node<Tab>, path: Vec<usize>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -428,18 +395,23 @@ impl Panels {
         let Some(dress) = draw.panes.remove(&p) else { return div().id(id(format!("pane:{p}"))) };
         let focused = self.workspaces.read(cx)[tree].tree.focused == p;
         let arriving = dress.arriving.clone();
-        let bar = (!dress.bare).then(|| {
+        let lead = draw.lead.take_if(|(q, _)| *q == p).map(|(_, l)| l);
+        let trail = draw.trail.take_if(|(q, _)| *q == p).map(|(_, t)| t);
+        let bar = if dress.bare {
+            (lead.is_some() || trail.is_some()).then(|| head_row(lead, trail))
+        } else {
             let session = dress.session.map(|s| div().mr(px(4.)).child(s));
             let bar = self
-                .tabs_head(draw, tree, pane, dress.tabs, window, cx)
+                .tabs_head(draw, tree, pane, dress.tabs, lead, window, cx)
                 .children(session)
                 .children(self.expand_button(p, cx))
-                .children(self.tools_button(p, cx));
-            match dress.arriving {
+                .children(self.tools_button(p, cx))
+                .children(trail);
+            Some(match dress.arriving {
                 Some(agent) => creating::arriving(&self.creates, &agent, creating::BAR, bar, window, cx),
                 None => bar,
-            }
-        });
+            })
+        };
         let body = match dress.body {
             frame::Body::Page(body) => body,
             frame::Body::Empty => empty_pane().into_any_element(),
@@ -465,11 +437,25 @@ impl Panels {
             .child(body)
     }
 
-    /// A pane's tabs and its + menu, which the session strip and the expand button follow; a double-click on the strip's empty space expands it too.
-    fn tabs_head(&mut self, draw: &Drawing, tree: &str, pane: &Pane<Tab>, faces: frame::Faces, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// A pane's tabs and its + menu, after `lead`, which the session strip and the expand button follow; a double-click on the strip's empty space
+    /// expands it too, and along the card's top edge a press there moves the window.
+    #[expect(clippy::too_many_arguments, reason = "a pane's strip, each from the frame")]
+    fn tabs_head(
+        &mut self,
+        draw: &Drawing,
+        tree: &str,
+        pane: &Pane<Tab>,
+        faces: frame::Faces,
+        lead: Option<Div>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let p = pane.id;
-        let width = self.workspaces.read(cx)[tree].tree.drawn_layout(self.bounds).into_iter().find(|(q, _)| *q == p).map_or(f32::MAX, |(_, r)| r.w);
-        let filler = div().id("pane-filler").flex_1().min_w(px(16.)).self_stretch().on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+        let at = self.workspaces.read(cx)[tree].tree.drawn_layout(self.bounds).into_iter().find(|(q, _)| *q == p).map(|(_, r)| r);
+        let width = at.map_or(f32::MAX, |r| r.w);
+        let top = at.is_some_and(|r| (r.y - self.bounds.y).abs() <= 1.);
+        let filler = div().flex_1().min_w(px(16.)).self_stretch();
+        let filler = if top { move_area(filler) } else { filler }.id("pane-filler").on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
             if e.click_count() == 2 {
                 this.toggle_zoom(p, cx);
             }
@@ -483,6 +469,7 @@ impl Panels {
             .px(px(STRIP_PAD))
             .border_b(px(1.))
             .border_color(SEPARATOR)
+            .children(lead)
             .child(self.strip_tabs(draw, tree, pane, faces.tabs, compact(width), window, cx))
             .children(faces.mirror.map(|m| self.mirror_tab(p, m, draw.menus.actions.as_ref(), cx)))
             .child(self.new_tab_controls(Place::Pane(Some(p)), draw, cx).ml(px(2.)))
@@ -532,13 +519,12 @@ impl Panels {
         Some(button)
     }
 
-    /// Follows a held tab over the bar and the panes; off its own strip, its siblings slide home and the drop lights up.
+    /// Follows a held tab over the panes; off its own strip, its siblings slide home and the drop lights up.
     fn aim_tab(&mut self, at: (f32, f32), cx: &mut Context<Self>) {
         let Some(tree) = self.tree().map(str::to_string) else { return };
         if self.at == Some(at) {
             return;
         }
-        let top = self.bar_index(&tree, at, cx);
         let Some((from, d)) = self.drag.as_mut() else { return };
         let Some(w) = self.workspaces.read(cx).get(&tree) else { return };
         let t = &w.tree;
@@ -548,10 +534,7 @@ impl Panels {
         d.pointer = at.0;
         // Before its strip is laid out the tab has no middle; aiming then would read as away and park every page for a frame.
         let Some(mid) = d.mid() else { return };
-        let aim = match top {
-            Some(i) => Some(Aim::Top(i)),
-            None => drop::aim(&layout, at, Some(*from), tabs, mid, &self.slots, &self.bare),
-        };
+        let aim = drop::aim(&layout, at, Some(*from), tabs, mid, &self.slots, &self.bare);
         d.away = aim != Some(Aim::Home);
         (self.aim, self.at) = (aim, Some(at));
         cx.notify();
@@ -644,13 +627,30 @@ pub(crate) fn pane_fill() -> Hsla {
     bare_card().unwrap_or_else(|| SURFACE_SUNKEN.into())
 }
 
-/// The main area's frame: the top bar over a bordered card holding `card`, with `beside` to its right. A wash fills the card; else the window's background shows round it.
-fn shell(bar: Div, fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElement>, beside: impl IntoIterator<Item = AnyElement>) -> Div {
-    div().relative().flex_1().min_h_0().flex().flex_col().when(fill.is_none(), |d| d.bg(nav_fill())).child(bar).child(
+/// A strip with no tabs, over a pane that shows none or the New session form: `lead` and `trail` at its ends, the space between a title bar.
+fn head_row(lead: Option<Div>, trail: Option<AnyElement>) -> Div {
+    div()
+        .h(px(drop::STRIP_H))
+        .flex_none()
+        .flex()
+        .items_center()
+        .px(px(STRIP_PAD))
+        .children(lead)
+        .child(drag_area(div().flex_1().self_stretch()))
+        .children(trail)
+}
+
+/// The card's gap from the window's top edge, where the traffic lights sit beside its first strip.
+const CARD_TOP: f32 = 4.;
+
+/// The main area's frame: a bordered card holding `card`, with `beside` to its right. A wash fills the card; else the window's background shows round it.
+fn shell(fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElement>, beside: impl IntoIterator<Item = AnyElement>) -> Div {
+    div().relative().flex_1().min_h_0().flex().flex_col().when(fill.is_none(), |d| d.bg(nav_fill())).child(
         div()
             .relative()
             .flex_1()
             .min_h_0()
+            .mt(px(CARD_TOP))
             .ml(px(8.))
             .mr(px(8.))
             .mb(px(8.))

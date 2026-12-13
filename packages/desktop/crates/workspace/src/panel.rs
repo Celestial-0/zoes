@@ -2,7 +2,7 @@ use crate::tree::{Edge, PaneId, Target};
 use crate::{Tab, Workspace};
 use serde::{Deserialize, Serialize};
 
-/// What the + menu lists under Panels, in the order of their ⌥⌘1 to ⌥⌘7 keys.
+/// What the + menu lists under Panels, in the order of their ⌥⌘1 to ⌥⌘8 keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Panel {
     Sessions,
@@ -12,10 +12,13 @@ pub enum Panel {
     Browser,
     Terminal,
     Simulator,
+    /// A new chat beside the one on screen.
+    Sidechat,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 7] = [Panel::Sessions, Panel::Files, Panel::Changes, Panel::PullRequest, Panel::Browser, Panel::Terminal, Panel::Simulator];
+    pub const ALL: [Panel; 8] =
+        [Panel::Sessions, Panel::Files, Panel::Changes, Panel::PullRequest, Panel::Browser, Panel::Terminal, Panel::Simulator, Panel::Sidechat];
 
     /// The digit of the panel's ⌥⌘ key.
     pub fn key(self) -> u8 {
@@ -28,7 +31,7 @@ impl Panel {
 
     /// Whether the panel is a tab of its own (one per workspace), unlike a browser or a terminal, which are as many tabs as are opened, and the Simulator, a page in a browser tab.
     pub fn is_tab(self) -> bool {
-        !matches!(self, Panel::Browser | Panel::Terminal | Panel::Simulator)
+        !matches!(self, Panel::Browser | Panel::Terminal | Panel::Simulator | Panel::Sidechat)
     }
 }
 
@@ -140,16 +143,16 @@ mod tests {
 
     #[test]
     fn the_panels_are_numbered_by_their_keys() {
-        assert_eq!(Panel::ALL.map(Panel::key), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(Panel::ALL.map(Panel::key), [1, 2, 3, 4, 5, 6, 7, 8]);
         assert_eq!(
-            (Panel::from_key(0), Panel::from_key(4), Panel::from_key(7), Panel::from_key(8)),
-            (None, Some(Panel::PullRequest), Some(Panel::Simulator), None)
+            (Panel::from_key(0), Panel::from_key(4), Panel::from_key(8), Panel::from_key(9)),
+            (None, Some(Panel::PullRequest), Some(Panel::Sidechat), None)
         );
     }
 
     #[test]
     fn only_sessions_files_changes_and_the_pull_request_are_tabs_of_their_own() {
-        assert_eq!(Panel::ALL.map(Panel::is_tab), [true, true, true, true, false, false, false]);
+        assert_eq!(Panel::ALL.map(Panel::is_tab), [true, true, true, true, false, false, false, false]);
     }
 
     #[test]

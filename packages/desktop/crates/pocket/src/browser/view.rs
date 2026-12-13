@@ -494,7 +494,7 @@ impl Desktop {
             can_pick: b.page.is_some(),
             page: b.page.as_ref().filter(|_| self.browsers.shown.contains(&id)).map(Rc::downgrade),
             // Faded under a held tab, to show the page is in motion; whole under a menu or sheet.
-            shot: b.shot.clone().map(|s| (s, if self.panels.read(cx).holding(cx) { 0.6 } else { 1. })),
+            shot: b.shot.clone().map(|s| (s, if self.panels.read(cx).holding() { 0.6 } else { 1. })),
             focus: (pane == self.focused_pane(cx)).then(|| self.browsers.focus.clone()),
             menu: (!web::OFFSCREEN && self.overlay == Some(Overlay::More)).then(|| self.panels.read(cx).more.read(cx).frame()),
             ask: b.asking.as_ref().map(|a| (b.asked, a.sheet(&b.url))),

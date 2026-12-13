@@ -215,13 +215,22 @@ fn bar_press(click_count: usize, on_control: bool) -> Option<BarPress> {
 }
 
 pub fn drag_area(d: Div) -> Div {
+    window_drag(d, true)
+}
+
+/// A `drag_area` whose double-click is left to the element, as a strip's empty space expands its pane.
+pub fn move_area(d: Div) -> Div {
+    window_drag(d, false)
+}
+
+fn window_drag(d: Div, zoom: bool) -> Div {
     let disarm = |_: &MouseUpEvent, _: &mut Window, cx: &mut App| cx.set_global(WindowMove(false));
     // Cleared on the way down, so only a control under this press, whose handler runs before ours on the way up, sets it.
     d.capture_any_mouse_down(|_, _, cx| cx.set_global(ui::ControlPress(false)))
-        .on_mouse_down(MouseButton::Left, |ev, window, cx| match bar_press(ev.click_count, cx.global::<ui::ControlPress>().0) {
+        .on_mouse_down(MouseButton::Left, move |ev, window, cx| match bar_press(ev.click_count, cx.global::<ui::ControlPress>().0) {
             Some(BarPress::Arm) => cx.set_global(WindowMove(true)),
-            Some(BarPress::Zoom) => window.titlebar_double_click(),
-            None => {}
+            Some(BarPress::Zoom) if zoom => window.titlebar_double_click(),
+            Some(BarPress::Zoom) | None => {}
         })
         .on_mouse_up(MouseButton::Left, disarm)
         .on_mouse_up_out(MouseButton::Left, disarm)

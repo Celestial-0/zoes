@@ -893,7 +893,7 @@ impl Render for Desktop {
                 }
                 if this.dismiss_consent(cx)
                     || this.close_host_finder(cx)
-                    || this.panels.update(cx, |p, cx| p.cancel_drag(cx))
+                    || this.panels.update(cx, |p, _| p.cancel_drag())
                     || this.explorer.update(cx, |e, cx| {
                         let was = e.cancel_edit() || e.close_search();
                         if was {
@@ -975,6 +975,7 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::equalize_panes))
                 .on_action(cx.listener(Self::save))
                 .on_action(cx.listener(Self::add_to_chat))
+                .on_action(cx.listener(Self::ask_selection_in_sidechat))
                 .on_action(cx.listener(Self::tree_menu_item))
                 .on_action(cx.listener(Self::tree_menu_arrow))
                 .on_action(cx.listener(Self::tree_menu_choose))

@@ -19,7 +19,6 @@ impl Panels {
         let o = self.bounds;
         let mark = match self.aim {
             Some(Aim::To(target)) => self.drop_mark(t, target, y),
-            Some(Aim::Top(i)) => self.top_caret(tree, i, o, cx),
             _ => None,
         };
         let ghost = div()

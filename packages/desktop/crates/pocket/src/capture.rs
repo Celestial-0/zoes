@@ -40,7 +40,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 476] = [
+const STEPS: [(&str, Step); 475] = [
     ("session", session),
     ("chat", chat_session),
     ("move-chat", |d, window, cx| {
@@ -105,13 +105,6 @@ const STEPS: [(&str, Step); 476] = [
             a.title = "can you fix the login redirect when the token expires".into();
             a.provisional = true;
         }
-    }),
-    ("top-retitle", |d, _, _| {
-        let before = d.agents.list.clone();
-        for a in d.agents.list.iter_mut().filter(|a| a.provisional) {
-            (a.title, a.provisional) = ("Fix login redirect".into(), false);
-        }
-        d.renames.retitled(&before, &d.agents.list, Instant::now());
     }),
     ("delegate-solid", |d, window, cx| {
         cx.set_global(crate::desktop::ReduceTransparency(true));
@@ -307,6 +300,10 @@ const STEPS: [(&str, Step); 476] = [
     }),
     ("chat-code-swipe", |d, window, cx| swipe(d, last_code, -160., window, cx)),
     ("chat-typed", |d, window, cx| d.set_chat_text("Refactor the parser", window, cx)),
+    ("chat-select-pill", |d, _, cx| {
+        let Some(agent) = d.session().map(str::to_string) else { return };
+        d.chats.select.update(cx, |s, _| s.pill(agent, point(px(520.), px(240.)), "Found it.".into()));
+    }),
     ("chat-pills", |d, window, cx| {
         let text = "Use /apple-design on `composer.rs`, then:\n```rust\nfn quiet() {}\n```";
         let content = gpui_kit::component::input::InputContent::new(text)
@@ -658,12 +655,7 @@ const STEPS: [(&str, Step); 476] = [
             }
         });
     }),
-    // The focused session's right-click menus: its top tab's, and its row's.
-    ("top-actions", |d, _, cx| {
-        let Some(workspace::Tab::Term(t)) = d.pane_tab(d.focused_pane(cx), cx) else { return };
-        let open = d.summary(&t).map(|s| (s.id.clone(), point(px(330.), px(36.))));
-        d.panels.update(cx, |p, cx| p.set_top_actions(open, cx));
-    }),
+    // The focused session's right-click menu: its row's.
     ("session-menu", |d, _, cx| {
         let Some(workspace::Tab::Term(t)) = d.pane_tab(d.focused_pane(cx), cx) else { return };
         d.row_menu = d.summary(&t).map(|s| RowMenu::Session(s.id.clone()));

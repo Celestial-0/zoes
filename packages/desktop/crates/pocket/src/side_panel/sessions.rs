@@ -100,11 +100,10 @@ impl Desktop {
                 )
                 .into_any_element()
         };
-        div()
+        let head = div()
             .id(SharedString::from(format!("side-group-{}", group.label())))
             .w_full()
             .h(px(26.))
-            .mt(px(6.))
             .px(px(8.))
             .flex()
             .items_center()
@@ -121,8 +120,9 @@ impl Desktop {
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.side_panel.fold(group);
                 cx.notify();
-            }))
-            .into_any_element()
+            }));
+        // Padding, not margin: `list` sizes an item without its margin, so a margin overlaps the next row.
+        div().w_full().pt(px(6.)).pb(px(2.)).child(head).into_any_element()
     }
 
     fn side_row(&self, ix: usize, r: Row, cx: &mut Context<Self>) -> AnyElement {

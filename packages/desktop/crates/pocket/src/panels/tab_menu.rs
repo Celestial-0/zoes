@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn the_menu_lists_every_panel_but_sessions_in_order_and_filters_by_label() {
-        assert_eq!(menu_panels(""), [Panel::Files, Panel::Changes, Panel::PullRequest, Panel::Browser, Panel::Terminal, Panel::Simulator]);
+        assert_eq!(menu_panels(""), [Panel::Files, Panel::Changes, Panel::PullRequest, Panel::Browser, Panel::Terminal, Panel::Simulator, Panel::Sidechat]);
         assert_eq!(menu_panels("er"), [Panel::Browser, Panel::Terminal]);
         assert_eq!(menu_panels("sess"), []);
     }

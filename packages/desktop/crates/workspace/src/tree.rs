@@ -458,27 +458,6 @@ impl<T> Tree<T> {
         }
     }
 
-    /// Takes `pane` out whole, tabs and all, focusing the pane that took its place; the last pane stays.
-    pub fn detach(&mut self, pane: PaneId) -> Option<Pane<T>> {
-        if self.panes().len() < 2 {
-            return None;
-        }
-        let p = self.pane_mut(pane)?;
-        let taken = Pane { id: p.id, tabs: std::mem::take(&mut p.tabs), active: p.active };
-        self.tidy();
-        Some(taken)
-    }
-
-    /// Puts `node`, numbered clear of this tree's panes, at `edge` of `pane` and focuses `focus`, one of its panes; hands `node` back when `pane` is gone.
-    pub fn attach(&mut self, pane: PaneId, edge: Edge, node: Node<T>, focus: PaneId) -> Result<(), Node<T>> {
-        self.root.split(pane, edge, node)?;
-        self.next = self.panes().iter().map(|p| p.id + 1).max().unwrap_or(0).max(self.next);
-        self.focused = focus;
-        self.zoomed = None;
-        self.tidy();
-        Ok(())
-    }
-
     /// Whether `pane`, drawn within `bounds`, has room for two panes along `edge`'s axis.
     pub fn can_split(&self, pane: PaneId, edge: Edge, bounds: Rect) -> bool {
         let axis = edge.axis();
@@ -994,23 +973,6 @@ mod tests {
         assert_eq!(t.drawn_layout(WINDOW), t.layout(WINDOW));
         t.toggle_zoom();
         assert_eq!(t.drawn_layout(WINDOW), vec![(b, WINDOW)]);
-    }
-
-    #[test]
-    fn detaching_takes_a_pane_out_whole_but_never_the_last() {
-        let mut t = with(&["a", "x"]);
-        let b = t.split(0, Edge::Right, "b").unwrap();
-        let p = t.detach(0).unwrap();
-        assert_eq!((p.tabs, tabs(&t), t.focused), (vec!["a", "x"], vec![vec!["b"]], b));
-        assert_eq!(t.detach(b), None);
-    }
-
-    #[test]
-    fn attaching_to_a_missing_pane_hands_the_node_back() {
-        let mut t = with(&["a"]);
-        let node = Node::Pane(Pane { id: 5, tabs: vec!["b"], active: 0 });
-        assert!(t.attach(9, Edge::Right, node, 5).is_err());
-        assert_eq!(tabs(&t), vec![vec!["a"]]);
     }
 
     #[test]

@@ -990,6 +990,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "sidebar-collapse",
     "sidebar-expand",
     "sidebar-right",
+    "sidechat",
     "sliders",
     "sparkle",
     "spinner",

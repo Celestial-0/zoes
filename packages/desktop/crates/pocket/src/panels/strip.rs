@@ -23,7 +23,6 @@ pub(super) fn opens_leftward(x: f32, window: f32) -> bool {
 
 /// What a tab drag carries. The held tab draws itself on the strip, so the drag has no preview.
 pub(super) struct DragTab;
-pub(super) struct DragTop;
 
 /// Each of a strip's `n` tabs' left edge and width on screen, in the window; fewer before the strip is first drawn.
 pub(super) fn slots(scroll: &ScrollHandle, n: usize) -> Vec<(f32, f32)> {
@@ -80,10 +79,6 @@ impl Panels {
         match (d.release(), aim) {
             (Some((from, to)), _) => self.move_tab(pane, from, to, cx),
             (None, Some(Aim::To(to))) => self.move_tab_to(pane, from, to, cx),
-            (None, Some(Aim::Top(i))) => {
-                self.edit(cx, |w| w.detach_tab(pane, from, i));
-                cx.emit(PanelsEvent::Shown);
-            }
             _ => {}
         }
     }
@@ -132,7 +127,6 @@ impl Panels {
                 this.tools = None;
                 this.menu_right = opens_leftward(e.position.x.into(), window.viewport_size().width.into());
                 this.actions = None;
-                this.top_actions = None;
                 cx.emit(PanelsEvent::NewTabMenu);
                 cx.notify();
             }),

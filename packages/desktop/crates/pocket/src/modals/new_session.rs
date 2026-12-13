@@ -1149,6 +1149,9 @@ impl Desktop {
                 });
             }
             Event::Created { request, agent } => {
+                if let Some(quote) = self.chats.sidechat.made(&request, &agent) {
+                    self.chats.composer.update(cx, |c, cx| c.add_quote(&agent, &quote, "", window, cx));
+                }
                 self.creates.update(cx, |cs, _| {
                     if let Some(c) = cs.get(&request) {
                         c.finish(agent, Instant::now());
@@ -1160,6 +1163,7 @@ impl Desktop {
                     t.tab_chats.remove(&request);
                     t.tab_terms.remove(&request);
                 });
+                self.chats.sidechat.failed(&request);
                 self.creates.update(cx, |c, _| c.failed_in_place(&request));
                 let made = self.creates.update(cx, |cs, _| cs.get(&request).map(|c| c.fail(message.clone(), detail.clone(), Instant::now())).is_some());
                 if !made && let Some(message) = self.new_form.update(cx, |f, _| f.draft.failed(&request, message, detail, f.shown)) {

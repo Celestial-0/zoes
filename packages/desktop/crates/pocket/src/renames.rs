@@ -1,6 +1,6 @@
 use crate::desktop::chrome::id;
 use crate::util::basename;
-use agents::{Agents, Event, Summary};
+use agents::{Agents, Event};
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -55,8 +55,6 @@ impl Renamed {
 pub(crate) struct Renames {
     names: HashMap<String, Renamed>,
     branches: HashMap<String, Renamed>,
-    /// Session titles the agent gave in place of the prompt line they showed, by session id.
-    titles: HashMap<String, Renamed>,
     /// The feeds heard from each pocketd since it connected; a feed's first list restates what was already there.
     heard: HashSet<(Feed, Option<String>)>,
 }
@@ -107,27 +105,6 @@ impl Renames {
                 start(&mut self.branches, &w.path, from.to_string(), w.branch.clone(), now);
             }
         }
-    }
-
-    /// Sessions were relisted. Only a provisional title the agent replaces is a retitle; a user's rename, or a real title changing, swaps at once.
-    pub(crate) fn retitled(&mut self, before: &[Summary], after: &[Summary], now: Instant) {
-        let was: HashMap<&str, &Summary> = before.iter().map(|s| (s.id.as_str(), s)).collect();
-        for s in after {
-            if let Some(&old) = was.get(s.id.as_str())
-                && old.provisional
-                && !s.provisional
-                && !s.title.is_empty()
-                && old.title != s.title
-            {
-                self.titles.retain(|_, r| now < r.at + ui::MORPH);
-                self.titles.insert(s.id.clone(), Renamed { from: old.title.clone(), to: s.title.clone(), at: now });
-            }
-        }
-    }
-
-    /// What session `id`'s title read before the agent named it `title`, and when, while that swap still runs.
-    pub(crate) fn title_was(&self, id: &str, title: &str, now: Instant) -> Option<(&str, Instant)> {
-        self.titles.get(id).filter(|r| r.to == title && now < r.at + ui::MORPH).map(|r| (r.from.as_str(), r.at))
     }
 
     /// What `key`'s `slot` read before it became `text`, and when, while that rename still decodes.
@@ -223,34 +200,6 @@ mod tests {
         r.relisted(&[tree("/w/calm-otter", "calm-otter")], &[tree("/w/calm-otter", "fix-login")], t0);
         assert_eq!(from(&r, Slot::Branch, "fix-login", t0).as_deref(), Some("calm-otter"));
         assert_eq!(from(&r, Slot::Branch, "fix-login", t0 + Duration::from_secs(2)), None);
-    }
-
-    fn session(id: &str, title: &str, provisional: bool) -> agents::Summary {
-        agents::Summary { id: id.into(), title: title.into(), provisional, ..Default::default() }
-    }
-
-    #[test]
-    fn the_agent_naming_a_session_swaps_its_prompt_line_for_the_title() {
-        let (mut r, t0) = (Renames::default(), Instant::now());
-        r.retitled(&[session("a", "fix the login redirect when", true)], &[session("a", "Fix login redirect", false)], t0);
-        assert_eq!(r.title_was("a", "Fix login redirect", t0), Some(("fix the login redirect when", t0)));
-        assert_eq!(r.title_was("a", "Fix login redirect", t0 + Duration::from_millis(300)), None);
-    }
-
-    #[test]
-    fn a_title_that_was_never_provisional_changes_without_a_swap() {
-        let (mut r, t0) = (Renames::default(), Instant::now());
-        r.retitled(&[session("a", "Fix login", false)], &[session("a", "Fix login redirect", false)], t0);
-        assert_eq!(r.title_was("a", "Fix login redirect", t0), None);
-    }
-
-    #[test]
-    fn a_provisional_title_only_swaps_once_the_agent_names_the_session() {
-        let (mut r, t0) = (Renames::default(), Instant::now());
-        r.retitled(&[session("a", "fix the", true)], &[session("a", "fix the login", true)], t0);
-        r.retitled(&[session("a", "Fix login", true)], &[session("a", "Fix login", false)], t0);
-        assert_eq!(r.title_was("a", "fix the login", t0), None);
-        assert_eq!(r.title_was("a", "Fix login", t0), None);
     }
 
     #[test]

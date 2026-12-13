@@ -511,13 +511,13 @@ impl Desktop {
         self.new_chat_tab_with(None, place, None, cx);
     }
 
-    /// `new_chat_tab` on `pick`'s provider and model when given; `replaces` names a terminal whose tab closes once the new one is there. Whether the create was sent.
-    pub(crate) fn new_chat_tab_with(&mut self, pick: Option<(&str, &str)>, place: Place, replaces: Option<String>, cx: &mut Context<Self>) -> bool {
-        let (Some(project), Some(tree)) = (self.project.clone(), self.place(cx)) else { return false };
+    /// `new_chat_tab` on `pick`'s provider and model when given; `replaces` names a terminal whose tab closes once the new one is there. The create's request, if sent.
+    pub(crate) fn new_chat_tab_with(&mut self, pick: Option<(&str, &str)>, place: Place, replaces: Option<String>, cx: &mut Context<Self>) -> Option<String> {
+        let (Some(project), Some(tree)) = (self.project.clone(), self.place(cx)) else { return None };
         if self.terminals.read(cx).link.stale().is_some() {
             self.fail(link::UPDATING, cx);
             cx.notify();
-            return false;
+            return None;
         }
         let mut launch = self.last_pick(Some(&project));
         if let Some((provider, model)) = pick {
@@ -535,17 +535,16 @@ impl Desktop {
         let efforts = self.launch_efforts(&launch.provider, &launch.model);
         self.store.agents.launch(&mut spec, &self.agents, &efforts);
         let request = self.send_create(spec, cx);
-        let sent = request.is_some();
-        if let Some(request) = request {
+        if let Some(request) = &request {
             self.terminals.update(cx, |t, _| {
                 if let Some(old) = replaces {
                     t.swaps.insert(request.clone(), old);
                 }
-                t.tab_chats.insert(request, place);
+                t.tab_chats.insert(request.clone(), place);
             });
         }
         cx.notify();
-        sent
+        request
     }
 
     /// Spawns `op` in the worktree's folder; a host's folder gets its login shell running `argv` instead.
@@ -619,7 +618,7 @@ impl Desktop {
     pub(crate) fn swap_chat_agent(&mut self, terminal: &str, provider: &str, model: &str, cx: &mut Context<Self>) -> bool {
         let Some(tree) = self.place(cx) else { return false };
         let Some((pane, _)) = self.workspace(&tree, cx, |w| w.tab_of(terminal)) else { return false };
-        self.new_chat_tab_with(Some((provider, model)), Place::Pane(Some(pane)), Some(terminal.to_string()), cx)
+        self.new_chat_tab_with(Some((provider, model)), Place::Pane(Some(pane)), Some(terminal.to_string()), cx).is_some()
     }
 
     /// Closes the tab of terminal `old`, whose chat `new` took the place of, handing it the draft.
@@ -647,48 +646,6 @@ impl Desktop {
             return;
         }
         self.workspace(&tree, cx, |w| w.close(pane, i));
-        for id in ids {
-            self.close_pane(&id, cx);
-        }
-        self.load_active(cx);
-        self.save_soon(cx);
-        cx.notify();
-    }
-
-    /// Closes top tab `i` with all its tabs, asking first as `close_tab` does: an unsaved file is shown and asked about, busy terminals are asked about together.
-    pub fn close_top(&mut self, i: usize, cx: &mut Context<Self>) {
-        let Some(tree) = self.place(cx) else { return };
-        let Some(tabs) = self.workspace(&tree, cx, |w| w.tops().get(i).map(|t| t.panes().iter().flat_map(|p| p.tabs.clone()).collect::<Vec<_>>())) else {
-            return;
-        };
-        let unsaved = tabs.iter().find_map(|t| match t {
-            Tab::Doc(Doc::File(path)) if self.preview.read(cx).dirty(path) => Some(path.clone()),
-            _ => None,
-        });
-        if let Some(path) = unsaved {
-            self.workspace(&tree, cx, |w| {
-                w.switch(i);
-                if let Some((pane, j)) = w.tree.find(|t| matches!(t, Tab::Doc(Doc::File(p)) if *p == path)) {
-                    w.tree.select(pane, j);
-                }
-            });
-            self.load_active(cx);
-            self.ask(Confirm::CloseFile(path), cx);
-            cx.notify();
-            return;
-        }
-        let ids: Vec<String> = tabs
-            .into_iter()
-            .filter_map(|t| match t {
-                Tab::Term(id) => Some(id),
-                _ => None,
-            })
-            .collect();
-        let observe = self.agents.observe_only();
-        if !ids.iter().all(|id| self.terminals.read(cx).may_close(id, observe)) || self.ask_close(ids.clone(), cx) {
-            return;
-        }
-        self.workspace(&tree, cx, |w| w.close_top(i));
         for id in ids {
             self.close_pane(&id, cx);
         }

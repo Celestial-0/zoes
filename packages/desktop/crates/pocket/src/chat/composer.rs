@@ -839,11 +839,10 @@ impl Desktop {
             None => "none",
             Some(f) => named.iter().find(|(_, h)| *h == f).map_or("other", |(n, _)| n),
         };
-        let [menu, actions, top_actions] = self.panels.read(cx).menus_open();
+        let [menu, actions] = self.panels.read(cx).menus_open();
         let menus = [
             ("panels.menu", menu),
             ("panels.actions", actions),
-            ("panels.top_actions", top_actions),
             ("row_menu", self.row_menu.is_some()),
             ("changes.commit_menu", self.changes.read(cx).commit_menu),
             ("changes.menu", self.changes.read(cx).menu),
@@ -1115,11 +1114,12 @@ impl Desktop {
         let tools = self.chats.views.get(&agent.id).map(|v| v.read(cx).tools());
         let map = transcript.as_ref().zip(tools).and_then(|(t, tools)| self.chats.map.update(cx, |m, cx| m.view(agent, t, &tools, cx)));
         let open = matches!(composer.read(cx).draft.menu, Some(Menu::Usage { .. } | Menu::Switch));
-        let chip = (mode != Mode::ViewOnly).then(|| self.chat_account_chip(agent, open)).flatten();
+        let chip = (mode != Mode::ViewOnly && !self.chats.sidechat.is(&agent.id)).then(|| self.chat_account_chip(agent, open)).flatten();
         let notice = self.explorer.read(cx).notice.as_ref().map(|(n, _)| n.clone());
         let said = said_in_chat(notice.as_ref(), &agent.id).map(|(glyph, said)| (glyph, said.to_string())).or_else(|| self.asleep_said(&agent.id));
         let reduce_motion = cx.reduce_motion();
-        let branch = self.worktree_of(&agent.cwd).filter(|t| !t.branch.is_empty()).map(|t| {
+        let side = self.chats.sidechat.is(&agent.id);
+        let branch = self.worktree_of(&agent.cwd).filter(|t| !t.branch.is_empty() && !side).map(|t| {
             div().min_w_0().flex().items_center().gap(px(6.)).child(icon("worktree", 13., TEXT_3)).child(
                 div().min_w_0().truncate().font_family(code_font()).text_size(px(11.5)).text_color(TEXT_2).child(renames::branch_label(
                     &self.renames,
@@ -1148,7 +1148,7 @@ impl Desktop {
             chip,
             said,
             branch,
-            host: (mode != Mode::ViewOnly || mark.is_some()).then(|| self.chat_host_chip(agent, cx)).flatten(),
+            host: ((mode != Mode::ViewOnly || mark.is_some()) && !side).then(|| self.chat_host_chip(agent, cx)).flatten(),
             offline: self.offline_note(hosts::split(&agent.cwd).0),
             moving: self.move_of(&agent.id).cloned(),
             settled: self

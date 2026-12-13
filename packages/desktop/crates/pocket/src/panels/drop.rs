@@ -19,8 +19,6 @@ pub(crate) enum Aim {
     /// Back over the strip it came from, which places it itself.
     Home,
     To(Target),
-    /// Onto the top bar, to become the top tab at that index.
-    Top(usize),
 }
 
 /// Where a tab of pane `from` (none for a + menu row), which holds `tabs` tabs, drops at `(x, y)` with its middle at `mid`; `bare` panes have no strip to join.
@@ -82,34 +80,6 @@ pub(crate) fn caret(slots: &[(f32, f32)], index: usize) -> Option<f32> {
     match slots.get(index) {
         Some(&(l, _)) => Some(l - GAP / 2.),
         None => slots.last().map(|&(l, w)| l + w + GAP / 2.),
-    }
-}
-
-/// Where a pane, held by `from` or none for a top tab, drops at `(x, y)`: the pane under it, at the edge the pointer leans to most from its centre.
-pub(crate) fn pane_aim(layout: &[(PaneId, Rect)], (x, y): (f32, f32), from: Option<PaneId>) -> Option<(PaneId, Edge)> {
-    let &(pane, r) = layout.iter().find(|(p, r)| Some(*p) != from && r.x <= x && x < r.x + r.w && r.y <= y && y < r.y + r.h)?;
-    let (nx, ny) = ((x - r.x) / r.w - 0.5, (y - r.y) / r.h - 0.5);
-    let edge = match nx.abs() > ny.abs() {
-        true if nx < 0. => Edge::Left,
-        true => Edge::Right,
-        false if ny < 0. => Edge::Top,
-        false => Edge::Bottom,
-    };
-    Some((pane, edge))
-}
-
-/// Where a drop at `x` lands among the top tabs at `slots`: past each whose middle it passed.
-pub(crate) fn top_index(slots: &[(f32, f32)], x: f32) -> usize {
-    slots.iter().filter(|(l, w)| l + w / 2. < x).count()
-}
-
-/// The half of `r` a pane dropped at `edge` takes.
-pub(crate) fn half(r: Rect, edge: Edge) -> Rect {
-    match edge {
-        Edge::Left => Rect { w: r.w / 2., ..r },
-        Edge::Right => Rect { x: r.x + r.w / 2., w: r.w / 2., ..r },
-        Edge::Top => Rect { h: r.h / 2., ..r },
-        Edge::Bottom => Rect { y: r.y + r.h / 2., h: r.h / 2., ..r },
     }
 }
 
@@ -215,35 +185,5 @@ mod tests {
     fn the_caret_sits_in_the_gap_before_its_tab_or_after_the_last() {
         let slots = [(10., 100.), (112., 100.)];
         assert_eq!((caret(&slots, 0), caret(&slots, 1), caret(&slots, 2), caret(&[], 0)), (Some(9.), Some(111.), Some(213.), None));
-    }
-
-    #[test]
-    fn a_pane_drops_at_the_edge_its_pointer_leans_to_most() {
-        let (layout, _) = two();
-        assert_eq!(pane_aim(&layout, (850., 200.), Some(0)), Some((1, Edge::Left)));
-        assert_eq!(pane_aim(&layout, (1550., 200.), Some(0)), Some((1, Edge::Right)));
-        assert_eq!(pane_aim(&layout, (1100., 20.), Some(0)), Some((1, Edge::Top)));
-        assert_eq!(pane_aim(&layout, (1100., 390.), Some(0)), Some((1, Edge::Bottom)));
-    }
-
-    #[test]
-    fn a_pane_never_drops_on_itself_or_outside_every_pane() {
-        let (layout, _) = two();
-        assert_eq!(pane_aim(&layout, (300., 200.), Some(0)), None);
-        assert_eq!(pane_aim(&layout, (1700., 200.), Some(0)), None);
-        assert_eq!(pane_aim(&layout, (100., 200.), None), Some((0, Edge::Left)));
-    }
-
-    #[test]
-    fn on_the_bar_a_drop_lands_past_the_top_tabs_whose_middle_it_passed() {
-        let slots = [(10., 200.), (212., 200.)];
-        assert_eq!([0., 120., 330., 900.].map(|x| top_index(&slots, x)), [0, 1, 2, 2]);
-    }
-
-    #[test]
-    fn the_pane_highlight_takes_the_half_at_its_edge() {
-        let r = Rect { x: 0., y: 0., w: 600., h: 400. };
-        assert_eq!(half(r, Edge::Right), Rect { x: 300., y: 0., w: 300., h: 400. });
-        assert_eq!(half(r, Edge::Top), Rect { x: 0., y: 0., w: 600., h: 200. });
     }
 }

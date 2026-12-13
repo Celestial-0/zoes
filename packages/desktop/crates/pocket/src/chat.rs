@@ -106,6 +106,7 @@ pub(crate) struct ChatState {
     drawn_terms: Rc<RefCell<HashSet<String>>>,
     /// A sent prompt's edit, waiting for its chat to go back to before the prompt.
     pub(crate) resend: Option<resend::Resend>,
+    pub(crate) sidechat: crate::sidechat::Sidechat,
 }
 
 impl ChatState {
@@ -142,6 +143,7 @@ impl ChatState {
                 diagrams,
                 editing: HashMap::new(),
                 resend: None,
+                sidechat: Default::default(),
                 find,
                 drawn_terms: Rc::default(),
             },
@@ -342,13 +344,6 @@ impl Desktop {
         let column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().child(stage).children(moving).child(composer);
         let column = column.children(files).children(drop);
         div().key_context(CONTEXT).relative().flex_1().min_h_0().flex().border_t(px(0.5)).border_color(SEPARATOR).child(column).children(dock)
-    }
-
-    /// Whether `agent`'s chat in `terminal` has had no turn yet and none on its way.
-    pub(crate) fn chat_fresh(&self, agent: &str, terminal: &str, cx: &App) -> bool {
-        self.agents.get(agent).is_some_and(|a| a.tokens_used == 0)
-            && self.chats.views.get(agent).is_some_and(|v| v.read(cx).session.transcript.turns.is_empty())
-            && self.creates.read(cx).unsent(agent, terminal, Instant::now()).is_none()
     }
 
     fn chat_transcript(&mut self, terminal: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<transcript::View>> {

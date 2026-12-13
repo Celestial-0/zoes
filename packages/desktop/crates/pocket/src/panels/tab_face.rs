@@ -23,6 +23,7 @@ impl Desktop {
             Tab::Panel(panel) => panel_label(*panel).to_string(),
             Tab::Term(term) => match self.summary(term) {
                 Some(a) if !a.title.is_empty() => a.title.clone(),
+                Some(_) if self.is_sidechat(term) => panel_label(Panel::Sidechat).into(),
                 Some(a) => self.agent_name(&a.provider),
                 None => self.terminals.read(cx).sessions.get(term).and_then(|s| s.busy()).map_or_else(|| self.pane_label(term, cx), str::to_string),
             },
@@ -75,6 +76,7 @@ impl Desktop {
                 Some(a) => Kind::Agent {
                     agent: a.id.clone(),
                     provider: a.provider.clone(),
+                    glyph: if self.is_sidechat(term) { panel_icon(Panel::Sidechat) } else { "session" },
                     name: text(),
                     state: Status::of(a).map(|s| state(s, 0, 0)),
                     still: cx.reduce_motion(),
@@ -102,6 +104,7 @@ pub(crate) fn panel_label(panel: Panel) -> &'static str {
         Panel::Browser => "Browser",
         Panel::Terminal => "Terminal",
         Panel::Simulator => "Simulator",
+        Panel::Sidechat => "Sidechat",
     }
 }
 
@@ -114,6 +117,7 @@ pub(crate) fn panel_icon(panel: Panel) -> &'static str {
         Panel::Browser => "globe",
         Panel::Terminal => "terminal",
         Panel::Simulator => "phone",
+        Panel::Sidechat => "sidechat",
     }
 }
 
@@ -142,6 +146,7 @@ enum Kind {
     Agent {
         agent: String,
         provider: String,
+        glyph: &'static str,
         name: String,
         state: Option<ui::State>,
         still: bool,
@@ -189,10 +194,10 @@ impl Lead {
                 .children(label(text).map(|l| l.when(preview, |d| d.italic())))
                 .children(totals.filter(|_| !compact).map(|(added, removed)| ui::meta_diff(added, removed, 11.)))
                 .children((unsaved && !compact).then(|| dot(6., TEXT_2))),
-            Kind::Agent { agent, provider, name, state, still } => match ui::status_mark(id(format!("tab-mark:{agent}")), state, still) {
+            Kind::Agent { agent, provider, glyph, name, state, still } => match ui::status_mark(id(format!("tab-mark:{agent}")), state, still) {
                 Some(mark) if compact => row.child(lead(mark)),
                 None if compact => row.child(lead(provider_icon(&provider, 14., ink).into_any_element())),
-                mark => row.child(lead(icon("session", 14., ink).into_any_element())).children(label(name)).children(mark.map(lead)),
+                mark => row.child(lead(icon(glyph, 14., ink).into_any_element())).children(label(name)).children(mark.map(lead)),
             },
             Kind::Panel { icon: name, tint, text, count: n, totals, failing } => row
                 .child(lead(icon(name, 14., tint.unwrap_or(ink)).into_any_element()))

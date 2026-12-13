@@ -42,6 +42,7 @@ actions!(
         ZoomPane,
         EqualizePanes,
         AddToChat,
+        AskInSidechat,
         PrevPrompt,
         NextPrompt,
         ZoomIn,
@@ -140,6 +141,7 @@ pub fn bindings() -> Vec<KeyBinding> {
     let mut out = vec![
         bind("cmd-k", OpenPalette, None),
         bind("cmd-l", AddToChat, None),
+        bind("cmd-shift-l", AskInSidechat, None),
         bind("cmd-p", GoToFile, None),
         bind("cmd-shift-f", SearchInFiles, None),
         bind("cmd-n", StartSession, None),
@@ -226,7 +228,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         out.push(bind("shift-insert", PageEdit(web::Edit::Paste), Some(browser::CONTEXT)));
     }
     out.extend((1..=9).map(|n| bind(&format!("cmd-{n}"), JumpToTab(n), None)));
-    out.extend((1..=7).map(|n| bind(&format!("{PANEL_MODS}-{n}"), TogglePanel(n), None)));
+    out.extend((1..=8).map(|n| bind(&format!("{PANEL_MODS}-{n}"), TogglePanel(n), None)));
     // Not ⌘⇧n: macOS takes ⌘⇧3–5 for screenshots before the app sees them.
     out.extend((1..=9).map(|n| bind(&format!("ctrl-{n}"), JumpTo(n), None)));
     // ⌃n is the session jump above, so machines take ⌃⌘n.
@@ -394,10 +396,10 @@ mod tests {
     }
 
     #[test]
-    fn a_panel_key_toggles_the_nth_panel_and_only_the_seven_have_one() {
+    fn a_panel_key_toggles_the_nth_panel_and_only_the_eight_have_one() {
         let key = |n: u8| bound(&format!("{PANEL_MODS}-{n}"));
-        assert_eq!([key(1), key(7)], [["desktop::TogglePanel"], ["desktop::TogglePanel"]]);
-        assert!(key(8).is_empty());
+        assert_eq!([key(1), key(8)], [["desktop::TogglePanel"], ["desktop::TogglePanel"]]);
+        assert!(key(9).is_empty());
     }
 
     #[test]

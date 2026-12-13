@@ -222,7 +222,6 @@ impl Desktop {
             self.sync_agent_cli(providers, cx);
         }
         if let Some(before) = &listed {
-            self.renames.retitled(before, &self.agents.list, Instant::now());
             self.delegated_listed();
             self.delegated_roles_changed(before, cx);
         }
