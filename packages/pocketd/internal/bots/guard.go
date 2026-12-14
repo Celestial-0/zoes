@@ -537,9 +537,14 @@ func (g *guard) command(w []word) string {
 			case "env":
 				// env's flags and NAME=value words may change the run's GitHub identity; -S's text is words of
 				// the command.
-				why, split, rest := envCommand(flags, w)
+				why, split, chdir, rest := envCommand(flags, w)
 				if why != "" {
 					return why
+				}
+				if chdir != nil {
+					dir, lost := g.dir, g.lost
+					defer func() { g.dir, g.lost = dir, lost }()
+					g.dir, g.lost = g.at(g.dir, g.lost, *chdir)
 				}
 				if w = rest; split != nil {
 					if !split.ok {

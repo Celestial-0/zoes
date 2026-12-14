@@ -1284,8 +1284,9 @@ func identityWords(w []word) string {
 
 // envCommand reads env's flags and assignments: it denies -i, - and -u (an emptied env, or an identity var
 // unset), an assignment to an identity var, and a word before the command it can't read, which may be any of
-// them. It returns -S's text, which env splits into words ahead of the command, and the command.
-func envCommand(flags, rest []word) (why string, split *word, cmd []word) {
+// them. It returns -S's text, which env splits into words ahead of the command, the folder -C or --chdir has the
+// command run in, and the command.
+func envCommand(flags, rest []word) (why string, split, chdir *word, cmd []word) {
 	for i := 0; i < len(flags); i++ {
 		f := flags[i]
 		value := func(attached string) word {
@@ -1301,18 +1302,19 @@ func envCommand(flags, rest []word) (why string, split *word, cmd []word) {
 		long, v, _ := strings.Cut(f.s, "=")
 		switch {
 		case !f.ok:
-			return denyIdentity, nil, nil
+			return denyIdentity, nil, nil, nil
 		case long == "--ignore-environment":
-			return denyIdentity, nil, nil
+			return denyIdentity, nil, nil, nil
 		case long == "--unset":
 			if u := value(v); !u.ok || identityVar(u.s) {
-				return denyIdentity, nil, nil
+				return denyIdentity, nil, nil, nil
 			}
 		case long == "--split-string":
 			s := value(v)
 			split = &s
 		case long == "--chdir":
-			value(v)
+			d := value(v)
+			chdir = &d
 		case strings.HasPrefix(f.s, "--"):
 		default:
 			// A group of short flags: -i anywhere in it, -u, -S, -C and -P with their value attached or next.
@@ -1320,17 +1322,21 @@ func envCommand(flags, rest []word) (why string, split *word, cmd []word) {
 			for j := 1; j < len(f.s); j++ {
 				switch f.s[j] {
 				case 'i':
-					return denyIdentity, nil, nil
+					return denyIdentity, nil, nil, nil
 				case 'u':
 					if u := value(f.s[j+1:]); !u.ok || identityVar(u.s) {
-						return denyIdentity, nil, nil
+						return denyIdentity, nil, nil, nil
 					}
 					break group
 				case 'S':
 					s := value(f.s[j+1:])
 					split = &s
 					break group
-				case 'C', 'P':
+				case 'C':
+					d := value(f.s[j+1:])
+					chdir = &d
+					break group
+				case 'P':
 					value(f.s[j+1:])
 					break group
 				}
@@ -1338,10 +1344,10 @@ func envCommand(flags, rest []word) (why string, split *word, cmd []word) {
 		}
 	}
 	if len(rest) > 0 && rest[0].ok && rest[0].s == "-" {
-		return denyIdentity, nil, nil
+		return denyIdentity, nil, nil, nil
 	}
 	why, rest = assignWords(rest)
-	return why, split, rest
+	return why, split, chdir, rest
 }
 
 // assignWords skips the NAME=value words env and sudo set before the command they run, denying one that sets an
