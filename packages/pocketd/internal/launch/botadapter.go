@@ -78,10 +78,10 @@ func botAccess(provider, access string) string {
 
 type claudeBot struct{}
 
-// argv: the plugin for skills and the guard, the preamble, the bot's and its groups' folders, its tools, and its
-// own approved skills as a second plugin. A new launch runs on the session id the run's record holds.
+// argv: no MCP servers but pocketd's (decision 25), the plugin for skills and the guard, the preamble, the bot's and
+// its groups' folders, its tools, and its own approved skills as a second plugin. A new launch runs on the session id the run's record holds.
 func (claudeBot) argv(r botRun, resume bool) []string {
-	var argv []string
+	argv := []string{"--strict-mcp-config"}
 	if !resume {
 		argv = append(argv, "--session-id", r.run.SessionID)
 	}

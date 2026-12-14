@@ -212,6 +212,27 @@ func TestABotRunResumesNoLooserThanTheOwnerLeftIt(t *testing.T) {
 	}
 }
 
+// A Claude bot never loads the owner's own MCP servers, in a chat or a TUI, new or resumed, whether or not pocketd
+// could write it a config of its own.
+func TestAClaudeBotRunsOnlyTheServersPocketdGivesIt(t *testing.T) {
+	b, s := storeBots(t)
+	for _, chat := range []bool{true, false} {
+		bot := &bots.Bot{ID: mustBot(t, s, botstore.Bot{Name: fmt.Sprint("QA ", chat), Access: "auto"}).ID}
+		sp := proto.LaunchSpec{Provider: "claude", Project: "/w", Access: "auto", Chat: chat, Bot: bot}
+		if f := b.start(&sp, 1); f != nil {
+			t.Fatal(f)
+		}
+		argv, f := Argv(sp, "", config.DefaultArgs("claude"), b)
+		if f != nil || !slices.Contains(argv, "--strict-mcp-config") {
+			t.Errorf("chat %v launches with %q, %v", chat, argv, f)
+		}
+		argv, f = Resume(state.Terminal{TerminalID: "t1", Provider: "claude", Chat: chat, Launch: &state.Launch{Access: "auto", Bot: bot}}, config.DefaultArgs("claude"), b)
+		if f != nil || !slices.Contains(argv, "--strict-mcp-config") {
+			t.Errorf("chat %v resumes with %q, %v", chat, argv, f)
+		}
+	}
+}
+
 // A session saved with a role and no run (0.1.81's Teams) comes back as a plain session, its saved state untouched.
 func TestASessionSavedWithNoRunResumesAsAPlainSession(t *testing.T) {
 	b, _ := storeBots(t)

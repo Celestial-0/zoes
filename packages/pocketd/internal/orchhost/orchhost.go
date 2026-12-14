@@ -801,8 +801,7 @@ func (h *Host) ClaudeFlags(terminal, provider string) []string {
 }
 
 // ClaudeFlagsWith is ClaudeFlags for a chat that also runs servers, a bot's connectors with their secrets filled
-// (decision 25). A non-nil servers, even empty, is a bot run: it gets --strict-mcp-config, so it runs only these
-// and zoes, never the owner's own servers. zoes is written last and always is pocketd's.
+// (decision 25). zoes is written last and always is pocketd's.
 func (h *Host) ClaudeFlagsWith(terminal, provider string, servers map[string]any) []string {
 	if provider != "claude" || h.URL == "" {
 		return nil
@@ -827,11 +826,7 @@ func (h *Host) ClaudeFlagsWith(terminal, provider string, servers map[string]any
 		return nil
 	}
 	log.Printf("mcp: %s launches with MCP config", terminal)
-	flags := []string{"--mcp-config=" + path, "--allowedTools=mcp__zoes__*"}
-	if servers != nil {
-		flags = append(flags, "--strict-mcp-config")
-	}
-	return flags
+	return []string{"--mcp-config=" + path, "--allowedTools=mcp__zoes__*"}
 }
 
 func writePrivate(path string, body []byte) error {

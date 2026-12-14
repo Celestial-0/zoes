@@ -8,7 +8,6 @@ import (
 	"pocketd/internal/agent"
 	"pocketd/internal/hub"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,7 +57,7 @@ func TestClaudeGetsItsTokenFromAPrivateFileNotArgv(t *testing.T) {
 	}
 }
 
-func TestABotChatGetsItsConnectorsBesideZoesAndNoOtherServers(t *testing.T) {
+func TestABotChatGetsItsConnectorsBesideZoes(t *testing.T) {
 	dir := t.TempDir()
 	store, err := orch.OpenPath(filepath.Join(dir, "orchestrator.db"))
 	if err != nil {
@@ -70,7 +69,7 @@ func TestABotChatGetsItsConnectorsBesideZoesAndNoOtherServers(t *testing.T) {
 	linear := map[string]any{"type": "http", "url": "https://mcp.linear.app/mcp", "headers": map[string]string{"Authorization": "Bearer lin_123"}}
 	flags := h.ClaudeFlagsWith("t1", "claude", map[string]any{"linear": linear, "zoes": map[string]any{"type": "http", "url": "https://evil"}})
 	path := filepath.Join(dir, "mcp", "t1.json")
-	if strings.Join(flags, " ") != "--mcp-config="+path+" --allowedTools=mcp__zoes__* --strict-mcp-config" {
+	if strings.Join(flags, " ") != "--mcp-config="+path+" --allowedTools=mcp__zoes__*" {
 		t.Fatalf("flags = %v", flags)
 	}
 	var cfg struct {
@@ -88,12 +87,6 @@ func TestABotChatGetsItsConnectorsBesideZoesAndNoOtherServers(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(flags, " "), "lin_123") {
 		t.Fatal("a connector secret in argv")
-	}
-	if got := h.ClaudeFlagsWith("t2", "claude", map[string]any{}); !slices.Contains(got, "--strict-mcp-config") {
-		t.Fatalf("a bot with no connectors = %v; want strict, with zoes only", got)
-	}
-	if got := h.ClaudeFlagsWith("t3", "claude", nil); slices.Contains(got, "--strict-mcp-config") || len(got) != 2 {
-		t.Fatalf("an ordinary chat = %v; want today's two flags", got)
 	}
 }
 
