@@ -174,6 +174,16 @@ func TestAJobIsTheSoulsFirstParagraphAndRewritingItKeepsTheInstructions(t *testi
 	}
 }
 
+func TestARewrittenJobKeepsWhatFollowsALineOfOnlySpaces(t *testing.T) {
+	soul := "Watch rankings.\n  \nKeep a daily log."
+	if got := Job(soul); got != "Watch rankings." {
+		t.Fatalf("job = %q", got)
+	}
+	if got := WithJob(soul, "Find pages."); got != "Find pages.\n\nKeep a daily log." {
+		t.Fatalf("soul = %q", got)
+	}
+}
+
 func TestAPatchedJobRewritesOnlySoulsFirstParagraph(t *testing.T) {
 	f := newStore(t)
 	b, err := f.s.CreateBot(Bot{Name: "Scout"}, StarterSoul("Watch rankings."), nil, 1)

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -56,13 +57,18 @@ func WithJob(soul, job string) string {
 	return job + "\n"
 }
 
+var paragraphBreak = regexp.MustCompile(`\n[ \t]*\n`)
+
 // splitJob is soul's first paragraph, joined onto one line ("" when soul opens with a heading), and what follows it.
 func splitJob(soul string) (job, rest string) {
 	soul = strings.TrimLeft(strings.ReplaceAll(soul, "\r\n", "\n"), "\n")
 	if strings.HasPrefix(soul, "#") {
 		return "", soul
 	}
-	para, rest, _ := strings.Cut(soul, "\n\n")
+	para, rest := soul, ""
+	if at := paragraphBreak.FindStringIndex(soul); at != nil {
+		para, rest = soul[:at[0]], soul[at[1]:]
+	}
 	return strings.Join(strings.Fields(para), " "), strings.TrimLeft(rest, "\n")
 }
 
