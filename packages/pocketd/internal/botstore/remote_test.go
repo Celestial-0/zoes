@@ -293,3 +293,33 @@ func TestShippingABotWhoseNotesPredateItsFactsKeepsTheNotesOnTheHost(t *testing.
 		t.Fatalf("MEMORY.md on the host = %q", body)
 	}
 }
+
+func TestAShipmentTheHostRefusesLeavesTheCopyItHasAsItWas(t *testing.T) {
+	mac, host := newStore(t), newStore(t)
+	a, b := mac.bot(t, Bot{Name: "Builder"}), mac.bot(t, Bot{Name: "Scout"})
+	for _, id := range []string{a.ID, b.ID} {
+		sh, err := mac.s.Ship(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := host.s.Receive(sh, "mac", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sh, _ := mac.s.Ship(b.ID)
+	sh.Bot.Name = "builder"
+	sh.Files["SOUL.md"] = []byte("rewritten")
+	sh.Files["memory/new.md"] = []byte("new")
+	if err := host.s.Receive(sh, "mac", ""); err == nil {
+		t.Fatal("a shipment whose name another copy has was kept")
+	}
+	if body, _ := os.ReadFile(filepath.Join(host.s.Dir(b.ID), "SOUL.md")); string(body) != "soul of Scout" {
+		t.Fatalf("SOUL.md = %q", body)
+	}
+	if _, err := os.Stat(filepath.Join(host.s.Dir(b.ID), "memory", "new.md")); err == nil {
+		t.Fatal("a file of a refused shipment was left")
+	}
+	if left, _ := filepath.Glob(filepath.Join(host.s.Dir(b.ID), ".*.tmp-*")); len(left) != 0 {
+		t.Fatalf("staged files left: %v", left)
+	}
+}

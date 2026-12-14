@@ -129,10 +129,23 @@ func (s *Store) Receive(sh Shipment, from, project string) error {
 				return err
 			}
 		}
+		var staged []stagedFile
+		var drops []string
+		discard := func() {
+			for _, d := range drops {
+				os.RemoveAll(d)
+			}
+		}
 		for p, body := range sh.Files {
-			if err := replaceFile(dir, filepath.FromSlash(p), body); err != nil {
+			f, drop, err := stageFile(dir, filepath.FromSlash(p), body)
+			if drop != "" {
+				drops = append(drops, drop)
+			}
+			if err != nil {
+				discard()
 				return err
 			}
+			staged = append(staged, f)
 		}
 		var body string
 		err = s.inTx(func(tx *sql.Tx) error {
@@ -177,7 +190,13 @@ func (s *Store) Receive(sh Shipment, from, project string) error {
 			return err
 		})
 		if err != nil {
+			discard()
 			return err
+		}
+		for _, f := range staged {
+			if err := f.show(); err != nil {
+				return err
+			}
 		}
 		return replaceFile(dir, "MEMORY.md", []byte(body))
 	})
