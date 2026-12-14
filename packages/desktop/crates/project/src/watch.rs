@@ -108,16 +108,18 @@ fn own_state(rest: &Path) -> bool {
     rest == Path::new("HEAD") || rest == Path::new("index")
 }
 
-/// What a repository's worktrees share: HEAD, branches (loose, packed or in a reftable) and the worktree list, with
-/// each listed worktree's HEAD and index.
+/// What a repository's worktrees share: HEAD, branches and remote-tracking branches (loose, packed or in a reftable),
+/// the config naming each branch's upstream, and the worktree list, with each listed worktree's HEAD and index. A
+/// `git fetch` run outside the app moves only remote-tracking branches, which ahead, behind and unpushed are read
+/// against.
 fn shared_state(rest: &Path) -> bool {
     if rest.extension().is_some_and(|e| e == "lock") {
         return false;
     }
     let parts: Vec<_> = rest.components().map(|c| c.as_os_str().to_string_lossy()).collect();
     match parts.iter().map(|p| &**p).collect::<Vec<_>>()[..] {
-        ["HEAD" | "packed-refs"] => true,
-        ["refs", "heads", ..] | ["reftable", ..] => true,
+        ["HEAD" | "packed-refs" | "config"] => true,
+        ["refs", "heads" | "remotes", ..] | ["reftable", ..] => true,
         ["worktrees"] | ["worktrees", _] => true,
         ["worktrees", _, last] => last == "HEAD" || last == "index",
         _ => false,
@@ -141,7 +143,10 @@ fn plan(root: &Root, layout: &Layout, whole_trees: bool) -> BTreeMap<PathBuf, De
     if let Some(git) = &layout.git {
         out.insert(git.own.clone(), Depth::Folder);
         out.insert(git.common.clone(), Depth::Folder);
-        for (sub, depth) in [("refs/heads", Depth::All), ("reftable", Depth::Folder), ("worktrees", Depth::Folder)] {
+        // `refs` itself, so `refs/remotes` is watched once the first fetch makes it.
+        let subs =
+            [("refs", Depth::Folder), ("refs/heads", Depth::All), ("refs/remotes", Depth::All), ("reftable", Depth::Folder), ("worktrees", Depth::Folder)];
+        for (sub, depth) in subs {
             let dir = git.common.join(sub);
             if dir.is_dir() {
                 out.insert(dir, depth);
@@ -291,6 +296,11 @@ impl Watch {
     /// Whether a watched root changed since the last `clear`.
     pub fn changed(&self) -> bool {
         self.shared.changed.load(Ordering::Acquire)
+    }
+
+    /// Asks for a read as a change would, for one that started but never landed.
+    pub fn mark(&self) {
+        self.shared.changed.store(true, Ordering::Release);
     }
 
     /// Forgets the changes seen so far, as a read is about to start: one landing after this asks for the next.
@@ -643,10 +653,21 @@ mod tests {
     }
 
     #[test]
-    fn git_counts_only_what_moves_head_the_index_a_branch_or_the_worktree_list() {
+    fn git_counts_only_what_moves_head_the_index_a_branch_an_upstream_or_the_worktree_list() {
         let tree = Root::Tree("/r".into());
         let l = main_checkout();
-        for moved in ["/r/.git/HEAD", "/r/.git/index", "/r/.git/packed-refs", "/r/.git/refs/heads/fix/a", "/r/.git/worktrees/w", "/r/.git/worktrees"] {
+        let moved = [
+            "/r/.git/HEAD",
+            "/r/.git/index",
+            "/r/.git/packed-refs",
+            "/r/.git/refs/heads/fix/a",
+            "/r/.git/refs/remotes/origin/main",
+            "/r/.git/refs/remotes",
+            "/r/.git/config",
+            "/r/.git/worktrees/w",
+            "/r/.git/worktrees",
+        ];
+        for moved in moved {
             assert!(counts(&tree, &l, &none(), Path::new(moved), false), "{moved}");
         }
         for churn in [
@@ -654,8 +675,9 @@ mod tests {
             "/r/.git/index.lock",
             "/r/.git/logs/HEAD",
             "/r/.git/FETCH_HEAD",
-            "/r/.git/refs/remotes/origin/main",
+            "/r/.git/refs/tags/v1",
             "/r/.git/refs/heads/main.lock",
+            "/r/.git/config.lock",
         ] {
             assert!(!counts(&tree, &l, &none(), Path::new(churn), false), "{churn}");
         }
@@ -802,6 +824,27 @@ mod tests {
         settle(&w);
         git(&main, &["branch", "feature/two"]);
         assert!(until(|| w.changed()), "a branch in the folder the first one made counts");
+    }
+
+    #[test]
+    fn a_fetch_from_outside_and_a_new_upstream_count() {
+        let (_dir, main, _linked) = repo("fetch");
+        let roots: BTreeSet<Root> = [Root::Tree(main.clone())].into();
+        let mut w = Watch::default();
+        w.watch(&roots);
+        assert!(until(|| w.covers(&roots)));
+        settle(&w);
+
+        // What a first fetch writes, without a network: `refs/remotes` doesn't exist until then.
+        git(&main, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert!(until(|| w.changed()), "the first remote-tracking branch counts");
+        settle(&w);
+        git(&main, &["update-ref", "refs/remotes/origin/fix", "HEAD"]);
+        assert!(until(|| w.changed()), "a later fetch counts, as the folder the first one made is watched");
+        settle(&w);
+
+        git(&main, &["config", "branch.main.remote", "origin"]);
+        assert!(until(|| w.changed()), "setting an upstream counts");
     }
 
     #[test]

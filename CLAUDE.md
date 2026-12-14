@@ -42,4 +42,4 @@ Baselines to beat:
 | Chat with 1200 items scrolled back over, frames over 8.3ms of CPU (of 300) | 139 | 2 |
 | Chat with 1200 items scrolling, one frame's draw (p50) | ~5.5ms | ~3.8ms |
 | 66 sessions and 1200 changed files, one frame's draw (p50, capture `bench` with `FIXTURE_SESSIONS=60 FIXTURE_CHANGED=1200`) | 10–14ms | 5–7ms |
-| Same fixture left idle 90s, CPU of the git processes refresh starts (of one core) | 21–24% | ~1.4% |
+| Same fixture left idle, CPU of the git processes refresh starts (% of one core; Linux, then an M-series Mac mini) | 21–24%, 72–75% | 0%, ~0.3% |

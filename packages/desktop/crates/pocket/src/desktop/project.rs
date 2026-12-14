@@ -324,9 +324,12 @@ impl Desktop {
         let r = &mut self.git_refresh;
         r.watch.watch(&roots);
         let watched = !outside && r.watch.covers(&roots);
+        let here = r.local.due(tick, base, watched, r.watch.changed());
         let reach = if r.cadence.due(tick, base) {
-            Reach::All(Some(r.cadence.started(tick)))
-        } else if r.local.due(tick, base, watched, r.watch.changed()) {
+            let polled = Some(r.cadence.started(tick));
+            // The watch stands in for this Mac's share of the hosts' poll, as it does for the timer.
+            if here { Reach::All(polled) } else { Reach::Hosts(polled) }
+        } else if here {
             Reach::ThisMac
         } else {
             // They rode on every timed read; each keeps its own clock.
@@ -336,8 +339,10 @@ impl Desktop {
             }
             return;
         };
-        r.local.started(tick);
-        r.watch.clear();
+        if here {
+            r.local.started(tick);
+            r.watch.clear();
+        }
         self.refresh_git_reading(reach, cx);
     }
 
@@ -360,9 +365,9 @@ impl Desktop {
     }
 
     fn refresh_git_reading(&mut self, reach: Reach, cx: &mut Context<Self>) {
-        let hosts = !matches!(reach, Reach::ThisMac);
-        let cwds = project::reads(self.git_cwds(cx), hosts, |c| on_host(c)).read;
-        let project::Reads { read: projects, left: skipped } = project::reads(self.store.projects.clone(), hosts, |p| on_host(p));
+        let due = reach.due();
+        let cwds = project::reads(self.git_cwds(cx), due, |c| on_host(c)).read;
+        let project::Reads { read: projects, left: skipped } = project::reads(self.store.projects.clone(), due, |p| on_host(p));
         let shown = self.store.files.clone();
         let files: Vec<_> = self
             .preview
@@ -376,10 +381,10 @@ impl Desktop {
                 Some((*p, f, changed, pane.stamp))
             })
             .collect();
-        let files = project::reads(files, hosts, |(_, f, _, _)| on_host(f)).read;
+        let files = project::reads(files, due, |(_, f, _, _)| on_host(f)).read;
         let root = self.cwd(cx);
         let root_on_host = root.as_deref().is_some_and(on_host);
-        let read_root = root.clone().filter(|_| hosts || !root_on_host);
+        let read_root = root.clone().filter(|_| due.reads(root_on_host));
         let known: BTreeSet<String> = self
             .store
             .tracked
@@ -388,7 +393,7 @@ impl Desktop {
             .cloned()
             .chain(self.worktrees.values().flatten().filter(|w| !w.main).map(|w| w.path.clone()))
             .collect();
-        let known = project::reads(known, hosts, |t| on_host(t)).read;
+        let known = project::reads(known, due, |t| on_host(t)).read;
         let (untracked, options) = (self.store.git.untracked, self.diff.options);
         let diffs: Vec<_> = self
             .diff
@@ -396,8 +401,9 @@ impl Desktop {
             .filter(|(p, _)| self.preview_live(*p, cx))
             .filter_map(|(p, v)| Some((p, v.followed_file()?.to_string(), v.at.clone(), v.open.clone(), v.lines.clone())))
             .collect();
-        let dirs = project::reads(self.explorer.read(cx).listed_dirs(self.explore_root(cx).as_deref()), hosts, |d| on_host(&d.to_string_lossy())).read;
+        let dirs = project::reads(self.explorer.read(cx).listed_dirs(self.explore_root(cx).as_deref()), due, |d| on_host(&d.to_string_lossy())).read;
         self.git_refresh.run += 1;
+        self.git_refresh.reading = due;
         let run = self.git_refresh.run;
         let task = cx.background_executor().spawn(async move {
             let repos: Vec<(String, Option<Repo>)> = cwds
@@ -428,6 +434,7 @@ impl Desktop {
             let (repos, diffs, tree, worktrees, unread, files, gone) = task.await;
             this.update(cx, |d, cx| {
                 if run != d.git_refresh.run {
+                    d.git_refresh.dropped(due);
                     return;
                 }
                 d.git_refresh.done = run;
@@ -463,7 +470,7 @@ impl Desktop {
                 }
                 d.poll_prs(cx);
                 d.detect_gh_account(cx);
-                if d.panel_shown(workspace::Panel::Changes, cx) && (hosts || !d.cwd(cx).as_deref().is_some_and(on_host)) {
+                if d.panel_shown(workspace::Panel::Changes, cx) && due.reads(d.cwd(cx).as_deref().is_some_and(on_host)) {
                     d.load_compare(cx);
                 }
                 for (pane, file) in files {
@@ -473,7 +480,7 @@ impl Desktop {
                 for (pane, load) in diffs {
                     changed.note(root_on_host, d.diff.apply(pane, load, cx));
                 }
-                if let Reach::All(polled) = reach {
+                if let Reach::All(polled) | Reach::Hosts(polled) = reach {
                     d.git_refresh.cadence.finished(polled, changed.hosts);
                 }
                 if changed.any() {
@@ -483,7 +490,7 @@ impl Desktop {
             .ok();
         })
         .detach();
-        if hosts || !root_on_host {
+        if due.reads(root_on_host) {
             self.refresh_graph(cx);
         }
     }
@@ -568,7 +575,19 @@ impl Desktop {
 #[derive(Clone, Copy)]
 enum Reach {
     ThisMac,
+    /// The hosts' poll, while the watch says nothing on this Mac changed.
+    Hosts(Option<project::Poll>),
     All(Option<project::Poll>),
+}
+
+impl Reach {
+    fn due(self) -> project::Due {
+        match self {
+            Reach::ThisMac => project::Due::HERE,
+            Reach::Hosts(_) => project::Due::HOSTS,
+            Reach::All(_) => project::Due::ALL,
+        }
+    }
 }
 
 fn on_host(key: &str) -> bool {
