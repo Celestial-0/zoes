@@ -1,0 +1,4 @@
+# Cached for good: a new recording needs a new file name (hero-2.gif) in README.md too.
+/assets/hero-1.gif
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
