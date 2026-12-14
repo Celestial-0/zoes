@@ -1,5 +1,7 @@
 # Phase 1: data model
 
+> **Status: done** (2026-12-14, #738), tasks 1.1–1.10.
+
 > **UI changes: none.** This phase only adds data. It unlocks the pinned strip (4.1), the job line (4.7, 5.11), multiple projects and New work in the new-bot steps (7.4), and the settings sheet's fields (7.5).
 
 Add the fields and tables the design needs, and nothing else. Every change is additive: an old client still decodes, and an old pocketd simply leaves a field out.
