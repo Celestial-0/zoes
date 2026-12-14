@@ -208,8 +208,13 @@ func workerPR(chats *orch.Store, gh *github.Service, session string) proto.PRRef
 	// The task's settle waits for this answer.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	pr, _ := gh.Fresh(ctx, s.Cwd)
-	if pr == nil {
+	return openPRRef(gh.Fresh(ctx, s.Cwd))
+}
+
+// openPRRef names pr when gh confirmed it and it is open: after a failed ask Fresh may hand back an older answer, and
+// a closed or merged pull request is no delivery.
+func openPRRef(pr *proto.PR, problem github.Problem) proto.PRRef {
+	if pr == nil || problem != "" || pr.State != "OPEN" {
 		return proto.PRRef{}
 	}
 	u, err := url.Parse(pr.URL)

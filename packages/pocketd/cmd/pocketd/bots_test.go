@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"pocketd/internal/botstore"
+	"pocketd/internal/github"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
 )
@@ -106,5 +107,22 @@ func TestAWorkerThatRepointsItsOriginGetsNoTokenForAnotherRepository(t *testing.
 	unrecorded := botRunsIn(map[string]botstore.Run{"t1": {Kind: botstore.KindWorker, Identity: botstore.IdentityApp}})
 	if r := peer.BotToken(who, "o/other", botSession(agents, "t1", unrecorded)); r == nil {
 		t.Error("a run with no recorded repository got a token for its live origin")
+	}
+}
+
+func TestAWorkersResultNamesOnlyAPullRequestGhConfirmedOpen(t *testing.T) {
+	open := &proto.PR{Number: 7, State: "OPEN", URL: "https://github.com/o/r/pull/7"}
+	if got := openPRRef(open, ""); got != (proto.PRRef{Repo: "o/r", Number: 7}) {
+		t.Fatalf("an open pull request: %+v", got)
+	}
+	merged := &proto.PR{Number: 7, State: "MERGED", URL: open.URL}
+	for name, got := range map[string]proto.PRRef{
+		"none":                  openPRRef(nil, ""),
+		"an answer gh failed":   openPRRef(open, github.Failed),
+		"a merged pull request": openPRRef(merged, ""),
+	} {
+		if got != (proto.PRRef{}) {
+			t.Errorf("%s: %+v", name, got)
+		}
 	}
 }
