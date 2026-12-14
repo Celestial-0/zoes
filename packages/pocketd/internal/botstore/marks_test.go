@@ -14,6 +14,9 @@ func TestMarksRoundTripAndTakingOneOffLeavesTheRest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if both, err := f.s.Marks(b.ID); err != nil || len(both) != 2 {
+		t.Fatalf("before the pin is taken off, marks = %+v, %v", both, err)
+	}
 	if err := f.s.SetMark(b.ID, Mark{AgentID: "a1", ItemID: "i1", Kind: MarkPin}, false); err != nil {
 		t.Fatal(err)
 	}
@@ -33,6 +36,10 @@ func TestDeletingABotTakesItsProjectsCommandsAndMarks(t *testing.T) {
 	b := f.bot(t, Bot{Name: "Scout", Projects: []string{"p1", "p2"}, Allow: []string{"make test"}})
 	if err := f.s.SetMark(b.ID, Mark{AgentID: "a1", ItemID: "i1", Kind: MarkPin, At: 1}, true); err != nil {
 		t.Fatal(err)
+	}
+	var pins int
+	if err := f.db.QueryRow(`SELECT COUNT(*) FROM bot_marks`).Scan(&pins); err != nil || pins != 1 {
+		t.Fatalf("before the delete, bot_marks holds %d rows, %v", pins, err)
 	}
 	if err := f.s.DeleteBot(b.ID); err != nil {
 		t.Fatal(err)

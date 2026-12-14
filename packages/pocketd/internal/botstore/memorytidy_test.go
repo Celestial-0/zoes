@@ -374,4 +374,10 @@ func TestABotsTidyNightIsKeptAndGoesWithTheBot(t *testing.T) {
 	if night, state, at, _ := f.s.TidyNight(b.ID); night != "2026-12-07" || state != TidyAsked || at != 9 {
 		t.Fatalf("night = %q %q %d", night, state, at)
 	}
+	if err := f.s.DeleteBot(b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if night, state, _, err := f.s.TidyNight(b.ID); err != nil || night != "" || state != "" {
+		t.Fatalf("after the bot is deleted, night = %q %q, %v", night, state, err)
+	}
 }
