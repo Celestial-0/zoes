@@ -29,10 +29,10 @@
   "kind": "tool",
   "call": {
    "toolUseId": "tu-t2",
-   "name": "mcp__anywhere__html_render",
+   "name": "mcp__zoes__html_render",
    "detail": {
     "kind": "other",
-    "name": "mcp__anywhere__html_render",
+    "name": "mcp__zoes__html_render",
     "input": {
      "title": "Q3 sales by region",
      "html": "<h1>Q3</h1>"

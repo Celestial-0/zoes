@@ -121,6 +121,6 @@ func writeAskpass(dir string) (string, error) {
 }
 
 func (m *Manager) keygen(ctx context.Context, key string) bool {
-	code, _, _, err := hostop.Run(ctx, m.env(), "", []string{"ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "anywhere", "-f", key}, nil, 0)
+	code, _, _, err := hostop.Run(ctx, m.env(), "", []string{"ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "zoes", "-f", key}, nil, 0)
 	return err == nil && code == 0
 }

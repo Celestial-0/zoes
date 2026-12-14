@@ -1,5 +1,18 @@
 use serde::Deserialize;
 
+/// `session.move`'s `files`, `worktree` and `into`.
+pub const MOVE_OPTIONS_CAP: &str = "session-move-options.v1";
+
+/// What a move brings and where it lands; `None` leaves each to pocketd.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MoveOptions {
+    pub files: Option<Vec<String>>,
+    pub worktree: Option<String>,
+    pub into: Option<String>,
+    /// Sends a project the destination lacks from the session's machine instead of cloning it there.
+    pub copy: bool,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Held {
     pub id: String,

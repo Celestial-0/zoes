@@ -414,3 +414,199 @@ func TestAnUnbundleCancelledInTheMiddleRemovesItsFolder(t *testing.T) {
 		t.Fatalf("the half-made folder is still there: %v", err)
 	}
 }
+
+func TestACheckOfAReadableRemoteIsOkAndMakesNothing(t *testing.T) {
+	r := newRig(t, "")
+	access, reason := r.m.Check(t.Context(), "https://fixture.invalid"+bare(t))
+	if access != proto.SetupAccessOK || reason != "" {
+		t.Fatalf("%q, %q", access, reason)
+	}
+	if entries, _ := os.ReadDir(r.home); len(entries) != 0 {
+		t.Fatalf("made %v", entries)
+	}
+	if n := len(r.reg.List().Projects); n != 0 {
+		t.Fatalf("%d projects listed", n)
+	}
+}
+
+func TestACheckOfAMissingRemoteSaysWhyInOneLine(t *testing.T) {
+	r := newRig(t, "")
+	access, reason := r.m.Check(t.Context(), "https://fixture.invalid"+filepath.Join(t.TempDir(), "none.git"))
+	if access != proto.SetupOther || reason == "" || strings.Contains(reason, "\n") {
+		t.Fatalf("%q, %q", access, reason)
+	}
+}
+
+func TestACheckOfAnAddressThatIsNotGitIsRefusedWithoutRunningGit(t *testing.T) {
+	r := newRig(t, "")
+	if access, reason := r.m.Check(t.Context(), "--upload-pack=x"); access != proto.SetupOther || reason == "" {
+		t.Fatalf("%q, %q", access, reason)
+	}
+}
+
+func TestACheckTriesGitHubOverHttpsWhenSshFails(t *testing.T) {
+	r := newRig(t, "[url \"file:///\"]\n\tinsteadOf = https://github.com/\n")
+	remote := bare(t)
+	r.m.Env = func() []string {
+		cfg := filepath.Join(t.TempDir(), "gitconfig")
+		write(t, cfg, "[url \"file://"+filepath.Dir(remote)+"/\"]\n\tinsteadOf = https://github.com/o/\n[url \"file:///nowhere/\"]\n\tinsteadOf = git@github.com:\n")
+		return hermetic(cfg)
+	}
+	access, reason := r.m.Check(t.Context(), "git@github.com:o/remote.git")
+	if access != proto.SetupAccessOK {
+		t.Fatalf("%q, %q", access, reason)
+	}
+}
+
+func stage(t *testing.T, r *rig, files map[string]string) string {
+	t.Helper()
+	r.m.Shared = t.TempDir()
+	dir := filepath.Join(r.m.Shared, "handoff", "s1.files")
+	for name, text := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, name), text)
+	}
+	return dir
+}
+
+func TestAStagedFileIsCopiedIntoTheCheckoutBeforeItIsDoneAndTheFolderIsRemoved(t *testing.T) {
+	r := newRig(t, "")
+	dir := stage(t, r, map[string]string{".env": "KEY=1", "config/dev.json": "{}", "a.txt": "mine"})
+	dest := filepath.Join(t.TempDir(), "proj")
+	r.onSend = func(m any) {
+		if _, ok := m.(proto.SetupResult); ok {
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Errorf("the staged folder was there when the setup was done: %v", err)
+			}
+			if b, _ := os.ReadFile(filepath.Join(dest, ".env")); string(b) != "KEY=1" {
+				t.Errorf(".env = %q when the setup was done", b)
+			}
+		}
+	}
+	msgs := r.run(Request{ID: "s1", Origin: "https://fixture.invalid" + bare(t), Path: dest, Files: dir})
+	last[proto.SetupResult](t, msgs)
+	if b, err := os.ReadFile(filepath.Join(dest, "config", "dev.json")); err != nil || string(b) != "{}" {
+		t.Fatalf("config/dev.json = %q, %v", b, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dest, "a.txt")); string(b) != "one\n" {
+		t.Fatalf("a staged file overwrote the checkout's: %q", b)
+	}
+}
+
+func TestAStagedFileNeverGoesThroughASymlinkOrIntoTheGitFolder(t *testing.T) {
+	r := newRig(t, "")
+	dir := stage(t, r, map[string]string{"link/x": "escaped", ".git/hooks/pre-commit": "evil", "sub/.git/config": "evil", "ok.txt": "fine"})
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, "sym")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc/passwd", filepath.Join(dir, "passwd")); err != nil {
+		t.Fatal(err)
+	}
+	remote := bare(t)
+	work := filepath.Join(t.TempDir(), "work")
+	sh(t, filepath.Dir(work), "clone", "-q", remote, work)
+	if err := os.Symlink(outside, filepath.Join(work, "link")); err != nil {
+		t.Fatal(err)
+	}
+	sh(t, work, "add", ".")
+	sh(t, work, "commit", "-q", "-m", "link")
+	sh(t, work, "push", "-q", "origin", "main")
+	dest := filepath.Join(t.TempDir(), "proj")
+	last[proto.SetupResult](t, r.run(Request{ID: "s1", Origin: "https://fixture.invalid" + remote, Path: dest, Files: dir}))
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatalf("wrote outside the checkout: %v", entries)
+	}
+	for _, gone := range []string{".git/hooks/pre-commit", "sub/.git/config", "passwd", "sym"} {
+		if _, err := os.Lstat(filepath.Join(dest, gone)); err == nil {
+			t.Errorf("%s was copied", gone)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dest, "ok.txt")); err != nil || string(b) != "fine" {
+		t.Fatalf("ok.txt = %q, %v", b, err)
+	}
+}
+
+func TestAFailedOrCancelledSetupRemovesItsStagedFolder(t *testing.T) {
+	r := newRig(t, "")
+	dir := stage(t, r, map[string]string{".env": "KEY=1"})
+	msgs := r.run(Request{ID: "s1", Origin: "https://fixture.invalid" + filepath.Join(t.TempDir(), "none.git"), Path: filepath.Join(t.TempDir(), "proj"), Files: dir})
+	last[proto.SetupFailure](t, msgs)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the staged folder survived a failure: %v", err)
+	}
+
+	r = newRig(t, "")
+	dir = stage(t, r, map[string]string{".env": "KEY=1"})
+	r.onSend = func(m any) {
+		if p, ok := m.(proto.SetupProgress); ok && p.Step == "clone" && p.State == "now" {
+			r.m.Cancel("s1")
+		}
+	}
+	last[proto.SetupCancelled](t, r.run(Request{ID: "s1", Origin: "https://fixture.invalid" + bare(t), Path: filepath.Join(t.TempDir(), "proj"), Files: dir}))
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the staged folder survived a cancel: %v", err)
+	}
+}
+
+func TestAStagedFolderOutsideTheSharedHandoffFolderIsRefusedAndLeftAlone(t *testing.T) {
+	for name, pick := range map[string]func(shared string) string{
+		"elsewhere":                 func(string) string { return t.TempDir() },
+		"the handoff folder itself": func(shared string) string { return filepath.Join(shared, "handoff") },
+		"the shared folder":         func(shared string) string { return shared },
+		"a sibling folder":          func(shared string) string { return filepath.Join(shared, "worktrees") },
+		"a way back out":            func(shared string) string { return filepath.Join(shared, "handoff", "..", "worktrees") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, "")
+			r.m.Shared = t.TempDir()
+			for _, d := range []string{"handoff", "worktrees"} {
+				write(t, filepath.Join(r.m.Shared, "marker-"+d), "x")
+				os.MkdirAll(filepath.Join(r.m.Shared, d), 0o755)
+			}
+			dir := pick(r.m.Shared)
+			write(t, filepath.Join(dir, "keep.txt"), "keep")
+			dest := filepath.Join(t.TempDir(), "proj")
+			f := last[proto.SetupFailure](t, r.run(Request{ID: "s1", Origin: "https://fixture.invalid" + bare(t), Path: dest, Files: dir}))
+			if f.Kind != proto.SetupOther {
+				t.Fatalf("%+v", f)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "keep.txt")); err != nil {
+				t.Fatalf("removed what it was refused: %v", err)
+			}
+			if _, err := os.Stat(dest); err == nil {
+				t.Fatal("made the checkout")
+			}
+		})
+	}
+}
+
+func TestAStagedFolderThatIsALinkOutOfTheHandoffFolderIsRefused(t *testing.T) {
+	r := newRig(t, "")
+	r.m.Shared = t.TempDir()
+	outside := t.TempDir()
+	write(t, filepath.Join(outside, "keep.txt"), "keep")
+	if err := os.MkdirAll(filepath.Join(r.m.Shared, "handoff"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(r.m.Shared, "handoff", "s1.files")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	last[proto.SetupFailure](t, r.run(Request{ID: "s1", Origin: "https://fixture.invalid" + bare(t), Path: filepath.Join(t.TempDir(), "proj"), Files: link}))
+	if _, err := os.Stat(filepath.Join(outside, "keep.txt")); err != nil {
+		t.Fatalf("removed what the link led to: %v", err)
+	}
+}
+
+func TestAnUnbundleCopiesItsStagedFilesToo(t *testing.T) {
+	r := newRig(t, "")
+	dir := stage(t, r, map[string]string{".env": "KEY=1"})
+	dest := filepath.Join(t.TempDir(), "proj")
+	last[proto.SetupResult](t, r.run(Request{ID: "s1", Bundle: bundleOf(t, bare(t)), Origin: "git@github.com:o/r.git", Path: dest, Files: dir}))
+	if b, _ := os.ReadFile(filepath.Join(dest, ".env")); string(b) != "KEY=1" {
+		t.Fatalf(".env = %q", b)
+	}
+}

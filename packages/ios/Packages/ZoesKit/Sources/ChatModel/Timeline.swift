@@ -240,9 +240,9 @@ func call(_ id: String, _ item: TimelineItem, _ c: Wire.ToolCall) -> Call {
     return Call(id: id, name: name, kind: kind, status: status, output: c.output, durationMs: c.durationMs, at: item.ts)
 }
 
-/// Whether `name` is Zoes's `html_render`, as Claude and Codex name a tool of its MCP server.
+/// Whether `name` is Zoes's `html_render`, as Claude and Codex name a tool of its MCP server. Transcripts from before the rename call the server `anywhere`.
 func rendersHTML(_ name: String) -> Bool {
-    name == "mcp__anywhere__html_render" || name == "anywhere.html_render"
+    ["mcp__zoes__html_render", "zoes.html_render", "mcp__anywhere__html_render", "anywhere.html_render"].contains(name)
 }
 
 /// The file `html_render` kept its page in, from its output.

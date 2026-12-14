@@ -42,7 +42,7 @@ export default {
 		"You want the successor Crystal's authors chose. That is Nimbalyst; start from the Crystal repository.",
 		"You would rather not learn a new window right now.",
 	],
-	whyAnywhere: [
+	whyZoes: [
 		"The same worktree-per-session model, now with ten agents.",
 		"A status on every session, and an inbox for the ones that need you.",
 		"Review, compare and pull request beside the session.",

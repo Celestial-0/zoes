@@ -40,7 +40,7 @@ pub(crate) const PLACEHOLDER: &str = "Ask, build, / for commands, @ for files";
 const BUSY_PLACEHOLDER: &str = "Send a follow-up into this turn…";
 const STOPPING_PLACEHOLDER: &str = "Queue a follow-up…";
 const GHOST_HINT: &str = "Tab to use the suggestion";
-pub(super) const MAX_WIDTH: f32 = 904.;
+pub(crate) const MAX_WIDTH: f32 = 904.;
 pub(crate) const RADIUS: f32 = 16.;
 pub(crate) const INPUT_TEXT_SIZE: f32 = 14.5;
 pub(crate) const INPUT_LINE_HEIGHT: f32 = 22.;
@@ -781,7 +781,7 @@ impl Desktop {
             if let Some(machine) = target {
                 if let Some(agent) = self.summary(&t).map(|a| a.id.clone()) {
                     self.chats.composer.update(cx, |c, cx| c.close_menu(cx));
-                    self.begin_move(&agent, &machine, false, cx);
+                    self.open_handoff(&agent, Some(machine), window, cx);
                 }
                 return;
             }

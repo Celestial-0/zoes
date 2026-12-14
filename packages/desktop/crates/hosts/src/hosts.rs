@@ -11,7 +11,7 @@ pub mod ssh_config;
 pub mod start;
 pub mod stats;
 
-/// A machine running Anywhere that this Mac's pocketd links over SSH.
+/// A machine running Zoes that this Mac's pocketd links over SSH.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Host {
     /// Names its files on this Mac.

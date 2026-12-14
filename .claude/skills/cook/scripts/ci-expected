@@ -1,0 +1,119 @@
+#!/usr/bin/env bun
+// Usage: ci-expected <pr>   (run from the PR's checkout)
+// Says whether any CI will report on the PR, so step 6 doesn't wait for checks that never come.
+// First line: EXPECTED or NONE. The lines after it give the reason. Exit 2 when gh fails.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const pr = process.argv[2];
+if (!pr) {
+  console.error("usage: ci-expected <pr>");
+  process.exit(2);
+}
+
+function sh(cmd: string[]): { code: number; out: string } {
+  const r = Bun.spawnSync(cmd, { stderr: "pipe" });
+  return { code: r.exitCode ?? 1, out: r.stdout.toString() };
+}
+
+const view = sh(["gh", "pr", "view", pr, "--json", "baseRefName,files"]);
+if (view.code !== 0) {
+  console.error(`gh pr view ${pr} failed`);
+  process.exit(2);
+}
+const { baseRefName: base, files } = JSON.parse(view.out) as { baseRefName: string; files: { path: string }[] };
+const changed = files.map((f) => f.path);
+
+const reported = sh(["gh", "pr", "checks", pr, "--json", "name"]);
+const reportedNames: string[] = reported.out.trim() ? JSON.parse(reported.out).map((c: { name: string }) => c.name) : [];
+if (reportedNames.length) {
+  console.log("EXPECTED");
+  console.log(`${reportedNames.length} check(s) already reported: ${reportedNames.join(", ")}`);
+  process.exit(0);
+}
+
+// GitHub filter patterns: * stops at /, ** crosses it, a leading ! negates, later patterns win.
+function globRegex(pattern: string): RegExp {
+  let re = "";
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === "*" && pattern[i + 1] === "*") {
+      re += ".*";
+      i++;
+    } else if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`);
+}
+
+function matches(patterns: string[], value: string): boolean {
+  let hit = false;
+  for (const p of patterns) {
+    if (p.startsWith("!")) {
+      if (globRegex(p.slice(1)).test(value)) hit = false;
+    } else if (globRegex(p).test(value)) hit = true;
+  }
+  return hit;
+}
+
+const asList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : v == null ? [] : [String(v)]);
+const RUNS_ON_OPEN = ["opened", "synchronize", "reopened"];
+
+type Filter = Record<string, unknown> | null;
+
+function skipReason(event: string, filter: Filter): string | null {
+  if (!filter) return null;
+  const types = asList(filter.types);
+  if (types.length && !types.some((t) => RUNS_ON_OPEN.includes(t))) return `${event} only on ${types.join(", ")}`;
+  const branches = asList(filter.branches);
+  if (branches.length && !matches(branches, base)) return `${event} branches ${branches.join(", ")} exclude ${base}`;
+  const ignored = asList(filter["branches-ignore"]);
+  if (ignored.length && ignored.some((p) => globRegex(p).test(base))) return `${event} branches-ignore covers ${base}`;
+  const paths = asList(filter.paths);
+  if (paths.length && !changed.some((f) => matches(paths, f))) return `${event} paths ${paths.join(", ")} miss the diff`;
+  const pathsIgnore = asList(filter["paths-ignore"]);
+  if (pathsIgnore.length && changed.every((f) => pathsIgnore.some((p) => globRegex(p).test(f))))
+    return `${event} paths-ignore covers the whole diff`;
+  return null;
+}
+
+function prTriggers(on: unknown): [string, Filter][] {
+  const events = ["pull_request", "pull_request_target"];
+  if (typeof on === "string" || Array.isArray(on)) return asList(on).filter((e) => events.includes(e)).map((e) => [e, null]);
+  if (on && typeof on === "object")
+    return Object.entries(on as Record<string, unknown>)
+      .filter(([e]) => events.includes(e))
+      .map(([e, f]) => [e, (f as Filter) ?? null]);
+  return [];
+}
+
+const top = sh(["git", "rev-parse", "--show-toplevel"]).out.trim() || ".";
+const dir = join(top, ".github", "workflows");
+const reasons: string[] = [];
+const runs: string[] = [];
+for (const name of existsSync(dir) ? readdirSync(dir).filter((n) => /\.ya?ml$/.test(n)) : []) {
+  const doc = Bun.YAML.parse(readFileSync(join(dir, name), "utf8")) as Record<string, unknown> | null;
+  const triggers = prTriggers(doc?.on ?? doc?.true);
+  if (!triggers.length) {
+    reasons.push(`${name}: no pull_request trigger`);
+    continue;
+  }
+  const skips = triggers.map(([e, f]) => skipReason(e, f));
+  if (skips.some((s) => s === null)) runs.push(name);
+  else reasons.push(`${name}: ${skips.join("; ")}`);
+}
+
+const external = [".circleci/config.yml", ".travis.yml", ".buildkite", "Jenkinsfile", "azure-pipelines.yml", ".drone.yml"].filter(
+  (p) => existsSync(join(top, p))
+);
+
+if (runs.length || external.length) {
+  console.log("EXPECTED");
+  if (runs.length) console.log(`workflows that run on a PR into ${base}: ${runs.join(", ")}`);
+  if (external.length) console.log(`external CI config: ${external.join(", ")}`);
+} else {
+  console.log("NONE");
+  console.log(`no workflow runs on a PR into ${base}, and gh reports no checks`);
+  for (const r of reasons) console.log(r);
+}

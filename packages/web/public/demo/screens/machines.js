@@ -8,7 +8,7 @@ const row = (icon, name, cpu, memory, access) => `<div class="machine-row">
   ${meter(cpu, cpu + '%')}${meter(memory, memory + '%')}<span>${access}</span>${ic('more', 16)}
 </div>`;
 
-AnywhereDesktop.register('machines', {
+ZoesDesktop.register('machines', {
   enter() { sheet = false; added = false; },
   render() {
     return `<div class="pane machine-page">
@@ -32,10 +32,10 @@ AnywhereDesktop.register('machines', {
   act(action) {
     if (action === 'connect-machine') added = true;
     sheet = action === 'add-machine';
-    AnywhereDesktop.api.draw();
+    ZoesDesktop.api.draw();
   },
 });
-AnywhereTour.define('machines', [
+ZoesTour.define('machines', [
   ['wait', 2200], ['click', '[data-act="add-machine"]'],
   ['wait', 1900], ['click', '[data-act="connect-machine"]'], ['wait', 2500],
 ]);

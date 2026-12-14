@@ -17,7 +17,7 @@ fn step_row(id: usize, step: Step, mark: Mark) -> Div {
 }
 
 /// One step of a checklist: a mark for how far it got, then what it does.
-pub(crate) fn step_line(id: impl Into<ElementId>, mark: Mark, text: impl IntoElement) -> Div {
+fn step_line(id: impl Into<ElementId>, mark: Mark, text: impl IntoElement) -> Div {
     let (lead, color) = match mark {
         Mark::Done | Mark::Skipped => (ui::seal(14.).into_any_element(), TEXT_2),
         Mark::Active => (spinner(id, 14., TEXT_3).into_any_element(), TEXT),

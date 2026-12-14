@@ -115,13 +115,13 @@ func TestInstallingAKeyAddsItOnceOnItsOwnLine(t *testing.T) {
 	for range 2 {
 		sh := exec.Command("sh", "-c", installKey)
 		sh.Env = append(os.Environ(), "HOME="+home)
-		sh.Stdin = strings.NewReader("ssh-ed25519 AAAAnew anywhere\n")
+		sh.Stdin = strings.NewReader("ssh-ed25519 AAAAnew zoes\n")
 		if out, err := sh.CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
 	}
 	got, _ := os.ReadFile(authorized)
-	if string(got) != "ssh-ed25519 AAAAold me\nssh-ed25519 AAAAnew anywhere\n" {
+	if string(got) != "ssh-ed25519 AAAAold me\nssh-ed25519 AAAAnew zoes\n" {
 		t.Fatalf("%q", got)
 	}
 }

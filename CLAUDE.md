@@ -6,6 +6,10 @@ pocketd is the backend. Anything another device sees (projects and their setting
 
 `desktop.json` holds this desktop's own view: window, layout, panels, appearance, project order on the sidebar. Shared fields it still writes are a cache of what pocketd last sent, never the source. The iOS app keeps its own the same way. See `docs/plans/2026-11-24-pocketd-owns-shared-state.md`.
 
+## The old name
+
+Zoes was called Anywhere. New code, names, tools and docs say Zoes. `docs/plans`, `docs/orchestrators`, `docs/designs`, `docs/mobile` and `.ui-review/prototypes` predate the rename: read Anywhere there as Zoes. The `anywhere` names still in code are kept on purpose (bundle ids, paths, refs, headers, env vars and aliases existing installs rely on; see `docs/plans/2026-12-14-drop-anywhere-name.md`); don't copy them into new names.
+
 ## Desktop code layout
 
 Follow `docs/adr/0003-desktop-code-layout.md` (Zed's split); its map says where new code goes.
@@ -21,6 +25,14 @@ Follow `docs/adr/0003-desktop-code-layout.md` (Zed's split); its map says where 
 UI follows the interaction rules in `docs/DESIGN.md` (a popover's trigger shuts it on a second press; a scroll area inside a scrolling page keeps the wheel until its end, via `ui::nested_scroll`).
 
 Before committing, from `packages/desktop`: `cargo fmt --all`, `cargo build --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`. A lint the code must break carries `#[expect(lint, reason = "…")]`, never `#[allow]`. CI also runs gofmt, `go vet` and staticcheck on pocketd, the pushrelay Worker's typecheck and tests, the protocol package's golden tests, and `swift test` on the iOS kit. For view changes, capture screens before and after with `.ui-review/fixture/capture.sh <dir> <name>=<steps>…` and compare.
+
+## Filing issues
+
+Write the body from `.github/ISSUE_TEMPLATE/bug_report.md` or `feature_request.md`, keeping its headings and labels: `gh issue create --title "…" --label bug --label "type: fix" --body-file <file>` (`--label "type: feature"` for features). A bug must reproduce from the issue alone: steps, expected vs actual, version or commit, OS and log lines. Fill only what you checked, and say whether a cause is confirmed or only read from code.
+
+## Opening PRs
+
+Write the body from `.github/pull_request_template.md`, keeping its headings, and add exactly one `type:` label.
 
 ## Desktop performance
 

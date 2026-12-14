@@ -56,7 +56,8 @@ impl Desktop {
     pub(super) fn on_move(&mut self, agent: &str, m: &Move, window: &mut Window, cx: &mut Context<Self>) {
         let current = self.agents.get(agent).map(|a| crate::handoff::machine_of(&a.cwd).0).unwrap_or_default();
         match m {
-            Move::Start(host, now) => self.begin_move(agent, host, *now, cx),
+            Move::Start(host, true) => self.open_handoff(agent, Some(host.clone()), window, cx),
+            Move::Start(host, false) => self.begin_move(agent, host, false, None, cx),
             Move::To(host) if host != current => self.open_handoff(agent, Some(host.clone()), window, cx),
             Move::ToBoat(host) if host != current => self.move_to_boat(agent, host, window, cx),
             Move::AddHost => self.show_hosts(window, cx),
@@ -114,7 +115,7 @@ impl ComposerState {
                     .child(format!("{} is still working.", chip.name.trim_end_matches(" Code")))
                     .into_any_element(),
             ];
-            for (i, (label, glyph, now)) in [("Move when it finishes ⏎", "clock", false), ("Stop it and move now", "bolt", true)].into_iter().enumerate() {
+            for (i, (label, glyph, now)) in [("Stop it and move now ⏎", "bolt", true), ("Move when it finishes", "clock", false)].into_iter().enumerate() {
                 let agent = chip.agent.clone();
                 let machine = target.id.clone();
                 rows.push(

@@ -4,7 +4,7 @@
 // the screen's draw, so a redraw from elsewhere never restarts their motion. Leaving the screen stops it all.
 
 (() => {
-const D = window.AnywhereDesktop;
+const D = window.ZoesDesktop;
 const { ic, esc, AGENTS } = AW;
 const win = document.querySelector('.window.desktop');
 

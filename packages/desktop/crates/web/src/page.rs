@@ -308,7 +308,7 @@ impl Page {
     /// While on, a click on the page picks the element under it, posted as [`Event::Picked`], instead of pressing it.
     pub fn set_picking(&self, on: bool) {
         if self.picking.replace(on) != on {
-            self.run(&format!("window.__anywherePick?.set({on})"));
+            self.run(&format!("window.__zoesPick?.set({on})"));
         }
     }
 
@@ -317,14 +317,14 @@ impl Page {
     pub fn set_marks(&self, marks: &[(usize, String)]) {
         if *self.marks.borrow() != marks {
             *self.marks.borrow_mut() = marks.to_vec();
-            self.run(&format!("window.__anywherePick?.marks({})", marks_json(marks)));
+            self.run(&format!("window.__zoesPick?.marks({})", marks_json(marks)));
         }
     }
 
     /// A new document starts with the picker off and no badges; call once it loads.
     pub fn reapply(&self) {
         let marks = marks_json(&self.marks.borrow());
-        self.run(&format!("window.__anywherePick?.set({});window.__anywherePick?.marks({marks})", self.picking.get()));
+        self.run(&format!("window.__zoesPick?.set({});window.__zoesPick?.marks({marks})", self.picking.get()));
     }
 
     fn run(&self, js: &str) {

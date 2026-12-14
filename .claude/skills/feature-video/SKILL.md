@@ -1,9 +1,9 @@
 ---
 name: feature-video
-description: Make a cinematic launch or feature video of the Anywhere desktop app with Remotion, by rebuilding the app's UI in React from its own source (theme tokens, icons, spinners) and driving it on a beat-locked timeline with music, typing and click sounds. Use whenever the user wants a promo, demo, showcase, launch, teaser or "tweet" video of an Anywhere feature, asks for a Remotion video of the app, or wants to show a feature "cinematic", even if they don't say Remotion or video template.
+description: Make a cinematic launch or feature video of the Zoes desktop app with Remotion, by rebuilding the app's UI in React from its own source (theme tokens, icons, spinners) and driving it on a beat-locked timeline with music, typing and click sounds. Use whenever the user wants a promo, demo, showcase, launch, teaser or "tweet" video of a Zoes feature, asks for a Remotion video of the app, or wants to show a feature "cinematic", even if they don't say Remotion or video template.
 ---
 
-# Feature video (Anywhere)
+# Feature video (Zoes)
 
 The video is not a screen recording. Screenshots freeze every spinner, capture mode only shows one state per launch, and cuts between them read as choppy. Instead the app window is rebuilt in React, one component per screen, with colours, icons and animations copied from `packages/desktop`. Everything on screen is then a function of the current beat, so the whole flow plays as one continuous take that a camera can zoom into.
 
@@ -11,7 +11,7 @@ The video is not a screen recording. Screenshots freeze every spinner, capture m
 
 ## Rules
 
-- **Fake data only.** Reference screens come from `/verify-anywhere` against the fake pocketd and its fake repos. Never point the app, or a capture, at the user's real repos or real pocketd.
+- **Fake data only.** Reference screens come from `/verify-zoes` against the fake pocketd and its fake repos. Never point the app, or a capture, at the user's real repos or real pocketd.
 - **The project lives outside the repo,** at `~/video/<name>`. Renders, `node_modules` and audio never go into git.
 - **Show only states the app can be in.** Before animating a transition, read what the code does (e.g. switching space runs `switch_space`, which opens New session in that space's first project rather than keeping the old chat). When the story needs two states at once, show them as an obviously editorial composite (two windows side by side), not as one impossible window.
 - **Copy, don't invent.** Labels, names and glyphs come from source or the fixture. `references/fidelity.md` lists where each lives and the mistakes already made.
@@ -32,7 +32,7 @@ Check the length before building: `beats × 60 / bpm` seconds. Under 30s, length
 
 ### 2. Capture reference screens
 
-Use `/verify-anywhere` with the `dark` step so captures are Graphite Dark. Set `TMPDIR=/tmp/va/` on `drive.sh`: the default macOS TMPDIR makes the fake host's unix socket path too long and the host shows offline. `FIXTURE_HOST_FILES=1` gives a host files for the folder picker. Keep captures in `.ui-review/shots/verify/<name>/` (gitignored).
+Use `/verify-zoes` with the `dark` step so captures are Graphite Dark. Set `TMPDIR=/tmp/va/` on `drive.sh`: the default macOS TMPDIR makes the fake host's unix socket path too long and the host shows offline. `FIXTURE_HOST_FILES=1` gives a host files for the folder picker. Keep captures in `.ui-review/shots/verify/<name>/` (gitignored).
 
 ### 3. Scaffold
 

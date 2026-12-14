@@ -10,15 +10,15 @@ import (
 
 func groupC() []Tool {
 	return []Tool{
-		{Name: "anywhere_background_wait", Group: "C",
+		{Name: "zoes_background_wait", Group: "C",
 			Description: "Keep this session Working after its turn ends while background tasks you started run (their ids). They release on their end notification or after 6 hours. waiting false clears them. Claude and OpenCode only.",
 			Schema:      `{"type":"object","properties":{"taskIds":{"type":"array","items":{"type":"string"}},"waiting":{"type":"boolean"}}}`,
 			Run:         backgroundWait},
-		{Name: "anywhere_workflow_stop", Group: "C",
-			Description: "Stop a Claude background workflow by the taskId anywhere_thread_read's activity view gives its call. Claude only.",
+		{Name: "zoes_workflow_stop", Group: "C",
+			Description: "Stop a Claude background workflow by the taskId zoes_thread_read's activity view gives its call. Claude only.",
 			Schema:      `{"type":"object","required":["taskId"],"properties":{"threadId":{"type":"string"},"taskId":{"type":"string"}}}`,
 			Run:         workflowStop},
-		{Name: "anywhere_thread_organize", Group: "C",
+		{Name: "zoes_thread_organize", Group: "C",
 			Description: "Pin, unpin, mark unread (back to Done) or archive (close; history is kept 15 days) a session.",
 			Schema:      `{"type":"object","required":["action"],"properties":{"threadId":{"type":"string"},"action":{"type":"string","enum":["pin","unpin","mark_unread","archive","snooze","settle"]}}}`,
 			Run:         threadOrganize},

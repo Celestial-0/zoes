@@ -103,7 +103,14 @@ pub(crate) fn emoji_mark(e: String) -> Div {
 impl Desktop {
     /// `p`'s trees, less those being deleted, plus those being made; `None` until git lists them.
     pub(super) fn trees_shown(&self, p: &str, cx: &App) -> Option<Vec<git::Worktree>> {
-        self.listed_trees(p).map(|w| self.removals.hide(self.creates.read(cx).trees(p, &w)))
+        let in_flight = &self.handoff.read(cx).in_flight;
+        let staging = |w: &git::Worktree| {
+            self.agents.moves.values().any(|m| {
+                in_flight.contains(&m.request_id)
+                    && (w.path.ends_with(&format!("/move-{}", m.request_id)) || !m.new_path.is_empty() && w.path.ends_with(&m.new_path))
+            })
+        };
+        self.listed_trees(p).map(|w| self.removals.hide(self.creates.read(cx).trees(p, &w)).into_iter().filter(|w| !staging(w)).collect())
     }
 
     /// The rows under the checkout `p`: its own Local while in use, the Locals added to it, then its worktrees.

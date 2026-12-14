@@ -11,7 +11,7 @@ pub struct Project {
     pub worktrees: Vec<Tree>,
 }
 
-/// A worktree the sidebar lists: the project's main one, one Anywhere made for a person, or one imported.
+/// A worktree the sidebar lists: the project's main one, one Zoes made for a person, or one imported.
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Tree {

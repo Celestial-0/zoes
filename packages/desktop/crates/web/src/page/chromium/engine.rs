@@ -26,25 +26,25 @@ thread_local! {
 }
 
 /// The prefix of a console message that is a post to `window.ipc`, which [`SCRIPT`] defines.
-pub(super) const IPC: &str = "__anywhere_ipc__:";
+pub(super) const IPC: &str = "__zoes_ipc__:";
 
 /// Run in each main frame before its own scripts. wry defines `window.ipc`; here a post goes out as a console message,
 /// through a `console.debug` taken before the page can replace it.
 const IPC_SCRIPT: &str = "(() => {
     const debug = console.debug.bind(console);
-    const ipc = Object.freeze({ postMessage: (m) => debug('__anywhere_ipc__:' + String(m)) });
+    const ipc = Object.freeze({ postMessage: (m) => debug('__zoes_ipc__:' + String(m)) });
     Object.defineProperty(window, 'ipc', { value: ipc });
 })();";
 
 /// The prefix of a console message saying what a copy or cut in a frame put on the clipboard; see [`COPY_SCRIPT`].
-pub(super) const COPIED: &str = "__anywhere_copied__:";
+pub(super) const COPIED: &str = "__zoes_copied__:";
 
 /// Run in every frame before its own scripts. Chromium without a window of its own keeps its clipboard to itself, so
 /// what a frame copies (the user's copy or cut, or the page's own copy button) also goes to the app: what the page set
 /// as the copy's text, else the selection.
 const COPY_SCRIPT: &str = "(() => {
     const debug = console.debug.bind(console);
-    const post = (t) => { if (typeof t === 'string' && t) debug('__anywhere_copied__:' + t); };
+    const post = (t) => { if (typeof t === 'string' && t) debug('__zoes_copied__:' + t); };
     const selected = () => {
         const e = document.activeElement;
         if ((e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) && typeof e.selectionStart === 'number') {
@@ -181,7 +181,7 @@ fn initialize_here() -> bool {
         .get()
         .filter(|dir| !locked_elsewhere(dir))
         .cloned()
-        .unwrap_or_else(|| std::env::temp_dir().join(format!("anywhere-browser-{}", std::process::id())));
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("zoes-browser-{}", std::process::id())));
     let _ = std::fs::create_dir_all(&profile);
     let path = |p: &Path| CefString::from(p.to_string_lossy().as_ref());
     let settings = Settings {

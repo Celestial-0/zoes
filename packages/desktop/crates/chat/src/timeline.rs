@@ -303,9 +303,9 @@ fn kind(name: &str, d: &Detail) -> ToolKind {
     }
 }
 
-/// Whether `name` is Zoes's `html_render`, as Claude and Codex name a tool of its MCP server.
+/// Whether `name` is Zoes's `html_render`, as Claude and Codex name a tool of its MCP server. Transcripts from before the rename call the server `anywhere`.
 fn renders_html(name: &str) -> bool {
-    matches!(name, "mcp__anywhere__html_render" | "anywhere.html_render")
+    matches!(name, "mcp__zoes__html_render" | "zoes.html_render" | "mcp__anywhere__html_render" | "anywhere.html_render")
 }
 
 fn page_path(output: Option<&str>) -> String {
@@ -548,7 +548,7 @@ mod tests {
     }
 
     #[test]
-    fn zoes_html_render_becomes_a_page_with_the_file_it_kept_once_done() {
+    fn html_render_becomes_a_page_with_the_file_it_kept_once_done_under_either_server_name() {
         let page = |id: &str, name: &str, status: &str, output: Option<&str>| {
             let mut t = tool(id, name, json!({"kind": "other", "name": name, "input": {"title": "Q3 sales", "html": "<h1>"}}), status);
             if let Some(o) = output {
@@ -557,14 +557,18 @@ mod tests {
             t
         };
         let t = fold(&items(json!([
-            page("c", "mcp__anywhere__html_render", "ok", Some(r#"{"path":"/s/pages/a1.html","title":"Q3 sales"}"#)),
-            page("x", "anywhere.html_render", "running", None),
+            page("c", "mcp__zoes__html_render", "ok", Some(r#"{"path":"/s/pages/a1.html","title":"Q3 sales"}"#)),
+            page("x", "zoes.html_render", "running", None),
             page("o", "mcp__other__html_render", "ok", Some(r#"{"path":"/a.html"}"#)),
+            page("oc", "mcp__anywhere__html_render", "ok", Some(r#"{"path":"/s/pages/a1.html","title":"Q3 sales"}"#)),
+            page("ox", "anywhere.html_render", "running", None),
         ])));
         let kinds: Vec<_> = t.turns[0].blocks.iter().map(|b| if let Block::Tool(c) = b { c.kind.clone() } else { panic!("{b:?}") }).collect();
         assert_eq!(kinds[0], ToolKind::Page { title: "Q3 sales".into(), path: "/s/pages/a1.html".into() });
         assert_eq!(kinds[1], ToolKind::Page { title: "Q3 sales".into(), path: String::new() });
         assert!(matches!(kinds[2], ToolKind::Other { .. }), "only Zoes's own server renders pages");
+        assert_eq!(kinds[3], kinds[0], "a transcript from before the rename keeps its pages");
+        assert_eq!(kinds[4], kinds[1]);
     }
 
     #[test]

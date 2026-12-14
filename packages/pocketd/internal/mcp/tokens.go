@@ -1,4 +1,4 @@
-// Package mcp serves Anywhere's orchestrator tools to the agents pocketd
+// Package mcp serves Zoes's orchestrator tools to the agents pocketd
 // runs, over streamable HTTP on loopback. Each call is authenticated as the
 // session its bearer token was issued to.
 package mcp

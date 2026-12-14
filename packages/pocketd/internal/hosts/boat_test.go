@@ -45,7 +45,7 @@ exit 1
 		"ssh-keygen": `#!/bin/sh
 while [ "$1" != "-f" ]; do shift; done
 echo PRIVATE > "$2"
-echo 'ssh-ed25519 AAAATEST anywhere' > "$2.pub"
+echo 'ssh-ed25519 AAAATEST zoes' > "$2.pub"
 `,
 	}
 	for name, body := range scripts {
@@ -111,7 +111,7 @@ func TestANewBoatMachineGetsBoatJsonWithItsSandboxThenAnInstall(t *testing.T) {
 		t.Fatalf("boat.json = %s", raw)
 	}
 	sb, _ := r.srv.Get(e.Boat)
-	if !slices.Contains(sb.Keys, "ssh-ed25519 AAAATEST anywhere") {
+	if !slices.Contains(sb.Keys, "ssh-ed25519 AAAATEST zoes") {
 		t.Fatalf("sandbox keys = %q", sb.Keys)
 	}
 	h, _ := r.m.host(e.ID)

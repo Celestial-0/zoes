@@ -13,7 +13,7 @@ import (
 
 func TestAToolCallThatConnectsDuringAnUpgradeIsAnsweredNotRefused(t *testing.T) {
 	h, _, term, _ := chatClaude(t)
-	url, auth := anywhereOf(t, h, term)
+	url, auth := zoesOf(t, h, term)
 
 	var (
 		wg      sync.WaitGroup

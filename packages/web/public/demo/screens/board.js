@@ -2,7 +2,7 @@
 // a session (a row in the sidebar), and its card moves column as that session works, asks, and finishes.
 
 (() => {
-const D = window.AnywhereDesktop;
+const D = window.ZoesDesktop;
 const { ic, esc, AGENTS } = AW;
 
 const LIMIT = 3;
@@ -509,7 +509,7 @@ D.register('board', {
   enter() { reset(); },
 });
 
-AnywhereTour.define('board', [
+ZoesTour.define('board', [
   ['wait', 500],
   ['click', '.col[data-col="queued"] [data-act="tuck"]'],
   ['wait', 300],

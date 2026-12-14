@@ -378,7 +378,7 @@ func TestAnAgentMoveUsesTheMachinePolicyCardAndRecordsWhoAllowedIt(t *testing.T)
 	owner := mac.Owner(proto.CapMachinePolicy, proto.CapSessionMove)
 	setMachinePolicy(owner, "ask", "edits")
 	phone, session := phoneChat(t, mac)
-	phone.Prompt(session, `mcp anywhere_thread_move {"machineId":"devbox","requestId":"agent-move"}`)
+	phone.Prompt(session, `mcp zoes_thread_move {"machineId":"devbox","requestId":"agent-move"}`)
 	card := machineCard(owner, "move")
 	if card.Machine.MachineName != "devbox" {
 		t.Fatal(card)

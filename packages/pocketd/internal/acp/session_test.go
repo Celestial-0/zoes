@@ -58,7 +58,7 @@ func TestAHermesTurnShowsItsCallItsReplyAndEnds(t *testing.T) {
 		"ended:false",
 	})
 	equal(t, a.called("initialize", 1), []string{
-		`{"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"anywhere","title":"Anywhere","version":"0"},"protocolVersion":1}`})
+		`{"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"zoes","title":"Zoes","version":"0"},"protocolVersion":1}`})
 	equal(t, a.called("session/new", 1), []string{`{"cwd":"/work","mcpServers":[]}`})
 	equal(t, a.called("session/set_mode", 1), []string{`{"modeId":"default","sessionId":"s1"}`})
 	equal(t, a.called("session/prompt", 1), []string{`{"prompt":[{"text":"run echo ok","type":"text"}],"sessionId":"s1"}`})
@@ -647,7 +647,7 @@ func TestEachAgentOpensItsSessionItsOwnWay(t *testing.T) {
 		calls    map[string]string
 	}{
 		{"cursor", state.Launch{Access: "ask"}, `{}`, map[string]string{
-			"initialize":  `{"clientCapabilities":{"_meta":{"parameterizedModelPicker":true,"subagents":true},"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"anywhere","title":"Anywhere","version":"0"},"protocolVersion":1}`,
+			"initialize":  `{"clientCapabilities":{"_meta":{"parameterizedModelPicker":true,"subagents":true},"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"zoes","title":"Zoes","version":"0"},"protocolVersion":1}`,
 			"session/new": `{"cwd":"/work","mcpServers":[]}`,
 		}},
 		{"grok", state.Launch{Access: "full", Effort: "high"}, grokInit, map[string]string{
@@ -665,7 +665,7 @@ func TestEachAgentOpensItsSessionItsOwnWay(t *testing.T) {
 			"session/set_mode": `{"modeId":"full-access","sessionId":"s1"}`,
 		}},
 		{"antigravity", state.Launch{Access: "edits"}, `{}`, map[string]string{
-			"initialize":       `{"clientCapabilities":{"elicitation":{"form":{}},"fs":{"readTextFile":false,"writeTextFile":false},"session":{"configOptions":{"boolean":{}}},"terminal":false},"clientInfo":{"name":"anywhere","title":"Anywhere","version":"0"},"protocolVersion":1}`,
+			"initialize":       `{"clientCapabilities":{"elicitation":{"form":{}},"fs":{"readTextFile":false,"writeTextFile":false},"session":{"configOptions":{"boolean":{}}},"terminal":false},"clientInfo":{"name":"zoes","title":"Zoes","version":"0"},"protocolVersion":1}`,
 			"session/set_mode": `{"modeId":"accept-edits","sessionId":"s1"}`,
 		}},
 		{"antigravity", state.Launch{Access: "full"}, `{}`, map[string]string{
@@ -2256,6 +2256,27 @@ func TestAHistoryShowsTheTurnThatHandedHermesBackItsSubAgentsWorkWithoutItsPromp
 		a.update(`{"content":{"text":"Delegate","type":"text"},"sessionUpdate":"user_message_chunk"}`)
 		a.update(`{"content":{"text":"On it.","type":"text"},"sessionUpdate":"agent_message_chunk"}`)
 		a.update(`{"content":{"text":` + strconv.Quote(handoffPrompt([]transcriptTail{{Path: "/t/task-0.log", Tail: "done"}})) + `,"type":"text"},"sessionUpdate":"user_message_chunk"}`)
+		a.update(`{"content":{"text":"Took it.","type":"text"},"sessionUpdate":"agent_message_chunk"}`)
+		return hermesNew
+	}})
+	equal(t, sk.wait(t, "bound:s1")[:6], []string{
+		"loaded",
+		"user:Delegate",
+		"assistant_text:On it.",
+		"result:true:",
+		"assistant_text:Took it.",
+		"result:true:",
+	})
+}
+
+func TestAHistoryHidesAHandoffPromptMadeBeforeTheRename(t *testing.T) {
+	_, _, sk, _ := start(t, opts{provider: "hermes", saved: "s1", answer: func(a *agent, method string, _ json.RawMessage) string {
+		if method != "session/load" {
+			return `{}`
+		}
+		a.update(`{"content":{"text":"Delegate","type":"text"},"sessionUpdate":"user_message_chunk"}`)
+		a.update(`{"content":{"text":"On it.","type":"text"},"sessionUpdate":"agent_message_chunk"}`)
+		a.update(`{"content":{"text":"[Anywhere internal background handoff]\n\n[]","type":"text"},"sessionUpdate":"user_message_chunk"}`)
 		a.update(`{"content":{"text":"Took it.","type":"text"},"sessionUpdate":"agent_message_chunk"}`)
 		return hermesNew
 	}})

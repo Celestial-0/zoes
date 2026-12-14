@@ -138,7 +138,7 @@ fn login_path() -> Option<&'static str> {
 /// This machine as a `Host`, with `home` as `HOME` for what it runs.
 pub struct Local {
     pub home: String,
-    /// Anywhere's shared home here, which holds its worktrees and accounts.
+    /// Zoes's shared home here, which holds its worktrees and accounts.
     pub shared: String,
     /// An environment variable's value here; a test gives its own.
     pub var: fn(&str) -> Option<String>,

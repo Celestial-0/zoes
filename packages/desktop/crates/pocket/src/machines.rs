@@ -271,7 +271,7 @@ mod tests {
         let (mac, devbox) = (MachineFilter::Only(Space::Local), MachineFilter::Only(host("devbox")));
         assert_eq!([mac.admits_key("/me/app"), mac.admits_key("//devbox/app")], [true, false]);
         assert_eq!([devbox.admits_key("/me/app"), devbox.admits_key("//devbox/app")], [false, true]);
-        assert!(MachineFilter::All.admits_key("//anywhere/app"));
+        assert!(MachineFilter::All.admits_key("//zoes/app"));
     }
 
     #[test]

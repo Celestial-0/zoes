@@ -208,6 +208,7 @@ impl Desktop {
         let activity_subs = cx.subscribe_in(&activity, window, Self::on_activity_event);
         let handoff = cx.new(|cx| crate::handoff::HandoffState::new(window, cx));
         let handoff_subs = cx.subscribe_in(&handoff, window, Self::on_handoff_event);
+        let add_to_subs = cx.subscribe_in(&handoff.read(cx).add_to.clone(), window, Self::on_add_to_event);
         let pair = cx.new(|_| PairPhone::default());
         let pair_subs = cx.subscribe_in(&pair, window, Self::on_pair_event);
         let notch = Notch::new(window, cx);
@@ -284,6 +285,7 @@ impl Desktop {
         _subs.push(confirm_subs);
         _subs.push(host_finder_subs);
         _subs.push(clone_subs);
+        _subs.push(add_to_subs);
         _subs.extend(geometry_subs);
         _subs.extend(automations_subs);
         _subs.extend(bots_subs);

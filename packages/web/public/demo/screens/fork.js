@@ -1,9 +1,9 @@
-// Fork: a Claude Code chat hands its work to Codex by forking itself onto it with anywhere_thread_transfer. The new
+// Fork: a Claude Code chat hands its work to Codex by forking itself onto it with zoes_thread_transfer. The new
 // session opens from a context block built from the chat, works on its own in the same checkout, and sends a summary
 // back with merge_back. Plays once on entry; Replay (or the tour tab) runs it again.
 
 (() => {
-const D = window.AnywhereDesktop;
+const D = window.ZoesDesktop;
 const { ic, esc, AGENTS } = AW;
 
 const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>')
@@ -17,8 +17,8 @@ const ASK = 'Hand the tests to Codex.';
 const FORK_ID = 'e6b2f0a1-5c3d-4a79-8d14-9b7c2f3a6e58';
 const FORK_TITLE = 'Upload limit tests';
 const FORK_PROMPT = 'Write tests for the upload rate limit in src/routes/uploads.ts: 10 requests a minute per user, then 429 with Retry-After. Run them.';
-const MCP_CLAUDE = 'anywhere · anywhere_thread_transfer';
-const MCP_CODEX = 'anywhere.anywhere_thread_transfer';
+const MCP_CLAUDE = 'zoes · zoes_thread_transfer';
+const MCP_CODEX = 'zoes.zoes_thread_transfer';
 const CLIP_H = 110;
 
 let S = null;

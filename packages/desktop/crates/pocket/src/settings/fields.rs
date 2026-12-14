@@ -307,9 +307,9 @@ mod tests {
 
     #[test]
     fn a_filter_keeps_rows_holding_every_word_in_any_field() {
-        let row = ["anywhere", "~/srv/anywhere", "build-box"];
+        let row = ["zoes", "~/srv/zoes", "build-box"];
         assert!(filter_matches("", &row));
-        assert!(filter_matches("ANY build", &row));
-        assert!(!filter_matches("any mac-mini", &row));
+        assert!(filter_matches("ZOE build", &row));
+        assert!(!filter_matches("zoe mac-mini", &row));
     }
 }

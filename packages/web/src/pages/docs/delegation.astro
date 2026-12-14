@@ -46,7 +46,7 @@ import Docs from "../../layouts/Docs.astro";
 				<h2 id="ask-for-delegated-work">Ask for delegated work</h2>
 				<p>Ask the agent in plain words. For example:</p>
 				<pre><code>Split this into three parts and delegate each one to its own session. Use Codex for the tests.</code></pre>
-				<p>The agent calls the <code>anywhere</code> MCP server's tools. It starts with <code>orchestrator_capabilities</code>, then uses <code>delegate_task</code> to start each delegated session and <code>task_status</code> to read results. <code>tool_search</code> loads the server's other tools.</p>
+				<p>The agent calls the <code>zoes</code> MCP server's tools. It starts with <code>orchestrator_capabilities</code>, then uses <code>delegate_task</code> to start each delegated session and <code>task_status</code> to read results. <code>tool_search</code> loads the server's other tools.</p>
 				<p>Each delegated session:</p>
 				<ul>
 					<li>Is an ordinary session of the agent it names, which can differ from the parent's agent.</li>

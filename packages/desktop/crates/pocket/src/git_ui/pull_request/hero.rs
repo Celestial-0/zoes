@@ -352,7 +352,8 @@ impl PrSide {
         let text = if pr.body.trim().is_empty() {
             div().pt(px(12.)).text_size(px(12.5)).text_color(TEXT_3).child("No description.")
         } else {
-            body_view(&key, &pr.body, &mut |g, p| self.pictures(g, p, cx))
+            let folds = self.folds(cx);
+            body_view(&key, &pr.body, &mut |g, p| self.pictures(g, p, cx), &folds)
         };
         div().mt(px(12.)).pt(px(14.)).border_t_1().border_color(SEPARATOR).child(text)
     }

@@ -23,7 +23,7 @@ const botsAppKey = "bots.githubApp"
 
 var appID = regexp.MustCompile(`^[0-9]{1,20}$`)
 
-// botsGitHubApp is the request `anywhere bots github-app` makes: set an App (its id and the path of its
+// botsGitHubApp is the request `zoes bots github-app` makes: set an App (its id and the path of its
 // private key), or clear it.
 type botsGitHubApp struct {
 	id, key string

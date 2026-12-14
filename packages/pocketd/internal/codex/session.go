@@ -590,7 +590,8 @@ func decision(d string) map[string]string { return map[string]string{"decision":
 
 // ownServers are the MCP servers orchhost's CodexConfig gives a chat:
 // pocketd's own, whose tools run unasked, as Claude's --allowedTools lets them.
-var ownServers = []string{"anywhere", "anywhere-direct"}
+// The anywhere pair is what sessions configured before the rename still ask through.
+var ownServers = []string{"zoes", "zoes-direct", "anywhere", "anywhere-direct"}
 
 // elicitation is codex's mcpServer/elicitation/request. Codex asks before
 // an MCP tool call with a form of no fields, whose _meta names the tool.

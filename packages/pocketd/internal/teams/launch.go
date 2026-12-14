@@ -34,7 +34,7 @@ func Scratch(root, team string) (string, error) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return "", err
 	}
-	commit := []string{"-c", "user.name=Anywhere", "-c", "user.email=anywhere@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "--no-verify", "-m", "Start"}
+	commit := []string{"-c", "user.name=Zoes", "-c", "user.email=zoes@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "--no-verify", "-m", "Start"}
 	// `git init -b` needs git 2.28.
 	for _, args := range [][]string{{"init", "-q"}, {"symbolic-ref", "HEAD", "refs/heads/main"}, commit} {
 		if out, err := gitcmd.Command(append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {

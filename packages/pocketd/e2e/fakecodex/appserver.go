@@ -23,7 +23,7 @@ import (
 //	run <cmd>    ask to run cmd, then reply "echo: ran <cmd>" if allowed
 //	ask <q>      ask q by item/tool/requestUserInput, then reply "echo: answers <answers>"
 //	slow <text>  reply after 3s, unless interrupted; a prompt meanwhile joins the reply
-//	mcp <tool> <json>  call an Anywhere tool through the config thread/start gave, or "mcp tools/list", then reply its result
+//	mcp <tool> <json>  call a Zoes tool through the config thread/start gave, or "mcp tools/list", then reply its result
 //	elicit <server> <tool>  ask before calling another server's tool, then reply "echo: elicitation <action>"
 //	call <tool>  call a client-side tool by item/tool/call, then reply "echo: result <json>" or "echo: error <message>"
 //	put-file <path> <text>  write text to path under its cwd, as a patch would, then reply "echo: wrote <path>"

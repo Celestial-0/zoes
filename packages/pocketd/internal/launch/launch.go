@@ -94,7 +94,7 @@ type Launcher struct {
 	Names *names.Names
 	// Locals are the Locals a create may start in; nil has none.
 	Locals *locals.Locals
-	// MCPFlags gives the flags that hand a chat agent in a terminal Anywhere's
+	// MCPFlags gives the flags that hand a chat agent in a terminal Zoes's
 	// MCP server; nil gives none.
 	MCPFlags func(terminalID, provider string) []string
 	// Bots is where a Bot's claude finds the Software house; without it no Bot runs.

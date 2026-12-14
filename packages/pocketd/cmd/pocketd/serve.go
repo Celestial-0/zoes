@@ -427,6 +427,14 @@ func serve(sock, handed string) error {
 	o.engine.AuthorizeAgent = o.host.AuthorizeAgent
 	ws.Ports = ports.NewMonitor(d.Terminals.Roots)
 	ws.Setup = projectsetup.New(reg, d.LoginEnv)
+	ws.Setup.Shared = config.SharedHome()
+	ws.Ignored = func(tree string) ([]proto.IgnoredFile, error) {
+		user, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+		return sessionmove.Ignored(sessionmove.Local(user, config.SharedHome(), d.LoginEnv), tree)
+	}
 	if runtime.GOOS == "darwin" {
 		ws.Sim, ws.SimPort = sim.New(d.LoginEnv, filepath.Join(home, "sim")), func() int { return live.Load().Port() }
 	}

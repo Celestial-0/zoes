@@ -89,6 +89,8 @@ pub struct Agents {
     pub host_providers: HashMap<String, Vec<ProviderInfo>>,
     pub caps: Vec<String>,
     pub setup_hosts: HashSet<String>,
+    /// Each pocketd's caps, by host id, this Mac's under "".
+    pub machine_caps: HashMap<String, Vec<String>>,
     /// Worktree display names by path, from `worktree.names`.
     pub names: HashMap<String, String>,
     /// The Locals the user added, in the order they were made, from each pocketd's `local.list`; a host's carry its tagged ids.
@@ -127,6 +129,11 @@ pub struct Agents {
 }
 
 impl Agents {
+    /// Whether the pocketd on `machine` ("" for this Mac) answers `cap`.
+    pub fn machine_can(&self, machine: &str, cap: &str) -> bool {
+        self.machine_caps.get(machine).is_some_and(|caps| caps.iter().any(|c| c == cap))
+    }
+
     pub fn get(&self, id: &str) -> Option<&Summary> {
         self.list.iter().find(|a| a.id == id)
     }
@@ -189,6 +196,7 @@ impl Agents {
         let my_name = |path: &str| host_of_path(path) == source;
         if let Event::Connected { caps, .. } = &ev {
             let host = source.unwrap_or_default();
+            self.machine_caps.insert(host.into(), caps.clone());
             if caps.iter().any(|c| c == setup::SETUP_CAP) {
                 self.setup_hosts.insert(host.into());
             } else {

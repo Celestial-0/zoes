@@ -19,7 +19,7 @@ Cmd+K opens a search over sessions, files and actions. Typing narrows the list; 
 Preconditions:
 
 - Scenario `sessions`. Session "Fix stale terminal reveal" (Codex, `app-android · fix/restore-handoff`) exists.
-- `S=.claude/skills/verify-anywhere/scripts; OUT=.ui-review/shots/verify/palette-$(date +%Y%m%d-%H%M%S)`.
+- `S=.claude/skills/verify-zoes/scripts; OUT=.ui-review/shots/verify/palette-$(date +%Y%m%d-%H%M%S)`.
 
 - **Search.** Open the palette and type. Run `CAPTURE_KEYS="cmd-k" CAPTURE_TYPE="crash on resume" $S/drive.sh sessions $OUT/before query=key,type`. `impl-query.png` shows the dialog with "crash on resume", a Sessions group holding one row "Crash on resume after OTA · app-android · fix/ota-resume · Codex · Idle", and the footer "Navigate / Open / Tab to filter by project".
 - **Open a session.** Run `CAPTURE_KEYS="cmd-k;enter" CAPTURE_TYPE="fix stale terminal" $S/drive.sh sessions $OUT/after open=key,type,key`. `impl-open.png` shows the tab "Fix stale terminal reveal · Codex", the terminal with "Allow command? $ pnpm test --filter app-android", and `fix/restore-handoff` selected in the sidebar.

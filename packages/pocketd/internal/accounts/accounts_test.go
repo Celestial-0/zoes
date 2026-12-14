@@ -92,7 +92,7 @@ func TestAnAccountsEnvPointsItsCLIAtItsFolderAndMapsBack(t *testing.T) {
 		t.Fatal("the built-in login set an env var")
 	}
 	if got := s.Of("claude", []string{"CLAUDE_CONFIG_DIR=/elsewhere/claude/abc"}); got != "" {
-		t.Fatalf("a folder Anywhere doesn't manage mapped to %q", got)
+		t.Fatalf("a folder Zoes doesn't manage mapped to %q", got)
 	}
 }
 

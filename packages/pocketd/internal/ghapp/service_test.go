@@ -63,7 +63,7 @@ func TestARepoTheAppIsNotInstalledOnGetsNoGitHubCredentials(t *testing.T) {
 		if v, _ := lookup(env.Set, Mode); v != "none" {
 			t.Errorf("%s: %s = %q, env = %+v", origin, Mode, v, env)
 		}
-		if name, _ := lookup(env.Set, "GIT_AUTHOR_NAME"); name != "Dev (Anywhere Software house)" {
+		if name, _ := lookup(env.Set, "GIT_AUTHOR_NAME"); name != "Dev (Zoes Software house)" {
 			t.Errorf("%s: GIT_AUTHOR_NAME = %q", origin, name)
 		}
 	}

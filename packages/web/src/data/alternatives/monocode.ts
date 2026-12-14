@@ -43,7 +43,7 @@ export default {
 		"You want cross-project agents with memory, like Monos, or an agent that runs the app through <code>/operator</code>.",
 		"You want an iOS beta you can try now.",
 	],
-	whyAnywhere: [
+	whyZoes: [
 		"A status on every session and a Needs you inbox across projects.",
 		"Automations and SSH hosts that aren't experimental.",
 		"A Board where each started ticket gets a worktree and session.",

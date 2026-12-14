@@ -119,11 +119,14 @@ func webfetchAndWebsearchBecomeFetchAndSearch() {
     #expect(kinds[3] == .other(input: "{\n  \"team\": \"Desktop\"\n}", description: ""))
 }
 
-@Test("html render becomes a page with its document and the file it was kept in")
-func htmlRenderBecomesAPageWithItsDocumentAndTheFileItWasKeptIn() {
-    let detail = #"{"kind": "other", "name": "mcp__anywhere__html_render", "input": {"title": "Q3", "html": "<h1>Q3</h1>"}}"#
-    let item = #"{"kind": "tool", "call": {"toolUseId": "p", "name": "mcp__anywhere__html_render", "detail": \#(detail), "status": "ok", "output": "{\"path\": \"/s/pages/ab.html\", \"title\": \"Q3\"}"}}"#
-    let codex = #"{"kind": "tool", "call": {"toolUseId": "c", "name": "anywhere.html_render", "detail": {"kind": "other", "name": "anywhere.html_render", "input": {"title": "R", "path": "r.html"}}, "status": "running"}}"#
+@Test("html render becomes a page with its document and the file it was kept in, under either server name", arguments: [
+    ("mcp__zoes__html_render", "zoes.html_render"),
+    ("mcp__anywhere__html_render", "anywhere.html_render"),
+])
+func htmlRenderBecomesAPageWithItsDocumentAndTheFileItWasKeptIn(claude: String, codexName: String) {
+    let detail = #"{"kind": "other", "name": "\#(claude)", "input": {"title": "Q3", "html": "<h1>Q3</h1>"}}"#
+    let item = #"{"kind": "tool", "call": {"toolUseId": "p", "name": "\#(claude)", "detail": \#(detail), "status": "ok", "output": "{\"path\": \"/s/pages/ab.html\", \"title\": \"Q3\"}"}}"#
+    let codex = #"{"kind": "tool", "call": {"toolUseId": "c", "name": "\#(codexName)", "detail": {"kind": "other", "name": "\#(codexName)", "input": {"title": "R", "path": "r.html"}}, "status": "running"}}"#
     let t = fold(items("[\(item), \(codex)]"))
     #expect(t.turns[0].blocks[0].call?.kind == .page(title: "Q3", html: "<h1>Q3</h1>", path: "/s/pages/ab.html"))
     #expect(t.turns[0].blocks[1].call?.kind == .page(title: "R", html: "", path: ""), "no path until it has rendered")

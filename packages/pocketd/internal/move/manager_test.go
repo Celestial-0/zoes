@@ -2,6 +2,7 @@ package move
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 
@@ -194,5 +195,82 @@ func TestAFailedMoveCannotRetryWhileAnotherMoveOwnsItsSource(t *testing.T) {
 	}
 	if err := m.Change("m1", "retry"); err != nil {
 		t.Fatalf("retry after the competing move cancelled: %v", err)
+	}
+}
+
+func reopened(t *testing.T, db *sql.DB) *Manager {
+	t.Helper()
+	m, err := Open(db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestAMoveKeepsItsOptionsAcrossARestartAndTellsNoFilesFromNoneChosen(t *testing.T) {
+	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+	m := reopened(t, db)
+	m.runtime = retryRuntime{}
+	if err := m.StartWith(t.Context(), "m1", "a1", "destination", "", "", false, Options{Files: []string{".env"}, Worktree: "/work/tree", Into: "/code/app"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Change("m1", "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.StartWith(t.Context(), "m2", "a1", "destination", "", "", false, Options{Files: []string{}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Change("m2", "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.StartWith(t.Context(), "m3", "a1", "destination", "", "", false, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	again := reopened(t, db)
+	one, two, three := again.jobs["m1"], again.jobs["m2"], again.jobs["m3"]
+	if one.Files == nil || len(*one.Files) != 1 || (*one.Files)[0] != ".env" || one.Worktree != "/work/tree" || one.Into != "/code/app" {
+		t.Errorf("%+v", one)
+	}
+	if two.Files == nil || len(*two.Files) != 0 {
+		t.Errorf("a move told to copy nothing lost that: %+v", two.Files)
+	}
+	if three.Files != nil || three.Worktree != "" || three.Into != "" {
+		t.Errorf("a move told nothing gained options: %+v", three)
+	}
+}
+
+func TestAMoveWithAnInvalidPathIsRefusedBeforeItStarts(t *testing.T) {
+	m, _ := savedManager(t)
+	m.runtime = retryRuntime{}
+	for name, opts := range map[string]Options{
+		"a relative worktree":   {Worktree: "work/tree"},
+		"a worktree with ..":    {Worktree: "/work/../tree"},
+		"a relative clone":      {Into: "code/app"},
+		"a clone with ..":       {Into: "/code/../app"},
+		"an absolute file":      {Files: []string{"/etc/passwd"}},
+		"a file that goes up":   {Files: []string{"../secret"}},
+		"a file with a colon":   {Files: []string{"c:/x"}},
+		"an empty file name":    {Files: []string{""}},
+		"a file with a NUL":     {Files: []string{"a\x00b"}},
+		"a file with backslash": {Files: []string{`a\b`}},
+	} {
+		if err := m.StartWith(t.Context(), "m2", "a2", "destination", "", "", false, opts); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+		if m.jobs["m2"] != nil {
+			t.Fatalf("%s: started", name)
+		}
+	}
+}
+
+func TestAMovesWorktreeIsWhereItWasAskedOrUnderSharedByDefault(t *testing.T) {
+	dst := &Host{Shared: "/home/me/.zoes"}
+	asked := &job{View: proto.SessionMove{RequestID: "m1"}, Worktree: "/work/tree"}
+	if got := worktreeFor(asked, dst, "/code/app"); got != "/work/tree" {
+		t.Errorf("%s", got)
+	}
+	plain := &job{View: proto.SessionMove{RequestID: "m1"}}
+	if got := worktreeFor(plain, dst, "/code/app"); got != "/home/me/.zoes/worktrees/app/move-m1" {
+		t.Errorf("%s", got)
 	}
 }

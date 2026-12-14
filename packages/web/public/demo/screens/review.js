@@ -2,7 +2,7 @@
 // worktree's files, a click opens the diff in the main pane, and the commit box commits, pushes and opens a PR.
 
 (() => {
-const D = window.AnywhereDesktop;
+const D = window.ZoesDesktop;
 const { ic, esc, FILES } = AW;
 
 // ---- Diffs -------------------------------------------------------------------------------------------------
@@ -899,7 +899,7 @@ D.register('review', {
   },
 });
 
-AnywhereTour.define('review', [
+ZoesTour.define('review', [
   ['wait', 500],
   ['click', '[data-act="close-doc"]'],
   ['wait', 600],
@@ -923,5 +923,5 @@ document.addEventListener('click', (e) => {
   if (b) lastRail = b.dataset.v;
 }, true);
 // The rail's Changes count everywhere a session shows, so it agrees with this panel.
-window.AnywhereDesktop.api.changeCount = (r) => stateOf(r).files.length;
+window.ZoesDesktop.api.changeCount = (r) => stateOf(r).files.length;
 })();

@@ -18,12 +18,13 @@ import (
 type Worktree struct {
 	Name, Path, Branch string
 	Main               bool
-	// Made: Anywhere made it, whatever folder it is in.
+	// Made: Zoes made it, whatever folder it is in.
 	Made bool
 }
 
-// Marker is the file Anywhere leaves in the git folder of a Worktree it makes,
+// Marker is the file Zoes leaves in the git folder of a Worktree it makes,
 // which git deletes with the Worktree. The desktop reads it too (git::worktrees in crates/git).
+// It keeps the old name: desktops and hosts' pocketds from before the rename read only this file.
 const Marker = "anywhere"
 
 // markerPath is where tree's Marker goes; "" when tree isn't a linked worktree.
@@ -39,7 +40,7 @@ func markerPath(tree string) string {
 	return filepath.Join(dir, Marker)
 }
 
-// MadeAt is when Anywhere made the Worktree at tree, in Unix milliseconds; 0
+// MadeAt is when Zoes made the Worktree at tree, in Unix milliseconds; 0
 // when it didn't.
 func MadeAt(tree string) int64 {
 	info, err := os.Stat(markerPath(tree))
@@ -49,7 +50,7 @@ func MadeAt(tree string) int64 {
 	return info.ModTime().UnixMilli()
 }
 
-// InMade is whether path is in a Worktree Anywhere made that's still there.
+// InMade is whether path is in a Worktree Zoes made that's still there.
 func InMade(path string) bool {
 	for d := filepath.Clean(path); ; d = filepath.Dir(d) {
 		if MadeAt(d) > 0 {
@@ -73,7 +74,7 @@ func marked(tree string) bool {
 }
 
 // Claim marks the Worktrees in a project's worktrees folder that hold one of
-// used, the folders Anywhere has on record: the ones it made before it marked
+// used, the folders Zoes has on record: the ones it made before it marked
 // them, which only their folder told from the ones made there by hand.
 func Claim(f registry.File, used []string) {
 	for _, p := range f.Projects {
@@ -157,7 +158,7 @@ func Projects(f registry.File) []proto.Project {
 	return ps
 }
 
-// Listed is the worktrees of a project the sidebar lists: the main one, those a person made in Anywhere, and those
+// Listed is the worktrees of a project the sidebar lists: the main one, those a person made in Zoes, and those
 // tracked. One pocketd made for an agent's session shows only once tracked.
 func Listed(f registry.File, ws []Worktree) []proto.Worktree {
 	out := []proto.Worktree{}
@@ -179,8 +180,8 @@ type Use struct {
 // madeFor bounds how long before a session started its worktree was made: the setup runs in between.
 const madeFor = 15 * time.Minute
 
-// AgentMade is the worktrees of f's projects that Anywhere made for the sessions that used them: each a linked one
-// Anywhere marked, not tracked, whose folder a use is in and that was made in the madeFor before that session
+// AgentMade is the worktrees of f's projects that Zoes made for the sessions that used them: each a linked one
+// Zoes marked, not tracked, whose folder a use is in and that was made in the madeFor before that session
 // started. One made long before, as a person's worktree a session was sent into, or since, isn't theirs.
 func AgentMade(f registry.File, uses []Use) []string {
 	var out []string

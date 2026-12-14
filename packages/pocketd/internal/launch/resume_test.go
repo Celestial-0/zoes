@@ -249,7 +249,7 @@ func TestABotWithNoGitHubIdentityOfPocketdsGetsNoCredentialsAndSaysWhy(t *testin
 		"export ANYWHERE_BOTS_GITHUB_WHY='pocketd couldn'",
 		"export GIT_CONFIG_GLOBAL='/dev/null'\n",
 		"export GH_CONFIG_DIR='/dev/null'\n",
-		"export GIT_AUTHOR_NAME='Dev (Anywhere Software house)'\n",
+		"export GIT_AUTHOR_NAME='Dev (Zoes Software house)'\n",
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("script lacks %q:\n%s", want, script)

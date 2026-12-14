@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Print the first .claude/pr-conventions.md found walking up from the repo root,
+# then from the main checkout (for worktrees that live outside it). Prints nothing if none.
+top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+for d in "$top" "$main"; do
+  while :; do
+    [ -f "$d/.claude/pr-conventions.md" ] && { echo "$d/.claude/pr-conventions.md"; exit 0; }
+    [ "$d" = / ] && break
+    d=$(dirname "$d")
+  done
+done

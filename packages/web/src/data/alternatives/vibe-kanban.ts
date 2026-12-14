@@ -45,7 +45,7 @@ export default {
 		"You use agents Zoes doesn't run, such as Gemini CLI, GitHub Copilot, Amp, Droid or Qwen Code.",
 		"Your setup already works. Its local workspaces still run.",
 	],
-	whyAnywhere: [
+	whyZoes: [
 		"A native Board where each started ticket gets its own worktree and session.",
 		"A cap on how many tickets run at once, so the queue doesn't swamp your machine.",
 		"Review, pull request and merge beside the session that did the work.",

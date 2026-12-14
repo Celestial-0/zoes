@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Proves the notch island against a real Claude session, away from the installed Anywhere and any dev pocketd.
+"""Proves the notch island against a real Claude session, away from the installed Zoes and any dev pocketd.
 
 Starts a scratch pocketd and this worktree's release desktop, has Claude ask to run two commands,
 screenshots the island (the `anywhere-notch` helper's panel) each time it looks different, and checks what each answer did:

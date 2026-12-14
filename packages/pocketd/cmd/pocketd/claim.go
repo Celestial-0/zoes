@@ -19,7 +19,7 @@ import (
 	"pocketd/internal/worktree"
 )
 
-// usedFolders is every folder Anywhere has on record: the Worktrees it named,
+// usedFolders is every folder Zoes has on record: the Worktrees it named,
 // the ones its tickets and automation runs made, and where its Terminals run.
 func usedFolders(named *names.Names, terminals *terminal.Manager, tickets *board.Store, autos *automation.Store) []string {
 	var used []string

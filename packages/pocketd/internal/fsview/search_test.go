@@ -106,7 +106,7 @@ func TestScoresMatchThePhonesCopy(t *testing.T) {
 
 // fiftyThousand is a repo-sized list of paths.
 func fiftyThousand() Index {
-	dirs := []string{"packages/desktop/crates/pocket/src/chat", "packages/desktop/crates/git/src", "packages/ios/Packages/AnywhereKit/Sources/Stores",
+	dirs := []string{"packages/desktop/crates/pocket/src/chat", "packages/desktop/crates/git/src", "packages/ios/Packages/ZoesKit/Sources/Stores",
 		"packages/pocketd/internal/wsserver", "node_modules/.pnpm/react@19/node_modules/react/cjs", "docs/mobile", "scripts"}
 	names := []string{"view", "model", "store", "row", "lanes", "status", "golden", "explorer", "preview", "markdown"}
 	exts := []string{"rs", "swift", "go", "json", "md", "ts", "toml"}

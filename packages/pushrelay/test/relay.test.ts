@@ -6,7 +6,7 @@ import { fakeAPNs, memoryLimits, p8 } from "./fake.ts";
 
 const token = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 const devBundle = "dev.mingo.anywhere.dev";
-const alertPayload = '{"aps":{"alert":{"title":"Anywhere","body":"A session needs you"},"mutable-content":1,"category":"PERM"},"e":"x"}';
+const alertPayload = '{"aps":{"alert":{"title":"Zoes","body":"A session needs you"},"mutable-content":1,"category":"PERM"},"e":"x"}';
 
 interface Registered {
 	handle: string;

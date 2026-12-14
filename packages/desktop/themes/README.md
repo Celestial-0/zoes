@@ -1,4 +1,4 @@
-# Anywhere themes
+# Zoes themes
 
 Every theme the desktop app ships is a JSON file in this folder. To make your own, copy the one closest to what you want, change its colours, and import it from **Settings › Appearance › Custom themes**.
 

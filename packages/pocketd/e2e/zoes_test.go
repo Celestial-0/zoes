@@ -16,9 +16,9 @@ import (
 	"pocketd/internal/proto"
 )
 
-func (h *Harness) anywhere(args ...string) (stdout, stderr string, code int) {
+func (h *Harness) zoes(args ...string) (stdout, stderr string, code int) {
 	h.t.Helper()
-	return h.command("anywhere", args...)
+	return h.command("zoes", args...)
 }
 
 // command runs zoes or anywhere from h.Repo, as a process outside every Terminal.
@@ -34,33 +34,33 @@ func (h *Harness) command(name string, args ...string) (stdout, stderr string, c
 	return strings.TrimSpace(out.String()), strings.TrimSpace(errOut.String()), cmd.ProcessState.ExitCode()
 }
 
-func TestAnywhereListsTheProjectsAsJSON(t *testing.T) {
+func TestZoesListsTheProjectsAsJSON(t *testing.T) {
 	h := Start(t, launchReady(""))
-	out, errOut, code := h.anywhere("project", "list", "--json")
+	out, errOut, code := h.zoes("project", "list", "--json")
 	var list []proto.Project
 	if err := json.Unmarshal([]byte(out), &list); code != 0 || err != nil || len(list) != 1 || list[0].Path != h.Repo {
 		t.Fatalf("exited %d, %s, %s", code, out, errOut)
 	}
 }
 
-func TestAnywhereReadsTheLastReply(t *testing.T) {
+func TestZoesReadsTheLastReply(t *testing.T) {
 	h := Start(t, launchReady(""))
 	o := h.Owner()
 	create(o, "r1", inRepo(h, map[string]any{"prompt": "hello"}))
 	id := reply(o, "agent.created", "error").AgentID
 	h.eventually("the reply", func() bool {
-		out, _, code := h.anywhere("session", "read", id)
+		out, _, code := h.zoes("session", "read", id)
 		return code == 0 && out == "echo: hello"
 	})
 }
 
 func TestZoesAndAnywhereAreTheSameCommand(t *testing.T) {
 	h := Start(t, launchReady(""))
-	zoes, errOut, code := h.command("zoes", "project", "list", "--json")
+	zoes, errOut, code := h.zoes("project", "list", "--json")
 	if code != 0 || !strings.Contains(zoes, h.Repo) {
 		t.Fatalf("zoes exited %d: %s %s", code, zoes, errOut)
 	}
-	if anywhere, _, _ := h.anywhere("project", "list", "--json"); anywhere != zoes {
+	if anywhere, _, _ := h.command("anywhere", "project", "list", "--json"); anywhere != zoes {
 		t.Fatalf("anywhere printed %s, zoes %s", anywhere, zoes)
 	}
 }
@@ -81,63 +81,63 @@ func (h *Harness) session(prompt string) string {
 	if prompt != "" {
 		args = append(args, "--prompt", prompt)
 	}
-	out, errOut, code := h.anywhere(args...)
+	out, errOut, code := h.zoes(args...)
 	if code != 0 || out == "" {
 		h.t.Fatalf("create exited %d: %s %s", code, out, errOut)
 	}
 	return out
 }
 
-func TestAnywhereListsASessionItCreated(t *testing.T) {
+func TestZoesListsASessionItCreated(t *testing.T) {
 	h := Start(t, launchReady(""))
 	id := h.session("hello")
-	out, _, code := h.anywhere("session", "list")
+	out, _, code := h.zoes("session", "list")
 	if code != 0 || !strings.Contains(out, id) {
 		t.Fatalf("exited %d: %s", code, out)
 	}
 }
 
-func TestAnywhereSendsASessionAPrompt(t *testing.T) {
+func TestZoesSendsASessionAPrompt(t *testing.T) {
 	h := Start(t, launchReady(""))
 	id := h.session("")
-	if out, errOut, code := h.anywhere("session", "prompt", id, "again"); code != 0 {
+	if out, errOut, code := h.zoes("session", "prompt", id, "again"); code != 0 {
 		t.Fatalf("prompt exited %d: %s %s", code, out, errOut)
 	}
 	h.eventually("the reply", func() bool {
-		out, _, _ := h.anywhere("session", "read", id)
+		out, _, _ := h.zoes("session", "read", id)
 		return out == "echo: again"
 	})
 }
 
-func TestAnywhereClosesASession(t *testing.T) {
+func TestZoesClosesASession(t *testing.T) {
 	h := Start(t, launchReady(""))
 	id := h.session("")
-	if out, errOut, code := h.anywhere("session", "close", id); code != 0 {
+	if out, errOut, code := h.zoes("session", "close", id); code != 0 {
 		t.Fatalf("close exited %d: %s %s", code, out, errOut)
 	}
 	h.eventually("the session to go", func() bool {
-		out, _, _ := h.anywhere("session", "list")
+		out, _, _ := h.zoes("session", "list")
 		return !strings.Contains(out, id)
 	})
 }
 
-func TestAnywhereOpensANewWorktreeWhenAsked(t *testing.T) {
+func TestZoesOpensANewWorktreeWhenAsked(t *testing.T) {
 	h := Start(t, launchReady(""))
-	out, errOut, code := h.anywhere("session", "create", "--access", "ask", "--new-worktree", "calm-otter", "--prompt", "hello")
+	out, errOut, code := h.zoes("session", "create", "--access", "ask", "--new-worktree", "calm-otter", "--prompt", "hello")
 	if code != 0 {
 		t.Fatalf("exited %d: %s %s", code, out, errOut)
 	}
-	list, _, _ := h.anywhere("session", "list", "--json")
+	list, _, _ := h.zoes("session", "list", "--json")
 	var agents []proto.AgentSummary
 	if err := json.Unmarshal([]byte(list), &agents); err != nil || len(agents) != 1 || !strings.HasSuffix(agents[0].Cwd, "/calm-otter") {
 		t.Fatalf("got %s", list)
 	}
 }
 
-// listed is what `anywhere session list --json` says of session id, if it lists it.
+// listed is what `zoes session list --json` says of session id, if it lists it.
 func (h *Harness) listed(id string) (proto.AgentSummary, bool) {
 	h.t.Helper()
-	out, _, _ := h.anywhere("session", "list", "--json")
+	out, _, _ := h.zoes("session", "list", "--json")
 	var agents []proto.AgentSummary
 	json.Unmarshal([]byte(out), &agents)
 	for _, a := range agents {
@@ -148,9 +148,9 @@ func (h *Harness) listed(id string) (proto.AgentSummary, bool) {
 	return proto.AgentSummary{}, false
 }
 
-func TestAnywhereNamesAnUnnamedNewWorktreeFromThePrompt(t *testing.T) {
+func TestZoesNamesAnUnnamedNewWorktreeFromThePrompt(t *testing.T) {
 	h := Start(t, launchReady(""))
-	id, errOut, code := h.anywhere("session", "create", "--access", "ask", "--new-worktree", "--prompt", "hello")
+	id, errOut, code := h.zoes("session", "create", "--access", "ask", "--new-worktree", "--prompt", "hello")
 	if code != 0 {
 		t.Fatalf("exited %d: %s %s", code, id, errOut)
 	}
@@ -160,7 +160,7 @@ func TestAnywhereNamesAnUnnamedNewWorktreeFromThePrompt(t *testing.T) {
 	})
 }
 
-func TestAnywhereStartsAChat(t *testing.T) {
+func TestZoesStartsAChat(t *testing.T) {
 	h := Start(t, launchReady(""))
 	id := h.session("hello")
 	if a, ok := h.listed(id); !ok || !a.ChatOnly {
@@ -168,10 +168,10 @@ func TestAnywhereStartsAChat(t *testing.T) {
 	}
 }
 
-func TestAnywhereAddsATicketToToDo(t *testing.T) {
+func TestZoesAddsATicketToToDo(t *testing.T) {
 	h := Start(t, launchReady(""))
 	o := h.Owner(proto.CapBoard)
-	id, errOut, code := h.anywhere("ticket", "create", "Fix the login\n\nIt redirects twice")
+	id, errOut, code := h.zoes("ticket", "create", "Fix the login\n\nIt redirects twice")
 	if code != 0 {
 		t.Fatalf("exited %d: %s %s", code, id, errOut)
 	}
@@ -181,10 +181,10 @@ func TestAnywhereAddsATicketToToDo(t *testing.T) {
 	}
 }
 
-func TestAnywhereStartsATicketWhenAsked(t *testing.T) {
+func TestZoesStartsATicketWhenAsked(t *testing.T) {
 	h := Start(t, launchReady(""))
 	o := h.Owner(proto.CapBoard)
-	if out, errOut, code := h.anywhere("ticket", "create", "--start", "--title", "Review", "review the diff"); code != 0 {
+	if out, errOut, code := h.zoes("ticket", "create", "--start", "--title", "Review", "review the diff"); code != 0 {
 		t.Fatalf("exited %d: %s %s", code, out, errOut)
 	}
 	o.WaitTicket("the ticket started", func(x proto.Ticket) bool { return x.Title == "Review" && x.State != proto.TicketTodo })
@@ -193,25 +193,25 @@ func TestAnywhereStartsATicketWhenAsked(t *testing.T) {
 // addTicket creates a ticket and returns its id.
 func (h *Harness) addTicket(args ...string) string {
 	h.t.Helper()
-	id, errOut, code := h.anywhere(append([]string{"ticket", "create"}, args...)...)
+	id, errOut, code := h.zoes(append([]string{"ticket", "create"}, args...)...)
 	if code != 0 || id == "" {
 		h.t.Fatalf("exited %d: %q %s", code, id, errOut)
 	}
 	return id
 }
 
-func TestAnywhereListsAndReadsTickets(t *testing.T) {
+func TestZoesListsAndReadsTickets(t *testing.T) {
 	h := Start(t, launchReady(""))
-	if out, errOut, code := h.anywhere("ticket", "list", "--json"); code != 0 || out != "[]" {
+	if out, errOut, code := h.zoes("ticket", "list", "--json"); code != 0 || out != "[]" {
 		t.Fatalf("exited %d: %q %s", code, out, errOut)
 	}
 	id := h.addTicket("--title", "Review", "--base", "main", "review the diff")
 	h.addTicket("something else")
-	list, errOut, code := h.anywhere("ticket", "list")
+	list, errOut, code := h.zoes("ticket", "list")
 	if code != 0 || !strings.Contains(list, id) || !strings.Contains(list, "Review") || !strings.Contains(list, "something else") {
 		t.Fatalf("exited %d: %q %s", code, list, errOut)
 	}
-	out, errOut, code := h.anywhere("ticket", "read", "--json", id)
+	out, errOut, code := h.zoes("ticket", "read", "--json", id)
 	var got proto.Ticket
 	if code != 0 || json.Unmarshal([]byte(out), &got) != nil {
 		t.Fatalf("exited %d: %q %s", code, out, errOut)
@@ -219,25 +219,25 @@ func TestAnywhereListsAndReadsTickets(t *testing.T) {
 	if got.ID != id || got.Title != "Review" || got.Prompt != "review the diff" || got.Base != "main" || got.State != proto.TicketTodo {
 		t.Fatalf("got %+v", got)
 	}
-	if out, _, code := h.anywhere("ticket", "read", id); code != 0 || !strings.Contains(out, "review the diff") {
+	if out, _, code := h.zoes("ticket", "read", id); code != 0 || !strings.Contains(out, "review the diff") {
 		t.Fatalf("exited %d: %q", code, out)
 	}
 }
 
-func TestAnywhereSaysWhenThereIsNoSuchTicket(t *testing.T) {
+func TestZoesSaysWhenThereIsNoSuchTicket(t *testing.T) {
 	h := Start(t, launchReady(""))
 	for _, args := range [][]string{{"read", "nope"}, {"update", "--title", "x", "nope"}, {"delete", "nope"}} {
-		if _, errOut, code := h.anywhere(append([]string{"ticket"}, args...)...); code != 1 || errOut == "" {
+		if _, errOut, code := h.zoes(append([]string{"ticket"}, args...)...); code != 1 || errOut == "" {
 			t.Fatalf("%v exited %d: %s", args, code, errOut)
 		}
 	}
 }
 
-func TestAnywhereEditsATicketAndKeepsWhatItDidNotChange(t *testing.T) {
+func TestZoesEditsATicketAndKeepsWhatItDidNotChange(t *testing.T) {
 	h := Start(t, launchReady(""))
 	o := h.Owner(proto.CapBoard)
 	id := h.addTicket("--title", "Old", "--base", "main", "first prompt")
-	if out, errOut, code := h.anywhere("ticket", "update", "--title", "New", id); code != 0 {
+	if out, errOut, code := h.zoes("ticket", "update", "--title", "New", id); code != 0 {
 		t.Fatalf("exited %d: %s %s", code, out, errOut)
 	}
 	got := o.WaitTicket("the new title", func(x proto.Ticket) bool { return x.ID == id && x.Title == "New" })
@@ -246,55 +246,55 @@ func TestAnywhereEditsATicketAndKeepsWhatItDidNotChange(t *testing.T) {
 	}
 }
 
-func TestAnywhereDeletesATicket(t *testing.T) {
+func TestZoesDeletesATicket(t *testing.T) {
 	h := Start(t, launchReady(""))
 	id := h.addTicket("hello")
-	if out, errOut, code := h.anywhere("ticket", "delete", id); code != 0 {
+	if out, errOut, code := h.zoes("ticket", "delete", id); code != 0 {
 		t.Fatalf("exited %d: %s %s", code, out, errOut)
 	}
-	if list, _, _ := h.anywhere("ticket", "list"); strings.Contains(list, id) {
+	if list, _, _ := h.zoes("ticket", "list"); strings.Contains(list, id) {
 		t.Fatalf("still listed: %q", list)
 	}
 }
 
-func TestAnywhereLeavesAStartedTicketAlone(t *testing.T) {
+func TestZoesLeavesAStartedTicketAlone(t *testing.T) {
 	h := Start(t, launchReady(""))
 	o := h.Owner(proto.CapBoard)
 	id := h.addTicket("--start", "run ls")
 	o.WaitTicket("the ticket live", func(x proto.Ticket) bool { return x.ID == id && x.State == proto.TicketLive })
-	if _, errOut, code := h.anywhere("ticket", "update", "--title", "New", id); code != 1 || !strings.Contains(errOut, "already started") {
+	if _, errOut, code := h.zoes("ticket", "update", "--title", "New", id); code != 1 || !strings.Contains(errOut, "already started") {
 		t.Fatalf("update exited %d: %s", code, errOut)
 	}
-	if _, errOut, code := h.anywhere("ticket", "delete", id); code != 1 || errOut == "" {
+	if _, errOut, code := h.zoes("ticket", "delete", id); code != 1 || errOut == "" {
 		t.Fatalf("delete exited %d: %s", code, errOut)
 	}
 }
 
 func TestAProcessInsideATerminalIsToldItCanOnlyRead(t *testing.T) {
 	h := Start(t, launchReady(""))
-	id := h.Spawn("/bin/sh", "-c", filepath.Join(binDir, "anywhere")+" session close nope; sleep 30")
+	id := h.Spawn("/bin/sh", "-c", filepath.Join(binDir, "zoes")+" session close nope; sleep 30")
 	h.WaitScreen(id, "can only read")
 }
 
 func TestAProcessInsideATerminalCannotAddATicket(t *testing.T) {
 	h := Start(t, launchReady(""))
-	id := h.Spawn("/bin/sh", "-c", "cd "+h.Repo+" && "+filepath.Join(binDir, "anywhere")+" ticket create hello; sleep 30")
+	id := h.Spawn("/bin/sh", "-c", "cd "+h.Repo+" && "+filepath.Join(binDir, "zoes")+" ticket create hello; sleep 30")
 	h.WaitScreen(id, "can only read")
 }
 
 func TestAProcessInsideATerminalIsNotShownTheBoard(t *testing.T) {
 	h := Start(t, launchReady(""))
-	id := h.Spawn("/bin/sh", "-c", filepath.Join(binDir, "anywhere")+" ticket list; sleep 30")
+	id := h.Spawn("/bin/sh", "-c", filepath.Join(binDir, "zoes")+" ticket list; sleep 30")
 	h.WaitScreen(id, "can only read")
 }
 
-func TestAnywhereCreatesASessionThenWaitsForItAndReadsTheReply(t *testing.T) {
+func TestZoesCreatesASessionThenWaitsForItAndReadsTheReply(t *testing.T) {
 	h := Start(t, launchReady(""))
 	id := h.session("hello")
-	if out, errOut, code := h.anywhere("session", "wait", id); code != 0 || out != "done" {
+	if out, errOut, code := h.zoes("session", "wait", id); code != 0 || out != "done" {
 		t.Fatalf("wait exited %d: %s %s", code, out, errOut)
 	}
-	if out, errOut, code := h.anywhere("session", "read", id); code != 0 || out != "echo: hello" {
+	if out, errOut, code := h.zoes("session", "read", id); code != 0 || out != "echo: hello" {
 		t.Fatalf("read exited %d: %q %s", code, out, errOut)
 	}
 }
@@ -302,14 +302,14 @@ func TestAnywhereCreatesASessionThenWaitsForItAndReadsTheReply(t *testing.T) {
 func TestAWaitRightAfterAPromptWaitsForThatTurn(t *testing.T) {
 	h := Start(t, launchReady(""))
 	id := h.session("hello")
-	h.anywhere("session", "wait", id)
-	if out, errOut, code := h.anywhere("session", "prompt", id, "again"); code != 0 {
+	h.zoes("session", "wait", id)
+	if out, errOut, code := h.zoes("session", "prompt", id, "again"); code != 0 {
 		t.Fatalf("prompt exited %d: %s %s", code, out, errOut)
 	}
-	if out, _, code := h.anywhere("session", "wait", id); code != 0 || out != "done" {
+	if out, _, code := h.zoes("session", "wait", id); code != 0 || out != "done" {
 		t.Fatalf("wait exited %d: %s", code, out)
 	}
-	if out, _, _ := h.anywhere("session", "read", id); out != "echo: again" {
+	if out, _, _ := h.zoes("session", "read", id); out != "echo: again" {
 		t.Fatalf("read = %q", out)
 	}
 }
@@ -317,7 +317,7 @@ func TestAWaitRightAfterAPromptWaitsForThatTurn(t *testing.T) {
 func TestWaitStopsWithItsOwnCodeWhenTheAgentAsks(t *testing.T) {
 	h := Start(t, launchReady(""))
 	id := h.session("run ls")
-	if out, errOut, code := h.anywhere("session", "wait", id); code != 4 || out != "needsYou" {
+	if out, errOut, code := h.zoes("session", "wait", id); code != 4 || out != "needsYou" {
 		t.Fatalf("wait exited %d: %s %s", code, out, errOut)
 	}
 }
@@ -325,7 +325,7 @@ func TestWaitStopsWithItsOwnCodeWhenTheAgentAsks(t *testing.T) {
 func TestWaitTimesOutOnATurnThatDoesntEnd(t *testing.T) {
 	h := Start(t, launchReady(""))
 	id := h.session("hang")
-	if out, errOut, code := h.anywhere("session", "wait", "--timeout", "200ms", id); code != 5 || out != "timeout" {
+	if out, errOut, code := h.zoes("session", "wait", "--timeout", "200ms", id); code != 5 || out != "timeout" {
 		t.Fatalf("wait exited %d: %s %s", code, out, errOut)
 	}
 }
@@ -335,11 +335,11 @@ func TestWaitSaysSoWhenTheSessionCloses(t *testing.T) {
 	id := h.session("hang")
 	done := make(chan string)
 	go func() {
-		out, _, code := h.anywhere("session", "wait", id)
+		out, _, code := h.zoes("session", "wait", id)
 		done <- out + string(rune('0'+code))
 	}()
 	time.Sleep(300 * time.Millisecond)
-	if out, errOut, code := h.anywhere("session", "close", id); code != 0 {
+	if out, errOut, code := h.zoes("session", "close", id); code != 0 {
 		t.Fatalf("close exited %d: %s %s", code, out, errOut)
 	}
 	select {
@@ -385,7 +385,7 @@ func TestPocketdMovesTheAnywhereSkillAnOlderBuildInstalledToZoes(t *testing.T) {
 
 func TestAnEmptyWorktreeNameIsAUsageError(t *testing.T) {
 	h := Start(t, launchReady(""))
-	if out, errOut, code := h.anywhere("session", "create", "--new-worktree="); code != 2 {
+	if out, errOut, code := h.zoes("session", "create", "--new-worktree="); code != 2 {
 		t.Fatalf("exited %d: %s %s", code, out, errOut)
 	}
 }

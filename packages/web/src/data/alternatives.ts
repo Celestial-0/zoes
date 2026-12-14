@@ -26,10 +26,10 @@ export type Alternative = {
 	caption: string;
 	summary: string;
 	sections: { id: string; title: string; html: string }[];
-	table: [label: string, anywhere: string, other: string][];
+	table: [label: string, zoes: string, other: string][];
 	betterPickTitle?: string;
 	betterPick: string[];
-	whyAnywhere: string[];
+	whyZoes: string[];
 	faq: { q: string; a: string }[];
 	cta: string;
 };

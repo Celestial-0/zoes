@@ -138,7 +138,7 @@ func TestAThreadWaitThatTimesOutSaysTheChildIsStillWorkingAndTheParentIsWokenWhe
 		return m.Type == "agent.update" && m.Agent.Parent == parent && m.Agent.Status == "working"
 	}).Agent
 
-	phone.Prompt(parent, `mcp anywhere_thread_wait {"threadId":"`+child.ID+`","timeoutMs":300}`)
+	phone.Prompt(parent, `mcp zoes_thread_wait {"threadId":"`+child.ID+`","timeoutMs":300}`)
 	phone.WaitFor("the wait that timed out", saysAbout(parent, `"waitTimedOut":true`, `"status":"working"`))
 	if err := os.WriteFile(filepath.Join(h.Home, "release"), nil, 0o600); err != nil {
 		t.Fatal(err)

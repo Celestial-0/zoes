@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""Why a subagent call came back "interrupted by user". Usage: why-stopped "<description you gave the subagent>"
+
+Reads the newest subagent of this session with that description and prints either
+UNANSWERED APPROVAL (its last call was rejected: a prompt nobody answered) or STOPPED BY A PERSON.
+"""
+import glob, json, os, sys
+
+sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+pattern = os.path.expanduser(f"~/.claude/projects/*/{sid}/subagents/agent-*.meta.json")
+metas = [m for m in glob.glob(pattern) if sid and json.load(open(m)).get("description") == sys.argv[1]]
+if not metas:
+    sys.exit(f"no subagent described {sys.argv[1]!r} in session {sid!r}")
+
+
+def last_ts(path):
+    return json.loads(open(path).readlines()[-1]).get("timestamp", "")
+
+
+log = max((m[: -len(".meta.json")] + ".jsonl" for m in metas), key=last_ts)
+calls, last_call, rejected = {}, None, False
+for line in open(log):
+    o = json.loads(line)
+    content = (o.get("message") or {}).get("content")
+    for b in content if isinstance(content, list) else []:
+        if b.get("type") == "tool_use":
+            calls[b["id"]] = b
+        elif b.get("type") == "tool_result":
+            last_call, rejected = calls.get(b.get("tool_use_id")), o.get("toolUseResult") == "User rejected tool use"
+if rejected and last_call:
+    print(f"UNANSWERED APPROVAL in {os.path.basename(log)}: {last_call['name']} {json.dumps(last_call['input'], ensure_ascii=False)[:600]}")
+else:
+    print(f"STOPPED BY A PERSON: the last call in {os.path.basename(log)} was not rejected")

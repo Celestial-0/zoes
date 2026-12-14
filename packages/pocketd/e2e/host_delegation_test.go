@@ -210,7 +210,7 @@ func TestAHostChildsQuestionReachesTheParentAndItsAnswerGoesBack(t *testing.T) {
 		t.Fatalf("open requests %+v %v", open, err)
 	}
 
-	phone.Prompt(parent, `mcp anywhere_pending_request {"taskId":"`+task.TaskID+`","requestId":"`+open[0].ID+`","answers":{"Ship it?":"Yes"}}`)
+	phone.Prompt(parent, `mcp zoes_pending_request {"taskId":"`+task.TaskID+`","requestId":"`+open[0].ID+`","answers":{"Ship it?":"Yes"}}`)
 
 	done := settledAndWoken(mac, phone, parent, "completed")
 	if done.Summary != `echo: answers {"Ship it?":"Yes"}` {
@@ -311,7 +311,7 @@ func TestAHostChildsQuestionStillOpenAfterAReconnectReachesTheParentOnce(t *test
 	// A task started past the reconnect is mirrored after all the host sent on reconnecting.
 	phone.Prompt(parent, `mcp delegate_task {"task":"quiet after","target":{"environmentId":"devbox"},"isolation":"shared"}`)
 	hostTask(mac, phone, parent, 2, "completed")
-	phone.Prompt(parent, `mcp anywhere_pending_request {"taskId":"`+task.TaskID+`","requestId":"`+open[0].ID+`","answers":{"Ship it?":"Yes"}}`)
+	phone.Prompt(parent, `mcp zoes_pending_request {"taskId":"`+task.TaskID+`","requestId":"`+open[0].ID+`","answers":{"Ship it?":"Yes"}}`)
 
 	hostTask(mac, phone, parent, 1, "completed")
 	mac.eventually("the parent's wake", func() bool {
@@ -417,7 +417,7 @@ func TestAHostChildsQuestionStillOpenAcrossARestartReachesTheParentOnce(t *testi
 	if err != nil || len(open) != 1 {
 		t.Fatalf("open requests %+v %v", open, err)
 	}
-	again.Prompt(parent, `mcp anywhere_pending_request {"taskId":"`+task.TaskID+`","requestId":"`+open[0].ID+`","answers":{"Ship it?":"Yes"}}`)
+	again.Prompt(parent, `mcp zoes_pending_request {"taskId":"`+task.TaskID+`","requestId":"`+open[0].ID+`","answers":{"Ship it?":"Yes"}}`)
 	hostTask(mac, again, parent, 1, "completed")
 	mac.eventually("the parent's wake", func() bool {
 		return slices.ContainsFunc(timelineOf(again, parent), func(s string) bool {

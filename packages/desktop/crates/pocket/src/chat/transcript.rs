@@ -62,6 +62,20 @@ pub(crate) struct Side {
     pub(crate) turns: Vec<agents::checkpoints::Turn>,
     /// Whether its pocketd can take the chat back to before a prompt, and this client may ask it to.
     pub(crate) rewinds: bool,
+    /// The move that brought the chat here, marked in its timeline.
+    pub(crate) moved: Option<Moved>,
+}
+
+/// Where a moved chat came from, as a line in its timeline at the moment it moved.
+#[derive(Clone)]
+pub(crate) struct Moved {
+    pub(crate) request: String,
+    /// Unix ms.
+    pub(crate) at: i64,
+    pub(crate) glyph: &'static str,
+    pub(crate) label: String,
+    /// Each link after the label: the move action it asks for, and its text.
+    pub(crate) actions: Vec<(&'static str, String)>,
 }
 
 pub(crate) enum ViewEvent {
@@ -74,6 +88,8 @@ pub(crate) enum ViewEvent {
     ShowHosts,
     MachineSettings(String),
     ShowPr,
+    /// Asks for this action on the move with this request id.
+    MoveAction(String, &'static str),
     /// Shows in Changes what the turn started by the prompt at this item seq changed.
     ShowTurn(i64),
     /// Asks to take the chat back to before the prompt at this item seq.
@@ -102,6 +118,8 @@ pub(crate) struct View {
     seek: Option<(Instant, Seek)>,
     /// How far a delegated session's breadcrumb covers the top of the list, which pads its rows to start below it.
     pub(super) inset: f32,
+    /// The row the move line sits at, and whether above it.
+    moved_at: Option<(usize, bool)>,
     /// The prompt just sent, held at the top while its reply grows.
     pin: Option<Pin>,
     /// When the user last sent a prompt: its row rises into the chat.
@@ -222,6 +240,7 @@ impl View {
             glide: None,
             seek: None,
             inset: 0.,
+            moved_at: None,
             pin: None,
             sent: None,
             flash: None,
@@ -261,6 +280,13 @@ impl View {
 
     pub(crate) fn set_side(&mut self, side: Side) {
         self.inset = side.inset;
+        let at = side.moved.as_ref().and_then(|m| moved_at(&self.session.rows, &self.session.transcript, m.at));
+        let was = std::mem::replace(&mut self.moved_at, at);
+        if was != at {
+            for (ix, _) in [was, at].into_iter().flatten() {
+                self.list.remeasure_items(ix..ix + 1);
+            }
+        }
         self.side = Rc::new(side);
     }
 
@@ -489,6 +515,21 @@ impl View {
         }
         stream_in(&mut self.reveals, before, &self.session.transcript, now);
     }
+}
+
+/// Where a move made at `at` (Unix ms) shows: above the first prompt sent after it, else under the transcript's last row.
+fn moved_at(rows: &[Row], t: &Transcript, at: i64) -> Option<(usize, bool)> {
+    let after = rows.iter().position(|r| matches!(r, Row::Prompt { turn } if t.turns[*turn].prompt.as_ref().is_some_and(|p| p.at > at)));
+    after.map(|ix| (ix, true)).or_else(|| rows.iter().rposition(|r| r.turn().is_some()).map(|ix| (ix, false)))
+}
+
+fn moved_line(m: &Moved, cx: &mut Context<View>) -> Div {
+    let actions = m.actions.iter().map(|(action, label)| {
+        let (request, action) = (m.request.clone(), *action);
+        crate::handoff::view::action_link(format!("moved:{action}"), label.clone())
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ViewEvent::MoveAction(request.clone(), action))))
+    });
+    crate::handoff::view::moved_line(m.glyph, m.label.clone(), actions).my(px(12.))
 }
 
 fn reaches_top(was: &mut bool, now: bool) -> bool {
@@ -1417,6 +1458,13 @@ impl View {
             Some(part) => creating::arriving(&creates, agent, part, inner, window, cx),
             None => inner,
         };
+        let inner = match (view.moved_at, &side.moved) {
+            (Some((at, above)), Some(m)) if at == ix => {
+                let line = moved_line(m, cx);
+                if above { div().child(line).child(inner) } else { div().child(inner).child(line) }
+            }
+            _ => inner,
+        };
 
         let element = div()
             .id(SharedString::from(id.clone()))
@@ -1437,7 +1485,8 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::{
-        Live, answer, code_span, content_width, easing, in_fold, live_state, notice_label, phase_live, reaches_top, shown, stream_in, tells_scroll, took,
+        Live, answer, code_span, content_width, easing, in_fold, live_state, moved_at, notice_label, phase_live, reaches_top, shown, stream_in, tells_scroll,
+        took,
     };
     use chat::{Block, End, Message, Row, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
     use std::collections::HashMap;
@@ -1608,5 +1657,15 @@ mod tests {
     fn a_replys_answer_leaves_out_the_text_between_its_work() {
         let t = turn(vec![Block::Text(msg("Let me look.", 1)), shell(2), Block::Text(msg("All good.", 3))], Some(End::Done { duration_ms: 1, usage: None }));
         assert_eq!(answer(&t, 0..1), "All good.");
+    }
+
+    #[test]
+    fn a_move_shows_above_the_first_prompt_sent_after_it_else_under_the_last_row() {
+        let prompt = |id: &str, at: i64| Turn { id: id.into(), prompt: Some(msg("go", at)), blocks: vec![], end: None };
+        let t = Transcript { turns: vec![prompt("a", 1_000), prompt("b", 5_000)] };
+        let rows = [Row::Prompt { turn: 0 }, Row::End { turn: 0 }, Row::Prompt { turn: 1 }, Row::Working];
+        assert_eq!(moved_at(&rows, &t, 3_000), Some((2, true)));
+        assert_eq!(moved_at(&rows, &t, 9_000), Some((2, false)), "the trailer isn't the transcript's");
+        assert_eq!(moved_at(&[], &t, 3_000), None);
     }
 }

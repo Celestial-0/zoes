@@ -73,7 +73,7 @@ fn answered(store: &mut Store) {
 impl EventEmitter<StarEvent> for Star {}
 
 impl Render for Star {
-    /// "Enjoying Anywhere?" with a Star button, once, from a few days after the first launch.
+    /// "Enjoying Zoes?" with a Star button, once, from a few days after the first launch.
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.visible() {
             return div();

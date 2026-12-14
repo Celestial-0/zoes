@@ -11,7 +11,7 @@ pub fn is_image(path: &Path) -> bool {
 
 /// Copies `from` into `backgrounds/` in `shared`, the home every channel shares, under a fresh name and deletes `replaced`, the copy it takes over from.
 /// The fresh name keeps a re-pick of the current copy from truncating itself, and the image cache, keyed by path, from showing the old picture.
-/// Only `replaced` goes: Anywhere and Anywhere Dev share the folder, each with its own copy.
+/// Only `replaced` goes: Zoes and Zoes Dev share the folder, each with its own copy.
 pub fn keep(shared: &Path, from: &Path, replaced: Option<&Path>) -> io::Result<PathBuf> {
     let dir = shared.join("backgrounds");
     std::fs::create_dir_all(&dir)?;

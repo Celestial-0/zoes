@@ -1,6 +1,6 @@
 // A working copy of the desktop window, drawn at the app's 1440×900pt size and scaled to fit its frame.
 // The shell owns the sidebar, the shared demo data and the router. Each feature is a screen in demo/screens/
-// that registers itself with AnywhereDesktop.register and draws the area right of the sidebar (or, with
+// that registers itself with ZoesDesktop.register and draws the area right of the sidebar (or, with
 // `full`, the whole window).
 
 (() => {
@@ -199,7 +199,7 @@ app.addEventListener('click', during((e) => {
 app.addEventListener('input', during((e) => screens[state.screen]?.input?.(e, api)));
 app.addEventListener('keydown', during((e) => screens[state.screen]?.key?.(e, api)));
 
-window.AnywhereDesktop = {
+window.ZoesDesktop = {
   register(id, screen) { screens[id] = screen; },
   go,
   api,

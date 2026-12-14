@@ -47,7 +47,7 @@ export default {
 		"You open pull requests on GitLab, Gitea, Forgejo or Codeberg.",
 		"You want a built-in browser with an element picker, voice dictation, or a TypeScript SDK.",
 	],
-	whyAnywhere: [
+	whyZoes: [
 		"Real terminal sessions with live status for Claude Code and Codex.",
 		"One Needs you inbox, Dock badge and notifications across every project.",
 		"SSH hosts that Zoes sets up itself, with session handoff.",

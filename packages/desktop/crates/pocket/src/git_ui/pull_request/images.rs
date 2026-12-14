@@ -1,5 +1,5 @@
 use super::PrSide;
-use super::body::{Block, Picture, blocks};
+use super::body::{Picture, all_pictures, blocks};
 use crate::lightbox::{Gallery, Lightbox, Loaded};
 use git::github::{self, Pr};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -114,15 +114,7 @@ pub(super) use crate::lightbox::web;
 /// Every image the PR's description, reviews and comments show.
 fn pictures_of(pr: &Pr) -> Vec<String> {
     let bodies = [pr.body.as_str()].into_iter().chain(pr.notes.iter().map(|n| n.body.as_str())).chain(pr.submitted.iter().map(|s| s.body.as_str()));
-    bodies
-        .flat_map(blocks)
-        .filter_map(|b| match b {
-            Block::Pictures(p) => Some(p),
-            _ => None,
-        })
-        .flatten()
-        .map(|p| p.url)
-        .collect()
+    bodies.flat_map(|b| all_pictures(blocks(b))).map(|p| p.url).collect()
 }
 
 /// How many frames the animation at `path` has, counting no further than one past `limit`.

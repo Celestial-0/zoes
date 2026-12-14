@@ -30,7 +30,7 @@ func signInThrough(t *testing.T, cases string) Failure {
 	key := m.paths.Key(devbox.ID)
 	os.MkdirAll(filepath.Dir(key), 0o700)
 	os.WriteFile(key, []byte("private"), 0o600)
-	os.WriteFile(key+".pub", []byte("ssh-ed25519 AAAAnew anywhere\n"), 0o600)
+	os.WriteFile(key+".pub", []byte("ssh-ed25519 AAAAnew zoes\n"), 0o600)
 	return m.signIn(context.Background(), devbox.Host, "hunter2")
 }
 

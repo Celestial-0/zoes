@@ -2,7 +2,7 @@
 // drawn behind it. Mirrors palette.rs.
 
 (() => {
-const D = window.AnywhereDesktop;
+const D = window.ZoesDesktop;
 const { ic, esc, AGENTS, FILES } = AW;
 
 const STATUS = { needs: 'Needs you', working: 'Working', done: 'Done', failed: 'Failed' };

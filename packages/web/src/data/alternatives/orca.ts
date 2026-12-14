@@ -46,7 +46,7 @@ export default {
 		"You want a phone app today, on iOS or Android, or a first-class Windows desktop app.",
 		"You want a plugin catalog.",
 	],
-	whyAnywhere: [
+	whyZoes: [
 		"No account, no cloud tier, no premium tier.",
 		"Status you can scan: Needs you inbox, Dock badge, notifications and Activity.",
 		"Sessions and automations carry on when you close the window.",

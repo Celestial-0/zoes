@@ -14,7 +14,7 @@ pub struct General {
     /// `None` opens the layout last used.
     #[serde(deserialize_with = "crate::lenient")]
     pub launch_layout: Option<Layout>,
-    /// Closing the window quits, where it would leave Anywhere running in the background.
+    /// Closing the window quits, where it would leave Zoes running in the background.
     pub close_quits: bool,
     #[serde(deserialize_with = "crate::lenient")]
     pub confirm_quit: ConfirmQuit,

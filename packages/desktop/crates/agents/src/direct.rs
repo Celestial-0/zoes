@@ -465,7 +465,7 @@ mod tests {
         assert_eq!(reaches(&mut events, 2)[1], Reach::Connected { address: address.to_string() });
         assert_eq!(seen.recv_timeout(Duration::from_secs(5)).unwrap().as_deref(), Some("Bearer t1"));
         out.create_as("start-cloud", json!({"project":"/home/dev/app","provider":"claude","checkout":{"new":{"name":"session","base":"main"}}}));
-        out.project_setup("setup-cloud", "git@github.com:me/app.git", "~/code/app", "main", None);
+        out.project_setup("setup-cloud", "git@github.com:me/app.git", "~/code/app", "main", None, None);
         let start = received.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(start["type"], "agent.create");
         assert_eq!(start["requestId"], "start-cloud");

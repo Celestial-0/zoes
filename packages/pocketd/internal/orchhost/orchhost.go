@@ -1,6 +1,6 @@
 // Package orchhost joins the orchestrator to the rest of pocketd: it runs the
 // engine's effects on agents, the launcher and the broker, answers the MCP
-// tools' questions, and hands chat agents Anywhere's MCP server.
+// tools' questions, and hands chat agents Zoes's MCP server.
 package orchhost
 
 import (
@@ -634,14 +634,14 @@ func (h *Host) ClaudeFlags(terminal, provider string) []string {
 		return nil
 	}
 	path := filepath.Join(dir, terminal+".json")
-	body, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"anywhere": map[string]any{
+	body, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"zoes": map[string]any{
 		"type": "http", "url": h.URL, "headers": map[string]string{"Authorization": "Bearer " + token}}}})
 	if err := writePrivate(path, body); err != nil {
 		log.Printf("mcp: config for %s: %v", terminal, err)
 		return nil
 	}
 	log.Printf("mcp: %s launches with MCP config", terminal)
-	return []string{"--mcp-config=" + path, "--allowedTools=mcp__anywhere__*"}
+	return []string{"--mcp-config=" + path, "--allowedTools=mcp__zoes__*"}
 }
 
 func writePrivate(path string, body []byte) error {
@@ -653,7 +653,7 @@ func writePrivate(path string, body []byte) error {
 }
 
 // CodexConfig is the thread config that gives a Codex chat both servers:
-// anywhere without the blocking tools, and anywhere-direct with only them.
+// zoes without the blocking tools, and zoes-direct with only them.
 func (h *Host) CodexConfig(terminal string) map[string]any {
 	if h.URL == "" {
 		return nil
@@ -672,7 +672,7 @@ func (h *Host) CodexConfig(terminal string) map[string]any {
 	direct := server(h.URL + "?direct=1")
 	direct["enabled_tools"] = mcp.DirectOnly
 	direct["omit_tools_from"] = []string{"code_mode", "deferred"}
-	return map[string]any{"mcp_servers.anywhere": main, "mcp_servers.anywhere-direct": direct}
+	return map[string]any{"mcp_servers.zoes": main, "mcp_servers.zoes-direct": direct}
 }
 
 // ACPServers is the mcpServers entry of an ACP agent that takes HTTP MCP.
@@ -684,7 +684,7 @@ func (h *Host) ACPServers(terminal string) []any {
 	if err != nil {
 		return []any{}
 	}
-	return []any{map[string]any{"type": "http", "name": "anywhere", "url": h.URL, "headers": []map[string]string{{"name": "Authorization", "value": "Bearer " + token}}}}
+	return []any{map[string]any{"type": "http", "name": "zoes", "url": h.URL, "headers": []map[string]string{{"name": "Authorization", "value": "Bearer " + token}}}}
 }
 
 // Closed revokes the tokens of a session that closed and removes its Claude config.

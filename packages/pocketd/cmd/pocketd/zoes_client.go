@@ -45,7 +45,7 @@ func dialClient(ctx context.Context, sock string, caps ...string) (*client, erro
 	// agent.list and a timeline page can be far over the 32KB default.
 	ws.SetReadLimit(-1)
 	c := &client{ctx: ctx, ws: ws, agents: map[string]proto.AgentSummary{}, began: map[string]bool{}}
-	raw, err := c.call("hello.ok", map[string]any{"type": "hello", "clientId": "anywhere", "protocolVersion": proto.MaxVersion, "caps": append([]string{proto.CapBoard, proto.CapScopes}, caps...)})
+	raw, err := c.call("hello.ok", map[string]any{"type": "hello", "clientId": "zoes", "protocolVersion": proto.MaxVersion, "caps": append([]string{proto.CapBoard, proto.CapScopes}, caps...)})
 	if err != nil {
 		ws.CloseNow()
 		return nil, err

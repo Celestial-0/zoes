@@ -43,7 +43,7 @@ export default {
 		"You use Devin CLI, Oh My Pi or Factory Droid.",
 		"You want remote control from an iPhone or iPad today, and a modest paid plan is fine.",
 	],
-	whyAnywhere: [
+	whyZoes: [
 		"The Needs you inbox, notifications and SSH hosts with no paid plan.",
 		"No account, and a public promise of no premium tier.",
 		"Review, compare and pull request beside the session.",

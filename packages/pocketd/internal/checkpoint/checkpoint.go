@@ -172,7 +172,7 @@ func (g Git) Capture(ctx context.Context, dir, ref, message string) (Snapshot, e
 	if err != nil {
 		return Snapshot{}, err
 	}
-	index := filepath.Join(strings.TrimSpace(string(gitDir)), fmt.Sprintf("anywhere-checkpoint-index-%d", time.Now().UnixNano()))
+	index := filepath.Join(strings.TrimSpace(string(gitDir)), fmt.Sprintf("zoes-checkpoint-index-%d", time.Now().UnixNano()))
 	defer os.Remove(index)
 	defer os.Remove(index + ".lock")
 	scratch := []string{"GIT_INDEX_FILE=" + index}

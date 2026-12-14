@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Print each verify-<app>/SKILL.md control skill in the repo root,
+# else in the main checkout (for worktrees). Prints nothing if none.
+top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+for d in "$top" "$main"; do
+  found=$(ls -d "$d"/.cursor/skills/verify-*/SKILL.md "$d"/.claude/skills/verify-*/SKILL.md 2>/dev/null)
+  [ -n "$found" ] && { echo "$found"; exit 0; }
+done

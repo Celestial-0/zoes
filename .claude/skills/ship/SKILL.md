@@ -41,18 +41,4 @@ Pick by what the user experiences, not by file type. A refactor that also fixes 
 
 ## PR body
 
-```markdown
-## TLDR
-<one or two sentences>
-
-## Why
-- <the problem or motivation>
-
-## What does this PR do
-- `<file or module>`: <change>
-
-## Not verified
-- <what wasn't built, tested or captured; omit the section if everything was>
-```
-
-Keep it short and factual; name real files and functions.
+Fill `.github/pull_request_template.md`, keeping its headings. Keep it short and factual; name real files and functions.

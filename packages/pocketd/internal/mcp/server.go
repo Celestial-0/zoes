@@ -86,7 +86,7 @@ func (s *Server) grant(r *http.Request) (Grant, bool) {
 func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	g, ok := s.grant(r)
 	if !ok {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="anywhere"`)
+		w.Header().Set("WWW-Authenticate", `Bearer realm="zoes"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -166,7 +166,7 @@ func (s *Server) call(ctx context.Context, g Grant, direct bool, req rpcRequest)
 		res.Result = map[string]any{
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": true}},
-			"serverInfo":      map[string]any{"name": "anywhere", "version": s.Version},
+			"serverInfo":      map[string]any{"name": "zoes", "version": s.Version},
 			"instructions":    "Zoes's orchestrator: delegate work to other agent sessions, then read their results. Call orchestrator_capabilities first; tool_search loads the other tools.",
 		}
 	case "ping":

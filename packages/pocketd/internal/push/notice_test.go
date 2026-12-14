@@ -42,12 +42,12 @@ func TestTheLineIsTheAskTheReplysFirstParagraphOrTheStatus(t *testing.T) {
 }
 
 func TestTheTitleAndPlaceNameTheSessionAndWhereItRuns(t *testing.T) {
-	a := proto.AgentSummary{Provider: "claude", Project: "anywhere", Worktree: "calm-otter"}
-	if Title(a) != "Claude Code" || Place(a) != "anywhere · calm-otter" {
+	a := proto.AgentSummary{Provider: "claude", Project: "pocket", Worktree: "calm-otter"}
+	if Title(a) != "Claude Code" || Place(a) != "pocket · calm-otter" {
 		t.Fatalf("%q %q", Title(a), Place(a))
 	}
 	a.Title, a.Worktree = "Fix the flaky test", ""
-	if Title(a) != "Fix the flaky test" || Place(a) != "anywhere" {
+	if Title(a) != "Fix the flaky test" || Place(a) != "pocket" {
 		t.Fatalf("%q %q", Title(a), Place(a))
 	}
 	if Place(proto.AgentSummary{}) != "" || Title(proto.AgentSummary{Provider: "zsh"}) != "Shell" {

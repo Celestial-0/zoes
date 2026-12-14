@@ -28,7 +28,7 @@ Supported agents and how to install them: [zoes.dev/docs/agents](https://zoes.de
 
 ## Install
 
-**macOS** (13 or later): download [Zoes.dmg](https://zoes.dev/download/mac) and drag Anywhere to Applications.
+**macOS** (13 or later): download [Zoes.dmg](https://zoes.dev/download/mac) and drag Zoes to Applications.
 
 **Linux** (x86_64): download [Zoes-linux-amd64.tar.gz](https://zoes.dev/download/linux).
 

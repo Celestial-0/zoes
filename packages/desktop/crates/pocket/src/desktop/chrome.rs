@@ -73,6 +73,7 @@ pub enum Overlay {
     PairPhone,
     Handoff,
     Boat,
+    AddTo,
 }
 
 #[derive(Clone)]

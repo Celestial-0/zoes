@@ -164,7 +164,7 @@ mod tests {
         out.add("cloud", cloud.into());
         let request = out.create(json!({"project":"//cloud/home/dev/app","checkout":{"worktree":"//cloud/home/dev/app"},"provider":"claude"})).unwrap();
         assert!(request.starts_with("cloud/"));
-        assert!(out.project_setup("cloud", "setup", "git@github.com:me/app.git", "~/code/app", "main", None));
+        assert!(out.project_setup("cloud", "setup", "git@github.com:me/app.git", "~/code/app", "main", None, None));
         let start = direct.recv().unwrap();
         assert_eq!(start["type"], "agent.create");
         assert_eq!(start["spec"]["project"], "/home/dev/app");

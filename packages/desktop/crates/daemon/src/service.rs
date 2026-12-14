@@ -64,7 +64,7 @@ pub fn register_if_needed() {
     #[cfg(target_os = "macos")]
     let result = if should_register(s) {
         register()
-    } else if s == Service::Enabled && job(channel::daemon_label()).is_some_and(|j| j.spawn_failed) {
+    } else if reregister_on_open(s, job(channel::daemon_label())) {
         reregister()
     } else {
         Ok(())
@@ -84,6 +84,12 @@ struct Job {
     spawn_failed: bool,
     /// launchd holds a launch constraint (LWCR) the current code signature may no longer meet, as after a change of signing team.
     stale_constraint: bool,
+}
+
+/// macOS can keep reporting an agent Enabled that launchd never loaded, as after a reboot; only registering again loads it.
+#[cfg(any(test, target_os = "macos"))]
+fn reregister_on_open(s: Service, job: Option<Job>) -> bool {
+    s == Service::Enabled && job.is_none_or(|j| j.spawn_failed)
 }
 
 #[cfg(any(test, target_os = "macos"))]
@@ -146,13 +152,14 @@ enum Restart {
 }
 
 /// Only a release app's agent is SMAppService's to register; a dev build's is installed by hand. An agent a failed re-register left unregistered gets registered rather than kickstarted.
+/// One macOS reports Enabled but launchd has no job for, as after a reboot, is registered again: launchd can't kickstart a job it never loaded.
 #[cfg(any(test, target_os = "macos"))]
 fn restart_step(release: bool, s: Service, job: Option<Job>) -> Restart {
     if !release {
         Restart::Kickstart
     } else if should_register(s) {
         Restart::Register
-    } else if job.is_some_and(Job::needs_reregister) {
+    } else if job.is_some_and(Job::needs_reregister) || (s == Service::Enabled && job.is_none()) {
         Restart::Reregister
     } else {
         Restart::Kickstart
@@ -300,6 +307,16 @@ mod tests {
         assert_eq!(restart_step(true, Service::Enabled, healthy), Restart::Kickstart);
         assert_eq!(restart_step(true, Service::NotRegistered, None), Restart::Register);
         assert_eq!(restart_step(true, Service::RequiresApproval, None), Restart::Kickstart);
+    }
+
+    #[test]
+    fn an_enabled_agent_launchd_never_loaded_is_registered_again() {
+        assert_eq!(restart_step(true, Service::Enabled, None), Restart::Reregister);
+        assert_eq!(restart_step(false, Service::Enabled, None), Restart::Kickstart);
+        assert!(reregister_on_open(Service::Enabled, None));
+        assert!(!reregister_on_open(Service::RequiresApproval, None));
+        assert!(!reregister_on_open(Service::Enabled, Some(Job { running: true, ..Job::default() })));
+        assert!(reregister_on_open(Service::Enabled, Some(Job { spawn_failed: true, ..Job::default() })));
     }
 
     #[cfg(target_os = "macos")]

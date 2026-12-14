@@ -6,7 +6,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const stage = document.querySelector('.stage');
 document.querySelectorAll('[data-icon]').forEach((el) => { el.innerHTML = AW.ic(el.dataset.icon, 16); });
 document.querySelectorAll('[data-session-glyph]').forEach((el) => {
-  el.innerHTML = AnywhereDesktop.api.glyph({ status: el.dataset.sessionGlyph });
+  el.innerHTML = ZoesDesktop.api.glyph({ status: el.dataset.sessionGlyph });
 });
 
 // Reveal blocks as they scroll in; siblings stagger.
@@ -49,7 +49,7 @@ let timer;
 function schedule() {
   clearTimeout(timer);
   if (!auto || !visible) return;
-  const dwell = current === 'delegated' ? 15000 : (AnywhereTour.length(current) ?? 6500) + 2200;
+  const dwell = current === 'delegated' ? 15000 : (ZoesTour.length(current) ?? 6500) + 2200;
   const next = (tabs.findIndex(tab => tab.dataset.go === current) + 1) % tabs.length;
   timer = setTimeout(() => show(tabs[next].dataset.go), dwell);
 }
@@ -62,8 +62,8 @@ function show(id) {
     t.tabIndex = t === tab ? 0 : -1;
   });
   document.getElementById('desktop-preview').setAttribute('aria-label', tab.getAttribute('aria-label'));
-  AnywhereDesktop.go(id);
-  if (!still) AnywhereTour.play(id);
+  ZoesDesktop.go(id);
+  if (!still) ZoesTour.play(id);
   schedule();
 }
 
@@ -72,7 +72,7 @@ if (!document.documentElement.classList.contains('demo-only')) {
     visible = entry.isIntersecting;
     if (visible && auto) show(current);
     else {
-      if (!visible) AnywhereTour.stop();
+      if (!visible) ZoesTour.stop();
       schedule();
     }
   }, { threshold: .35 }).observe(frame);
@@ -84,7 +84,7 @@ tabs.forEach(tab => tab.addEventListener('click', () => {
 
 const phoneTabs = [...document.querySelectorAll('.phone-tabs [data-phone]')];
 phoneTabs.forEach((t) => t.addEventListener('click', () => {
-  window.AnywherePhone?.go(t.dataset.phone);
+  window.ZoesPhone?.go(t.dataset.phone);
 }));
 document.addEventListener('phone:screen', (e) => {
   phoneTabs.forEach((t) => {

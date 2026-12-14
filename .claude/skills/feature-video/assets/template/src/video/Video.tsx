@@ -286,7 +286,7 @@ const End: React.FC<{ b: number }> = ({ b }) => {
     <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", flexDirection: "column", opacity: 1 - fade }}>
       <Mascot b={b} style={{ opacity: icon, scale: 0.6 + 0.4 * icon, filter: `blur(${(1 - icon) * 16}px)` }} />
       <div style={{ height: 26 }} />
-      <Words b={b} at={54.7} text="Anywhere" size={84} />
+      <Words b={b} at={54.7} text="Zoes" size={84} />
       <div style={{ height: 14 }} />
       <Words b={b} at={55.5} text="Remote hosts" size={44} weight={600} gradientFrom={0} wipeAt={55.7} />
       <div style={{ height: 10 }} />

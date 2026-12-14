@@ -32,6 +32,8 @@ type Manager struct {
 	Env func() []string
 	// Home is where ~ and the default folder are; empty is the user's home.
 	Home string
+	// Shared is this machine's shared folder, where a request's staged files may be; empty takes none.
+	Shared string
 
 	mu   sync.Mutex
 	jobs map[string]*job
@@ -53,6 +55,9 @@ type Request struct {
 	Branch string
 	// Bundle is the file on this machine to unpack instead of cloning Origin.
 	Bundle string
+	// Files is a folder under Shared/handoff whose files are copied into the new checkout. It is removed when the
+	// setup ends, whatever the outcome.
+	Files string
 }
 
 var ErrBusy = errors.New("That setup is already running")
@@ -148,11 +153,27 @@ func (m *Manager) run(ctx context.Context, j *job, req Request, send func(any)) 
 		s.list = []string{proto.SetupUnpack}
 	}
 	s.start()
+	staged := ""
+	// Gone before the setup's last message, so whoever hears it finds the folder gone.
+	dropStaged := func() {
+		if staged != "" {
+			os.RemoveAll(staged)
+		}
+	}
+	defer dropStaged()
 	end := func(f *failure) {
+		dropStaged()
 		if s.at != "" {
 			s.send(proto.NewSetupProgress(s.id, s.at, proto.SetupFailed, 0))
 		}
 		send(proto.NewSetupFailure(req.ID, s.at, f.kind, f.reason))
+	}
+	if req.Files != "" {
+		var err error
+		if staged, err = m.stagedDir(req.Files); err != nil {
+			end(other("%s", err))
+			return
+		}
 	}
 	path, err := m.folder(req)
 	if err != nil {
@@ -171,6 +192,7 @@ func (m *Manager) run(ctx context.Context, j *job, req Request, send func(any)) 
 	finish := func(f *failure) {
 		release(path, made)
 		if ctx.Err() != nil {
+			dropStaged()
 			send(proto.NewSetupCancelled(req.ID))
 			return
 		}
@@ -181,6 +203,11 @@ func (m *Manager) run(ctx context.Context, j *job, req Request, send func(any)) 
 		f = m.unpack(ctx, s, path, req)
 	} else {
 		f = m.clone(ctx, s, path, req)
+	}
+	if f == nil && staged != "" {
+		if err := copyStaged(ctx, staged, path); err != nil {
+			f = other("Couldn't copy the files: %s", err)
+		}
 	}
 	if f == nil && ctx.Err() != nil {
 		f = other("Cancelled")
@@ -194,7 +221,20 @@ func (m *Manager) run(ctx context.Context, j *job, req Request, send func(any)) 
 		finish(other("%s", err))
 		return
 	}
+	dropStaged()
 	send(proto.NewSetupResult(req.ID, m.Registry.Load().Repos[path].ID, path))
+}
+
+// Check says whether this machine can read origin, as a setup's connect step would, without making anything. A
+// check that fails has a reason of one line, safe to show.
+func (m *Manager) Check(ctx context.Context, origin string) (access, reason string) {
+	if err := checkOrigin(origin); err != nil {
+		return proto.SetupOther, err.Error()
+	}
+	if _, _, _, f := m.connect(ctx, origin); f != nil {
+		return f.kind, f.reason
+	}
+	return proto.SetupAccessOK, ""
 }
 
 func (m *Manager) folder(req Request) (string, error) {

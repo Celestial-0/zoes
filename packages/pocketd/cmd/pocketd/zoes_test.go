@@ -31,7 +31,7 @@ func TestLastReplyIsWhatCameAfterTheLastUserMessage(t *testing.T) {
 }
 
 func TestAnUnknownVerbIsAUsageError(t *testing.T) {
-	if _, err := anywhere([]string{"session", "frob"}, io.Discard); !errors.Is(err, errUsage) {
+	if _, err := zoes([]string{"session", "frob"}, io.Discard); !errors.Is(err, errUsage) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -52,8 +52,8 @@ func TestASessionRunsAsAnyAgentPocketdDrivesAChatOf(t *testing.T) {
 	if spec, err := launchSpec(twoProjects, filepath.FromSlash("/code/web"), newSession{provider: "hermes", access: "settings"}); err != nil || spec.Provider != "hermes" || !spec.Chat {
 		t.Fatalf("spec = %+v, err = %v", spec, err)
 	}
-	if !strings.Contains(anywhereUsage(), "|hermes|") {
-		t.Fatal(anywhereUsage())
+	if !strings.Contains(zoesUsage(), "|hermes|") {
+		t.Fatal(zoesUsage())
 	}
 }
 
@@ -239,7 +239,7 @@ func TestOutcomeTellsEachWayATurnStops(t *testing.T) {
 
 func parseEditArgs(t *testing.T, args ...string) (string, map[string]string, error) {
 	t.Helper()
-	flags := flag.NewFlagSet("anywhere", flag.ContinueOnError)
+	flags := flag.NewFlagSet("zoes", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	return parseTicketEdit(flags, args)
 }
