@@ -194,6 +194,24 @@ func TestABotRunResumesItsOwnSessionWithAFreshPreamble(t *testing.T) {
 	}
 }
 
+// A bot the owner switched to Ask comes back at Ask, though its run may work in Auto; one switched looser than its run
+// comes back in the run's mode.
+func TestABotRunResumesNoLooserThanTheOwnerLeftIt(t *testing.T) {
+	b, s := storeBots(t)
+	for _, c := range []struct{ run, left, want string }{{"auto", "ask", "default"}, {"ask", "auto", "default"}, {"auto", "auto", "auto"}} {
+		r := mustBot(t, s, botstore.Bot{Name: "QA " + c.run + c.left, Access: c.run})
+		_, run := launched(t, b, s, &bots.Bot{ID: r.ID}, c.run)
+		saved := state.Terminal{TerminalID: "t1", Provider: "claude", Chat: true, Launch: &state.Launch{Access: c.left, Bot: &bots.Bot{Run: run.ID}}}
+		argv, f := Resume(saved, config.DefaultArgs("claude"), b)
+		if f != nil {
+			t.Fatal(f)
+		}
+		if got := permissionMode(argv); got != c.want {
+			t.Errorf("a %s run left at %s comes back at %q, want %q: %q", c.run, c.left, got, c.want, argv)
+		}
+	}
+}
+
 // A session saved with a role and no run (0.1.81's Teams) comes back as a plain session, its saved state untouched.
 func TestASessionSavedWithNoRunResumesAsAPlainSession(t *testing.T) {
 	b, _ := storeBots(t)

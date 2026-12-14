@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
 	"pocketd/internal/config"
 	"pocketd/internal/state"
 )
@@ -33,7 +34,7 @@ func Resume(t state.Terminal, args config.AgentArgs, b Bots) ([]string, *Failure
 		if botAdapters[t.Provider].presetSession() {
 			t.ConversationID = run.SessionID
 		}
-		l.Access = botAccess(t.Provider, run.EffectiveMode)
+		l.Access = botAccess(t.Provider, botstore.Strictest(l.Access, run.EffectiveMode))
 	}
 	if !resumeID.MatchString(t.ConversationID) {
 		return nil, invalidResume("conversation id")
