@@ -43,7 +43,7 @@ func CloneProject(src *Host, from string, dst *Host, origin, into, branch, id st
 		entries, _ := dst.list(into)
 		if len(entries) > 0 {
 			has, err := dst.origin(into)
-			if url != "" && (err != nil || !sameOrigin(has, url)) {
+			if url != "" && (err != nil || !SameOrigin(has, url)) {
 				return out, fmt.Errorf("%s already holds another project", into)
 			}
 			if url == "" {

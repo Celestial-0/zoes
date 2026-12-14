@@ -37,8 +37,9 @@ func (u *Usage) Limited() bool {
 
 // Pick is the account a new session of provider runs on: id when the launch
 // names one, else prefer, the Project's choice, else the default, else the
-// built-in one. One signed out gives way to the next. One at its limit gives
-// way to the one with the most left, when switching at a limit is on.
+// built-in one, else any other. One signed out gives way to the next; with
+// none signed in it is the built-in one. One at its limit gives way to the
+// one with the most left, when switching at a limit is on.
 func (s *Store) Pick(provider, id, prefer string) (string, error) {
 	if id != "" {
 		if _, err := s.Resolve(provider, id); err != nil {
@@ -54,8 +55,12 @@ func (s *Store) Pick(provider, id, prefer string) (string, error) {
 		return &all[i]
 	}
 	def, _ := s.Resolve(provider, "")
+	order := []string{id, prefer, def}
+	for _, a := range all {
+		order = append(order, a.ID)
+	}
 	picked := BuiltIn
-	for _, c := range []string{id, prefer, def} {
+	for _, c := range order {
 		if a := listed(c); a != nil && a.SignedIn {
 			picked = c
 			break

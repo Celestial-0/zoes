@@ -37,7 +37,9 @@ func httpsURL(s string) string {
 	}
 	return s
 }
-func sameOrigin(a, b string) bool {
+
+// SameOrigin says whether a and b name one repository, a GitHub SSH address and its HTTPS one included.
+func SameOrigin(a, b string) bool {
 	norm := func(s string) string {
 		return strings.ToLower(strings.TrimSuffix(strings.TrimRight(httpsURL(s), "/"), ".git"))
 	}
@@ -70,7 +72,7 @@ func Check(h *Host, projects []string, w Wanted, holds func(string) bool) Probe 
 			continue
 		}
 		origin, err := h.origin(project)
-		if w.Origin != "" && err == nil && sameOrigin(origin, w.Origin) || w.Origin == "" && path.Base(project) == w.Repo {
+		if w.Origin != "" && err == nil && SameOrigin(origin, w.Origin) || w.Origin == "" && path.Base(project) == w.Repo {
 			p.Project = project
 			break
 		}

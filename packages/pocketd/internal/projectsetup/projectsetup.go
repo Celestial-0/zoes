@@ -1,6 +1,7 @@
 // Package projectsetup puts a project on this machine: it clones the repository with the machine's own git login,
 // or unpacks a bundle the desktop copied here, then lists the folder in the registry. Every step is reported as it
-// runs, and a stopped or failed setup leaves no folder it made behind.
+// runs, and a stopped or failed setup leaves no folder it made behind. A folder that already holds the repository is
+// listed as it is.
 //
 // Nothing here moves a credential. Git runs with the machine's own ssh and credential helpers, never prompts, and
 // is never handed a key, a token or an agent.
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"pocketd/internal/move"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 )
@@ -163,6 +165,10 @@ func (m *Manager) run(ctx context.Context, j *job, req Request, send func(any)) 
 	defer dropStaged()
 	end := func(f *failure) {
 		dropStaged()
+		if ctx.Err() != nil {
+			send(proto.NewSetupCancelled(req.ID))
+			return
+		}
 		if s.at != "" {
 			s.send(proto.NewSetupProgress(s.id, s.at, proto.SetupFailed, 0))
 		}
@@ -185,27 +191,33 @@ func (m *Manager) run(ctx context.Context, j *job, req Request, send func(any)) 
 		return
 	}
 	made, err := claim(path)
-	if err != nil {
+	adopted := err != nil && m.holds(ctx, path, req.Origin)
+	if err != nil && !adopted {
 		end(other("%s", err))
 		return
 	}
+	var copied []string
 	finish := func(f *failure) {
-		release(path, made)
-		if ctx.Err() != nil {
-			dropStaged()
-			send(proto.NewSetupCancelled(req.ID))
-			return
+		// release empties the folder, and an adopted one is the user's.
+		if adopted {
+			for _, file := range copied {
+				os.Remove(file)
+			}
+		} else {
+			release(path, made)
 		}
 		end(f)
 	}
 	var f *failure
-	if unbundle {
+	switch {
+	case adopted:
+	case unbundle:
 		f = m.unpack(ctx, s, path, req)
-	} else {
+	default:
 		f = m.clone(ctx, s, path, req)
 	}
 	if f == nil && staged != "" {
-		if err := copyStaged(ctx, staged, path); err != nil {
+		if copied, err = copyStaged(ctx, staged, path); err != nil {
 			f = other("Couldn't copy the files: %s", err)
 		}
 	}
@@ -292,6 +304,19 @@ func claim(path string) (made bool, err error) {
 		return false, fmt.Errorf("%s already exists and isn't empty", path)
 	}
 	return false, nil
+}
+
+// holds says whether path is the top of a checkout of origin with at least one commit.
+func (m *Manager) holds(ctx context.Context, path, origin string) bool {
+	top, f := m.git(ctx, checkoutWithin, path, "rev-parse", "--is-inside-work-tree", "--show-prefix")
+	if f != nil || strings.TrimSpace(top) != "true" {
+		return false
+	}
+	if _, f := m.git(ctx, checkoutWithin, path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); f != nil {
+		return false
+	}
+	has, f := m.git(ctx, checkoutWithin, path, "config", "--get", "remote.origin.url")
+	return f == nil && move.SameOrigin(has, origin)
 }
 
 func release(path string, made bool) {

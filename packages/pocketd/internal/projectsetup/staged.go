@@ -35,9 +35,10 @@ func (m *Manager) stagedDir(dir string) (string, error) {
 }
 
 // copyStaged copies each regular file under from to the same path under to, leaving what is already there. It
-// skips what could land outside to or in its git folder: a symlink, whether staged or already in to.
-func copyStaged(ctx context.Context, from, to string) error {
-	return filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
+// skips what could land outside to or in its git folder: a symlink, whether staged or already in to. made is the
+// files it made, a failed copy's too.
+func copyStaged(ctx context.Context, from, to string) (made []string, err error) {
+	err = filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -55,8 +56,14 @@ func copyStaged(ctx context.Context, from, to string) error {
 		if slices.Contains(parts, ".git") || !makeDirs(to, parts[:len(parts)-1]) {
 			return nil
 		}
-		return copyNew(p, filepath.Join(to, rel), d)
+		file := filepath.Join(to, rel)
+		created, err := copyNew(p, file, d)
+		if created {
+			made = append(made, file)
+		}
+		return err
 	})
+	return made, err
 }
 
 // makeDirs makes the folders under root, false when one of them is something else, such as a symlink.
@@ -78,26 +85,26 @@ func makeDirs(root string, parts []string) bool {
 	return true
 }
 
-func copyNew(from, to string, d fs.DirEntry) error {
+func copyNew(from, to string, d fs.DirEntry) (created bool, err error) {
 	info, err := d.Info()
 	if err != nil {
-		return err
+		return false, err
 	}
 	in, err := os.Open(from)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer in.Close()
 	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
 	if errors.Is(err, fs.ErrExist) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if _, err = io.Copy(out, in); err != nil {
 		out.Close()
-		return err
+		return true, err
 	}
-	return out.Close()
+	return true, out.Close()
 }

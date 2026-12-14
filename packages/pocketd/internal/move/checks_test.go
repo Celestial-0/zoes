@@ -47,7 +47,7 @@ func TestAHostWithoutTheProjectNamesWhereToCloneIt(t *testing.T) {
 	}
 }
 func TestGitHubOriginsMatchAcrossSSHAndHTTPS(t *testing.T) {
-	if !sameOrigin("git@github.com:me/app.git", "https://github.com/ME/app/") || sameOrigin("git@gitlab.com:me/app", "https://gitlab.com/me/app") {
+	if !SameOrigin("git@github.com:me/app.git", "https://github.com/ME/app/") || SameOrigin("git@gitlab.com:me/app", "https://gitlab.com/me/app") {
 		t.Fatal("origin matching")
 	}
 }

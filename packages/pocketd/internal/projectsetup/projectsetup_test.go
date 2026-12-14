@@ -1,6 +1,7 @@
 package projectsetup
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -210,6 +211,117 @@ func TestAFolderWithFilesInItIsLeftAloneAndRefused(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(dest, "mine.txt")); err != nil || string(b) != "keep\n" {
 		t.Fatalf("mine.txt = %q, %v", b, err)
+	}
+}
+
+// checkoutAt is a repository at dir with one commit, origin and an edit nobody committed.
+func checkoutAt(t *testing.T, dir, origin string) {
+	t.Helper()
+	sh(t, t.TempDir(), "init", "-q", "-b", "main", dir)
+	write(t, filepath.Join(dir, "a.txt"), "one\n")
+	sh(t, dir, "add", ".")
+	sh(t, dir, "commit", "-q", "-m", "one")
+	sh(t, dir, "remote", "add", "origin", origin)
+	write(t, filepath.Join(dir, "a.txt"), "edited\n")
+}
+
+func TestAFolderThatAlreadyHoldsTheRepositoryIsListedAsItIs(t *testing.T) {
+	for name, bundle := range map[string]string{"cloning": "", "copying": "/none.bundle"} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, "")
+			dir := stage(t, r, map[string]string{".env": "KEY=1", "a.txt": "staged"})
+			dest := filepath.Join(t.TempDir(), "proj")
+			checkoutAt(t, dest, "https://github.com/o/r.git")
+			done := last[proto.SetupResult](t, r.run(Request{ID: "s1", Origin: "git@github.com:o/r.git", Path: dest, Branch: "feat", Bundle: bundle, Files: dir}))
+			if l := r.reg.List().Projects; len(l) != 1 || l[0].Path != dest || l[0].ID != done.ProjectID || done.ProjectID == "" {
+				t.Fatalf("registry %+v, reply %+v", l, done)
+			}
+			if b, _ := os.ReadFile(filepath.Join(dest, "a.txt")); string(b) != "edited\n" {
+				t.Fatalf("a.txt = %q, want the edit kept", b)
+			}
+			if got := sh(t, dest, "symbolic-ref", "--short", "HEAD"); got != "main" {
+				t.Fatalf("on %s, want the branch it was on", got)
+			}
+			if b, _ := os.ReadFile(filepath.Join(dest, ".env")); string(b) != "KEY=1" {
+				t.Fatalf(".env = %q", b)
+			}
+		})
+	}
+}
+
+func TestAFolderThatHoldsAnythingElseIsRefusedAndLeftAlone(t *testing.T) {
+	const origin = "git@github.com:o/r.git"
+	for name, fill := range map[string]func(t *testing.T, root string) string{
+		"another repository": func(t *testing.T, root string) string {
+			checkoutAt(t, root, "git@github.com:o/other.git")
+			return root
+		},
+		"a folder inside the repository": func(t *testing.T, root string) string {
+			checkoutAt(t, root, origin)
+			sub := filepath.Join(root, "sub")
+			if err := os.Mkdir(sub, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(sub, "a.txt"), "edited\n")
+			return sub
+		},
+		"a clone that never finished": func(t *testing.T, root string) string {
+			sh(t, t.TempDir(), "init", "-q", root)
+			sh(t, root, "remote", "add", "origin", origin)
+			write(t, filepath.Join(root, "a.txt"), "edited\n")
+			return root
+		},
+		"a clone whose commit never arrived": func(t *testing.T, root string) string {
+			checkoutAt(t, root, origin)
+			write(t, filepath.Join(root, ".git", "HEAD"), strings.Repeat("1", 40)+"\n")
+			return root
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, "")
+			dest := fill(t, filepath.Join(t.TempDir(), "proj"))
+			if f := last[proto.SetupFailure](t, r.run(Request{ID: "s1", Origin: origin, Path: dest})); !strings.Contains(f.Reason, "isn't empty") {
+				t.Fatalf("%+v", f)
+			}
+			if b, _ := os.ReadFile(filepath.Join(dest, "a.txt")); string(b) != "edited\n" {
+				t.Fatalf("a.txt = %q", b)
+			}
+			if n := len(r.reg.List().Projects); n != 0 {
+				t.Fatalf("%d projects listed", n)
+			}
+		})
+	}
+}
+
+type fullRegistry struct{ *registry.Registry }
+
+func (fullRegistry) AddProject(string, *proto.RepoConfig) error { return errors.New("disk full") }
+
+func TestAFolderThatCannotBeListedKeepsItsFilesAndNoStagedOne(t *testing.T) {
+	r := newRig(t, "")
+	r.m.Registry = fullRegistry{r.reg}
+	dir := stage(t, r, map[string]string{".env": "KEY=1", "a.txt": "staged"})
+	dest := filepath.Join(t.TempDir(), "proj")
+	checkoutAt(t, dest, "git@github.com:o/r.git")
+	if f := last[proto.SetupFailure](t, r.run(Request{ID: "s1", Origin: "git@github.com:o/r.git", Path: dest, Files: dir})); f.Reason != "disk full" {
+		t.Fatalf("%+v", f)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dest, "a.txt")); string(b) != "edited\n" {
+		t.Fatalf("a.txt = %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(dest, ".env")); !os.IsNotExist(err) {
+		t.Fatalf("the staged .env stayed: %v", err)
+	}
+}
+
+func TestACancelWhileTheFolderIsLookedAtIsACancel(t *testing.T) {
+	r := newRig(t, "")
+	dest := filepath.Join(t.TempDir(), "proj")
+	checkoutAt(t, dest, "git@github.com:o/r.git")
+	r.onSend = func(any) { r.m.Cancel("s1") }
+	last[proto.SetupCancelled](t, r.run(Request{ID: "s1", Origin: "git@github.com:o/r.git", Path: dest}))
+	if b, _ := os.ReadFile(filepath.Join(dest, "a.txt")); string(b) != "edited\n" {
+		t.Fatalf("a.txt = %q", b)
 	}
 }
 

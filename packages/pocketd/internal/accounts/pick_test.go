@@ -66,6 +66,31 @@ func TestASignedOutChoiceFallsBackToTheDefaultThenTheBuiltInLogin(t *testing.T) 
 	}
 }
 
+func TestWithTheDefaultSignedOutANewSessionTakesAnAccountThatIsSignedIn(t *testing.T) {
+	s := store(t)
+	if got := pick(t, s, "", ""); got != BuiltIn {
+		t.Fatalf("nobody signed in: %q", got)
+	}
+	codex := add(t, s, "codex", "me@codex.dev")
+	if got := pick(t, s, "", ""); got != BuiltIn {
+		t.Fatalf("only codex signed in, as %q: %q", codex, got)
+	}
+	s.Add("claude")
+	if got := pick(t, s, "", ""); got != BuiltIn {
+		t.Fatalf("a sign-in still running: %q", got)
+	}
+	work := add(t, s, "claude", "me@work.dev")
+	if got := pick(t, s, "", ""); got != work {
+		t.Fatalf("the built-in login never signed in: %q", got)
+	}
+	acme := add(t, s, "claude", "me@acme.dev")
+	s.SetDefault("claude", acme)
+	os.Remove(s.Dir("claude", acme) + "/.credentials.json")
+	if got := pick(t, s, "", ""); got != work {
+		t.Fatalf("the default signed out: %q", got)
+	}
+}
+
 func TestAChoiceAtItsLimitGivesWayToTheAccountWithTheMostLeft(t *testing.T) {
 	s := store(t)
 	signInClaude(t, s, BuiltIn, "me@home.dev")
