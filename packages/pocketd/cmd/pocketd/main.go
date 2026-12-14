@@ -16,7 +16,7 @@ import (
 	"pocketd/internal/lock"
 )
 
-const usage = "usage: pocketd serve [--home dir] | run <cmd> [args...] | attach <id> | hook | guard <teams dir> | pipe <cmd> [args...] | pair [--host h:p | --json [--name n]] | owner list|revoke <id> | devices [--json | rename <id> <name> | revoke <id>] | status [--json] | upgrade | stats [--since 7d] [--json] | daemon install | daemon uninstall [--force] | service install|uninstall|status [--json] [--label <name>] | --version | version --json | worktree list|create|remove | config set phone.maxAccess <ask|edits|auto> | config set restore.resumeAgents <true|false> | config set listen <auto|loopback> | config set ownerListen <off|ip:port> | config set port <1024-65535> | config set cloud.port <1024-65535> | config set phone.terminals <on|off> | config set push.relay <url> | push status [--json] | login [--api URL] [--force] | logout | skill install"
+const usage = "usage: pocketd serve [--home dir] | zoes <command> | run <cmd> [args...] | attach <id> | hook | guard <teams dir> | pipe <cmd> [args...] | pair [--host h:p | --json [--name n]] | owner list|revoke <id> | devices [--json | rename <id> <name> | revoke <id>] | status [--json] | upgrade | stats [--since 7d] [--json] | daemon install | daemon uninstall [--force] | service install|uninstall|status [--json] [--label <name>] | --version | version --json | worktree list|create|remove | config set phone.maxAccess <ask|edits|auto> | config set restore.resumeAgents <true|false> | config set listen <auto|loopback> | config set ownerListen <off|ip:port> | config set port <1024-65535> | config set cloud.port <1024-65535> | config set phone.terminals <on|off> | config set push.relay <url> | push status [--json] | login [--api URL] [--force] | logout | skill install"
 
 // command is the name argv0 runs as, without the .exe Windows adds.
 func command(argv0 string) string {
@@ -27,9 +27,21 @@ func command(argv0 string) string {
 	return name
 }
 
+// zoesArgs are the zoes command's arguments when args runs it: as zoes, or as pocketd zoes, which Windows needs, as a
+// program there can't run another under a name of its choosing.
+func zoesArgs(args []string) ([]string, bool) {
+	switch name := command(args[0]); {
+	case name == "zoes" || name == "anywhere":
+		return args[1:], true
+	case len(args) > 1 && args[1] == "zoes":
+		return args[2:], true
+	}
+	return nil, false
+}
+
 func main() {
-	if name := command(os.Args[0]); name == "zoes" || name == "anywhere" {
-		os.Exit(zoesMain(os.Args[1:], os.Stdout, os.Stderr))
+	if args, ok := zoesArgs(os.Args); ok {
+		os.Exit(zoesMain(args, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, usage)
