@@ -1981,6 +1981,7 @@ if (process.env.FIXTURE_BOTS) {
 const BOTS_V2 = !!process.env.FIXTURE_BOTS_V2;
 const BOT_P4 = !!process.env.FIXTURE_BOT_P4;
 let BOT_LIST: Record<string, unknown>[] = [];
+let BOTS_MADE = 0;
 let GROUP_LIST: Record<string, unknown>[] = [];
 // FIXTURE_BOTS_V2 with FIXTURE_BOTS: the Planner proposed two bots; one waits on the owner, one was created.
 let DRAFT_LIST: Record<string, unknown>[] = [];
@@ -2218,7 +2219,7 @@ const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string
   }
   if (f.type === "bot.create") {
     const { name, job, avatar } = f as { name?: string; job?: string; avatar?: string };
-    BOT_LIST.push({ id: `bot_${BOT_LIST.length + 1}`, name, job, avatar, access: "ask", firstRun: true, kickoff: "starting", codeWork: "todo", openAtOnce: 3, ticketQuiet: [], createdAt: Date.now() });
+    BOT_LIST.push({ id: `bot_${++BOTS_MADE}`, name, job, avatar, access: "ask", firstRun: true, kickoff: "starting", codeWork: "todo", openAtOnce: 3, ticketQuiet: [], createdAt: Date.now() });
   }
   if (f.type === "bot.kickoff.retry") {
     BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, kickoff: "running", kickoffError: undefined } : b));
