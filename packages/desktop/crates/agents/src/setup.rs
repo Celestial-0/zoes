@@ -74,10 +74,10 @@ pub enum Setup {
         access: Result<(), Kind>,
         reason: String,
     },
-    /// The answer to `project.ignored.list`, `request` being its id: paths relative to the checkout, with sizes.
+    /// The answer to `project.ignored.list`, `request` being its id.
     Ignored {
         request: String,
-        files: Vec<(String, u64)>,
+        files: Vec<IgnoredFile>,
     },
 }
 
@@ -93,10 +93,13 @@ impl Setup {
     }
 }
 
-#[derive(Deserialize, Default)]
-struct IgnoredFile {
-    path: String,
-    size: u64,
+/// A file git ignores, relative to the checkout. `default` marks the ones a move carries when none are chosen.
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct IgnoredFile {
+    pub path: String,
+    pub size: u64,
+    pub default: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -135,7 +138,7 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
             },
             reason: f.reason,
         },
-        "project.ignored" => Setup::Ignored { request: f.id, files: f.files.into_iter().map(|f| (f.path, f.size)).collect() },
+        "project.ignored" => Setup::Ignored { request: f.id, files: f.files },
         _ => return None,
     }))
 }
@@ -198,8 +201,10 @@ mod tests {
         let denied =
             setup("project.setup.checked", r#"{"type":"project.setup.checked","requestId":"c1","access":"no-access","reason":"Repository not found."}"#);
         assert_eq!(denied, Setup::Checked { request: "c1".into(), access: Err(Kind::NoAccess), reason: "Repository not found.".into() });
-        let files = setup("project.ignored", r#"{"type":"project.ignored","id":"i1","files":[{"path":".env","size":12}]}"#);
-        assert_eq!(files, Setup::Ignored { request: "i1".into(), files: vec![(".env".into(), 12)] });
+        let files =
+            setup("project.ignored", r#"{"type":"project.ignored","id":"i1","files":[{"path":".env","size":12,"default":true},{"path":"a.log","size":3}]}"#);
+        let file = |path: &str, size, default| IgnoredFile { path: path.into(), size, default };
+        assert_eq!(files, Setup::Ignored { request: "i1".into(), files: vec![file(".env", 12, true), file("a.log", 3, false)] });
     }
 
     #[test]

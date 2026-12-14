@@ -65,6 +65,26 @@ func TestTheIgnoredListAndTheDefaultCopyAgreeOnTheDefaultFiles(t *testing.T) {
 	}
 }
 
+func TestTheIgnoredListMarksTheFilesAMoveCarriesByDefault(t *testing.T) {
+	src, from, _, _ := repos(t)
+	write(t, from+"/.gitignore", ".env\n*.local\nconfig/\n")
+	write(t, from+"/.env", "KEY=1")
+	write(t, from+"/.worktreeinclude", "config/dev.json\n")
+	write(t, from+"/config/dev.json", "{}")
+	write(t, from+"/notes.local", "abc")
+	got, err := Ignored(src, from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var marked []string
+	for _, f := range got {
+		marked = append(marked, fmt.Sprintf("%s=%v", f.Path, f.Default))
+	}
+	if want := ".env=true,config/dev.json=true,notes.local=false"; strings.Join(marked, ",") != want {
+		t.Fatalf("got  %s\nwant %s", strings.Join(marked, ","), want)
+	}
+}
+
 func TestTheIgnoredListKeepsTheDefaultFilesWhenThereAreTooMany(t *testing.T) {
 	src, from, _, _ := repos(t)
 	write(t, from+"/.gitignore", "*.tmp\n")

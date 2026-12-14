@@ -24,7 +24,7 @@ func Ignored(h *Host, project string) ([]proto.IgnoredFile, error) {
 	}
 	l := &lister{h: h, project: project, seen: map[string]bool{}, dirs: map[string][]hostop.Entry{}}
 	for _, rel := range set {
-		l.add(rel)
+		l.add(rel, true)
 	}
 	if r, err := h.op(ops.Msg{Op: "exec", Cwd: project, Argv: []string{"git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"}, TimeoutMs: 120000}); err == nil && r.Code == 0 {
 		var rest []string
@@ -35,7 +35,7 @@ func Ignored(h *Host, project string) ([]proto.IgnoredFile, error) {
 		}
 		slices.Sort(rest)
 		for _, rel := range rest {
-			l.add(rel)
+			l.add(rel, false)
 		}
 	}
 	slices.SortFunc(l.files, func(a, b proto.IgnoredFile) int { return strings.Compare(a.Path, b.Path) })
@@ -50,7 +50,7 @@ type lister struct {
 	dirs    map[string][]hostop.Entry
 }
 
-func (l *lister) add(rel string) {
+func (l *lister) add(rel string, def bool) {
 	rel, ok := cleanRelative(rel)
 	if !ok || len(l.files) >= MaxIgnored || l.seen[rel] || slices.Contains(strings.Split(rel, "/"), ".git") {
 		return
@@ -66,5 +66,5 @@ func (l *lister) add(rel string) {
 	if at < 0 || es[at].Dir || es[at].Link {
 		return
 	}
-	l.files = append(l.files, proto.IgnoredFile{Path: rel, Size: es[at].Size})
+	l.files = append(l.files, proto.IgnoredFile{Path: rel, Size: es[at].Size, Default: def})
 }

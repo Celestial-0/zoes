@@ -146,9 +146,9 @@ impl HandoffState {
             positions: HashMap::new(),
         }
     }
-    pub fn listed(&mut self, request: &str, files: &[(String, u64)], cx: &mut Context<Self>) {
+    pub fn listed(&mut self, request: &str, files: &[agents::setup::IgnoredFile], cx: &mut Context<Self>) {
         if self.files_request.as_deref() == Some(request) {
-            self.picks = Picks::new(files.iter().map(|(path, size)| crate::modals::ignored_files::Ignored { path: path.clone(), size: *size }).collect());
+            self.picks = Picks::new(files.to_vec());
             cx.notify();
         }
     }

@@ -124,10 +124,12 @@ func NewSetupChecked(requestID, access, reason string) SetupChecked {
 	return SetupChecked{"project.setup.checked", requestID, access, reason}
 }
 
-// IgnoredFile is a file of a project that git doesn't track: Path is relative to the project.
+// IgnoredFile is a file of a project that git doesn't track: Path is relative to the project. Default marks the files
+// a move carries when none are chosen: env files and the project's .worktreeinclude.
 type IgnoredFile struct {
-	Path string `json:"path"`
-	Size int64  `json:"size"`
+	Path    string `json:"path"`
+	Size    int64  `json:"size"`
+	Default bool   `json:"default,omitempty"`
 }
 
 // ProjectIgnored answers project.ignored.list.

@@ -3,41 +3,38 @@ use gpui_kit::*;
 use std::collections::HashSet;
 use theme::*;
 
-/// A file git ignores that can go along with a project to another machine.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Ignored {
-    pub path: String,
-    pub size: u64,
-}
+use agents::setup::IgnoredFile;
 
-/// The ignored files on offer and which of them are left behind; every file goes unless unticked.
+/// The ignored files on offer and which of them go along. Only the ones pocketd marks default and env files start
+/// ticked, so build output stays behind.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Picks {
-    pub files: Vec<Ignored>,
-    off: HashSet<String>,
+    pub files: Vec<IgnoredFile>,
+    on: HashSet<String>,
 }
 
 impl Picks {
-    pub fn new(files: Vec<Ignored>) -> Self {
-        Self { files, off: HashSet::new() }
+    pub fn new(files: Vec<IgnoredFile>) -> Self {
+        let on = files.iter().filter(|f| f.default || env_file(&f.path)).map(|f| f.path.clone()).collect();
+        Self { files, on }
     }
 
     pub fn on(&self, path: &str) -> bool {
-        !self.off.contains(path)
+        self.on.contains(path)
     }
 
     pub fn toggle(&mut self, path: &str) {
-        if !self.off.remove(path) {
-            self.off.insert(path.to_string());
+        if !self.on.remove(path) {
+            self.on.insert(path.to_string());
         }
     }
 
     /// Ticks every file, or unticks them all when every one is already ticked.
     pub fn toggle_all(&mut self) {
-        if self.off.is_empty() {
-            self.off = self.files.iter().map(|f| f.path.clone()).collect();
+        if self.on.len() == self.files.len() {
+            self.on.clear();
         } else {
-            self.off.clear();
+            self.on = self.files.iter().map(|f| f.path.clone()).collect();
         }
     }
 
@@ -45,6 +42,13 @@ impl Picks {
         self.files.iter().filter(|f| self.on(&f.path)).map(|f| f.path.clone()).collect()
     }
 }
+
+fn env_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name == ".env" || name.starts_with(".env.") || name == ".envrc" || name == ".dev.vars"
+}
+
+const ROW: f32 = 34.;
 
 fn size(bytes: u64) -> String {
     match bytes {
@@ -74,7 +78,7 @@ pub(crate) fn field<V: 'static>(picks: &Picks, on: impl Fn(&mut V, Option<String
         let path = f.path.clone();
         div()
             .id(("ignored-file", i))
-            .h(px(34.))
+            .h(px(ROW))
             .px(px(12.))
             .flex()
             .items_center()
@@ -88,6 +92,7 @@ pub(crate) fn field<V: 'static>(picks: &Picks, on: impl Fn(&mut V, Option<String
             .on_click(cx.listener(move |v, _: &ClickEvent, _, cx| on(v, Some(path.clone()), cx)))
     });
     div()
+        .min_h_0()
         .flex()
         .flex_col()
         .gap(px(7.))
@@ -100,7 +105,7 @@ pub(crate) fn field<V: 'static>(picks: &Picks, on: impl Fn(&mut V, Option<String
                 .child(div().text_size(px(12.)).text_color(TEXT_4).child(format!("{ticked} of {}", picks.files.len())))
                 .child(div().text_size(px(12.)).child(all)),
         )
-        .child(div().rounded(px(10.)).border_1().border_color(SEPARATOR).overflow_hidden().children(rows))
+        .child(div().id("ignored-files").min_h_0().max_h(px(ROW * 6.5)).rounded(px(10.)).border_1().border_color(SEPARATOR).overflow_y_scroll().children(rows))
         .child(
             div()
                 .text_size(px(12.))
@@ -111,29 +116,42 @@ pub(crate) fn field<V: 'static>(picks: &Picks, on: impl Fn(&mut V, Option<String
 
 #[cfg(test)]
 mod tests {
-    use super::{Ignored, Picks};
+    use super::{IgnoredFile, Picks};
 
-    fn picks() -> Picks {
-        Picks::new(["a", "b", "c"].iter().map(|p| Ignored { path: p.to_string(), size: 1 }).collect())
+    fn picks(paths: &[&str]) -> Picks {
+        Picks::new(paths.iter().map(|p| IgnoredFile { path: p.to_string(), size: 1, default: false }).collect())
     }
 
     #[test]
-    fn every_ignored_file_goes_until_it_is_unticked() {
-        let mut p = picks();
-        assert_eq!(p.chosen(), ["a", "b", "c"]);
+    fn only_env_files_start_ticked() {
+        let p = picks(&[".env", ".env.local", "api/.envrc", "worker/.dev.vars", ".environment", "output/run.log", "node_modules.txt"]);
+        assert_eq!(p.chosen(), [".env", ".env.local", "api/.envrc", "worker/.dev.vars"]);
+    }
+
+    #[test]
+    fn files_pocketd_marks_default_start_ticked() {
+        let p = Picks::new(vec![
+            IgnoredFile { path: "config/dev.json".into(), size: 2, default: true },
+            IgnoredFile { path: "notes.local".into(), size: 3, default: false },
+        ]);
+        assert_eq!(p.chosen(), ["config/dev.json"]);
+    }
+
+    #[test]
+    fn a_file_goes_once_ticked_and_stays_once_unticked() {
+        let mut p = picks(&["a", "b"]);
         p.toggle("b");
-        assert_eq!(p.chosen(), ["a", "c"]);
+        assert_eq!(p.chosen(), ["b"]);
         p.toggle("b");
-        assert_eq!(p.chosen(), ["a", "b", "c"]);
+        assert!(p.chosen().is_empty());
     }
 
     #[test]
     fn all_ticks_every_file_and_none_unticks_them_once_all_are_ticked() {
-        let mut p = picks();
+        let mut p = picks(&[".env", "a", "b"]);
+        p.toggle_all();
+        assert_eq!(p.chosen(), [".env", "a", "b"]);
         p.toggle_all();
         assert!(p.chosen().is_empty());
-        p.toggle("a");
-        p.toggle_all();
-        assert_eq!(p.chosen(), ["a", "b", "c"]);
     }
 }

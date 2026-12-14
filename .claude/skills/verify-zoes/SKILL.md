@@ -76,6 +76,7 @@ Prove things through the **input steps**. They dispatch real GPUI input events, 
 | `drop` / `drag` | `CAPTURE_DROPS` / `CAPTURE_DRAGS` | `x,y,/abs/file` (Finder drop / held drag) |
 | `paste-image` | `CAPTURE_PASTE` | path to a PNG, pasted with Cmd+V |
 | `pan` / `pinch` | `CAPTURE_PANS` / `CAPTURE_PINCHES` | `x,y,dx,dy` / `x,y,delta` |
+| `scroll` | `CAPTURE_SCROLLS` | `x,y,dx,dy`, a trackpad scroll of that many pixels; negative dy moves the content up |
 | `pause` | — | one more 300ms settle |
 
 **Arguments are consumed in order across the whole run, not per spec.** If spec 1 uses one `key` and spec 2 uses two, `CAPTURE_KEYS` holds three entries.

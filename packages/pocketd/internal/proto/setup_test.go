@@ -16,7 +16,7 @@ func TestSetupMessagesAreExactlyWhatTheDesktopDecodes(t *testing.T) {
 		`{"type":"project.setup.cancelled","requestId":"r1"}`:                                                                          NewSetupCancelled("r1"),
 		`{"type":"project.setup.checked","requestId":"r1","access":"ok","reason":""}`:                                                  NewSetupChecked("r1", SetupAccessOK, ""),
 		`{"type":"project.setup.checked","requestId":"r1","access":"no-access","reason":"Repository not found."}`:                      NewSetupChecked("r1", SetupNoAccess, "Repository not found."),
-		`{"type":"project.ignored","id":"i1","files":[{"path":".env","size":12},{"path":"config/dev.json","size":2}]}`:                 NewProjectIgnored("i1", []IgnoredFile{{".env", 12}, {"config/dev.json", 2}}),
+		`{"type":"project.ignored","id":"i1","files":[{"path":".env","size":12,"default":true},{"path":"config/dev.json","size":2}]}`:  NewProjectIgnored("i1", []IgnoredFile{{".env", 12, true}, {"config/dev.json", 2, false}}),
 		`{"type":"project.ignored","id":"i1","files":[]}`:                                                                              NewProjectIgnored("i1", nil),
 	} {
 		raw, err := json.Marshal(msg)
