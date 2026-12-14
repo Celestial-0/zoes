@@ -307,9 +307,9 @@ pub(crate) struct Fleet {
     pub stuck: HashSet<String>,
     /// The host just added, lit on its row for `ADDED_FLASH`.
     pub added: Option<(String, Instant)>,
-    /// Whether pocketd has sent its hosts yet; until it has, a host link waits in `link`.
+    /// Whether pocketd has sent its hosts yet; until it has, host links wait in `links`.
     listed: bool,
-    link: Option<String>,
+    links: Vec<String>,
     pending: Pending,
     /// Host messages sent and not yet answered, by request id.
     asked: HashMap<String, Asked>,
@@ -366,7 +366,7 @@ impl Fleet {
             stuck: HashSet::new(),
             added: None,
             listed: false,
-            link: None,
+            links: Vec::new(),
             pending: Pending::default(),
             asked: HashMap::new(),
             status_retries: HashMap::new(),
@@ -465,7 +465,7 @@ impl Desktop {
                 }
                 let turns = self.fleet.hosts.replace(entries);
                 self.fleet.listed = true;
-                if let Some(id) = self.fleet.link.take() {
+                for id in std::mem::take(&mut self.fleet.links) {
                     self.open_host(&id, window, cx);
                 }
                 turns
@@ -647,7 +647,7 @@ impl Desktop {
     /// An unknown id leaves the window as it is.
     pub(crate) fn open_host(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if !self.fleet.listed {
-            self.fleet.link = Some(id.into());
+            self.fleet.links.push(id.into());
             return;
         }
         if !self.fleet.hosts.list.iter().any(|h| h.id == id) {

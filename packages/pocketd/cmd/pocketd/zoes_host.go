@@ -52,25 +52,9 @@ func hostAddCmd(flags *flag.FlagSet, args []string, stdout io.Writer) error {
 // addHost adds the ssh alias as a host, or takes the host already added for it, installs pocketd there and waits
 // for the link to come online.
 func addHost(c *client, alias, name string) (proto.Host, error) {
-	raw, err := c.call("host.list", map[string]any{"type": "host.list"})
+	h, err := aliasHostOrAdd(c, alias, name)
 	if err != nil {
 		return proto.Host{}, err
-	}
-	var l proto.HostList
-	if err := json.Unmarshal(raw, &l); err != nil {
-		return proto.Host{}, err
-	}
-	h, found := aliasHost(l.Hosts, alias)
-	if !found {
-		raw, err := c.call("host.update", map[string]any{"type": "host.add", "target": proto.HostTarget{Kind: "alias", Name: alias}, "name": name})
-		if err != nil {
-			return proto.Host{}, err
-		}
-		var u proto.HostUpdate
-		if err := json.Unmarshal(raw, &u); err != nil {
-			return proto.Host{}, err
-		}
-		h = u.Host
 	}
 	if h.Link.State == proto.LinkOnline {
 		return h, nil
@@ -96,6 +80,35 @@ func addHost(c *client, alias, name string) (proto.Host, error) {
 			return w.host, err
 		}
 	}
+}
+
+// aliasHostOrAdd is the host added for alias, which it adds first if none is, as another caller may have meanwhile.
+func aliasHostOrAdd(c *client, alias, name string) (proto.Host, error) {
+	for range 2 {
+		raw, err := c.call("host.list", map[string]any{"type": "host.list"})
+		if err != nil {
+			return proto.Host{}, err
+		}
+		var l proto.HostList
+		if err := json.Unmarshal(raw, &l); err != nil {
+			return proto.Host{}, err
+		}
+		if h, found := aliasHost(l.Hosts, alias); found {
+			return h, nil
+		}
+		raw, err = c.call("host.update", map[string]any{"type": "host.add", "target": proto.HostTarget{Kind: "alias", Name: alias}, "name": name})
+		var r refused
+		switch {
+		case errors.As(err, &r) && r.code == proto.CodeHostExists:
+			continue
+		case err != nil:
+			return proto.Host{}, err
+		}
+		var u proto.HostUpdate
+		err = json.Unmarshal(raw, &u)
+		return u.Host, err
+	}
+	return proto.Host{}, fmt.Errorf("%s is added as a host, but not as an ssh alias", alias)
 }
 
 func aliasHost(hosts []proto.Host, alias string) (proto.Host, bool) {
