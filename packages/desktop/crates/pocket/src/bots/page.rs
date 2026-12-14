@@ -152,7 +152,10 @@ impl Desktop {
                 .bg(FILL_2)
                 .hover(|s| s.bg(FILL_4))
                 .child(icon("sidebar-right", 16., TEXT_2))
-                .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Show panel  ⌥⌘0").build(window, cx))
+                .tooltip(|window, cx| {
+                    let keys = crate::settings::hint(&crate::bots::ToggleBotPanel, cx).map(|k| format!(" ({k})")).unwrap_or_default();
+                    gpui_kit::component::tooltip::Tooltip::new(format!("Show panel{keys}")).build(window, cx)
+                })
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_bot_panel(window, cx)))
         });
         let (pad, lead) = self.bar_start(14., cx);

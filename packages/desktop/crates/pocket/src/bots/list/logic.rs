@@ -21,6 +21,11 @@ pub(crate) fn main_bot<'a>(bots: &'a [BotInfo], chosen: Option<&str>) -> Option<
     chosen.and_then(|id| bots.iter().find(|b| b.id == id)).or_else(|| bots.iter().min_by_key(|b| (b.created_at, b.id.clone())))
 }
 
+/// The bot whose Home chat runs in `terminal`: such a chat sits in the bot's own folder, in no project's worktree.
+pub(crate) fn home_of<'a>(bots: &'a [BotInfo], terminal: &str) -> Option<&'a BotInfo> {
+    bots.iter().find(|b| !terminal.is_empty() && b.terminal_id == terminal)
+}
+
 /// `ids` in the order `order` lists them, then the rest by `key`.
 fn ordered<T, K: Ord>(mut items: Vec<T>, id: impl Fn(&T) -> &str, order: &[String], key: impl Fn(&T) -> K) -> Vec<T> {
     items.sort_by_key(|t| (order.iter().position(|o| o == id(t)).unwrap_or(usize::MAX), key(t)));
@@ -108,6 +113,14 @@ mod tests {
         assert_eq!(main_bot(&bots, Some("specs")).map(|b| b.id.as_str()), Some("specs"));
         assert_eq!(main_bot(&bots, Some("gone")).map(|b| b.id.as_str()), Some("zoe"));
         assert!(main_bot(&[], None).is_none());
+    }
+
+    #[test]
+    fn a_terminal_belongs_to_the_bot_whose_home_chat_runs_in_it() {
+        let bots = [bot("zoe", 1), bot("scout", 2), BotInfo { id: "new".into(), ..Default::default() }];
+        assert_eq!(home_of(&bots, "t-scout").map(|b| b.id.as_str()), Some("scout"));
+        assert!(home_of(&bots, "t-other").is_none());
+        assert!(home_of(&bots, "").is_none());
     }
 
     #[test]

@@ -156,6 +156,14 @@ impl Desktop {
         cx.notify();
     }
 
+    /// Shows the Chat tab of the bot whose Home chat runs in `terminal`, and says whether there is one.
+    pub(crate) fn show_bot_home(&mut self, terminal: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(bot) = list::logic::home_of(&self.agents.bots.bots, terminal).map(|b| b.id.clone()) else { return false };
+        self.open_bots(window, cx);
+        self.open_bot(&bot, window, cx);
+        true
+    }
+
     /// Run when the bot shown may have changed: a running one with no home chat is asked to start it, once, and a home
     /// chat newly shown takes the keys, once.
     pub(crate) fn settle_shown_bot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
