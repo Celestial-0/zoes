@@ -314,6 +314,9 @@ func (s *Store) AcceptDraft(id string, edits json.RawMessage, now int64) (DraftR
 			return err
 		})
 		if err != nil {
+			for _, path := range made {
+				os.RemoveAll(path)
+			}
 			return err
 		}
 		committed = true
@@ -325,9 +328,6 @@ func (s *Store) AcceptDraft(id string, edits json.RawMessage, now int64) (DraftR
 		return nil
 	})
 	if err != nil && !committed {
-		for _, path := range made {
-			os.RemoveAll(path)
-		}
 		return DraftResult{}, err
 	}
 	return res, err
