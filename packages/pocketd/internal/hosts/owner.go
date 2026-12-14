@@ -72,7 +72,8 @@ func pairCommand(homeDirName, name string) string {
 // first when it's off; upgrade restarts pocketd in place, so its terminals and agents carry on.
 func unixPairCommand(homeDirName, name string) string {
 	pair := `"$p" pair --json --name ` + shellQuote(name)
-	script := fmt.Sprintf(`export POCKET_HOME="$HOME/%s"; p="$POCKET_HOME/bin/pocketd"; %s 2>/dev/null || { "$p" config set ownerListen 127.0.0.1:%d >/dev/null && "$p" upgrade >/dev/null && %s; }`,
+	// A failed restart turns the port back off: left on and never opened, the next pair would succeed on it.
+	script := fmt.Sprintf(`export POCKET_HOME="$HOME/%s"; p="$POCKET_HOME/bin/pocketd"; %s 2>/dev/null || { "$p" config set ownerListen 127.0.0.1:%d >/dev/null && { "$p" upgrade >/dev/null || { "$p" config set ownerListen off >/dev/null; false; }; } && %s; }`,
 		homeDirName, pair, config.DefaultOwnerPort(), pair)
 	return "sh -c " + shellQuote(script)
 }

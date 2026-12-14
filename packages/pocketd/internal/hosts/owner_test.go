@@ -62,7 +62,7 @@ func TestThePairCommandNamesThisMacInAsciiForCmd(t *testing.T) {
 }
 
 // pairingPocketd is a pocketd in home/.zoes/bin that pairs only once ownerListen is set, and logs each call.
-func pairingPocketd(t *testing.T, ownerListen bool) (home string, log func() string) {
+func pairingPocketd(t *testing.T, ownerListen, upgradeFails bool) (home string, log func() string) {
 	t.Helper()
 	home = t.TempDir()
 	bin := filepath.Join(home, ".zoes", "bin")
@@ -71,13 +71,20 @@ func pairingPocketd(t *testing.T, ownerListen bool) (home string, log func() str
 	}
 	state := filepath.Join(home, "listen")
 	if ownerListen {
-		os.WriteFile(state, nil, 0o600)
+		if err := os.WriteFile(state, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	upgrade := "true"
+	if upgradeFails {
+		upgrade = "exit 1"
 	}
 	script := `#!/bin/sh
 echo "$POCKET_HOME $*" >> "` + filepath.Join(home, "calls") + `"
 case "$1" in
 pair) [ -e "` + state + `" ] || { echo "ownerListen is off" >&2; exit 1; }; echo '{"token":"t","id":"i","port":4519}' ;;
-config) touch "` + state + `" ;;
+config) if [ "$4" = off ]; then rm -f "` + state + `"; else touch "` + state + `"; fi ;;
+upgrade) ` + upgrade + ` ;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(bin, "pocketd"), []byte(script), 0o755); err != nil {
@@ -91,17 +98,32 @@ esac
 
 func runPair(t *testing.T, home string) string {
 	t.Helper()
-	cmd := exec.Command("sh", "-c", unixPairCommand(".zoes", "Mingo’s 'Mac'"))
-	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
-	out, err := cmd.Output()
+	out, err := pairOn(home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(out)
+	return out
+}
+
+func pairOn(home string) (string, error) {
+	cmd := exec.Command("sh", "-c", unixPairCommand(".zoes", "Mingo’s 'Mac'"))
+	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+	out, err := cmd.Output()
+	return string(out), err
+}
+
+func TestTheUnixPairCommandTurnsTheOwnerPortBackOffWhenPocketdCantRestart(t *testing.T) {
+	home, _ := pairingPocketd(t, false, true)
+	if _, err := pairOn(home); err == nil {
+		t.Fatal("paired though pocketd never restarted onto the port")
+	}
+	if _, err := os.Stat(filepath.Join(home, "listen")); !os.IsNotExist(err) {
+		t.Fatalf("ownerListen left on: %v", err)
+	}
 }
 
 func TestTheUnixPairCommandTurnsTheOwnerPortOnAndRestartsPocketdWhenItIsOff(t *testing.T) {
-	home, calls := pairingPocketd(t, false)
+	home, calls := pairingPocketd(t, false, false)
 	if got, ok := parsePair(runPair(t, home)); !ok || got != (Owner{Token: "t", Port: 4519}) {
 		t.Fatalf("%+v %v", got, ok)
 	}
@@ -115,7 +137,7 @@ func TestTheUnixPairCommandTurnsTheOwnerPortOnAndRestartsPocketdWhenItIsOff(t *t
 }
 
 func TestTheUnixPairCommandLeavesAPocketdWithItsOwnerPortOnAlone(t *testing.T) {
-	home, calls := pairingPocketd(t, true)
+	home, calls := pairingPocketd(t, true, false)
 	if _, ok := parsePair(runPair(t, home)); !ok {
 		t.Fatal("not paired")
 	}

@@ -33,7 +33,11 @@ func hostAddCmd(flags *flag.FlagSet, args []string, stdout io.Writer) error {
 	defer c.close()
 	h, err := addHost(c, pos[0], *name)
 	if err != nil {
-		if ctx.Err() != nil {
+		switch {
+		// The feed sends only changes, so a link failing again the same way after the install says nothing new.
+		case ctx.Err() != nil && h.Link.State == proto.LinkFailed:
+			return fmt.Errorf("can't link to %s: %s", h.Name, h.Link.Failure)
+		case ctx.Err() != nil:
 			return fmt.Errorf("%s didn't come online within %s", pos[0], hostAddWithin)
 		}
 		return err
@@ -82,7 +86,10 @@ func addHost(c *client, alias, name string) (proto.Host, error) {
 	}
 	for {
 		kind, _, raw, err := c.read(c.ctx)
-		if err != nil {
+		switch {
+		case err != nil && w.installed:
+			return w.host, err
+		case err != nil:
 			return proto.Host{}, err
 		}
 		if done, err := w.see(kind, raw); done || err != nil {
