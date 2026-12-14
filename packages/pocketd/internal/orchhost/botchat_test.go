@@ -28,8 +28,9 @@ func TestAStoppedTurnOfAHomeChatSaysWhoStoppedIt(t *testing.T) {
 	}
 	ends := func(id, by string) (notices []string, stopped *proto.Stopped) {
 		a, _ := f.h.Registry.Get(id)
+		a.Timeline.Apply(timeline.Event{Kind: "user", Text: "go"}, 1)
 		run(t, f.h, id, orch.EffInterrupt, orch.StopPayload{By: by})
-		it, _ := a.Timeline.Apply(timeline.Event{Kind: "result", Error: "Interrupted"}, 2)
+		it, _ := a.Timeline.Apply(timeline.Event{Kind: "result", Error: "interrupted"}, 2)
 		_, last := a.Timeline.State()
 		for seq := int64(1); seq <= last; seq++ {
 			if i, ok := a.Timeline.Item(seq); ok && i.Kind == "notice" {
@@ -93,7 +94,7 @@ func TestStoppingABotAlsoStopsAPromptWhoseTurnHasntShownAndLeavesAnIdleChatAlone
 	}
 	for i, want := range []string{"owner", ""} {
 		a.Timeline.Apply(timeline.Event{Kind: "user", Text: "go"}, 1)
-		it, _ := a.Timeline.Apply(timeline.Event{Kind: "result", Error: "Interrupted"}, 2)
+		it, _ := a.Timeline.Apply(timeline.Event{Kind: "result", Error: "interrupted"}, 2)
 		if got := it.Stopped; (got != nil) != (want != "") || got != nil && got.By != want {
 			t.Fatalf("turn %d: stopped %+v, want by %q", i, got, want)
 		}

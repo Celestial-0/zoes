@@ -819,3 +819,12 @@ func TestACutDropsTheItemsFromItsSeqOnAndKeepsCounting(t *testing.T) {
 		t.Fatalf("a new item took seq %d", it.Seq)
 	}
 }
+
+func TestAStopWhosePromptNeverShowedIsNotPinnedOnTheNextTurnsFailure(t *testing.T) {
+	tl := New()
+	tl.StoppedBy(proto.StoppedByOwner, true)
+	tl.Apply(Event{Kind: "user", Text: "next"}, 1)
+	if it, _ := tl.Apply(Event{Kind: "result", Error: "overloaded"}, 2); it.Stopped != nil {
+		t.Fatalf("stopped %+v", it.Stopped)
+	}
+}

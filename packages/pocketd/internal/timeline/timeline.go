@@ -685,7 +685,7 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 			}
 		}
 		it := proto.Item{Kind: "result", OK: e.OK, DurationMs: e.DurationMs, Error: e.Error, Usage: e.Usage}
-		if e.ParentToolUseID == "" && !e.OK {
+		if e.ParentToolUseID == "" && e.Error == "interrupted" {
 			it.Stopped = t.takeStopper()
 		}
 		return t.append(it, e.ParentToolUseID, ts), true
