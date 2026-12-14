@@ -166,7 +166,7 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 	case orch.EffTurnStart:
 		var p orch.TurnPayload
 		json.Unmarshal(e.Payload, &p)
-		if t, ok := a.Driver().(agent.Turnless); !ok || !t.Turnless(p.Text) {
+		if !turnless(a, p.Text) {
 			h.Checkpoints.Start(ctx, a)
 		}
 		started, err := h.prompt(ctx, a, p)
@@ -174,7 +174,7 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 			h.Checkpoints.Forget(a.ID())
 			return nil, err
 		}
-		if t, ok := a.Driver().(agent.Turnless); ok && t.Turnless(p.Text) {
+		if turnless(a, p.Text) {
 			return map[string]any{"turnless": true}, nil
 		}
 		if started {
@@ -263,12 +263,18 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 	return nil, fmt.Errorf("unknown effect %s", e.Kind)
 }
 
+func turnless(a *agent.Agent, text string) bool {
+	t, ok := a.Driver().(agent.Turnless)
+	return ok && t.Turnless(text)
+}
+
 // prompt starts a turn with p; from names the bot a hand-off's turn comes from. A wake or notice to a session still resuming
 // from a restart waits until it has, since nobody sends it again; the user's
 // own prompt is refused at once, as before.
 func (h *Host) prompt(ctx context.Context, a *agent.Agent, p orch.TurnPayload) (started bool, err error) {
 	text, marked := p.Text, true
-	if note, ok := orch.NoteOf(p.Refs); ok {
+	// A quote before a command as /goal pause would make it a message.
+	if note, ok := orch.NoteOf(p.Refs); ok && !turnless(a, p.Text) {
 		text = h.spoken(a.ID(), p.Text, note)
 		a.Timeline.ExpectNote(text, timeline.Note{Text: p.Text, ReplyTo: note.ReplyTo, Files: note.Files})
 	} else if p.Origin != "" && p.Origin != orch.OriginUser {

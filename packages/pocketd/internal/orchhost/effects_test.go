@@ -313,3 +313,15 @@ func TestAMessageSentAfterAPromptThatStartsNoTurnGoesOutWithoutWaiting(t *testin
 		t.Fatalf("the second after a prompt that starts no turn: %s, %v", r.Result, err)
 	}
 }
+
+func TestACommandSentAsAReplyReachesTheAgentWithoutTheQuote(t *testing.T) {
+	d := &turnlessRecorder{}
+	a, _ := promptRig(t, d)
+	note := orch.Note{ReplyTo: &proto.ReplyTo{AgentID: "s1", ItemID: "i1", Snippet: "the plan"}}
+	if _, err := (&Host{}).prompt(t.Context(), a, orch.TurnPayload{Text: "/goal pause", Origin: orch.OriginUser, Refs: note.Refs()}); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.prompts(); !slices.Equal(got, []string{"/goal pause"}) {
+		t.Fatalf("the agent got %q", got)
+	}
+}
