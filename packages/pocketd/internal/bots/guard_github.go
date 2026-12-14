@@ -635,6 +635,7 @@ func ownLoginAPI(args []string) string {
 	}
 	endpoint = strings.TrimPrefix(endpoint, "https://api.github.com")
 	endpoint, query, _ := strings.Cut(strings.TrimPrefix(endpoint, "/"), "?")
+	body := len(fields) > 0 || input
 	fields = append(queryFields(query), fields...)
 	if endpoint == "" || strings.Contains(endpoint, "//") {
 		return denyOwnUnread
@@ -645,7 +646,7 @@ func ownLoginAPI(args []string) string {
 	method = strings.ToUpper(method)
 	if method == "" {
 		method = "GET"
-		if len(fields) > 0 || input {
+		if body {
 			method = "POST"
 		}
 	}
