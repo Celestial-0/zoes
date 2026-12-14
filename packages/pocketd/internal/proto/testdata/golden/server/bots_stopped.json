@@ -1,0 +1,7 @@
+{
+  "type": "bots.stopped",
+  "id": "st",
+  "turns": 1,
+  "workers": 2,
+  "queued": 3
+}

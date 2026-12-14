@@ -1068,7 +1068,11 @@ func threadInterrupt(ctx context.Context, c *Call) (any, error) {
 	if err := ceiling(c, sum); err != nil {
 		return nil, err
 	}
-	if _, err := c.dispatchWait(orch.Command{Kind: orch.CmdTurnInterrupt, Session: sum.ID}, 10*time.Second); err != nil {
+	by := proto.StoppedByOwner
+	if c.Caller.Bot != nil {
+		by = c.Caller.Bot.ID
+	}
+	if _, err := c.dispatchWait(orch.NewCommand("", orch.CmdTurnInterrupt, sum.ID, orch.StopPayload{By: by}), 10*time.Second); err != nil {
 		return nil, err
 	}
 	return map[string]any{"threadId": sum.ID, "link": Link(sum.ID), "status": "interrupt_requested"}, nil

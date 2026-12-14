@@ -87,6 +87,9 @@ export const ClientMessage = Schema.Union(
     text: Schema.String,
     /** Wait for the turn to end instead of steering into it. */
     queue: Schema.optional(Schema.Boolean),
+    /** To a bot's Home chat only: the message it answers (pocketd writes its own `snippet`), and the files put with bot.attachment.put. */
+    replyTo: Schema.optional(Schema.Struct({ agentId: Schema.String, itemId: Schema.String, snippet: Schema.optional(Schema.String) })),
+    files: Schema.optional(Schema.Array(Schema.String)),
   }),
   Schema.Struct({ type: Schema.Literal("agent.delegations"), id: Schema.String, agentId: Schema.String }),
   Schema.Struct({ type: Schema.Literal("queue.list"), id: Schema.String, agentId: Schema.String }),

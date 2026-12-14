@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/providers"
 )
 
@@ -41,7 +42,24 @@ var botVerbs = map[string]verbDecoder{
 	"bot.connector.delete": func(f fields, m *ClientMessage) bool { return botRef(f, m) && connectorRef(f, m) },
 	"bot.memory":           botRef,
 	"bot.activity":         botRef,
-	"bot.attachment":       func(f fields, m *ClientMessage) bool { return botRef(f, m) && f.text("fileId", &m.FileID) },
+	"bot.stop":             botRef,
+	"bots.stop":            func(fields, *ClientMessage) bool { return true },
+	"bot.react": func(f fields, m *ClientMessage) bool {
+		return botRef(f, m) && itemRef(f, m) && f.get("emoji", &m.Emoji) && slices.Contains(botstore.Reactions, m.Emoji)
+	},
+	"bot.pin": func(f fields, m *ClientMessage) bool {
+		return botRef(f, m) && itemRef(f, m) && f.get("pinned", &m.Pinned)
+	},
+	"bot.library": func(f fields, m *ClientMessage) bool {
+		return botRef(f, m) && f.get("filter", &m.Filter) && slices.Contains(LibraryFilters, m.Filter) &&
+			f.get("order", &m.Order) && (m.Order == "newest" || m.Order == "oldest") &&
+			f.optionalString("query", &m.Query) && (!f.has("before") || f.get("before", &m.After) && m.After > 0)
+	},
+	"bot.attachment.put": func(f fields, m *ClientMessage) bool {
+		return botRef(f, m) && f.get("fileId", &m.FileID) && ValidLocalID(m.FileID) && f.text("name", &m.Name) &&
+			f.integer("index", &m.Index, 0, maxCount) && f.bytes("data", &m.Data, AttachChunk) && f.get("last", &m.Last)
+	},
+	"bot.attachment": func(f fields, m *ClientMessage) bool { return botRef(f, m) && f.text("fileId", &m.FileID) },
 	"bot.read": func(f fields, m *ClientMessage) bool {
 		return botRef(f, m) && f.text("agentId", &m.AgentID) && f.integer("seq", &m.Seq, 1, 1<<53) && f.optionalBool("unread", &m.Unread)
 	},
@@ -97,6 +115,21 @@ func botVerb(f fields, m *ClientMessage) (handled, ok bool) {
 
 func named(f fields, m *ClientMessage) bool {
 	return f.text("name", &m.Name) && strings.TrimSpace(m.Name) != ""
+}
+
+func itemRef(f fields, m *ClientMessage) bool {
+	return f.text("agentId", &m.AgentID) && f.text("itemId", &m.ItemID)
+}
+
+// promptNote reads what agent.prompt to a bot's Home chat may carry besides its text.
+func (f fields) promptNote(m *ClientMessage) bool {
+	if f.has("replyTo") {
+		m.ReplyTo = new(ReplyTo)
+		if !f.get("replyTo", m.ReplyTo) || m.ReplyTo.AgentID == "" || m.ReplyTo.ItemID == "" {
+			return false
+		}
+	}
+	return f.optionalList("files", &m.FileIDs) && distinct(m.FileIDs)
 }
 
 func botRef(f fields, m *ClientMessage) bool   { return f.text("botId", &m.BotID) }

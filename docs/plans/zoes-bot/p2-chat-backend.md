@@ -1,5 +1,7 @@
 # Phase 2: chat backend
 
+> **Status: done** (2026-12-14, #738), tasks 2.1–2.9.
+
 > **UI changes: none.** This phase is pocketd only. It unlocks:
 > - reactions and pins that persist (5.7);
 > - the reply pill's jump (5.5);
@@ -23,7 +25,7 @@ Make pocketd do what the chat in the design needs. All verbs are owner-only and 
 
 ### 2.2 Library contents for pinned messages
 - Pins come back in `bot.library` (2.7) as kind `pin`.
-- **Blocked on** README question 2: which filter shows them.
+- They show under `all` only.
 
 ### 2.3 Replies that know what they answer
 - `agent.prompt` takes an optional `replyTo {agentId, itemId}` when the target is a bot's Home chat.
@@ -33,7 +35,7 @@ Make pocketd do what the chat in the design needs. All verbs are owner-only and 
 - **Design:** `composer` (reply line) and `quote` (pill that jumps back).
 
 ### 2.4 Images and files from the owner
-- `bot.attachment.put {id, botId, name, data}` (base64, with the same size cap the main chat uses) stores the file in the bot's folder on the computer the bot runs on, and answers with `fileId`.
+- `bot.attachment.put {id, botId, fileId, name, index, data, last}` (base64 chunks of 512 KB, 20 MB in all as in the main chat) keeps the file on the owner's computer under an id the client picks. `bot.attachment.done` answers the last chunk. A bot on a linked host gets a copy there before the turn that names it.
 - `agent.prompt` takes `files: [fileId]`. pocketd passes the paths to the harness the way it already does for its own file cards.
 - Read back through `bot.attachment`, which already exists.
 - The owner's timeline item lists its files with `{fileId, name, kind: image|file, width?, height?}`, so the desktop can lay out the grid before the bytes arrive.
@@ -42,7 +44,7 @@ Make pocketd do what the chat in the design needs. All verbs are owner-only and 
 
 ### 2.5 Stopped turns
 - When a turn of a bot's Home chat is interrupted, mark the turn's last item with `stopped: {by: "owner" | "<botId>"}`.
-- If another bot stopped it, add a control item "<Name> stopped this".
+- If another bot stopped it, add a control item "<Name> stopped this". No tool lets a bot stop another bot's Home chat yet (`mcp` `ceiling`), so nothing writes it today.
 - **Design:** `system` (the "Stopped" chip and the centred line "Echo stopped this").
 
 ### 2.6 Mark as unread

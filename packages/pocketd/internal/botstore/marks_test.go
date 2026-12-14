@@ -28,17 +28,6 @@ func TestMarksRoundTripAndTakingOneOffLeavesTheRest(t *testing.T) {
 	}
 }
 
-func TestRepliesRoundTrip(t *testing.T) {
-	f := newStore(t)
-	r := Reply{ToAgentID: "a1", ToItemID: "i4", Snippet: "I'd drop the old sitemap"}
-	if err := f.s.SetReply("a2", "i2", r); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := f.s.Replies("a2"); err != nil || !reflect.DeepEqual(got, map[string]Reply{"i2": r}) {
-		t.Fatalf("replies = %+v, %v", got, err)
-	}
-}
-
 func TestDeletingABotTakesItsProjectsCommandsAndMarks(t *testing.T) {
 	f := newStore(t)
 	b := f.bot(t, Bot{Name: "Scout", Projects: []string{"p1", "p2"}, Allow: []string{"make test"}})

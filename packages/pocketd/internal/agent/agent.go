@@ -641,6 +641,13 @@ func (a *Agent) Prompted() {
 	a.prompted = true
 }
 
+// Starting says whether a prompt was sent whose turn hasn't shown yet.
+func (a *Agent) Starting() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.prompted
+}
+
 // Sent notes the user sent what the agent's input held, a stopped prompt it
 // put back included.
 func (a *Agent) Sent() {

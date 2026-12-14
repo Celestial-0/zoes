@@ -93,7 +93,7 @@ type Receipt struct {
 }
 
 func specHash(cmd Command) string {
-	h := sha256.Sum256([]byte(cmd.Kind + "\x00" + cmd.Session + "\x00" + string(cmd.Payload)))
+	h := sha256.Sum256([]byte(cmd.Kind + "\x00" + cmd.Session + "\x00" + string(unquoted(cmd))))
 	return hex.EncodeToString(h[:])
 }
 

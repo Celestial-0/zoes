@@ -75,6 +75,10 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
     public var folders: [String]?
     /// The commands it runs without asking.
     public var allow: [String]?
+    /// Its turns and workers under way; nil for none.
+    public var running: Int?
+    /// The line saying what it waits on its owner for; nil when nothing.
+    public var needs: String?
 
     public init(
         id: String, name: String, project: String? = nil, template: String? = nil, model: String? = nil,
@@ -86,7 +90,7 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
         botWakes: [BotWake]? = nil, unread: Bool? = nil, unreadAgentId: String? = nil, unreadItemId: String? = nil,
         host: String? = nil, homeAgentId: String? = nil, hostError: String? = nil,
         projects: [String]? = nil, pinned: Bool? = nil, pinnedAt: Int? = nil, job: String? = nil, newWork: String? = nil,
-        folders: [String]? = nil, allow: [String]? = nil
+        folders: [String]? = nil, allow: [String]? = nil, running: Int? = nil, needs: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -125,6 +129,8 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
         self.newWork = newWork
         self.folders = folders
         self.allow = allow
+        self.running = running
+        self.needs = needs
     }
 }
 
@@ -563,6 +569,62 @@ public struct BotAttachment: Codable, Hashable, Sendable {
     }
 }
 
+/// The answer to `bot.attachment.put`'s last chunk.
+public struct BotAttachmentDone: Codable, Hashable, Sendable {
+    public var botId: String
+    public var fileId: String
+    public init(botId: String, fileId: String) {
+        self.botId = botId
+        self.fileId = fileId
+    }
+}
+
+/// Something a bot's chat holds, from item `itemId` of home chat `agentId`. `kind` is image, link, file or pin.
+public struct LibraryEntry: Codable, Hashable, Sendable, Identifiable {
+    public var id: Int
+    public var kind: String
+    public var title: String
+    public var url: String?
+    public var fileId: String?
+    public var at: Int
+    public var agentId: String
+    public var itemId: String
+    public init(id: Int, kind: String, title: String, url: String? = nil, fileId: String? = nil, at: Int, agentId: String, itemId: String) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.url = url
+        self.fileId = fileId
+        self.at = at
+        self.agentId = agentId
+        self.itemId = itemId
+    }
+}
+
+/// The answer to `bot.library`.
+public struct BotLibrary: Codable, Hashable, Sendable {
+    public var botId: String
+    public var entries: [LibraryEntry]
+    public var hasMore: Bool
+    public init(botId: String, entries: [LibraryEntry], hasMore: Bool) {
+        self.botId = botId
+        self.entries = entries
+        self.hasMore = hasMore
+    }
+}
+
+/// The answer to `bot.stop` and `bots.stop`: the turns and workers stopped, and the queued workers cancelled.
+public struct BotsStopped: Codable, Hashable, Sendable {
+    public var turns: Int
+    public var workers: Int
+    public var queued: Int
+    public init(turns: Int, workers: Int, queued: Int) {
+        self.turns = turns
+        self.workers = workers
+        self.queued = queued
+    }
+}
+
 public struct BotTimeline: Codable, Hashable, Sendable {
     public var botId: String
     public var chats: [BotChat]
@@ -696,6 +758,67 @@ extension ClientMessage {
             self.agentId = agentId
             self.seq = seq
             self.unread = unread
+        }
+    }
+
+    /// `bot.react`: toggles the owner's reaction on an item of one of the bot's home chats.
+    public struct BotReact: Codable, Hashable, Sendable {
+        public var botId: String
+        public var agentId: String
+        public var itemId: String
+        public var emoji: String
+        public init(botId: String, agentId: String, itemId: String, emoji: String) {
+            self.botId = botId
+            self.agentId = agentId
+            self.itemId = itemId
+            self.emoji = emoji
+        }
+    }
+
+    public struct BotPin: Codable, Hashable, Sendable {
+        public var botId: String
+        public var agentId: String
+        public var itemId: String
+        public var pinned: Bool
+        public init(botId: String, agentId: String, itemId: String, pinned: Bool) {
+            self.botId = botId
+            self.agentId = agentId
+            self.itemId = itemId
+            self.pinned = pinned
+        }
+    }
+
+    /// `filter` is all, images, links or files; `order` newest or oldest; `before` the id of the last entry already here.
+    public struct BotLibraryPage: Codable, Hashable, Sendable {
+        public var botId: String
+        public var filter: String
+        public var order: String
+        public var query: String?
+        public var before: Int?
+        public init(botId: String, filter: String = "all", order: String = "newest", query: String? = nil, before: Int? = nil) {
+            self.botId = botId
+            self.filter = filter
+            self.order = order
+            self.query = query
+            self.before = before
+        }
+    }
+
+    /// One chunk, at most 512 KB, of a file for the bot under an id this client picks.
+    public struct BotAttachmentPut: Codable, Hashable, Sendable {
+        public var botId: String
+        public var fileId: String
+        public var name: String
+        public var index: Int
+        public var data: Data
+        public var last: Bool
+        public init(botId: String, fileId: String, name: String, index: Int, data: Data, last: Bool) {
+            self.botId = botId
+            self.fileId = fileId
+            self.name = name
+            self.index = index
+            self.data = data
+            self.last = last
         }
     }
 

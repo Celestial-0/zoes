@@ -253,11 +253,15 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
     public var from: String?
     /// What the owner's message in a bot's chat replies to.
     public var replyTo: ReplyTo?
+    /// The files the owner's message to a bot carries, read with `bot.attachment`.
+    public var files: [File]?
+    /// On a bot's result item: who stopped the turn.
+    public var stopped: Stopped?
     public var body: TimelineBody
 
     public init(
         id: String, seq: Int, ts: Int, parentToolUseId: String? = nil, origin: String? = nil, from: String? = nil, replyTo: ReplyTo? = nil,
-        body: TimelineBody
+        files: [File]? = nil, stopped: Stopped? = nil, body: TimelineBody
     ) {
         self.id = id
         self.seq = seq
@@ -266,6 +270,8 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         self.origin = origin
         self.from = from
         self.replyTo = replyTo
+        self.files = files
+        self.stopped = stopped
         self.body = body
     }
 
@@ -281,8 +287,30 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
+    /// `kind` is image or file; `width` and `height` are an image's, when its format tells them.
+    public struct File: Codable, Hashable, Sendable {
+        public var fileId: String
+        public var name: String
+        public var kind: String
+        public var width: Int?
+        public var height: Int?
+        public init(fileId: String, name: String, kind: String, width: Int? = nil, height: Int? = nil) {
+            self.fileId = fileId
+            self.name = name
+            self.kind = kind
+            self.width = width
+            self.height = height
+        }
+    }
+
+    /// `by` is "owner" or a bot's id.
+    public struct Stopped: Codable, Hashable, Sendable {
+        public var by: String
+        public init(by: String) { self.by = by }
+    }
+
     enum Keys: String, CodingKey {
-        case kind, id, seq, ts, parentToolUseId, origin, from, replyTo, text, call, items, trigger, ok, durationMs, error, usage
+        case kind, id, seq, ts, parentToolUseId, origin, from, replyTo, files, stopped, text, call, items, trigger, ok, durationMs, error, usage
         case taskIds, childIds, titles, agents, outcome, question
         case environmentId, hint, reason
         case prs, name, botId, fileId, size
@@ -299,6 +327,8 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         origin = try c.decodeIfPresent(String.self, forKey: .origin)
         from = try c.decodeIfPresent(String.self, forKey: .from)
         replyTo = try c.decodeIfPresent(ReplyTo.self, forKey: .replyTo)
+        files = try c.decodeIfPresent([File].self, forKey: .files)
+        stopped = try c.decodeIfPresent(Stopped.self, forKey: .stopped)
         let kind = try c.decode(String.self, forKey: .kind)
         let text = { try c.decode(String.self, forKey: .text) }
         switch kind {
@@ -359,6 +389,8 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         try c.encodeIfPresent(origin, forKey: .origin)
         try c.encodeIfPresent(from, forKey: .from)
         try c.encodeIfPresent(replyTo, forKey: .replyTo)
+        try c.encodeIfPresent(files, forKey: .files)
+        try c.encodeIfPresent(stopped, forKey: .stopped)
         switch body {
         case .user(let text), .assistant(let text), .thinking(let text), .plan(let text):
             try c.encode(text, forKey: .text)

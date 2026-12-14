@@ -375,10 +375,24 @@ extension ClientMessage {
         public var text: String
         /// On `agent.prompt`: wait for the turn to end instead of steering it.
         public var queue: Bool?
-        public init(agentId: String, text: String, queue: Bool? = nil) {
+        /// On `agent.prompt` to a bot's home chat: the message it answers, and the files put with `bot.attachment.put`.
+        public var replyTo: ItemRef?
+        public var files: [String]?
+        public init(agentId: String, text: String, queue: Bool? = nil, replyTo: ItemRef? = nil, files: [String]? = nil) {
             self.agentId = agentId
             self.text = text
             self.queue = queue
+            self.replyTo = replyTo
+            self.files = files
+        }
+
+        public struct ItemRef: Codable, Hashable, Sendable {
+            public var agentId: String
+            public var itemId: String
+            public init(agentId: String, itemId: String) {
+                self.agentId = agentId
+                self.itemId = itemId
+            }
         }
     }
 

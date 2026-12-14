@@ -128,6 +128,20 @@ export const TimelineItem = Schema.extend(
     from: Schema.optional(Schema.String),
     /** What the owner's message in a bot's chat replies to: item `itemId` of session `agentId`, quoted as `snippet`. */
     replyTo: Schema.optional(Schema.Struct({ agentId: Schema.String, itemId: Schema.String, snippet: Schema.String })),
+    /** The files the owner's message to a bot carries, read with bot.attachment; an image's size when its format tells it. */
+    files: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          fileId: Schema.String,
+          name: Schema.String,
+          kind: Schema.Literal("image", "file"),
+          width: Schema.optional(Schema.Number),
+          height: Schema.optional(Schema.Number),
+        }),
+      ),
+    ),
+    /** On a bot's result item: who stopped the turn, "owner" or a bot's id. */
+    stopped: Schema.optional(Schema.Struct({ by: Schema.String })),
   }),
 );
 export type TimelineItem = typeof TimelineItem.Type;

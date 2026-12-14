@@ -36,6 +36,7 @@ import (
 	"pocketd/internal/move"
 	"pocketd/internal/names"
 	"pocketd/internal/orch"
+	"pocketd/internal/orchhost"
 	"pocketd/internal/owners"
 	"pocketd/internal/pairing"
 	"pocketd/internal/peer"
@@ -190,6 +191,15 @@ type Server struct {
 
 	mu       sync.Mutex
 	byDevice map[string]map[*conn]bool
+
+	// StopBot stops a bot's turns and workers; BotWork is what a linked host runs of a bot of this computer, and its
+	// open asks. nil in a pocketd without them.
+	StopBot func(ctx context.Context, bot string) (orchhost.Stopped, error)
+	BotWork func(host, bot string) ([]proto.AgentSummary, []proto.PermissionRequest)
+	// marking keeps two clients' marks apart: a reaction is read then written, and a pin is kept in two stores.
+	marking sync.Mutex
+	// botFeeds are the conns the bots feed serves.
+	botFeeds sync.Map
 }
 
 type conn struct {
@@ -223,6 +233,11 @@ type conn struct {
 	stopRegistry      func()
 	stopPorts         func()
 	stopBots          func()
+	// botFiles are the files for bots this conn has part of, by file id; marked the bots whose marks changed since this
+	// conn was last sent them.
+	botFiles map[string]*botFile
+	markedMu sync.Mutex
+	marked   map[string]bool
 	// memoryBots are the bots whose bot.memory this conn asked for: the bots feed sends each again after a change.
 	memoryMu   sync.Mutex
 	memoryBots map[string]bool
@@ -744,6 +759,16 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 	if done, err := c.resolveMachine(m); done {
 		return err
 	}
+	if m.Type == "agent.prompt" && (m.ReplyTo != nil || len(m.FileIDs) > 0) {
+		if !c.who.Has(peer.Own) {
+			return errors.New("Only the owner replies and sends files in a bot's chat")
+		}
+		note, err := c.s.promptNote(m)
+		if err != nil {
+			return err
+		}
+		m.Refs = note.Refs()
+	}
 	if done, err := c.movePrompt(m); done {
 		return err
 	}
@@ -840,6 +865,14 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.botRead(m)
 	case "bot.attachment":
 		return c.botAttachment(m)
+	case "bot.attachment.put":
+		return c.botAttachmentPut(m)
+	case "bot.react", "bot.pin":
+		return c.botMark(m)
+	case "bot.library":
+		return c.botLibrary(m)
+	case "bot.stop", "bots.stop":
+		return c.botStop(m)
 	case "bot.ticket.hand":
 		return c.handTicket(m)
 	case "bot.host.open", "bot.host.pull":

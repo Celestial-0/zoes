@@ -14,8 +14,12 @@ type HomeChat struct {
 
 // MarkHome keeps session as one of bot's Home chats, past retention.
 func (s *Store) MarkHome(session, bot string, now int64) error {
-	_, err := s.db.Exec(`INSERT INTO sessions (id, bot_id, created_at) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET bot_id = excluded.bot_id`, session, bot, now)
-	return err
+	return s.Tx(func(tx *Tx) error {
+		if _, err := tx.Exec(`INSERT INTO sessions (id, bot_id, created_at) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET bot_id = excluded.bot_id`, session, bot, now); err != nil {
+			return err
+		}
+		return fillLibrary(tx, session)
+	})
 }
 
 // AdoptHome is MarkHome for a session the store already keeps; one it dropped stays dropped.

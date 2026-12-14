@@ -26,8 +26,10 @@ func (c *conn) botsFeed(caps []string) {
 		}
 	})
 	ctx, cancel := context.WithCancel(c.ctx)
+	c.s.botFeeds.Store(c, nil)
 	c.stopBots = func() {
 		unsubscribe()
+		c.s.botFeeds.Delete(c)
 		cancel()
 	}
 	go func() {
@@ -38,6 +40,7 @@ func (c *conn) botsFeed(caps []string) {
 				return
 			case <-changed:
 			}
+			c.pushChangedMarks()
 		}
 	}()
 }
@@ -76,9 +79,18 @@ func (c *conn) pushBots() {
 	}
 	paths := projectPaths(f)
 	infos := botInfos(bs, paths, connectors)
+	sessions, asks := c.s.botWork()
 	for i := range infos {
 		infos[i].Job = c.s.Bots.BotJob(bs[i].ID)
 		c.s.unread(&infos[i])
+		own, open := sessions, asks
+		if bs[i].RunsOn != "" {
+			own, open = nil, nil
+			if c.s.BotWork != nil {
+				own, open = c.s.BotWork(bs[i].RunsOn, bs[i].ID)
+			}
+		}
+		infos[i].Running, infos[i].Needs = atWork(bs[i].ID, own, open)
 		if c.s.HostError != nil && bs[i].RunsOn != "" {
 			infos[i].HostError = c.s.HostError(bs[i])
 		}

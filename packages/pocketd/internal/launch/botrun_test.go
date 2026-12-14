@@ -109,7 +109,7 @@ func TestABotRunLaunchesWithItsSessionPreambleFoldersModelAndTools(t *testing.T)
 	argv, run := launched(t, b, s, bot, "full")
 	pre := filepath.Join(b.State, "bot-runs", run.ID, "preamble.md")
 	want := strings.Join([]string{"--model sonnet", "--session-id " + run.SessionID, "--plugin-dir /s/bots/zoes-1",
-		"--append-system-prompt-file " + pre, "--add-dir " + botstore.BotDir(b.State, r.ID), "--add-dir " + botstore.GroupDir(b.State, g),
+		"--append-system-prompt-file " + pre, "--add-dir " + botstore.BotDir(b.State, r.ID), "--add-dir " + botstore.FilesDir(b.State, r.ID), "--add-dir " + botstore.GroupDir(b.State, g),
 		"--tools Read,Grep", "--disallowedTools Bash(git push *)"}, " ")
 	if got := strings.Join(argv, " "); !strings.Contains(got, "--permission-mode bypassPermissions") || !strings.Contains(got, strings.TrimPrefix(want, "--model sonnet ")) || !strings.Contains(got, "--model sonnet") {
 		t.Fatalf("argv %q\nlacks %q", got, want)

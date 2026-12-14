@@ -169,7 +169,7 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 		if t, ok := a.Driver().(agent.Turnless); !ok || !t.Turnless(p.Text) {
 			h.Checkpoints.Start(ctx, a)
 		}
-		started, err := prompt(ctx, a, p, h.handoffFrom(p))
+		started, err := h.prompt(ctx, a, p)
 		if err != nil {
 			h.Checkpoints.Forget(a.ID())
 			return nil, err
@@ -182,6 +182,7 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 		}
 		return nil, nil
 	case orch.EffInterrupt:
+		h.stopping(a, e.Payload)
 		return nil, a.Driver().Interrupt()
 	case orch.EffSendNow:
 		return nil, sendNow(a)
@@ -265,21 +266,26 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 // prompt starts a turn with p; from names the bot a hand-off's turn comes from. A wake or notice to a session still resuming
 // from a restart waits until it has, since nobody sends it again; the user's
 // own prompt is refused at once, as before.
-func prompt(ctx context.Context, a *agent.Agent, p orch.TurnPayload, from string) (started bool, err error) {
-	own := p.Origin != "" && p.Origin != orch.OriginUser
-	if own {
-		a.Timeline.ExpectFrom(p.Text, p.Origin, from)
+func (h *Host) prompt(ctx context.Context, a *agent.Agent, p orch.TurnPayload) (started bool, err error) {
+	text, marked := p.Text, true
+	if note, ok := orch.NoteOf(p.Refs); ok {
+		text = h.spoken(a.ID(), p.Text, note)
+		a.Timeline.ExpectNote(text, timeline.Note{Text: p.Text, ReplyTo: note.ReplyTo, Files: note.Files})
+	} else if p.Origin != "" && p.Origin != orch.OriginUser {
+		a.Timeline.ExpectFrom(text, p.Origin, h.handoffFrom(p))
+	} else {
+		marked = false
 	}
 	unsent := func(err error) error {
-		if own && err != nil {
-			a.Timeline.Expect(p.Text, "")
+		if marked && err != nil {
+			a.Timeline.Expect(text, "")
 		}
 		return err
 	}
 	for {
 		idle, starts := a.Turn() == "idle" || a.Turn() == "done", a.Starts()
 		d := a.Driver()
-		err := d.Prompt(p.Text)
+		err := d.Prompt(text)
 		if t, ok := d.(agent.Turnless); err == nil && idle && !(ok && t.Turnless(p.Text)) {
 			began(ctx, a, starts)
 			started = true
@@ -322,8 +328,23 @@ func (h *Host) forward(ctx context.Context, e orch.Effect) error {
 		var p orch.TurnPayload
 		json.Unmarshal(e.Payload, &p)
 		msg = map[string]any{"type": "agent.prompt", "agentId": theirs, "text": p.Text}
+		if note, ok := orch.NoteOf(p.Refs); ok {
+			if err := h.sendFiles(ctx, host, e.Lane, note.Files); err != nil {
+				return err
+			}
+			if note.ReplyTo != nil {
+				msg["replyTo"] = note.ReplyTo
+			}
+			ids := []string{}
+			for _, f := range note.Files {
+				ids = append(ids, f.FileID)
+			}
+			msg["files"] = ids
+		}
 	case orch.EffInterrupt:
-		msg = map[string]any{"type": "agent.interrupt", "agentId": theirs}
+		var p orch.StopPayload
+		json.Unmarshal(e.Payload, &p)
+		msg = map[string]any{"type": "agent.interrupt", "agentId": theirs, "by": p.By}
 	case orch.EffAnswer:
 		var p orch.RequestPayload
 		json.Unmarshal(e.Payload, &p)

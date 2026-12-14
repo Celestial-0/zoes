@@ -87,6 +87,10 @@ type (
 		Before  string `json:"before,omitempty"` // reorder: the entry it moves ahead of; "" moves it last
 		Ref     string `json:"ref,omitempty"`
 	}
+	// StopPayload says who stopped the turn: proto.StoppedByOwner or a bot's id, "" for nobody to name.
+	StopPayload struct {
+		By string `json:"by,omitempty"`
+	}
 	RequestPayload struct {
 		RequestID string            `json:"requestId"`
 		Kind      string            `json:"kind,omitempty"`
@@ -285,7 +289,7 @@ func decide(st State, cmd Command) (Decision, error) {
 		if err := live(st); err != nil {
 			return Decision{}, err
 		}
-		return Decision{Effects: []Effect{effect(cmd.Session, EffInterrupt, nil)}, Events: stopEvents(st)}, nil
+		return Decision{Effects: []Effect{effect(cmd.Session, EffInterrupt, stopper(cmd))}, Events: stopEvents(st)}, nil
 	case CmdTurnSendNow:
 		if err := live(st); err != nil {
 			return Decision{}, err
@@ -466,7 +470,7 @@ func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 	if err := live(st); err != nil {
 		return Decision{}, err
 	}
-	if strings.TrimSpace(p.Text) == "" {
+	if note, _ := NoteOf(p.Refs); strings.TrimSpace(p.Text) == "" && len(note.Files) == 0 {
 		return Decision{}, refuse(CodeInvalid, "A message can't be empty")
 	}
 	origin := p.Origin
@@ -674,6 +678,12 @@ func stopEvents(st State) []Event {
 	return []Event{{st.Session.ID, "turn.interrupted", nil}}
 }
 
+func stopper(cmd Command) StopPayload {
+	var p StopPayload
+	json.Unmarshal(cmd.Payload, &p)
+	return p
+}
+
 // stop is the user's Stop: the turn stops, wake and question notices go for
 // good, the user's own queued messages wait for their next send, and wakes
 // still due from the session's delegations are disposed.
@@ -681,7 +691,7 @@ func stop(st State, cmd Command) (Decision, error) {
 	if err := live(st); err != nil {
 		return Decision{}, err
 	}
-	d := Decision{Effects: []Effect{effect(cmd.Session, EffInterrupt, nil)}, Events: stopEvents(st)}
+	d := Decision{Effects: []Effect{effect(cmd.Session, EffInterrupt, stopper(cmd))}, Events: stopEvents(st)}
 	for _, e := range st.Queue {
 		switch {
 		case e.State != EntryPending:

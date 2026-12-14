@@ -3,6 +3,7 @@ package launch
 import (
 	"errors"
 	"log"
+	"os"
 	"path/filepath"
 	"pocketd/internal/machine"
 	"slices"
@@ -146,10 +147,14 @@ func (bs Bots) botRun(b bots.Bot) (botRun, *Failure) {
 	return botRun{plugin: bs.Plugin, state: bs.State, run: run, bot: bot, groups: groups, skills: own}, nil
 }
 
-// clearSettings moves the .claude folder out of the bot's and its groups' folders before claude gets them with
+// clearSettings moves the .claude folder out of the bot's, its files' and its groups' folders before claude gets them with
 // --add-dir, on every start and resume: a bot may have written one, and claude would load what it holds unapproved.
 func (bs Bots) clearSettings(runID string, bot botstore.Bot, groups []botstore.Group) *Failure {
-	dirs := []string{botstore.BotDir(bs.State, bot.ID)}
+	files := botstore.FilesDir(bs.State, bot.ID)
+	if err := os.MkdirAll(files, 0o700); err != nil {
+		return fail("bots_unavailable", "pocketd couldn't make this bot's folder of files")
+	}
+	dirs := []string{botstore.BotDir(bs.State, bot.ID), files}
 	for _, g := range groups {
 		dirs = append(dirs, botstore.GroupDir(bs.State, g))
 	}

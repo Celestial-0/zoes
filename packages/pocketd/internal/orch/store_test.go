@@ -154,6 +154,9 @@ func TestAStoreFromBeforeFindsARewrittenItemOnce(t *testing.T) {
 		`ALTER TABLE delegations DROP COLUMN placed_auto`,
 		`ALTER TABLE delegations DROP COLUMN result_branch`,
 		`DROP TABLE checkpoints`,
+		`DROP TRIGGER bot_library_gone`,
+		`DROP TABLE bot_library`,
+		`ALTER TABLE sessions DROP COLUMN library`,
 		`INSERT INTO items (session_id, item_id, seq, epoch, kind, text, body, ts) VALUES ('a', 'i1', 1, 1, 'user', 'first draft', '{}', 1), ('a', 'i2', 2, 1, 'user', 'other words', '{}', 2)`,
 		`INSERT INTO items_fts (rowid, session_id, item_id, text) VALUES (2, 'a', 'i1', 'first draft'), (1, 'a', 'i2', 'other words')`,
 	)
@@ -223,6 +226,9 @@ func TestAStoreFromBeforeKeepsTheNewestSearchRowOfAnItemWrittenTwice(t *testing.
 		`ALTER TABLE delegations DROP COLUMN placed_auto`,
 		`ALTER TABLE delegations DROP COLUMN result_branch`,
 		`DROP TABLE checkpoints`,
+		`DROP TRIGGER bot_library_gone`,
+		`DROP TABLE bot_library`,
+		`ALTER TABLE sessions DROP COLUMN library`,
 		`INSERT INTO items (session_id, item_id, seq, epoch, kind, text, body, ts) VALUES ('a', 'i1', 1, 1, 'user', 'newer', '{}', 1)`,
 		`INSERT INTO items_fts (rowid, session_id, item_id, text) VALUES (1, 'a', 'i1', 'older'), (2, 'a', 'i1', 'newer')`,
 	)

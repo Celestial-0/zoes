@@ -36,6 +36,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case botActivity(BotActivity)
     case botTimeline(BotTimeline)
     case botAttachment(BotAttachment)
+    case botAttachmentDone(BotAttachmentDone)
+    case botLibrary(BotLibrary)
+    case botsStopped(BotsStopped)
     case botMarks(BotMarks)
     case draftList(DraftList)
     case templateList(TemplateList)
@@ -138,6 +141,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "bot.activity": self = .botActivity(try BotActivity(from: decoder))
         case "bot.timeline": self = .botTimeline(try BotTimeline(from: decoder))
         case "bot.attachment": self = .botAttachment(try BotAttachment(from: decoder))
+        case "bot.attachment.done": self = .botAttachmentDone(try BotAttachmentDone(from: decoder))
+        case "bot.library": self = .botLibrary(try BotLibrary(from: decoder))
+        case "bots.stopped": self = .botsStopped(try BotsStopped(from: decoder))
         case "bot.marks": self = .botMarks(try BotMarks(from: decoder))
         case "draft.list": self = .draftList(try DraftList(from: decoder))
         case "template.list": self = .templateList(try TemplateList(from: decoder))
@@ -243,6 +249,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botActivity(let m): try m.encode(to: encoder)
         case .botTimeline(let m): try m.encode(to: encoder)
         case .botAttachment(let m): try m.encode(to: encoder)
+        case .botAttachmentDone(let m): try m.encode(to: encoder)
+        case .botLibrary(let m): try m.encode(to: encoder)
+        case .botsStopped(let m): try m.encode(to: encoder)
         case .botMarks(let m): try m.encode(to: encoder)
         case .draftList(let m): try m.encode(to: encoder)
         case .templateList(let m): try m.encode(to: encoder)
@@ -345,6 +354,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botActivity: "bot.activity"
         case .botTimeline: "bot.timeline"
         case .botAttachment: "bot.attachment"
+        case .botAttachmentDone: "bot.attachment.done"
+        case .botLibrary: "bot.library"
+        case .botsStopped: "bots.stopped"
         case .botMarks: "bot.marks"
         case .draftList: "draft.list"
         case .templateList: "template.list"

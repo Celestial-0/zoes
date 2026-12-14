@@ -150,6 +150,12 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botTimeline(ClientMessage.BotTimelinePage)
     case botRead(ClientMessage.BotRead)
     case botAttachment(ClientMessage.BotAttachmentRead)
+    case botReact(ClientMessage.BotReact)
+    case botPin(ClientMessage.BotPin)
+    case botLibrary(ClientMessage.BotLibraryPage)
+    case botAttachmentPut(ClientMessage.BotAttachmentPut)
+    case botStop(ClientMessage.BotRef)
+    case botsStop
     case botTicketHand(ClientMessage.TicketHand)
     case hostWake(ClientMessage.HostRef)
     case hostSleep(ClientMessage.HostRef)
@@ -322,6 +328,12 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bot.timeline": self = .botTimeline(try ClientMessage.BotTimelinePage(from: decoder))
         case "bot.read": self = .botRead(try ClientMessage.BotRead(from: decoder))
         case "bot.attachment": self = .botAttachment(try ClientMessage.BotAttachmentRead(from: decoder))
+        case "bot.react": self = .botReact(try ClientMessage.BotReact(from: decoder))
+        case "bot.pin": self = .botPin(try ClientMessage.BotPin(from: decoder))
+        case "bot.library": self = .botLibrary(try ClientMessage.BotLibraryPage(from: decoder))
+        case "bot.attachment.put": self = .botAttachmentPut(try ClientMessage.BotAttachmentPut(from: decoder))
+        case "bot.stop": self = .botStop(try ClientMessage.BotRef(from: decoder))
+        case "bots.stop": self = .botsStop
         case "bot.ticket.hand": self = .botTicketHand(try ClientMessage.TicketHand(from: decoder))
         case "host.wake": self = .hostWake(try ClientMessage.HostRef(from: decoder))
         case "host.sleep": self = .hostSleep(try ClientMessage.HostRef(from: decoder))
@@ -492,6 +504,12 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botTimeline(let m): try m.encode(to: encoder)
         case .botRead(let m): try m.encode(to: encoder)
         case .botAttachment(let m): try m.encode(to: encoder)
+        case .botReact(let m): try m.encode(to: encoder)
+        case .botPin(let m): try m.encode(to: encoder)
+        case .botLibrary(let m): try m.encode(to: encoder)
+        case .botAttachmentPut(let m): try m.encode(to: encoder)
+        case .botStop(let m): try m.encode(to: encoder)
+        case .botsStop: break
         case .botTicketHand(let m): try m.encode(to: encoder)
         case .hostWake(let m), .hostSleep(let m): try m.encode(to: encoder)
         case .boatStatus, .boatSignin, .boatSigninCancel, .boatDisconnect: break
@@ -657,6 +675,12 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botTimeline: "bot.timeline"
         case .botRead: "bot.read"
         case .botAttachment: "bot.attachment"
+        case .botReact: "bot.react"
+        case .botPin: "bot.pin"
+        case .botLibrary: "bot.library"
+        case .botAttachmentPut: "bot.attachment.put"
+        case .botStop: "bot.stop"
+        case .botsStop: "bots.stop"
         case .botTicketHand: "bot.ticket.hand"
         case .hostWake: "host.wake"
         case .hostSleep: "host.sleep"

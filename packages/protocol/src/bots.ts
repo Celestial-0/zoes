@@ -56,6 +56,19 @@ export type BotWake = typeof BotWake.Type;
  * `terminalId` is its home chat.
  */
 
+/** Something a bot's chat holds, from item `itemId` of Home chat `agentId`: a link has `url`, an image or file `fileId`. */
+export const LibraryEntry = Schema.Struct({
+  id: Schema.Number,
+  kind: Schema.Literal("image", "link", "file", "pin"),
+  title: Schema.String,
+  url: Schema.optional(Schema.String),
+  fileId: Schema.optional(Schema.String),
+  at: Schema.Number,
+  agentId: Schema.String,
+  itemId: Schema.String,
+});
+export type LibraryEntry = typeof LibraryEntry.Type;
+
 export const BotInfo = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -116,6 +129,10 @@ export const BotInfo = Schema.Struct({
   folders: Schema.optional(Schema.Array(Schema.String)),
   /** The commands it runs without asking: the command text, with an optional trailing `*`. */
   allow: Schema.optional(Schema.Array(Schema.String)),
+  /** Its turns and workers under way; absent for none. */
+  running: Schema.optional(Schema.Number),
+  /** The line saying what it waits on its owner for, such as "Wants to run make deploy"; absent when nothing. */
+  needs: Schema.optional(Schema.String),
 });
 export type BotInfo = typeof BotInfo.Type;
 
@@ -421,6 +438,32 @@ export const BotClient = [
   }),
   /** Reads a file a `file` card names. */
   Schema.Struct({ type: Schema.Literal("bot.attachment"), ...BotRef, fileId: Schema.String }),
+  /** Toggles the owner's reaction on an item of one of the bot's Home chats. */
+  Schema.Struct({ type: Schema.Literal("bot.react"), ...BotRef, agentId: Schema.String, itemId: Schema.String, emoji: Reaction }),
+  Schema.Struct({ type: Schema.Literal("bot.pin"), ...BotRef, agentId: Schema.String, itemId: Schema.String, pinned: Schema.Boolean }),
+  /** A page of the bot's Library; `before` is the `id` of the last entry of the page before it, in either order. */
+  Schema.Struct({
+    type: Schema.Literal("bot.library"),
+    ...BotRef,
+    filter: Schema.Literal("all", "images", "links", "files"),
+    order: Schema.Literal("newest", "oldest"),
+    query: Schema.optional(Schema.String),
+    before: Schema.optional(Schema.Number),
+  }),
+  /** A file for the bot, up to 20 MB, in chunks of at most 512 KB (`data` is base64) under an id the client picks. Each
+   * chunk is acked, the last answered with bot.attachment.done; agent.prompt then names it in `files`. */
+  Schema.Struct({
+    type: Schema.Literal("bot.attachment.put"),
+    ...BotRef,
+    fileId: Schema.String,
+    name: Schema.String,
+    index: Schema.Number,
+    data: Schema.String,
+    last: Schema.Boolean,
+  }),
+  /** Stops the bot's turns and workers and cancels its queued workers; bots.stop does so for every bot. Both are answered with bots.stopped. */
+  Schema.Struct({ type: Schema.Literal("bot.stop"), ...BotRef }),
+  Schema.Struct({ type: Schema.Literal("bots.stop"), id: Schema.String }),
   /** The owner read the bot's chat up to item `seq` of Home chat `agentId`; a mark already past it stays. With `unread`
    * (Mark as unread), the mark moves back to just before the bot's latest message instead. */
   Schema.Struct({ type: Schema.Literal("bot.read"), ...BotRef, agentId: Schema.String, seq: Schema.Number, unread: Schema.optional(Schema.Literal(true)) }),
@@ -475,6 +518,11 @@ export const BotServer = [
   Schema.Struct({ type: Schema.Literal("bot.activity"), id: Schema.optional(Schema.String), botId: Schema.String, entries: Schema.Array(ActivityEntry) }),
   /** The answer to bot.attachment; `data` is base64. */
   Schema.Struct({ type: Schema.Literal("bot.attachment"), id: Schema.String, botId: Schema.String, fileId: Schema.String, name: Schema.String, data: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("bot.attachment.done"), id: Schema.String, botId: Schema.String, fileId: Schema.String }),
+  /** The answer to bot.library. Pins come under the filter "all" only. */
+  Schema.Struct({ type: Schema.Literal("bot.library"), id: Schema.String, botId: Schema.String, entries: Schema.Array(LibraryEntry), hasMore: Schema.Boolean }),
+  /** The answer to bot.stop and bots.stop: the turns and workers stopped, and the queued workers cancelled. */
+  Schema.Struct({ type: Schema.Literal("bots.stopped"), id: Schema.String, turns: Schema.Number, workers: Schema.Number, queued: Schema.Number }),
   /** The answer to bot.timeline: the bot's Home chats oldest first; item ids and seqs are each chat's own. */
   Schema.Struct({
     type: Schema.Literal("bot.timeline"),

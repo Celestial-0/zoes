@@ -66,6 +66,9 @@ type remote struct {
 	mu    sync.Mutex
 	queue []func()
 	wake  chan struct{}
+	// sessions and asking are what hear keeps, mirrored here or not; read outside run's goroutine.
+	sessions map[string]proto.AgentSummary
+	asking   []proto.PermissionRequest
 
 	// The rest belongs to run's goroutine. latest is every session on the host as last heard.
 	latest  map[string]proto.AgentSummary
@@ -83,7 +86,7 @@ type remote struct {
 }
 
 func newRemote(m *Manager, host string, prev *remote) *remote {
-	return &remote{m: m, host: host, ready: make(chan struct{}), prev: prev, finished: make(chan struct{}), wake: make(chan struct{}, 1), latest: map[string]proto.AgentSummary{},
+	return &remote{m: m, host: host, ready: make(chan struct{}), prev: prev, finished: make(chan struct{}), wake: make(chan struct{}, 1), sessions: map[string]proto.AgentSummary{}, latest: map[string]proto.AgentSummary{},
 		tracked: map[string]bool{}, asks: map[string]string{}, early: map[string]proto.PermissionRequest{}, kept: map[string]bool{}, seq: map[string]int64{}, started: map[string]bool{}, ended: map[string]bool{}, tasks: map[string]context.CancelFunc{}}
 }
 
@@ -175,6 +178,7 @@ func (r *remote) run() {
 }
 
 func (r *remote) frame(kind string, raw []byte) {
+	r.hear(kind, raw)
 	if kind == "host.links.list" && r.m.DirectLinks != nil {
 		var list proto.DirectLinkList
 		if json.Unmarshal(raw, &list) == nil {
@@ -328,6 +332,8 @@ func (r *remote) sync(a proto.AgentSummary) {
 		r.catchUp(a.ID, false)
 	case r.started[a.ID]:
 		r.catchUp(a.ID, true)
+		// The result found may be the turn before's, landing late: this turn's items can still be on their way.
+		time.AfterFunc(lateItems, func() { r.push(func() { r.catchUp(a.ID, false) }) })
 	default:
 		// A session is idle before its first turn shows, unless that turn came and went before this Mac heard:
 		// it left a result, or nobody saw it end.
@@ -368,6 +374,9 @@ func (r *remote) catchUp(theirs string, wait bool) {
 }
 
 const pageSize = 500
+
+// lateItems is how long after a turn's end what landed in its timeline since is read.
+const lateItems = time.Second
 
 // page stores one page of theirs' items past the stored ones, and says whether it held any.
 func (r *remote) page(theirs string) bool {
@@ -578,6 +587,105 @@ func (m *Manager) PullBot(ctx context.Context, id, botID string) (botstore.Shipm
 		return botstore.Shipment{}, err
 	}
 	return sh.Shipment, nil
+}
+
+// PutBotFile gives host id's copy of bot botID a file its owner sent, under the id it has here.
+func (m *Manager) PutBotFile(ctx context.Context, id, botID, fileID, name string, data []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	_, c, err := m.botConn(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	for i := 0; ; i++ {
+		chunk := data[:min(len(data), proto.AttachChunk)]
+		data = data[len(chunk):]
+		want := "ack"
+		if len(data) == 0 {
+			want = "bot.attachment.done"
+		}
+		if _, err := c.Call(ctx, want, map[string]any{"type": "bot.attachment.put", "botId": botID, "fileId": fileID, "name": name, "index": i, "data": chunk, "last": len(data) == 0}); err != nil || len(data) == 0 {
+			return err
+		}
+	}
+}
+
+// StopBot stops what host id runs of bot botID.
+func (m *Manager) StopBot(ctx context.Context, id, botID string) (proto.BotsStopped, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	_, c, err := m.botConn(ctx, id)
+	if err != nil {
+		return proto.BotsStopped{}, err
+	}
+	defer c.Close()
+	raw, err := c.Call(ctx, "bots.stopped", map[string]any{"type": "bot.stop", "botId": botID})
+	if err != nil {
+		return proto.BotsStopped{}, err
+	}
+	var s proto.BotsStopped
+	return s, json.Unmarshal(raw, &s)
+}
+
+// hear keeps what a frame says of the host's sessions and open asks, for BotWork.
+func (r *remote) hear(kind string, raw []byte) {
+	changed := false
+	r.mu.Lock()
+	switch kind {
+	case "agent.list":
+		var l proto.AgentList
+		json.Unmarshal(raw, &l)
+		// The asks stay: hello sends them before the list that answers start's call.
+		r.sessions = map[string]proto.AgentSummary{}
+		for _, a := range l.Agents {
+			r.sessions[a.ID] = a
+		}
+		changed = true
+	case "agent.update":
+		var u proto.AgentUpdate
+		json.Unmarshal(raw, &u)
+		changed = u.Agent.Bot != nil && r.sessions[u.Agent.ID].Status != u.Agent.Status
+		r.sessions[u.Agent.ID] = u.Agent
+		if u.Agent.Status == "closed" {
+			delete(r.sessions, u.Agent.ID)
+		}
+	case "permission.request":
+		var p proto.PermissionRequested
+		json.Unmarshal(raw, &p)
+		if changed = !slices.ContainsFunc(r.asking, func(q proto.PermissionRequest) bool { return q.RequestID == p.Request.RequestID }); changed {
+			r.asking = append(r.asking, p.Request)
+		}
+	case "permission.resolved":
+		var p proto.PermissionResolved
+		json.Unmarshal(raw, &p)
+		n := len(r.asking)
+		r.asking = slices.DeleteFunc(r.asking, func(q proto.PermissionRequest) bool { return q.RequestID == p.RequestID })
+		changed = len(r.asking) != n
+	}
+	r.mu.Unlock()
+	if changed && r.m.BotsWork != nil {
+		r.m.BotsWork()
+	}
+}
+
+// BotWork is the sessions host id runs as bot botID, and the open asks of all its sessions, oldest first; none while its link is down.
+func (m *Manager) BotWork(id, botID string) ([]proto.AgentSummary, []proto.PermissionRequest) {
+	m.mu.Lock()
+	r := m.remotes[id]
+	m.mu.Unlock()
+	if r == nil {
+		return nil, nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var own []proto.AgentSummary
+	for _, s := range r.sessions {
+		if s.Bot != nil && s.Bot.ID == botID {
+			own = append(own, s)
+		}
+	}
+	return own, slices.Clone(r.asking)
 }
 
 func (m *Manager) Send(ctx context.Context, id string, msg map[string]any) error {

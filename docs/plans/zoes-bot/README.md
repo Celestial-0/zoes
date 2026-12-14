@@ -22,6 +22,7 @@ Branch `zoes-bot-module` (draft PR #738). These plans follow on from `docs/plans
 - Reactions and pinned messages are stored by pocketd, so every device sees them.
 - Pinning a bot to the top is synced through pocketd, not kept in `desktop.json`.
 - A bot works in many projects.
+- Pinned messages show under the Library's All filter only, with no filter of their own.
 - Everything else the design shows is built as shown, including the parts pocketd doesn't support yet: Mark as unread, the folders a bot keeps to, Always for this bot, red flags before merging, the Library, images in the chat, replies that jump back, and Stop all.
 
 ## Phases
@@ -29,7 +30,7 @@ Branch `zoes-bot-module` (draft PR #738). These plans follow on from `docs/plans
 | # | Plan | Needs | Size |
 |---|---|---|---|
 | 1 | [Data model: protocol and store](p1-data-model.md) (done) | — | M |
-| 2 | [Chat backend](p2-chat-backend.md): reactions, pins, replies, images, stops, unread, Library, Stop all | 1 | L |
+| 2 | [Chat backend](p2-chat-backend.md): reactions, pins, replies, images, stops, unread, Library, Stop all (done) | 1 | L |
 | 3 | [Work backend](p3-work-backend.md): worker steps, asks, Always for this bot, hand-offs, merge checks | 1 | L |
 | 4 | [Desktop: sidebar, title and sheets around the chat](p4-desktop-shell.md) | 1 (some tasks none) | M |
 | 5 | [Desktop: messages and composer](p5-desktop-messages.md) | 2 (some tasks none) | L |
@@ -75,6 +76,6 @@ Phases 2 and 3 can run side by side. Each desktop phase starts with the tasks th
 These are things the design doesn't settle. Each phase that needs an answer says so; nothing is decided for the owner.
 
 1. The design's pinned strip holds three bots. What happens to a fourth pinned bot?
-2. Which Library filter lists pinned messages: only All, or a filter of its own?
+2. ~~Which Library filter lists pinned messages?~~ Decided: only All.
 3. The Bots page now has Automations, Connectors, Memory and Abilities tabs, and the panel shows Up next, Computer and memory links. The design shows none of them. Should they be kept where they are, moved, or dropped?
 4. "Bring into the project" on a worker with a branch but no PR: open a PR from the branch, or apply the change to the project's own checkout?

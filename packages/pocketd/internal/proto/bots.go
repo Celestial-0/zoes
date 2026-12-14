@@ -98,6 +98,10 @@ type BotInfo struct {
 	Folders []string `json:"folders,omitempty"`
 	// Allow are the commands it runs without asking: the command text, with an optional trailing *.
 	Allow []string `json:"allow,omitempty"`
+	// Running counts its turns and workers under way. Needs is the line saying what it waits on its owner for, "" when
+	// nothing.
+	Running int    `json:"running,omitempty"`
+	Needs   string `json:"needs,omitempty"`
 }
 
 // NewWorks are how a bot's new work may start: right away, or after asking its owner (the default).

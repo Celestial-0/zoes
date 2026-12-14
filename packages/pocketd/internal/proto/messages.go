@@ -178,6 +178,20 @@ type ClientMessage struct {
 	Seq    int
 	Unread bool
 	FileID string
+	// ItemID is an item of session AgentID in a bot's chat, on bot.react and bot.pin; Emoji is the reaction.
+	ItemID string
+	Emoji  string
+	// ReplyTo and FileIDs are agent.prompt's to a bot's Home chat: what it replies to, and the files it sends.
+	ReplyTo *ReplyTo
+	FileIDs []string
+	// Refs is what pocketd makes of ReplyTo and FileIDs; no client sends it. StoppedBy is agent.interrupt's from another
+	// computer's pocketd: who stopped the turn, "" for the owner.
+	Refs      []string
+	StoppedBy string
+	// Filter, Order and After are bot.library's: After is the id of the last entry of the page before.
+	Filter string
+	Order  string
+	After  int64
 	// Pid is the listener port.stop ends.
 	Pid int
 
@@ -280,10 +294,12 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 	case m.Type == "agent.providers":
 		ok = f.optionalBool("fresh", &m.Fresh)
 	case m.Type == "agent.prompt":
-		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && f.optionalBool("queue", &m.Queue)
+		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && f.optionalBool("queue", &m.Queue) && f.promptNote(&m)
 	case m.Type == "agent.btw":
 		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && strings.TrimSpace(m.Text) != ""
-	case m.Type == "agent.interrupt", m.Type == "agent.send_now", m.Type == "agent.compact", m.Type == "agent.close", m.Type == "agent.commands", m.Type == "agent.retitle", m.Type == "agent.suggest":
+	case m.Type == "agent.interrupt":
+		ok = get("agentId", &m.AgentID) && optionalString("by", &m.StoppedBy)
+	case m.Type == "agent.send_now", m.Type == "agent.compact", m.Type == "agent.close", m.Type == "agent.commands", m.Type == "agent.retitle", m.Type == "agent.suggest":
 		ok = get("agentId", &m.AgentID)
 	case m.Type == "agent.remote_control":
 		ok = get("agentId", &m.AgentID) && get("enabled", &m.Enabled)

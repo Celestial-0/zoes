@@ -102,7 +102,7 @@ func (claudeBot) chatOnly() bool { return false }
 
 // runFlags are the flags every launch and resume of run gives claude, in this order.
 func runFlags(plugin, st string, run botstore.Run, bot botstore.Bot, groups []botstore.Group) []string {
-	argv := []string{"--plugin-dir", plugin, "--append-system-prompt-file", preamblePath(st, run.ID), "--add-dir", botstore.BotDir(st, bot.ID)}
+	argv := []string{"--plugin-dir", plugin, "--append-system-prompt-file", preamblePath(st, run.ID), "--add-dir", botstore.BotDir(st, bot.ID), "--add-dir", botstore.FilesDir(st, bot.ID)}
 	for _, g := range groups {
 		argv = append(argv, "--add-dir", botstore.GroupDir(st, g))
 	}

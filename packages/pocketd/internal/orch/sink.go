@@ -404,6 +404,15 @@ func putItem(tx *Tx, session string, epoch int64, it proto.Item) error {
 	if _, err := tx.Exec(`INSERT INTO sessions (id, imported) VALUES (?, 1) ON CONFLICT (id) DO UPDATE SET imported = 1 WHERE imported = 0`, session); err != nil {
 		return err
 	}
+	var library bool
+	if err := tx.QueryRow(`SELECT library FROM sessions WHERE id = ?`, session).Scan(&library); err != nil {
+		return err
+	}
+	if library && it.ParentToolUseID == "" {
+		if err := putLibrary(tx, session, it); err != nil {
+			return err
+		}
+	}
 	if it.ParentToolUseID != "" || text == "" {
 		return nil
 	}

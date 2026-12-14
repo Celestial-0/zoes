@@ -263,11 +263,13 @@ func serve(sock, handed string) error {
 		asked := req
 		asked.AgentID = broker.Asker(req)
 		o.ask(asked)
+		botStore.Touch()
 	}
 	d.Broker.OnClose = func(req proto.PermissionRequest) {
 		asked := req
 		asked.AgentID = broker.Asker(req)
 		o.asked(asked)
+		botStore.Touch()
 	}
 	// A bot run's permission request shows on its chain root, for the person it answers to.
 	d.Route = daemon.BotRoute(botStore)
@@ -275,6 +277,9 @@ func serve(sock, handed string) error {
 	d.Agents.OnStatus = func(id, provider, from, to string) {
 		evs.Emit(events.Event{Kind: "status", Agent: id, Provider: provider, From: from, To: to})
 		notifier.Kick(id, from, to)
+		if run, err := botStore.RunOfAgent(id); err == nil && run.BotID != "" {
+			botStore.Touch()
+		}
 		select {
 		case kick <- struct{}{}:
 		default:
@@ -490,6 +495,7 @@ func serve(sock, handed string) error {
 	writer.Saved = o.saved
 	ws := &wsserver.Server{Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Bots: botStore, WakeBot: func(bot, key, text string) error { _, err := o.host.WakeBot(bot, key, text); return err }, Secrets: secretStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
 	ws.Switched = o.host.SwitchHarness
+	ws.StopBot = o.host.StopBot
 	ws.Moved, ws.HostError, ws.Lent = o.host.MoveHome, remote.HostError, lent
 	l.Remote = remote
 	ws.Wake = func(bot string) {
@@ -552,6 +558,7 @@ func serve(sock, handed string) error {
 			defer cancel()
 			hm.TaskLinked(call, p.MachineID)
 		}
+		ws.BotWork, hm.BotsWork = hm.BotWork, botStore.Touch
 		hm.Start(ctx)
 		go remote.watch(ctx)
 	}

@@ -194,6 +194,9 @@ func keepBotChats(bots *botstore.Store, chats *orch.Store, sink *orch.Sink, engi
 			}
 		}
 	}
+	if err := chats.FillLibrary(); err != nil {
+		log.Printf("bots: filling the Library: %v", err)
+	}
 }
 
 // workerPR is the pull request on the branch of session's own worktree; zero when it has none.

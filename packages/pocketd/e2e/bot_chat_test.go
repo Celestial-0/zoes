@@ -225,11 +225,15 @@ func TestAPausedBotHoldsWorkUntilItWakes(t *testing.T) {
 	}
 
 	pause(phone, bot, false)
+	// Read from the timeline: the stream can carry the first of them before the bot list says the bot is awake.
 	var said []string
-	phone.WaitFor("the held work, in order", func(m Message) bool {
-		if m.Type == "agent.stream" && m.AgentID == home && m.Item.Kind == "user" {
+	n := 0
+	h.eventually("the held work", func() bool {
+		n++
+		said = nil
+		for _, it := range botTimeline(phone, fmt.Sprintf("held-%d", n), map[string]any{"botId": bot}).Chats[0].Items {
 			for _, want := range []string{"held one", "held two", "nightly check"} {
-				if strings.Contains(m.Item.Text, want) {
+				if it.Kind == "user" && strings.Contains(it.Text, want) {
 					said = append(said, want)
 				}
 			}

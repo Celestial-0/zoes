@@ -241,6 +241,22 @@ var serverGolden = map[string]any{
 		{AgentID: "a2", StartedAt: 5, Items: []Item{{ID: "i2", Seq: 2, Ts: 6, Kind: "user", Text: "Why that one?",
 			ReplyTo: &ReplyTo{AgentID: "a1", ItemID: "i4", Snippet: "I'd drop the old sitemap"}}}},
 	}, false),
+	"bot_timeline_files": NewBotTimeline("tl", "bot-1", []BotChat{
+		{AgentID: "a2", StartedAt: 5, Items: []Item{
+			{ID: "i3", Seq: 3, Ts: 7, Kind: "user", Text: "Is this the page?", Files: []ItemFile{
+				{FileID: "f4k2", Name: "chart.png", Kind: FileImage, Width: 640, Height: 400}, {FileID: "f4k3", Name: "export.csv", Kind: FileOther}}},
+			{ID: "i4", Seq: 4, Ts: 9, Kind: "result", DurationMs: 2, Stopped: &Stopped{By: StoppedByOwner}},
+		}},
+	}, false),
+	"bot_library": NewBotLibrary("lb", "bot-1", []LibraryEntry{
+		{ID: 9, Kind: "pin", Title: "I'd drop the old sitemap", At: 9, AgentID: "a1", ItemID: "i4"},
+		{ID: 8, Kind: "link", Title: "example.com/rankings", URL: "https://example.com/rankings", At: 8, AgentID: "a1", ItemID: "i3"},
+		{ID: 7, Kind: "image", Title: "chart.png", FileID: "f4k2", At: 7, AgentID: "a1", ItemID: "i2"},
+	}, true),
+	"bot_library_empty":   NewBotLibrary("lb", "bot-1", nil, false),
+	"bot_attachment_done": NewBotAttachmentDone("ap", "bot-1", "f4k2"),
+	"bots_stopped":        NewBotsStopped("st", 1, 2, 3),
+	"bot_list_work":       NewBotList([]BotInfo{{ID: "bot-1", Name: "Scout", Access: "ask", CreatedAt: 1, Running: 3, Needs: "Wants to run make deploy"}}),
 	"bot_list_harness": NewBotList([]BotInfo{
 		{ID: "bot-4", Name: "Reviewer", Agent: "codex", Model: "gpt-5.5", Workers: []string{"codex", "claude"}, Access: "ask", CreatedAt: 4},
 	}),

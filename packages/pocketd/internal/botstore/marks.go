@@ -65,39 +65,20 @@ func (s *Store) SetMark(id string, m Mark, on bool) error {
 	})
 }
 
-// Reply is what the owner's message replies to: item ToItemID of session ToAgentID, quoted as Snippet.
-type Reply struct {
-	ToAgentID, ToItemID, Snippet string
+// Marked says whether bot id's chat has m.
+func (s *Store) Marked(id string, m Mark) (bool, error) {
+	marks, err := s.Marks(id)
+	return slices.ContainsFunc(marks, func(x Mark) bool {
+		x.At = m.At
+		return x == m
+	}), err
 }
 
-// SetReply records that the owner's item itemID of session agentID replies to r.
-func (s *Store) SetReply(agentID, itemID string, r Reply) error {
-	if agentID == "" || itemID == "" || r.ToAgentID == "" || r.ToItemID == "" {
-		return errors.New("a reply names both chat items")
-	}
-	return s.change(func() error {
-		_, err := s.db.Exec(`INSERT INTO bot_replies (agent_id, item_id, to_agent_id, to_item_id, snippet) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT (agent_id, item_id) DO UPDATE SET to_agent_id = excluded.to_agent_id, to_item_id = excluded.to_item_id, snippet = excluded.snippet`,
-			agentID, itemID, r.ToAgentID, r.ToItemID, r.Snippet)
-		return err
-	})
-}
-
-// Replies is what each of session agentID's items that replies to another replies to, by item id.
-func (s *Store) Replies(agentID string) (map[string]Reply, error) {
-	rows, err := s.db.Query(`SELECT item_id, to_agent_id, to_item_id, snippet FROM bot_replies WHERE agent_id = ?`, agentID)
+// ToggleReaction puts the owner's reaction m on bot id's chat, or takes it off when it is there.
+func (s *Store) ToggleReaction(id string, m Mark) error {
+	on, err := s.Marked(id, m)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	defer rows.Close()
-	out := map[string]Reply{}
-	for rows.Next() {
-		var item string
-		var r Reply
-		if err := rows.Scan(&item, &r.ToAgentID, &r.ToItemID, &r.Snippet); err != nil {
-			return nil, err
-		}
-		out[item] = r
-	}
-	return out, rows.Err()
+	return s.SetMark(id, m, !on)
 }

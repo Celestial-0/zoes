@@ -1,7 +1,6 @@
 package wsserver
 
 import (
-	"errors"
 	"log"
 	"slices"
 
@@ -99,7 +98,7 @@ func (s *Server) markRead(bot, agent string, seq int64) error {
 	}
 	at := func(id string) int { return slices.IndexFunc(chats, func(c orch.HomeChat) bool { return c.ID == id }) }
 	if at(agent) < 0 {
-		return errors.New("That isn't one of this bot's chats")
+		return errNotItsChat
 	}
 	read, readSeq, err := s.Bots.ReadMark(bot)
 	if err != nil {
