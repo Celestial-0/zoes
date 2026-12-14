@@ -527,12 +527,17 @@ func (m *Manager) sshArgs(h Host, extra []string, command string) []string {
 	return args(h, known, key, extra, command)
 }
 
+// sshWithin bounds run; uploading pocketd over a slow link takes minutes.
+var sshWithin = 10 * time.Minute
+
 // run is command's output on the host; an *SSHError only when ssh itself failed, which it says by exiting 255.
 func (m *Manager) run(ctx context.Context, h Host, command string, stdin []byte) (stdout, stderr []byte, code int, err error) {
-	code, stdout, stderr, err = hostop.Run(ctx, m.env(), "", append([]string{"ssh"}, m.sshArgs(h, nil, command)...), stdin, 0)
+	code, stdout, stderr, err = hostop.Run(ctx, m.env(), "", append([]string{"ssh"}, m.sshArgs(h, nil, command)...), stdin, sshWithin)
 	switch {
 	case err != nil:
 		err = fmt.Errorf("Couldn't run ssh: %w", err)
+	case code == -1 && ctx.Err() == nil:
+		err = fmt.Errorf("ssh didn't finish within %s", sshWithin)
 	case code == 255:
 		err = &SSHError{classify(string(stderr))}
 	}

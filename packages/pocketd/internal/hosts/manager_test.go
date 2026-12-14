@@ -398,3 +398,53 @@ func TestEachRefusalInARowWaitsLongerSoTenMinutesHoldAtMostFour(t *testing.T) {
 		}
 	}
 }
+
+func TestAnSSHCommandThatNeverEndsIsStoppedAtTheBound(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in ssh is a shell script")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\n/bin/sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m, err := openManager(t, Paths{Home: t.TempDir(), RemoteDir: ".cp"}, func() []string { return []string{"PATH=" + bin} }, "1.2.0", "Mac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	devbox, err := m.Add(alias("devbox"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func(was time.Duration) { sshWithin = was }(sshWithin)
+	sshWithin = 200 * time.Millisecond
+	start := time.Now()
+	_, _, code, err := m.run(context.Background(), devbox.Host, "uname -s", nil)
+	if err == nil || code != -1 || time.Since(start) > 5*time.Second {
+		t.Fatalf("%d %v after %s", code, err, time.Since(start))
+	}
+}
+
+func TestAnInstallWhoseScriptNeverEndsIsStoppedAtTheBound(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in ssh is a shell script")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\nexec /bin/sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m, err := openManager(t, Paths{Home: t.TempDir(), RemoteDir: ".cp"}, func() []string { return []string{"PATH=" + bin} }, "1.2.0", "Mac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	devbox, err := m.Add(alias("devbox"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func(was time.Duration) { sshWithin = was }(sshWithin)
+	sshWithin = 200 * time.Millisecond
+	start := time.Now()
+	err = m.bootstrap(context.Background(), devbox.Host, Source{Version: "1.2.0", URL: "http://127.0.0.1:1/pocketd"}, false, func(Progress) {})
+	if err == nil || time.Since(start) > 5*time.Second {
+		t.Fatalf("%v after %s", err, time.Since(start))
+	}
+}

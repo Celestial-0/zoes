@@ -351,6 +351,8 @@ func (m *Manager) bootstrap(ctx context.Context, h Host, src Source, force bool,
 		}
 		command = bootstrapCommand(dir, env, uploaded)
 	}
+	ctx, cancel := context.WithTimeout(ctx, sshWithin)
+	defer cancel()
 	cmd, err := m.command(ctx, m.sshArgs(h, nil, command))
 	if err != nil {
 		return fmt.Errorf("Couldn't run ssh: %w", err)
