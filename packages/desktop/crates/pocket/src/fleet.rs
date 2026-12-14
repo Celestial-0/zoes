@@ -653,6 +653,10 @@ impl Desktop {
         if !self.fleet.hosts.list.iter().any(|h| h.id == id) {
             return;
         }
+        // The user asked to see this host, from another app; an Add a machine sheet would cover it.
+        if self.fleet.form.open {
+            self.close_add_host(window, cx);
+        }
         self.show_hosts(window, cx);
         self.settings.update(cx, |s, cx| {
             s.monitor.watch.select(id);
