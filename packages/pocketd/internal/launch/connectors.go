@@ -10,9 +10,9 @@ import (
 
 var errNoSecrets = errors.New("no secret store")
 
-// Servers are the MCP servers b's run starts with, beside anywhere: its bot's connectors with their secrets filled.
+// Servers are the MCP servers b's run starts with, beside zoes: its bot's connectors with their secrets filled.
 // nil is no bot. A bot always gets a non-nil set, empty when pocketd can't read its connectors: it then runs with
-// anywhere only, never with the owner's own servers.
+// zoes only, never with the owner's own servers.
 func (bs Bots) Servers(b *bots.Bot) map[string]any {
 	if b == nil {
 		return nil

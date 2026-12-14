@@ -58,7 +58,7 @@ func TestClaudeGetsItsTokenFromAPrivateFileNotArgv(t *testing.T) {
 	}
 }
 
-func TestABotChatGetsItsConnectorsBesideAnywhereAndNoOtherServers(t *testing.T) {
+func TestABotChatGetsItsConnectorsBesideZoesAndNoOtherServers(t *testing.T) {
 	dir := t.TempDir()
 	store, err := orch.OpenPath(filepath.Join(dir, "orchestrator.db"))
 	if err != nil {
@@ -84,13 +84,13 @@ func TestABotChatGetsItsConnectorsBesideAnywhereAndNoOtherServers(t *testing.T) 
 		t.Fatal(err)
 	}
 	if len(cfg.McpServers) != 2 || cfg.McpServers["linear"].Headers["Authorization"] != "Bearer lin_123" || cfg.McpServers["zoes"].URL != h.URL {
-		t.Fatalf("mcpServers = %+v; want linear as given and anywhere as pocketd's own", cfg.McpServers)
+		t.Fatalf("mcpServers = %+v; want linear as given and zoes as pocketd's own", cfg.McpServers)
 	}
 	if strings.Contains(strings.Join(flags, " "), "lin_123") {
 		t.Fatal("a connector secret in argv")
 	}
 	if got := h.ClaudeFlagsWith("t2", "claude", map[string]any{}); !slices.Contains(got, "--strict-mcp-config") {
-		t.Fatalf("a bot with no connectors = %v; want strict, with anywhere only", got)
+		t.Fatalf("a bot with no connectors = %v; want strict, with zoes only", got)
 	}
 	if got := h.ClaudeFlagsWith("t3", "claude", nil); slices.Contains(got, "--strict-mcp-config") || len(got) != 2 {
 		t.Fatalf("an ordinary chat = %v; want today's two flags", got)

@@ -781,7 +781,7 @@ func (h *Host) ClaudeFlags(terminal, provider string) []string {
 
 // ClaudeFlagsWith is ClaudeFlags for a chat that also runs servers, a bot's connectors with their secrets filled
 // (decision 25). A non-nil servers, even empty, is a bot run: it gets --strict-mcp-config, so it runs only these
-// and anywhere, never the owner's own servers. anywhere is written last and always is pocketd's.
+// and zoes, never the owner's own servers. zoes is written last and always is pocketd's.
 func (h *Host) ClaudeFlagsWith(terminal, provider string, servers map[string]any) []string {
 	if provider != "claude" || h.URL == "" {
 		return nil

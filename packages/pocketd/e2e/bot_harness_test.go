@@ -51,7 +51,7 @@ func TestABotOnCodexAnswersHandsOffAndStartsOnlyAllowedWorkers(t *testing.T) {
 		raw, _ := os.ReadFile(filepath.Join(fake, "mcp.json"))
 		var config map[string]any
 		_ = json.Unmarshal(raw, &config)
-		if config["mcp_servers.owners-own.enabled"] != false || config["mcp_servers.anywhere"] == nil {
+		if config["mcp_servers.owners-own.enabled"] != false || config["mcp_servers.zoes"] == nil {
 			t.Fatalf("thread config %s", raw)
 		}
 	}

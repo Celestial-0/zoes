@@ -43,7 +43,7 @@ func TestABotRunGetsItsOwnConnectorsWithTheirSecretsFilled(t *testing.T) {
 	}
 	_, other := launched(t, b, s, &bots.Bot{ID: writer.ID}, "full")
 	if got := b.Servers(&bots.Bot{ID: writer.ID, Run: other.ID}); got == nil || len(got) != 0 {
-		t.Fatalf("a bot with no connectors = %v; want an empty, non-nil set (strict, anywhere only)", got)
+		t.Fatalf("a bot with no connectors = %v; want an empty, non-nil set (strict, zoes only)", got)
 	}
 	if got := b.Servers(&bots.Bot{ID: seo.ID, Run: "run_gone"}); got == nil || len(got) != 0 {
 		t.Fatalf("a run pocketd can't find = %v; want an empty, non-nil set", got)
