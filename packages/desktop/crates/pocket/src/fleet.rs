@@ -326,9 +326,7 @@ pub(crate) struct Fleet {
     pub stuck: HashSet<String>,
     /// The host just added, lit on its row for `ADDED_FLASH`.
     pub added: Option<(String, Instant)>,
-    /// Whether pocketd has sent its hosts yet; until it has, host links wait in `links`.
-    listed: bool,
-    links: Vec<String>,
+    links: HeldLinks,
     pending: Pending,
     /// Host messages sent and not yet answered, by request id.
     asked: HashMap<String, Asked>,
@@ -384,8 +382,7 @@ impl Fleet {
             edit: EditForm { host: None, address: edit_address, port: edit_port, user: edit_user, error: None },
             stuck: HashSet::new(),
             added: None,
-            listed: false,
-            links: Vec::new(),
+            links: HeldLinks::default(),
             pending: Pending::default(),
             asked: HashMap::new(),
             status_retries: HashMap::new(),
@@ -401,7 +398,7 @@ impl Fleet {
     fn install_progress(&mut self, id: &str, update: bool, progress: Progress) -> bool {
         let list = self.installs.entry(id.into()).or_insert_with(|| Checklist::new(update));
         let was_open = list.outcome.is_none();
-        list.apply(progress);
+        list.follow(update, progress);
         let installed = just_installed(was_open, list);
         if list.update && list.stuck {
             self.stuck.insert(id.into());
@@ -465,6 +462,25 @@ pub(crate) fn host_link<'a>(url: &'a str, scheme: &str) -> Option<&'a str> {
     (!id.is_empty() && !id.contains('/')).then_some(id)
 }
 
+/// How long a host link waits for its host to be listed.
+const LINK_HELD: Duration = Duration::from_secs(30);
+
+/// Host links whose host isn't listed yet.
+#[derive(Default)]
+struct HeldLinks(Vec<(String, Instant)>);
+
+impl HeldLinks {
+    fn hold(&mut self, id: &str, now: Instant) {
+        self.0.push((id.into(), now));
+    }
+
+    /// Takes the links whose host is now `listed`, and drops those held past `LINK_HELD`.
+    fn take(&mut self, listed: impl Fn(&str) -> bool, now: Instant) -> Vec<String> {
+        self.0.retain(|(_, at)| now.duration_since(*at) < LINK_HELD);
+        self.0.extract_if(.., |(id, _)| listed(id)).map(|(id, _)| id).collect()
+    }
+}
+
 /// How long a host just added stays lit on its row.
 pub(crate) const ADDED_FLASH: Duration = Duration::from_millis(1800);
 
@@ -483,10 +499,7 @@ impl Desktop {
                     self.relink_cloud(cx);
                 }
                 let turns = self.fleet.hosts.replace(entries);
-                self.fleet.listed = true;
-                for id in std::mem::take(&mut self.fleet.links) {
-                    self.open_host(&id, window, cx);
-                }
+                self.open_held_links(window, cx);
                 turns
             }
             Event::HostUpdate { request, host } => {
@@ -496,6 +509,7 @@ impl Desktop {
                     self.relink_cloud(cx);
                 }
                 let turns = self.fleet.hosts.update(host).into_iter().collect();
+                self.open_held_links(window, cx);
                 match self.fleet.asked.remove(&request) {
                     Some(Asked::Add { password }) => {
                         // The sheet goes on to the install in place; one closed meanwhile leaves it to the host's row.
@@ -663,13 +677,10 @@ impl Desktop {
     }
 
     /// Opens Settings › Machines on host `id`, lit as just added, as a `zoes://host/<id>` link asks.
-    /// An unknown id leaves the window as it is.
+    /// An id not listed yet waits in `HeldLinks`, as the link can come before pocketd's word of the host it just added.
     pub(crate) fn open_host(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.fleet.listed {
-            self.fleet.links.push(id.into());
-            return;
-        }
         if !self.fleet.hosts.list.iter().any(|h| h.id == id) {
+            self.fleet.links.hold(id, Instant::now());
             return;
         }
         self.show_hosts(window, cx);
@@ -678,6 +689,13 @@ impl Desktop {
             cx.notify();
         });
         self.flash_host(id, cx);
+    }
+
+    fn open_held_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let hosts = &self.fleet.hosts.list;
+        for id in self.fleet.links.take(|id| hosts.iter().any(|h| h.id == id), Instant::now()) {
+            self.open_host(&id, window, cx);
+        }
     }
 
     fn flash_host(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -1061,8 +1079,8 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        ADDED_FLASH, Failure, Hosts, Leave, Link, Links, Pending, Removing, Status, Tries, Turn, host_link, just_installed, lit_added, needs_update, on_status,
-        removal, sign_in_error,
+        ADDED_FLASH, Failure, HeldLinks, Hosts, LINK_HELD, Leave, Link, Links, Pending, Removing, Status, Tries, Turn, host_link, just_installed, lit_added,
+        needs_update, on_status, removal, sign_in_error,
     };
     use agents::hosts::{Entry, Target};
     use hosts::remote::HostInfo;
@@ -1075,6 +1093,18 @@ mod tests {
         assert_eq!(lit_added(added.as_ref(), at + Duration::from_millis(100)), Some("devbox"));
         assert_eq!(lit_added(added.as_ref(), at + ADDED_FLASH), None);
         assert_eq!(lit_added(None, at), None);
+    }
+
+    #[test]
+    fn a_host_link_waits_for_its_host_to_be_listed_but_not_for_long() {
+        let t0 = Instant::now();
+        let mut links = HeldLinks::default();
+        links.hold("h1", t0);
+        assert!(links.take(|id| id == "h2", t0).is_empty());
+        assert_eq!(links.take(|id| id == "h1", t0), ["h1"]);
+        assert!(links.take(|_| true, t0).is_empty(), "a link opens once");
+        links.hold("h1", t0);
+        assert!(links.take(|_| true, t0 + LINK_HELD).is_empty());
     }
 
     #[test]

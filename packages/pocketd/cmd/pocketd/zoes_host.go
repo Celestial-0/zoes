@@ -10,12 +10,11 @@ import (
 	"time"
 
 	"pocketd/internal/config"
-	"pocketd/internal/hosts"
 	"pocketd/internal/proto"
 )
 
-// hostAddWithin is how long `host add` waits for pocketd to be installed on the host and linked.
-const hostAddWithin = 3 * time.Minute
+// hostAddWithin is how long `host add` waits for this machine's pocketd to answer.
+const hostAddWithin = 30 * time.Second
 
 func hostAddCmd(flags *flag.FlagSet, args []string, stdout io.Writer) error {
 	name := flags.String("name", "", "")
@@ -33,13 +32,6 @@ func hostAddCmd(flags *flag.FlagSet, args []string, stdout io.Writer) error {
 	defer c.close()
 	h, err := addHost(c, pos[0], *name)
 	if err != nil {
-		switch {
-		// The feed sends only changes, so a link failing again the same way after the install says nothing new.
-		case ctx.Err() != nil && h.Link.State == proto.LinkFailed:
-			return fmt.Errorf("can't link to %s: %s", h.Name, h.Link.Failure)
-		case ctx.Err() != nil:
-			return fmt.Errorf("%s didn't come online within %s", pos[0], hostAddWithin)
-		}
 		return err
 	}
 	if *asJSON {
@@ -49,37 +41,19 @@ func hostAddCmd(flags *flag.FlagSet, args []string, stdout io.Writer) error {
 	return err
 }
 
-// addHost adds the ssh alias as a host, or takes the host already added for it, installs pocketd there and waits
-// for the link to come online.
+// addHost adds the ssh alias as a host, or takes the host already added for it, and has pocketd installed there unless
+// its link is online. It doesn't wait for the install: pocketd runs it on its own and the desktop shows how it goes.
 func addHost(c *client, alias, name string) (proto.Host, error) {
 	h, err := aliasHostOrAdd(c, alias, name)
-	if err != nil {
-		return proto.Host{}, err
+	if err != nil || h.Link.State == proto.LinkOnline {
+		return h, err
 	}
-	if h.Link.State == proto.LinkOnline {
-		return h, nil
-	}
-	w := hostAdd{host: h}
 	_, err = c.call("ack", map[string]any{"type": "host.install", "hostId": h.ID})
 	var r refused
-	switch {
-	// Another install, as the desktop's, is already under way; its end is waited for all the same.
-	case errors.As(err, &r) && r.code == proto.CodeHostBusy:
-	case err != nil:
-		return proto.Host{}, err
+	if errors.As(err, &r) && r.code == proto.CodeHostBusy {
+		return h, nil
 	}
-	for {
-		kind, _, raw, err := c.read(c.ctx)
-		switch {
-		case err != nil && w.installed:
-			return w.host, err
-		case err != nil:
-			return proto.Host{}, err
-		}
-		if done, err := w.see(kind, raw); done || err != nil {
-			return w.host, err
-		}
-	}
+	return h, err
 }
 
 // aliasHostOrAdd is the host added for alias, which it adds first if none is, as another caller may have meanwhile.
@@ -118,59 +92,4 @@ func aliasHost(hosts []proto.Host, alias string) (proto.Host, bool) {
 		}
 	}
 	return proto.Host{}, false
-}
-
-// hostAdd follows a host from its install to its link coming online.
-type hostAdd struct {
-	host      proto.Host
-	installed bool
-	// relinked: the link left the state it had before the install ended, so a failure now is the new link's.
-	relinked bool
-}
-
-// see takes one of pocketd's messages and says whether the host is online, or why it won't be.
-func (a *hostAdd) see(kind string, raw []byte) (bool, error) {
-	switch kind {
-	case "host.progress":
-		var p proto.HostProgress
-		if err := json.Unmarshal(raw, &p); err != nil || p.HostID != a.host.ID {
-			return false, err
-		}
-		switch hosts.ProgressKind(p.Progress.Kind) {
-		case hosts.ProgressError:
-			return false, fmt.Errorf("can't install on %s: %s", a.host.Name, p.Progress.Text)
-		case hosts.ProgressDone, hosts.ProgressRunning:
-			a.installed = true
-		}
-		return false, nil
-	case "host.update":
-		var u proto.HostUpdate
-		if err := json.Unmarshal(raw, &u); err != nil || u.Host.ID != a.host.ID {
-			return false, err
-		}
-		a.host = u.Host
-	case "host.list":
-		var l proto.HostList
-		if err := json.Unmarshal(raw, &l); err != nil {
-			return false, err
-		}
-		for _, h := range l.Hosts {
-			if h.ID == a.host.ID {
-				a.host = h
-			}
-		}
-	default:
-		return false, nil
-	}
-	failed := a.host.Link.State == proto.LinkFailed
-	switch {
-	case a.host.Link.State == proto.LinkOnline:
-		return true, nil
-	// Until pocketd is installed and the link starts again, it fails for want of pocketd on the host.
-	case a.relinked && failed:
-		return false, fmt.Errorf("can't link to %s: %s", a.host.Name, a.host.Link.Failure)
-	case a.installed && !failed:
-		a.relinked = true
-	}
-	return false, nil
 }

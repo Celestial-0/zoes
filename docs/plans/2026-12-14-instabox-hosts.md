@@ -39,12 +39,12 @@ Tried on a free instabox sandbox (Debian 13, x86_64), from this Mac, 2026-12-14:
 
 1. `host.add` with `{"kind":"alias","name":<alias>}`.
 2. `host.install` for the new id, as the desktop does after an add. It reuses a running pocketd.
-3. Waits for `host.progress` to end, then for the host's link to be `online`, up to 3 minutes. Fails on an install error or a `failed` link, with its failure.
+3. Doesn't wait for the install: pocketd runs it on its own, and Machines shows its steps and any failure.
 4. Prints the host (`id`, `name`, `link`) as JSON with `--json`, else its id.
 
 An alias already added answers its existing host instead of failing, so InstaADE can call it on every Install.
 
-Tests: the wait (`hostAdd.see`) and the alias lookup, over plain messages, beside the CLI in `cmd/pocketd`.
+Tests: the alias lookup, over plain messages, beside the CLI in `cmd/pocketd`.
 
 ### 3. `zoes://host/<id>` (desktop)
 

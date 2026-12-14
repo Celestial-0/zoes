@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -69,9 +70,35 @@ echo 'ssh-ed25519 AAAATEST zoes' > "$2.pub"
 	}
 	m.boatPoll = 10 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
+	t.Cleanup(func() {
+		cancel()
+		m.settle(t)
+	})
 	m.Start(ctx)
 	return &boatRig{m, srv, bin, remote, signedOut}
+}
+
+// settle waits for m's supervisors and installs to end after its context did, as their ssh writes in the test's temp
+// dirs, which can't be removed meanwhile.
+func (m *Manager) settle(t *testing.T) {
+	t.Helper()
+	m.mu.Lock()
+	sups := slices.Collect(maps.Values(m.sups))
+	m.mu.Unlock()
+	for _, s := range sups {
+		<-s.done
+	}
+	eventually(t, "installs to end", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		for id := range m.creating {
+			// One whose link found no pocketd is about to install.
+			if m.links[id].Failure == FailNotRunning {
+				return false
+			}
+		}
+		return len(m.work) == 0
+	})
 }
 
 func (r *boatRig) ssh() []string {

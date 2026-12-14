@@ -707,6 +707,10 @@ func TestAHeldTerminalResizedBeforePocketdRestartsComesBackWithTheSameScreen(t *
 				waitScreen(t, s, "wide")
 			}
 			want := s.Screen()
+			// The holder answers in order, so by now it has the resized screen too, not only the new size.
+			if _, err := s.Pgrp(); err != nil {
+				t.Fatal(err)
+			}
 			s.sess.Close()
 			<-s.Done()
 

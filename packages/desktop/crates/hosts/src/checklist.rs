@@ -48,6 +48,15 @@ impl Checklist {
         Self { update, marks: [Mark::Pending; Step::ALL.len()], warnings: Vec::new(), outcome: None, stuck: false }
     }
 
+    /// Records `progress` of an install that may have started elsewhere: checking the host again after the outcome is a
+    /// new install, which starts the list over.
+    pub fn follow(&mut self, update: bool, progress: Progress) {
+        if self.outcome.is_some() && progress == Progress::Step(Step::Detect) {
+            *self = Self::new(update);
+        }
+        self.apply(progress);
+    }
+
     /// Records `progress`; what comes after the outcome is dropped.
     pub fn apply(&mut self, progress: Progress) {
         if self.outcome.is_some() {
@@ -170,5 +179,14 @@ mod tests {
         list.fail("The install stopped before it finished".into());
         list.apply(Progress::Done);
         assert_eq!(list.outcome, Some(Outcome::Failed("pocketd didn't start".into())));
+    }
+
+    #[test]
+    fn an_install_started_elsewhere_after_a_failure_starts_the_list_over() {
+        let mut list = run(&[Progress::Step(Step::Detect), Progress::Error("can't reach it".into())]);
+        list.follow(false, Progress::Error("late".into()));
+        assert_eq!(list.outcome, Some(Outcome::Failed("can't reach it".into())));
+        [Progress::Step(Step::Detect), Progress::Step(Step::Start), Progress::Done].into_iter().for_each(|p| list.follow(false, p));
+        assert_eq!(list.outcome, Some(Outcome::Installed));
     }
 }
