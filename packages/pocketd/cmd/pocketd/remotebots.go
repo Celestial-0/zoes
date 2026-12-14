@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"maps"
 	"sync"
@@ -13,6 +15,7 @@ import (
 	"pocketd/internal/orch"
 	"pocketd/internal/registry"
 	"pocketd/internal/secrets"
+	"pocketd/internal/wsserver"
 )
 
 // remoteBots runs the bots their owner set to run on a linked host (launch.RemoteHomes): it ships each to its host
@@ -63,7 +66,11 @@ func (r *remoteBots) Open(b botstore.Bot, group string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	agent, err := r.hosts.OpenBot(ctx, b.RunsOn, map[string]any{"type": "bot.host.open", "from": r.from, "shipment": sh, "groupId": group, "secrets": lent})
+	msg := map[string]any{"type": "bot.host.open", "from": r.from, "shipment": sh, "groupId": group, "secrets": lent}
+	agent, err := "", fitsAFrame(msg)
+	if err == nil {
+		agent, err = r.hosts.OpenBot(ctx, b.RunsOn, msg)
+	}
 	r.mu.Lock()
 	if err != nil {
 		r.failed[b.ID] = r.why(b.RunsOn, err)
@@ -80,6 +87,21 @@ func (r *remoteBots) Open(b botstore.Bot, group string) (string, error) {
 	return agent, nil
 }
 
+var errShipmentTooBig = errors.New("The bot's folder is too big to open on another computer")
+
+// fitsAFrame is nil when msg, as it goes out, is a message the host takes: it reads one message whole and refuses it
+// over wsserver.MaxFrame, which a folder of files grown by base64 can pass long before botstore.MaxShipment.
+func fitsAFrame(msg map[string]any) error {
+	raw, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	if len(raw) > wsserver.MaxFrame {
+		return fmt.Errorf("%w: %d KB to send, %d KB the most", errShipmentTooBig, len(raw)>>10, wsserver.MaxFrame>>10)
+	}
+	return nil
+}
+
 // Live is launch.RemoteHomes: the chat hasn't closed, whether or not its host is online now.
 func (r *remoteBots) Live(agent string) bool {
 	s, err := r.chats.Session(agent)
@@ -88,6 +110,9 @@ func (r *remoteBots) Live(agent string) bool {
 
 // why is what a bot on host shows when opening it there failed: its host can't be reached, or the host's refusal.
 func (r *remoteBots) why(host string, err error) string {
+	if errors.Is(err, errShipmentTooBig) {
+		return err.Error()
+	}
 	if ref, ok := errors.AsType[hosts.Refusal](err); ok {
 		return ref.Reply.Message
 	}

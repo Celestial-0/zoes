@@ -72,6 +72,9 @@ const (
 	authedReadLimit  = 1 << 20
 )
 
+// MaxFrame is the biggest message, in bytes, a paired connection takes; a bigger one is refused before it is read.
+const MaxFrame = authedReadLimit
+
 var updateCopy = map[string]string{
 	proto.CodeClientTooOld: "Update Pocket on this phone",
 	proto.CodeServerTooOld: "Update Pocket on your " + machine.Word,
