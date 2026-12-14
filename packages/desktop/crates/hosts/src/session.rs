@@ -196,6 +196,8 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
                 l.project = crate::place(host, &l.project);
             }
         }
+        // Kept under the host, whose Ports panel places each `cwd` itself.
+        Event::Ports(_) => {}
         Event::WorktreeInspected { request, .. } => t(request),
         Event::WorktreeDeleted { request, reply } => {
             t(request);
@@ -215,6 +217,7 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::MoveFailed(_) => {}
         Event::Workspace(_)
         | Event::Host(_)
+        | Event::Down
         | Event::Cloud(_)
         | Event::Boat(_)
         | Event::AgentLogin(_)
@@ -232,7 +235,6 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::BoardPrepared { .. }
         | Event::Teams(_)
         | Event::TeamError(_)
-        | Event::Ports(_)
         | Event::PortStopped { .. }
         | Event::SimOpened(_)
         | Event::Hosts(_)
@@ -749,6 +751,16 @@ mod tests {
         let mut page = Event::Page { agent: "a1".into(), items: vec![delivery()], max_seq: 1 };
         assert!(tag_event("devbox", &mut page));
         assert!(matches!(page, Event::Page { items, .. } if items[0].child_ids == ["devbox/a2"]));
+    }
+
+    #[test]
+    fn a_hosts_ports_are_listed_under_it() {
+        let port = agents::ports::Port { pid: 7, port: 5173, cwd: "/home/me/app".into(), ..Default::default() };
+        let mut ports = Event::Ports(vec![port]);
+        assert!(tag_event("devbox", &mut ports));
+        let mut all = agents::Agents::default();
+        all.apply_from(Some("devbox"), ports);
+        assert_eq!((all.ports["devbox"][0].port, all.ports["devbox"][0].cwd.as_str()), (5173, "/home/me/app"));
     }
 
     #[test]

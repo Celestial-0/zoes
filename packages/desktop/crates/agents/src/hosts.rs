@@ -47,6 +47,9 @@ pub struct Entry {
     pub boat: Option<String>,
     pub socket: String,
     pub link: Link,
+    /// The SOCKS port here that reaches the host's loopback, while its link is up and its pocketd serves one.
+    #[serde(default)]
+    pub preview: Option<u16>,
 }
 
 /// A host's connection.
@@ -233,11 +236,14 @@ mod tests {
             ("devbox", &Target::alias("devbox"), "/Users/me/.coding-pocket/hosts/devbox.sock")
         );
         assert_eq!(list[0].link, Link::Online { version: "1.4.2".into(), uptime: 259_200 });
+        assert_eq!(list[0].preview, Some(41234));
+        let Some(Event::HostUpdate { host, .. }) = event(golden_text!("server/host_update_online.json")) else { panic!("no online") };
+        assert_eq!((host.link, host.preview), (Link::Online { version: "1.4.2".into(), uptime: 60 }, Some(41234)));
         assert!(matches!(event(golden_text!("server/host_list_push.json")), Some(Event::Hosts(list)) if list.is_empty()));
         let Some(Event::HostUpdate { request, host }) = event(golden_text!("server/host_update_added.json")) else { panic!("no add") };
         assert_eq!((request.as_str(), host.link), ("h2", Link::Connecting));
         let Some(Event::HostUpdate { request, host }) = event(golden_text!("server/host_update_failed.json")) else { panic!("no update") };
-        assert_eq!((request.as_str(), host.windows, host.link), ("", true, Link::Failed(Failure::Auth)));
+        assert_eq!((request.as_str(), host.windows, host.link, host.preview), ("", true, Link::Failed(Failure::Auth), None));
         let Some(Event::HostUpdate { host, .. }) = event(golden_text!("server/host_update_asleep.json")) else { panic!("no asleep") };
         assert_eq!((host.boat.as_deref(), host.link), (Some("bx_k7m2p9qa"), Link::Asleep));
         let Some(Event::HostUpdate { host, .. }) = event(golden_text!("server/host_update_waking.json")) else { panic!("no waking") };

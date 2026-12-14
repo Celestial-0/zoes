@@ -45,18 +45,27 @@ func (m *Monitor) Last() []proto.Port {
 
 // List scans now, telling subscribers when the ports changed. A scan that fails keeps the last.
 func (m *Monitor) List() []proto.Port {
+	found, err := m.Fresh()
+	if err != nil {
+		log.Printf("ports: %v", err)
+		return m.Last()
+	}
+	return found
+}
+
+// Fresh is List, but returns a failed scan's error instead of the last list.
+func (m *Monitor) Fresh() ([]proto.Port, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	found, err := m.scan(m.roots())
 	if err != nil {
-		log.Printf("ports: %v", err)
-		return m.last
+		return nil, err
 	}
 	if !slices.EqualFunc(found, m.last, same) {
 		m.hub.Publish(proto.NewPortList("", found))
 	}
 	m.last = found
-	return found
+	return found, nil
 }
 
 func same(a, b proto.Port) bool {

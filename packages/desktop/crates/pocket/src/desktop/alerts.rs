@@ -144,6 +144,12 @@ impl Desktop {
             Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, window, cx),
             Event::WorktreeDeleted { request, reply } => return self.on_deleted(request, reply, cx),
             Event::PortStopped { request, stopped } => return self.on_port_stopped(request, stopped, cx),
+            Event::Down => {
+                if host.is_none() {
+                    self.fleet.hosts.unreachable();
+                }
+                return;
+            }
             ev => ev,
         };
         let Some(ev) = self.on_agent_reply(ev, window, cx) else { return };

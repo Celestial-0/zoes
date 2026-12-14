@@ -120,6 +120,8 @@ pub enum Event {
         caps: Vec<String>,
         version: String,
     },
+    /// The link to pocketd dropped; a reconnect sends `Connected` again.
+    Down,
     Host(Host),
     /// How a cloud machine's direct link is doing; only its link sends it.
     Reach(crate::direct::Reach),

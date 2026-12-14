@@ -5,6 +5,7 @@ use agents::ports::Port;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use theme::*;
@@ -101,10 +102,37 @@ pub(crate) fn uptime(started: i64, now: i64) -> String {
     }
 }
 
-fn open_port(url: String, cx: &mut Context<Desktop>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+/// Where a port's page opens: this machine's `localhost`, a host's through its SOCKS port here, or nowhere, and why.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Opens {
+    Here,
+    Host(web::Reach),
+    Not(String),
+}
+
+/// How the current project's ports open: a host's `(id, name)` needs a browser that reaches hosts and the host's port.
+pub(crate) fn opens(host: Option<(&str, &str)>, online: bool, previews: &HashMap<String, u16>, reaches: bool) -> Opens {
+    let Some((id, name)) = host else { return Opens::Here };
+    if !reaches {
+        return Opens::Not(format!("{name}'s pages open only in Zoes on Linux for now"));
+    }
+    if !online {
+        return Opens::Not(format!("{name} is offline"));
+    }
+    if !previews.contains_key(id) {
+        return Opens::Not(format!("Update Zoes on {name} to open its pages here"));
+    }
+    Opens::Host(web::Reach { host: id.to_string() })
+}
+
+fn open_port(url: String, opens: Opens, cx: &mut Context<Desktop>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
     cx.listener(move |this, _: &ClickEvent, window, cx| {
         cx.stop_propagation();
-        this.open_port(url.clone(), window, cx);
+        match &opens {
+            Opens::Here => this.open_port(url.clone(), None, window, cx),
+            Opens::Host(reach) => this.open_port(url.clone(), Some(reach.clone()), window, cx),
+            Opens::Not(why) => this.fail(why.clone(), cx),
+        }
     })
 }
 
@@ -120,24 +148,35 @@ struct Shown {
     url: String,
 }
 
+/// Every row of the panel opens the same way: its ports are all on the project's machine.
+struct Listing {
+    rows: Vec<Shown>,
+    opens: Opens,
+}
+
 impl Desktop {
-    /// The ports listening on this Mac under the current project's worktrees.
-    fn side_ports_shown(&self) -> Vec<Shown> {
+    /// The ports listening under the current project's worktrees, on the machine that holds it.
+    fn side_ports_shown(&self) -> Listing {
         let trees = self.project_trees();
         let dev_url = self.project.as_ref().and_then(|p| self.store.repos.get(p)).map(|r| r.dev_url.as_str()).unwrap_or_default();
-        let ports = self.agents.ports.get("").map(Vec::as_slice).unwrap_or_default();
-        ports
+        let host = self.project.as_deref().and_then(hosts::host_of);
+        let ports = self.agents.ports.get(host.unwrap_or_default()).map(Vec::as_slice).unwrap_or_default();
+        let rows = ports
             .iter()
             .filter_map(|p| {
-                let branch = branch_of(&p.cwd, &trees)?.to_string();
+                let cwd = host.map_or_else(|| p.cwd.clone(), |h| hosts::place(h, &p.cwd));
+                let branch = branch_of(&cwd, &trees)?.to_string();
                 let url = format!("http://localhost:{}{}", p.port, url_path(dev_url, p.port));
                 Some(Shown { name: name(&p.argv), branch, url, port: p.clone() })
             })
-            .collect()
+            .collect();
+        let named = host.map(|id| (id, self.fleet.hosts.list.iter().find(|h| h.id == id).map_or(id, |h| h.name.as_str())));
+        let online = host.is_some_and(|id| self.fleet.hosts.links.online(id));
+        Listing { rows, opens: opens(named, online, &self.fleet.hosts.previews, web::REACHES_HOSTS) }
     }
 
     pub(super) fn side_ports(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let shown = self.side_ports_shown();
+        let Listing { rows: shown, opens } = self.side_ports_shown();
         self.side_panel.actions.retain(|k, _| shown.iter().any(|s| key(s.port.pid, s.port.port) == *k));
         let body = div().id("side-ports").flex_1().min_h_0().p(px(6.)).overflow_y_scroll().track_scroll(&self.side_panel.ports);
         if shown.is_empty() {
@@ -146,10 +185,10 @@ impl Desktop {
                 .into_any_element();
         }
         let (now, reduce) = (unix_now(), cx.reduce_motion());
-        body.children(shown.into_iter().map(|s| self.port_row(s, now, reduce, window, cx))).into_any_element()
+        body.children(shown.into_iter().map(|s| self.port_row(s, &opens, now, reduce, window, cx))).into_any_element()
     }
 
-    fn port_row(&mut self, s: Shown, now: i64, reduce: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn port_row(&mut self, s: Shown, opens: &Opens, now: i64, reduce: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let Shown { port: p, name, branch, url } = s;
         let (pid, key) = (p.pid, key(p.pid, p.port));
         let dot = div().relative().mt(px(6.)).size(px(8.)).flex_none().map(|d| {
@@ -181,7 +220,7 @@ impl Desktop {
             .hover(|s| s.bg(FILL_3).text_color(TEXT))
             .child(format!(":{}", p.port))
             .child(icon("external", 11., TEXT_4))
-            .on_click(open_port(url.clone(), cx));
+            .on_click(open_port(url.clone(), opens.clone(), cx));
         let line1 = div()
             .h(px(20.))
             .flex()
@@ -204,6 +243,10 @@ impl Desktop {
             .child("\u{b7}")
             .child(div().flex_none().child(uptime(p.started_at, now)));
         let line3 = div().truncate().font_family(MONO).text_size(px(11.5)).line_height(px(14.)).text_color(TEXT_4).child(format!("$ {}", p.argv.join(" ")));
+        let why = match opens {
+            Opens::Not(why) => Some(div().truncate().text_size(px(12.)).line_height(px(16.8)).text_color(TEXT_4).child(why.clone())),
+            Opens::Here | Opens::Host(_) => None,
+        };
         let row = self.side_panel.actions.entry(key).or_insert_with(|| Actions {
             focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             hovered: false,
@@ -240,11 +283,14 @@ impl Desktop {
             .flex_none()
             .gap(px(1.))
             .opacity(opacity)
-            .child(action("port-open", "machine-monitor", "Open in Browser", open_focus).on_click(open_port(url, cx)))
-            .child(action("port-stop", "stop", "Stop", stop_focus).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                this.stop_port(pid, label.clone());
-            })));
+            .child(action("port-open", "machine-monitor", "Open in Browser", open_focus).on_click(open_port(url, opens.clone(), cx)))
+            // Stopping goes to this machine's pocketd, which knows nothing of a host's processes.
+            .when(*opens == Opens::Here, |d| {
+                d.child(action("port-stop", "stop", "Stop", stop_focus).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.stop_port(pid, label.clone());
+                })))
+            });
         div()
             .id(("port", key))
             .on_hover(cx.listener(move |this, over: &bool, _, cx| {
@@ -261,23 +307,24 @@ impl Desktop {
             .rounded(px(9.))
             .hover(|s| s.bg(FILL_1))
             .child(dot)
-            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(3.)).child(line1).child(line2).child(line3))
+            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(3.)).child(line1).child(line2).child(line3).children(why))
             .child(actions)
     }
 
-    /// Shows `url` in the browser tab already at it, else in a new one.
-    fn open_port(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
-        let same = |u: &str| u.trim_end_matches('/') == url.trim_end_matches('/');
-        let open = self.place(cx).and_then(|tree| {
-            self.workspaces.read(cx).get(&tree)?.tree.find(|t| matches!(t, Tab::Web(id) if self.browsers.tabs.get(id).is_some_and(|b| same(&b.url))))
-        });
+    /// Shows `url` in the browser tab already at it on the same machine, else in a new one.
+    fn open_port(&mut self, url: String, reach: Option<web::Reach>, window: &mut Window, cx: &mut Context<Self>) {
+        let host = reach.as_ref().map(|r| r.host.as_str());
+        let same = |b: &crate::browser::Browser| b.url.trim_end_matches('/') == url.trim_end_matches('/') && b.reach.as_ref().map(|r| r.host.as_str()) == host;
+        let open = self
+            .place(cx)
+            .and_then(|tree| self.workspaces.read(cx).get(&tree)?.tree.find(|t| matches!(t, Tab::Web(id) if self.browsers.tabs.get(id).is_some_and(same))));
         match open {
             Some((pane, i)) => {
                 self.screen = Screen::Sessions;
                 self.select_tab(pane, i, window, cx);
                 cx.notify();
             }
-            None => self.open_browser_at(Place::Pane(None), Some(url), window, cx),
+            None => self.open_browser_reaching(Place::Pane(None), Some(url), reach, window, cx),
         }
     }
 
@@ -299,8 +346,19 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{FADE, Fade, key, name, uptime, url_path};
+    use super::{FADE, Fade, Opens, key, name, opens, uptime, url_path};
+    use std::collections::HashMap;
     use std::time::Instant;
+
+    #[test]
+    fn this_machines_ports_open_here_and_a_hosts_only_through_its_port() {
+        let previews = HashMap::from([("h1".to_string(), 40123)]);
+        assert_eq!(opens(None, false, &previews, false), Opens::Here);
+        assert_eq!(opens(Some(("h1", "Mac")), true, &previews, true), Opens::Host(web::Reach { host: "h1".into() }));
+        assert_eq!(opens(Some(("h2", "Mini")), true, &previews, true), Opens::Not("Update Zoes on Mini to open its pages here".into()));
+        assert_eq!(opens(Some(("h1", "Mac")), false, &previews, true), Opens::Not("Mac is offline".into()));
+        assert_eq!(opens(Some(("h1", "Mac")), true, &previews, false), Opens::Not("Mac's pages open only in Zoes on Linux for now".into()));
+    }
 
     #[test]
     fn a_rows_actions_fade_in_and_turn_back_from_where_they_are() {

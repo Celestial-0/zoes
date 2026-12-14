@@ -7,10 +7,12 @@ import (
 
 var hostsServerGolden = map[string]any{
 	"host_list": NewHostList("h1", []Host{{ID: "devbox", Name: "devbox", Target: HostTarget{Kind: "alias", Name: "devbox"}, Socket: "/Users/me/.coding-pocket/hosts/devbox.sock",
-		Link: HostLinkState{State: LinkOnline, Version: "1.4.2", Uptime: 259200}}}),
+		Link: HostLinkState{State: LinkOnline, Version: "1.4.2", Uptime: 259200}, Preview: 41234}}),
 	"host_list_push": NewHostList("", nil),
 	"host_update_added": NewHostUpdate("h2", Host{ID: "10-0-4-12", Name: "10.0.4.12", Socket: "/Users/me/.coding-pocket/hosts/10-0-4-12.sock",
 		Target: HostTarget{Kind: "address", Addr: "10.0.4.12", Port: 2222, User: "dev", KeyFile: "~/.ssh/id_ed25519"}, Link: HostLinkState{State: LinkConnecting}}),
+	"host_update_online": NewHostUpdate("", Host{ID: "devbox", Name: "devbox", Target: HostTarget{Kind: "alias", Name: "devbox"}, Socket: "/Users/me/.coding-pocket/hosts/devbox.sock",
+		Link: HostLinkState{State: LinkOnline, Version: "1.4.2", Uptime: 60}, Preview: 41234}),
 	"host_update_failed": NewHostUpdate("", Host{ID: "10-0-4-12", Name: "10.0.4.12", Windows: true, Socket: "/Users/me/.coding-pocket/hosts/10-0-4-12.sock",
 		Target: HostTarget{Kind: "address", Addr: "10.0.4.12", Port: 2222, User: "dev"}, Link: HostLinkState{State: LinkFailed, Failure: "auth"}}),
 	"host_progress_step":  NewHostProgress("devbox", true, InstallProgress{Kind: "step", Step: "download"}),

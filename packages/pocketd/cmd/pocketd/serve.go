@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -727,6 +728,17 @@ func serve(sock, handed string) error {
 		Accounts: l.Accounts,
 		// A desktop that deletes a worktree here itself asks which its subagents left too.
 		SubagentWorktrees: ws.SubagentWorktrees,
+		Ports:             ws.Ports,
+		Own: func() []int {
+			own := []int{phonePort(), listenPort(ownerLn), listenPort(o.ln)}
+			for _, addr := range slices.Concat(direct.Bound(), lan.Bound()) {
+				if _, port, err := net.SplitHostPort(addr); err == nil {
+					n, _ := strconv.Atoi(port)
+					own = append(own, n)
+				}
+			}
+			return own
+		},
 	}
 	if ownerLn != nil {
 		go srv.Serve(ownerLn)
@@ -749,6 +761,17 @@ func serve(sock, handed string) error {
 		return nil
 	}
 	return err
+}
+
+// listenPort is the TCP port ln listens on, or 0 for none.
+func listenPort(ln net.Listener) int {
+	if ln == nil {
+		return 0
+	}
+	if a, ok := ln.Addr().(*net.TCPAddr); ok {
+		return a.Port
+	}
+	return 0
 }
 
 // acquire waits out a just-retired host service, which holds home's lock until it stops.

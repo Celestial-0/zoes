@@ -21,7 +21,7 @@ func parseTCP(b []byte) map[string]listener {
 		}
 		host, port, _ := strings.Cut(f[1], ":")
 		n, err := strconv.ParseUint(port, 16, 16)
-		addr, ok := procAddr(host)
+		addr, ok := ProcAddr(host)
 		if err == nil && ok {
 			out[f[9]] = listener{port: int(n), addr: addr}
 		}
@@ -29,8 +29,8 @@ func parseTCP(b []byte) map[string]listener {
 	return out
 }
 
-// procAddr decodes an address as /proc/net prints it: each 32-bit word in the machine's own byte order.
-func procAddr(s string) (netip.Addr, bool) {
+// ProcAddr decodes an address as /proc/net prints it: each 32-bit word in the machine's own byte order.
+func ProcAddr(s string) (netip.Addr, bool) {
 	b, err := hex.DecodeString(s)
 	if err != nil || len(b)%4 != 0 {
 		return netip.Addr{}, false

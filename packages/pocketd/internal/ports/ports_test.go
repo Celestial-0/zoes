@@ -1,6 +1,7 @@
 package ports
 
 import (
+	"errors"
 	"net/netip"
 	"os"
 	"slices"
@@ -37,6 +38,14 @@ func TestAServersForksAndSecondAddressShowAsOnePort(t *testing.T) {
 	}
 }
 
+func TestAPortOnSeveralAddressesShowsTheOneLocalhostReaches(t *testing.T) {
+	lan, loopback := netip.MustParseAddr("192.168.1.5"), netip.MustParseAddr("::1")
+	got := list([]listener{{11, 8000, lan}, {11, 8000, loopback}}, map[int]proc.Entry{11: {Pid: 11}}, nil)
+	if len(got) != 1 || got[0].Address != "::1" {
+		t.Fatalf("list = %+v", got)
+	}
+}
+
 func TestSubscribersHearOfPortsOnlyWhenTheyChange(t *testing.T) {
 	var found []proto.Port
 	m := NewMonitor(func() map[int]string { return nil })
@@ -58,6 +67,20 @@ func TestSubscribersHearOfPortsOnlyWhenTheyChange(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("pushed %q", got)
+	}
+}
+
+func TestAFailedScanKeepsTheListButIsNotFresh(t *testing.T) {
+	var fails error
+	m := NewMonitor(func() map[int]string { return nil })
+	m.scan = func(map[int]string) ([]proto.Port, error) { return []proto.Port{{Pid: 11, Port: 8000}}, fails }
+	m.List()
+	fails = errors.New("no process table")
+	if got := m.List(); len(got) != 1 {
+		t.Errorf("list = %+v", got)
+	}
+	if got, err := m.Fresh(); err == nil {
+		t.Errorf("fresh = %+v", got)
 	}
 }
 

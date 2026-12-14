@@ -7,6 +7,7 @@ use crate::explorer::toast::Notice;
 use crate::util::tilde;
 use gpui_kit::*;
 use std::path::PathBuf;
+use workspace::Place;
 
 /// A question the page waits on while its tab shows the sheet.
 pub(crate) enum Asking {
@@ -186,6 +187,7 @@ impl Desktop {
 
     pub(super) fn page_menu_pick(&mut self, id: u64, item: Option<MenuItem>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(b) = self.browsers.tabs.get_mut(&id) else { return };
+        let reach = b.reach.clone();
         let (Some(menu), Some(page)) = (b.menu.take(), b.page.clone()) else {
             cx.notify();
             return;
@@ -201,8 +203,8 @@ impl Desktop {
             Some(MenuItem::Back) => page.back(),
             Some(MenuItem::Forward) => page.forward(),
             Some(MenuItem::Reload) => page.reload(),
-            Some(MenuItem::OpenLink) => self.open_browser(menu.link, window, cx),
-            Some(MenuItem::OpenImage) => self.open_browser(menu.image, window, cx),
+            Some(MenuItem::OpenLink) => self.open_browser_reaching(Place::Pane(None), menu.link, reach, window, cx),
+            Some(MenuItem::OpenImage) => self.open_browser_reaching(Place::Pane(None), menu.image, reach, window, cx),
             Some(MenuItem::CopyLink) => copy(menu.link, cx),
             Some(MenuItem::CopyImage) => copy(menu.image, cx),
             Some(MenuItem::Cut) => page.edit(web::Edit::Cut),

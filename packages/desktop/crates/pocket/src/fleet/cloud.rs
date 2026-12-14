@@ -424,6 +424,7 @@ mod tests {
             boat: None,
             socket: String::new(),
             link: Link::Connecting,
+            preview: None,
         };
         let mut hosts = Hosts::default();
         hosts.replace(vec![devbox("b.local")]);

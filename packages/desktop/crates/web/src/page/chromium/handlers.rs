@@ -15,6 +15,11 @@ use std::os::raw::c_int;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+#[cfg(target_os = "linux")]
+type NativeCursor = std::os::raw::c_ulong;
+#[cfg(target_os = "macos")]
+type NativeCursor = *mut u8;
+
 pub(super) fn client(shared: Rc<Shared>) -> Client {
     Handlers::new(
         Paint::new(shared.clone()),
@@ -197,7 +202,7 @@ wrap_display_handler! {
             }
         }
 
-        fn on_cursor_change(&self, _browser: Option<&mut Browser>, _cursor: ::std::os::raw::c_ulong, type_: CursorType, _custom_cursor_info: Option<&CursorInfo>) -> c_int {
+        fn on_cursor_change(&self, _browser: Option<&mut Browser>, _cursor: NativeCursor, type_: CursorType, _custom_cursor_info: Option<&CursorInfo>) -> c_int {
             let cursor = cursor_of(type_);
             if self.shared.cursor.replace(cursor) != cursor {
                 // Nothing else redraws the app for a pointer that changed over a still page.

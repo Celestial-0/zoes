@@ -42,7 +42,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 476] = [
+const STEPS: [(&str, Step); 477] = [
     ("session", session),
     ("chat", chat_session),
     ("move-chat", |d, window, cx| {
@@ -837,6 +837,28 @@ const STEPS: [(&str, Step); 476] = [
             })
             .collect();
         d.agents.ports.insert(String::new(), listed);
+        d.side_panel.show(store::SideTab::Ports, true);
+        cx.notify();
+    }),
+    // devbox's app-ios with a dev server under it, and devbox's preview proxy at CAPTURE_PREVIEW (FIXTURE_HOST_FILES=1).
+    ("side-panel-ports-host", |d, _, cx| {
+        let project = "//devbox/home/dev/code/app-ios".to_string();
+        d.select_project(project, cx);
+        let port = std::env::var("CAPTURE_HOST_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(5173);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs() as i64);
+        let dev = agents::ports::Port {
+            pid: 7001,
+            port,
+            cwd: "/home/dev/code/app-ios".into(),
+            argv: vec!["pnpm".into(), "dev".into()],
+            started_at: now - 90,
+            ..Default::default()
+        };
+        d.agents.ports.insert("devbox".into(), vec![dev]);
+        if let Some(socks) = std::env::var("CAPTURE_PREVIEW").ok().and_then(|p| p.parse().ok()) {
+            d.fleet.hosts.previews.insert("devbox".into(), socks);
+            web::set_reach("devbox", Some(socks));
+        }
         d.side_panel.show(store::SideTab::Ports, true);
         cx.notify();
     }),

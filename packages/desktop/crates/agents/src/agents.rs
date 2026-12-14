@@ -357,7 +357,7 @@ impl Agents {
             | Event::SimOpened(_)
             | Event::Setup(_) => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
-            Event::Workspace(_) | Event::Cloud(_) | Event::Reach(_) | Event::Boat(_) | Event::AgentLogin(_) => {}
+            Event::Workspace(_) | Event::Cloud(_) | Event::Reach(_) | Event::Boat(_) | Event::AgentLogin(_) | Event::Down => {}
         }
         if lineage {
             self.adopt_children();

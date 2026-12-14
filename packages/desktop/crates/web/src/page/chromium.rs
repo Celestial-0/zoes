@@ -4,13 +4,21 @@
 //! comes as BGRA pixels ([`Page::take_frame`]). Everything runs on the main thread: CEF's loop is pumped by the app's
 //! ([`pump`]).
 //!
-//! The runtime (`libcef.so`, its `.pak`s, `icudtl.dat`, `v8_context_snapshot.bin`, `locales/`) sits beside the binary
-//! or in `cef/` beside it, where the binary's rpath finds it.
+//! On Linux the runtime (`libcef.so`, its `.pak`s, `icudtl.dat`, `v8_context_snapshot.bin`, `locales/`) sits beside
+//! the binary or in `cef/` beside it, where the binary's rpath finds it. On macOS it is the app bundle's
+//! `Chromium Embedded Framework.framework`, with CEF's subprocesses in its helper apps.
 
 mod engine;
+#[cfg(target_os = "macos")]
+mod framework;
 mod handlers;
 mod input;
+#[cfg(target_os = "linux")]
 mod library;
+#[cfg(target_os = "macos")]
+mod nsapp;
+#[cfg(target_os = "macos")]
+use framework as library;
 
 use super::{Edit, Rect, marks_json};
 use crate::{Button, Cursor, Event, Input};
@@ -22,7 +30,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-pub use engine::{Gpu, pump, set_gpu, set_profile, set_waker, subprocess};
+pub use engine::{Gpu, pump, set_gpu, set_profile, set_reach, set_waker, subprocess};
 
 /// No range: an input method's text goes where the caret is. CEF reads a null range as the empty one at 0.
 const NO_RANGE: cef::Range = cef::Range { from: u32::MAX, to: u32::MAX };
@@ -37,8 +45,10 @@ pub struct Texture {
 
 /// Pages draw offscreen, so they need no parent window.
 #[derive(Clone, Copy)]
+#[cfg(target_os = "linux")]
 pub struct Parent;
 
+#[cfg(target_os = "linux")]
 impl Parent {
     pub fn of<W: ?Sized>(_: &W) -> Option<Self> {
         Some(Self)
@@ -125,23 +135,26 @@ pub struct Page {
     /// Replaced, at the same address, if its frames fail to reach the GPU.
     browser: RefCell<Browser>,
     shared: Rc<Shared>,
+    /// A host's profile, for a page whose `localhost` is that host's; none for this machine's.
+    context: Option<cef::RequestContext>,
 }
 
 /// Opens `url` in a browser whose frames go to `shared`, as textures if the app's GPU takes them.
-fn open(url: &str, shared: &Rc<Shared>) -> Result<Browser, Error> {
+fn open(url: &str, shared: &Rc<Shared>, context: Option<&cef::RequestContext>) -> Result<Browser, Error> {
     let gpu = engine::gpu();
     let window = WindowInfo { windowless_rendering_enabled: 1, shared_texture_enabled: gpu.is_some() as _, ..Default::default() };
     *shared.gpu.borrow_mut() = gpu;
     let settings = BrowserSettings { windowless_frame_rate: 60, ..Default::default() };
     let mut client = handlers::client(shared.clone());
-    cef::browser_host_create_browser_sync(Some(&window), Some(&mut client), Some(&url.into()), Some(&settings), None, None)
+    cef::browser_host_create_browser_sync(Some(&window), Some(&mut client), Some(&url.into()), Some(&settings), None, context.cloned().as_mut())
         .ok_or_else(|| Error("Chromium didn't open the page".into()))
 }
 
 impl Page {
-    /// `sink` runs on the main thread, from inside [`pump`].
-    pub fn new<P: ?Sized>(url: &str, _parent: &P, sink: impl Fn(Event) + 'static) -> Result<Self, Error> {
+    /// `sink` runs on the main thread, from inside [`pump`]. Given `reach`, the page's `localhost` is that host's.
+    pub fn new<P: ?Sized>(url: &str, _parent: &P, reach: Option<&crate::Reach>, sink: impl Fn(Event) + 'static) -> Result<Self, Error> {
         engine::start().map_err(Error)?;
+        let context = reach.map(engine::context).transpose().map_err(Error)?;
         let shared = Rc::new(Shared {
             sink: Box::new(sink),
             size: Cell::new((800., 600.)),
@@ -164,9 +177,9 @@ impl Page {
             saving: RefCell::default(),
             touched: Cell::new(None),
         });
-        let browser = open(url, &shared)?;
+        let browser = open(url, &shared, context.as_ref())?;
         engine::PAGES.set(engine::PAGES.get() + 1);
-        Ok(Self { browser: RefCell::new(browser), shared })
+        Ok(Self { browser: RefCell::new(browser), shared, context })
     }
 
     fn browser(&self) -> Browser {
@@ -202,7 +215,7 @@ impl Page {
         }
         self.shared.texture.take();
         self.shared.popup_texture.take();
-        match open(&url, &self.shared) {
+        match open(&url, &self.shared, self.context.as_ref()) {
             Ok(browser) => *self.browser.borrow_mut() = browser,
             Err(e) => eprintln!("chromium: {e}"),
         }
@@ -369,22 +382,37 @@ impl Page {
             Input::Wheel { x, y, dx, dy, mods } => host.send_mouse_wheel_event(Some(&mouse(x, y, input::flags(mods, None))), dx.round() as _, dy.round() as _),
             Input::KeyDown { key, mods } => {
                 self.shared.touched.set(Some(Instant::now()));
+                let mods = input::held(&key, mods);
                 let code = input::vkey(&key);
                 let flags = input::flags(mods, None);
+                let (native_key_code, character) = input::native(&key, mods.shift);
                 if code != 0 {
-                    host.send_key_event(Some(&KeyEvent { type_: KeyEventType::RAWKEYDOWN, modifiers: flags, windows_key_code: code, ..Default::default() }));
+                    host.send_key_event(Some(&KeyEvent {
+                        type_: KeyEventType::RAWKEYDOWN,
+                        modifiers: flags,
+                        windows_key_code: code,
+                        native_key_code,
+                        character,
+                        unmodified_character: character,
+                        ..Default::default()
+                    }));
                 }
                 if let Some(c) = input::char_of(&key) {
                     self.char(c, flags);
                 }
             }
             Input::KeyUp { key, mods } => {
+                let mods = input::held(&key, mods);
                 let code = input::vkey(&key);
+                let (native_key_code, character) = input::native(&key, mods.shift);
                 if code != 0 {
                     host.send_key_event(Some(&KeyEvent {
                         type_: KeyEventType::KEYUP,
                         modifiers: input::flags(mods, None),
                         windows_key_code: code,
+                        native_key_code,
+                        character,
+                        unmodified_character: character,
                         ..Default::default()
                     }));
                 }

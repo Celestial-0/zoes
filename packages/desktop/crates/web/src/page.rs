@@ -1,23 +1,25 @@
-#[cfg(not(target_os = "linux"))]
+#[cfg(webview)]
 use std::cell::{Cell, RefCell};
-#[cfg(not(target_os = "linux"))]
+#[cfg(webview)]
 use std::rc::Rc;
 #[cfg(target_os = "windows")]
 use wry::dpi::{LogicalPosition, LogicalSize};
 #[cfg(not(target_os = "linux"))]
 use wry::raw_window_handle::HasWindowHandle;
-#[cfg(not(target_os = "linux"))]
+#[cfg(webview)]
 use wry::{NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder};
 
-#[cfg(all(target_os = "linux", feature = "cef"))]
+#[cfg(chromium)]
 mod chromium;
 #[cfg(all(target_os = "linux", not(feature = "cef")))]
 mod linux;
-#[cfg(target_os = "macos")]
+#[cfg(wkwebview)]
 mod macos;
 
-#[cfg(all(target_os = "linux", feature = "cef"))]
-pub use chromium::{Gpu, Page, Parent, Texture, pump, set_gpu, set_profile, set_waker, subprocess};
+#[cfg(all(chromium, target_os = "linux"))]
+pub use chromium::Parent;
+#[cfg(chromium)]
+pub use chromium::{Gpu, Page, Texture, pump, set_gpu, set_profile, set_reach, set_waker, subprocess};
 #[cfg(all(target_os = "linux", not(feature = "cef")))]
 pub use linux::{Page, Parent};
 
@@ -88,11 +90,11 @@ pub enum Edit {
     Redo,
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(webview)]
 /// Hidden alone, a WKWebView still takes every drag that crosses its last rect, so a parked page also moves out of the window.
 const PARKED: f32 = -20_000.;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(webview)]
 /// Run in the main frame, where wry defines `window.ipc`.
 const MOVED: &str = "(() => {
     const moved = () => window.ipc.postMessage('moved');
@@ -111,7 +113,7 @@ const MOVED: &str = "(() => {
 #[cfg(any(test, not(target_os = "linux"), feature = "cef"))]
 const SCHEMES: [&str; 7] = ["http:", "https:", "about:", "data:", "blob:", "file:", "javascript:"];
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(webview)]
 /// A WKWebView laid over the parent window's view, parked until placed.
 pub struct Page {
     view: WebView,
@@ -143,10 +145,14 @@ impl HasWindowHandle for Parent {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(webview)]
 impl Page {
-    /// `sink` runs on the main thread, from inside WebKit's callbacks.
-    pub fn new(url: &str, parent: &impl HasWindowHandle, sink: impl Fn(Event) + 'static) -> wry::Result<Self> {
+    /// `sink` runs on the main thread, from inside WebKit's callbacks. A host's `reach` fails: WebKit sends no
+    /// loopback through a proxy (see [`crate::REACHES_HOSTS`]).
+    pub fn new(url: &str, parent: &impl HasWindowHandle, reach: Option<&crate::Reach>, sink: impl Fn(Event) + 'static) -> wry::Result<Self> {
+        if reach.is_some() {
+            return Err(wry::Error::Io(std::io::Error::new(std::io::ErrorKind::Unsupported, "pages here can't reach another machine's localhost")));
+        }
         let sink = Rc::new(sink);
         let [ipc, loads, titles, opens, links] = [(); 5].map(|_| sink.clone());
         let parked = Rect { x: PARKED, y: PARKED, width: 800., height: 600. };
@@ -354,7 +360,7 @@ impl Page {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(webview)]
 /// Removed while first responder, the page would leave the window with none, and GPUI's view deaf to keys.
 impl Drop for Page {
     fn drop(&mut self) {

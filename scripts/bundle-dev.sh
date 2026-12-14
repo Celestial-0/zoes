@@ -1,18 +1,21 @@
 #!/bin/sh
 # Builds a signed "Zoes Dev.app" and opens it: macOS drops notifications from a binary with no bundle id.
 # The ad-hoc signature changes every build, so macOS may ask to allow notifications again.
-# Usage: scripts/bundle-dev.sh [--no-open] [--update-daemon]
+# Usage: scripts/bundle-dev.sh [--no-open] [--update-daemon] [--cef]
 # --update-daemon also builds pocketd and hands the running Dev service over to it.
+# --cef opens pages in Chromium (crates/web's `cef` feature) instead of WebKit, with CEF's framework and helpers bundled.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ID=dev.mingo.anywhere.dev
 OPEN=1
 UPDATE_DAEMON=0
+CEF=0
 for arg do
   case "$arg" in
     --no-open) OPEN=0 ;;
     --update-daemon) UPDATE_DAEMON=1 ;;
-    *) echo "usage: scripts/bundle-dev.sh [--no-open] [--update-daemon]" >&2; exit 2 ;;
+    --cef) CEF=1 ;;
+    *) echo "usage: scripts/bundle-dev.sh [--no-open] [--update-daemon] [--cef]" >&2; exit 2 ;;
   esac
 done
 if [ "$UPDATE_DAEMON" = 1 ]; then
@@ -26,7 +29,11 @@ if [ "$UPDATE_DAEMON" = 1 ]; then
   fi
 fi
 TARGET="${CARGO_TARGET_DIR:-$ROOT/packages/desktop/target}"
-(cd "$ROOT/packages/desktop" && cargo build --release -p pocket)
+if [ "$CEF" = 1 ]; then
+  (cd "$ROOT/packages/desktop" && cargo build --release -p pocket --features cef && cargo build --release -p web --features cef --bin zoes-helper)
+else
+  (cd "$ROOT/packages/desktop" && cargo build --release -p pocket)
+fi
 swift build -c release --package-path "$ROOT/packages/desktop/notch"
 APP="$TARGET/release/Zoes Dev.app"
 rm -rf "$APP"
@@ -52,6 +59,40 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+if [ "$CEF" = 1 ]; then
+  # Chromium finds each helper beside `Zoes Helper` by name, so these names must match web's framework.rs.
+  fw=$(find "${CEF_PATH:-$TARGET/release/build}" -maxdepth 5 -type d -name "Chromium Embedded Framework.framework" -exec stat -f '%m %N' {} + | sort -rn | head -n 1 | cut -d' ' -f2-)
+  [ -d "$fw" ] || { echo "bundle-dev: no Chromium Embedded Framework.framework (set CEF_PATH or build with --cef)" >&2; exit 1; }
+  mkdir -p "$APP/Contents/Frameworks"
+  ditto "$fw" "$APP/Contents/Frameworks/Chromium Embedded Framework.framework"
+  for kind in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
+    name="Zoes Helper$kind"
+    suffix=$(printf %s "$kind" | tr -d ' ()' | tr '[:upper:]' '[:lower:]')
+    suffix=${suffix:+.$suffix}
+    helper="$APP/Contents/Frameworks/$name.app"
+    mkdir -p "$helper/Contents/MacOS"
+    cp "$TARGET/release/zoes-helper" "$helper/Contents/MacOS/$name"
+    cat > "$helper/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>$ID.helper$suffix</string>
+  <key>CFBundleName</key><string>$name</string>
+  <key>CFBundleExecutable</key><string>$name</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.0.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+</dict>
+</plist>
+PLIST
+    codesign --force --sign - "$helper"
+  done
+  codesign --force --sign - "$APP/Contents/Frameworks/Chromium Embedded Framework.framework"
+fi
 codesign --force --sign - "$APP/Contents/MacOS/anywhere-notch"
 codesign --force --sign - "$APP"
 if [ "$UPDATE_DAEMON" = 1 ]; then

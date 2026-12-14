@@ -303,6 +303,14 @@ jobs:
         working-directory: packages/desktop
         run: cargo test --workspace
 
+      # CEF's C++ wrapper builds with ninja, which the runner may lack.
+      - name: Chromium
+        working-directory: packages/desktop
+        run: |
+          command -v ninja >/dev/null || brew install ninja
+          cargo clippy -p web -p pocket --features pocket/cef --all-targets -- -D warnings
+          cargo test -p web --features cef
+
       # A cache this run saves must list the sources it was built from, not those of the cache it restored.
       - name: Sources
         run: git ls-files -s > packages/desktop/target/sources

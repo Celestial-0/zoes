@@ -1,0 +1,18 @@
+{
+  "type": "host.update",
+  "host": {
+    "id": "devbox",
+    "name": "devbox",
+    "target": {
+      "kind": "alias",
+      "name": "devbox"
+    },
+    "socket": "/Users/me/.coding-pocket/hosts/devbox.sock",
+    "link": {
+      "state": "online",
+      "version": "1.4.2",
+      "uptime": 60
+    },
+    "preview": 41234
+  }
+}

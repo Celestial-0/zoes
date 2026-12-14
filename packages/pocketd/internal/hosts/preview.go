@@ -1,0 +1,96 @@
+package hosts
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net"
+	"slices"
+	"time"
+
+	"pocketd/internal/ops"
+	"pocketd/internal/preview"
+	"pocketd/internal/proto"
+)
+
+// previewing is the proxy to a host's Terminal ports, served while its link is online.
+type previewing struct {
+	cancel context.CancelFunc
+	port   int
+}
+
+// sync starts the proxy once st says the host can tunnel, stops it when it can't, and returns its port, 0 for none.
+func (p *previewing) sync(ctx context.Context, st ops.Status, socket, token string) int {
+	if !slices.Contains(st.Caps, proto.CapPortTunnel) {
+		p.stop()
+		return 0
+	}
+	if p.cancel != nil {
+		return p.port
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	port, err := preview.Serve(ctx, func() (net.Conn, error) { return dialOps(socket, token) })
+	if err != nil || port == 0 {
+		cancel()
+		if err != nil {
+			log.Printf("hosts: preview: %v", err)
+		}
+		return 0
+	}
+	p.cancel, p.port = cancel, port
+	return port
+}
+
+func (p *previewing) stop() {
+	if p.cancel != nil {
+		p.cancel()
+	}
+	*p = previewing{}
+}
+
+// dialOps opens a conn to the pocketd at socket, signed in with token when its owner port wants one. It reads no byte
+// past the sign-in's reply, so what follows stays on the conn.
+func dialOps(socket, token string) (net.Conn, error) {
+	c, err := net.Dial("unix", socket)
+	if err != nil || token == "" {
+		return c, err
+	}
+	if err := signIn(c, token); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+func signIn(c net.Conn, token string) error {
+	c.SetDeadline(time.Now().Add(replyWithin))
+	defer c.SetDeadline(time.Time{})
+	line, err := json.Marshal(ops.Msg{Op: "auth", Token: token})
+	if err != nil {
+		return err
+	}
+	if _, err := c.Write(append(line, '\n')); err != nil {
+		return err
+	}
+	var reply []byte
+	for b := make([]byte, 1); ; {
+		if _, err := c.Read(b); err != nil {
+			return err
+		}
+		if b[0] == '\n' {
+			break
+		}
+		if reply = append(reply, b[0]); len(reply) > 4096 {
+			return errors.New("sign-in reply is too long")
+		}
+	}
+	var m ops.Msg
+	if err := json.Unmarshal(reply, &m); err != nil {
+		return err
+	}
+	if m.Ev != "ok" {
+		return errors.New(m.Error)
+	}
+	return nil
+}

@@ -131,10 +131,12 @@ impl Carry {
     }
 
     pub(crate) fn dropped(&mut self, tx: &UnboundedSender<Event>) {
+        let mut events = Vec::new();
         if std::mem::take(&mut self.up) {
             self.note("link down");
+            events.push(Event::Down);
         }
-        let mut events = self.resend.lost(Instant::now());
+        events.extend(self.resend.lost(Instant::now()));
         events.extend(self.requests.refuse_all(UNSENT));
         let _ = self.report(tx, events);
     }

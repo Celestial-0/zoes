@@ -82,6 +82,8 @@ type Host struct {
 	// Socket is the local end of the tunnel to the host's pocketd.
 	Socket string        `json:"socket"`
 	Link   HostLinkState `json:"link"`
+	// Preview is the loopback port of the SOCKS5 proxy that reaches the host's Terminal ports; set only while online.
+	Preview int `json:"preview,omitempty"`
 }
 
 // HostLink is a timeline item: a card asking the user to add a host, with Hint to fill its form.

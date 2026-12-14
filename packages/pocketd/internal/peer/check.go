@@ -17,6 +17,7 @@ var Needs = map[string]Scope{
 	"ws:host.links.set":          Own,
 	"ws:host.links.configure":    Own,
 	"ops:link.task":              Own,
+	"ops:port.dial":              Own,
 	"ws:task.bridge":             Own,
 	"ws:task.result":             Own,
 	"ws:machine.tasks.list":      Own,

@@ -3,8 +3,17 @@ package proto
 // CapPorts gates ports.list and port.stop.
 const CapPorts = "ports.v1"
 
-// CodePortUnknown: no listener the Terminals started has the pid port.stop names.
-const CodePortUnknown = "port_unknown"
+// CapPortTunnel gates port.dial: a raw tunnel to a port the host's Terminals listen on.
+const CapPortTunnel = "port.tunnel.v1"
+
+const (
+	// CodePortUnknown: no listener the Terminals started has the pid port.stop names, or the port port.dial names.
+	CodePortUnknown = "port_unknown"
+	// CodePortRefused: port.dial named a port pocketd listens on itself.
+	CodePortRefused = "port_refused"
+	// CodePortBusy: port.dial found the host's tunnels at their cap.
+	CodePortBusy = "port_busy"
+)
 
 var portVerbs = map[string]verbDecoder{
 	"ports.list": func(fields, *ClientMessage) bool { return true },

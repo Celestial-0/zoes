@@ -7,8 +7,14 @@ publish.workspace = true
 [lib]
 path = "src/web.rs"
 
+[[bin]]
+name = "zoes-helper"
+required-features = ["cef"]
+
 [features]
-# Opens pages in Chromium (CEF), drawn offscreen by the app, on Linux. Its build downloads CEF (or takes CEF_PATH) and needs cmake and ninja.
+# Opens pages in Chromium (CEF), drawn offscreen by the app, on Linux and macOS. Its build downloads CEF (or takes
+# CEF_PATH) and needs cmake and ninja; on macOS the app also needs CEF's framework and helpers bundled
+# (scripts/bundle-dev.sh --cef).
 cef = ["dep:cef", "dep:libc", "dep:wgpu"]
 
 [dependencies]
@@ -26,6 +32,11 @@ libc = { workspace = true, optional = true }
 wry.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# Only for the shared code to build: GPUI draws with Metal, so frames still come as pixels.
+cef = { workspace = true, optional = true, features = ["accelerated_osr"] }
+wgpu = { workspace = true, optional = true }
+# Who holds Chromium's profile lock (page/chromium/engine.rs).
+libc = { workspace = true, optional = true }
 block2.workspace = true
 objc2.workspace = true
 objc2-app-kit = { workspace = true, features = ["block2", "NSEvent", "NSImage", "NSTrackingArea", "NSView", "NSWindow"] }

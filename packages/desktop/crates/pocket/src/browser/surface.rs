@@ -1,4 +1,4 @@
-//! A web page as the panes hold it. Where the app draws pages itself ([`web::OFFSCREEN`], Chromium on Linux) it also
+//! A web page as the panes hold it. Where the app draws pages itself ([`web::OFFSCREEN`], with Chromium) it also
 //! holds the page's newest picture as an image, and [`canvas`] draws it and sends the page its pointer.
 
 use gpui_kit::*;

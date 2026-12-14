@@ -22,6 +22,8 @@ type sniffed struct {
 
 func (c *sniffed) Read(b []byte) (int, error) { return c.r.Read(b) }
 
+func (c *sniffed) CloseWrite() error { return closeWrite(c.Conn) }
+
 // chanListener hands conns that open with an HTTP request to an http.Server.
 type chanListener struct {
 	conns chan net.Conn
@@ -86,6 +88,8 @@ func (c *preauth) Read(b []byte) (int, error) {
 	c.left -= n
 	return n, err
 }
+
+func (c *preauth) CloseWrite() error { return closeWrite(c.Conn) }
 
 func (c *preauth) authed() {
 	c.left = -1

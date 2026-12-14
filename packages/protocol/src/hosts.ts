@@ -50,6 +50,8 @@ export const Host = Schema.Struct({
   /** The local end of the tunnel to the host's pocketd. */
   socket: Schema.String,
   link: HostLinkState,
+  /** The loopback port of a SOCKS5 proxy to the host's Terminal ports; set only while online. */
+  preview: Schema.optional(Schema.Int),
 });
 export type Host = typeof Host.Type;
 

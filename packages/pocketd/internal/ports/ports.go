@@ -62,10 +62,10 @@ func owned(table map[int]proc.Entry, roots map[int]string) map[int]string {
 }
 
 // list is one Port for each port a process holds, in port order. A socket a fork inherited is left to its parent,
-// and a port held on IPv4 and IPv6 shows once, as IPv4.
+// and a port held on several addresses shows once, as one localhost reaches if any does, IPv4 before IPv6.
 func list(ls []listener, table map[int]proc.Entry, terms map[int]string) []proto.Port {
 	slices.SortFunc(ls, func(a, b listener) int {
-		return cmp.Or(cmp.Compare(a.port, b.port), cmp.Compare(a.pid, b.pid), a.addr.Compare(b.addr))
+		return cmp.Or(cmp.Compare(a.port, b.port), cmp.Compare(a.pid, b.pid), cmp.Compare(remote(a.addr), remote(b.addr)), a.addr.Compare(b.addr))
 	})
 	held := map[listener]bool{}
 	for _, l := range ls {
@@ -82,4 +82,12 @@ func list(ls []listener, table map[int]proc.Entry, terms map[int]string) []proto
 		out = append(out, proto.Port{Pid: l.pid, Pgid: table[l.pid].Pgrp, Port: l.port, Address: l.addr.String(), TerminalID: terms[l.pid]})
 	}
 	return out
+}
+
+// remote is 1 for an address localhost doesn't reach, else 0.
+func remote(a netip.Addr) int {
+	if a = a.Unmap(); a.IsLoopback() || a.IsUnspecified() {
+		return 0
+	}
+	return 1
 }

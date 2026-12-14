@@ -86,6 +86,12 @@ func TestAThrottledHostNeverRetriesBeforeItsPenaltyEnds(t *testing.T) {
 // asked counts them. The rest it holds open unanswered.
 func watching(t *testing.T, answers func(n int32) bool) (s *supervisor, socket string, asked *atomic.Int32) {
 	t.Helper()
+	return watchingWith(t, nil, answers)
+}
+
+// watchingWith is watching, to a pocketd whose status lists caps.
+func watchingWith(t *testing.T, caps []string, answers func(n int32) bool) (s *supervisor, socket string, asked *atomic.Int32) {
+	t.Helper()
 	// t.TempDir is past a unix socket path's limit on macOS.
 	dir, err := os.MkdirTemp(socketBase(), "hl")
 	if err != nil {
@@ -108,7 +114,7 @@ func watching(t *testing.T, answers func(n int32) bool) (s *supervisor, socket s
 			var m ops.Msg
 			json.NewDecoder(c).Decode(&m)
 			if answers(asked.Add(1)) {
-				json.NewEncoder(c).Encode(ops.Msg{Status: &ops.Status{Version: "1.2.0"}})
+				json.NewEncoder(c).Encode(ops.Msg{Status: &ops.Status{Version: "1.2.0", Caps: caps}})
 			}
 			go func() {
 				io.Copy(io.Discard, c)

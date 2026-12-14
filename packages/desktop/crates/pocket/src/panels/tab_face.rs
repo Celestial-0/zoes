@@ -10,10 +10,18 @@ use ui::{self, dot};
 use workspace::{Doc, Panel, Tab};
 
 impl Desktop {
+    /// A page's tab name, with the host's name when its `localhost` is a host's.
+    fn web_label(&self, b: &Browser) -> String {
+        let label = b.label();
+        let Some(reach) = &b.reach else { return label.to_string() };
+        let host = self.fleet.hosts.list.iter().find(|h| h.id == reach.host).map_or(reach.host.as_str(), |h| h.name.as_str());
+        format!("{label} \u{b7} {host}")
+    }
+
     /// What a tab is called: a doc's file name, a page's title, an agent's conversation title else its name, a terminal's running command else its label.
     pub(super) fn tab_text(&self, tab: &Tab, cx: &App) -> String {
         match tab {
-            Tab::Web(id) => self.browsers.tabs.get(id).map(Browser::label).unwrap_or_default().to_string(),
+            Tab::Web(id) => self.browsers.tabs.get(id).map_or_else(String::new, |b| self.web_label(b)),
             Tab::Doc(Doc::File(p) | Doc::Diff(p)) => basename(p),
             Tab::Doc(Doc::CommitFile { sha, path }) => format!("{} ({})", basename(path), git::short_sha(sha)),
             Tab::Doc(Doc::PrFile { path, .. }) => format!("{} (PR)", basename(path)),

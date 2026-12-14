@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"pocketd/internal/accounts"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"pocketd/internal/devices"
@@ -93,6 +94,8 @@ type Msg struct {
 	Roots    []string `json:"roots,omitempty"`
 	Name     string   `json:"name,omitempty"`
 	MaxDepth int      `json:"maxDepth,omitempty"`
+	// Port is the port port.dial opens a tunnel to.
+	Port int `json:"port,omitempty"`
 	// Token is auth's owner token.
 	Token    string             `json:"token,omitempty"`
 	Accounts []accounts.Account `json:"accounts,omitempty"`
@@ -121,11 +124,14 @@ type Conn struct {
 	conn net.Conn
 	enc  *json.Encoder
 	dec  *json.Decoder
+	// br is what dec reads from; a raw handoff needs it with dec's buffered bytes.
+	br   *bufio.Reader
 	sent *sentHashes
 }
 
 func newConn(c net.Conn) *Conn {
-	return &Conn{conn: c, enc: json.NewEncoder(c), dec: json.NewDecoder(bufio.NewReader(c)), sent: newSentHashes()}
+	br := bufio.NewReader(c)
+	return &Conn{conn: c, enc: json.NewEncoder(c), dec: json.NewDecoder(br), br: br, sent: newSentHashes()}
 }
 
 func Dial(path string) (*Conn, error) {
@@ -226,6 +232,14 @@ type Server struct {
 	Cloud func(m Msg) func(ctx context.Context) Msg
 	// SubagentWorktrees answers worktree.subagents; nil refuses it.
 	SubagentWorktrees func(path string) ([]Tree, error)
+	// Ports and Own gate port.dial: a port is dialled only when Ports lists it and Own, the ports pocketd listens on
+	// itself, doesn't. A nil either refuses every port.dial.
+	Ports interface {
+		Fresh() ([]proto.Port, error)
+	}
+	Own func() []int
+
+	tunnels atomic.Int32
 }
 
 func (s *Server) asking(id string) string {
@@ -419,6 +433,11 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 				c.Send(refused(m.ID, err))
 			}
 			return
+		case "port.dial":
+			if s.portDial(c, m) {
+				return
+			}
+			continue
 		case "launch-exit":
 			if who.Terminal != m.ID {
 				c.Send(refused(m.ID, &peer.Refusal{Code: proto.CodeNotOwnTerminal, Message: "launch exits are accepted only from the Terminal itself"}))

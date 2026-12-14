@@ -21,6 +21,8 @@ pub(crate) struct Slot {
 
 struct Look {
     url: String,
+    /// Whether the system browser would load the same page: not a host's, whose `localhost` it can't reach.
+    external: bool,
     /// The Simulator's page draws its own bar.
     sim: bool,
     back: bool,
@@ -259,11 +261,13 @@ impl Render for BrowserPane {
                 if look.picking { button("browser-pick", icon("pointer", 15., TEXT)).bg(FILL_3) } else { nav("browser-pick", "pointer", look.can_pick) }
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BrowserEvent::Pick))),
             )
-            .child(button("browser-external", lit("browser-external", "external")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                if !url.is_empty() {
-                    cx.open_url(&url);
-                }
-            })));
+            .when(look.external, |d| {
+                d.child(button("browser-external", lit("browser-external", "external")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    if !url.is_empty() {
+                        cx.open_url(&url);
+                    }
+                })))
+            });
         let (page, focus, menu) = (look.page.clone(), look.focus.clone(), look.menu);
         let (shot, sim) = (look.shot.clone(), look.sim);
         let (ask, page_menu) = (look.ask.clone(), look.page_menu.clone());
@@ -486,6 +490,7 @@ impl Desktop {
         }
         let look = Look {
             url: b.url.clone(),
+            external: b.reach.is_none(),
             sim: b.sim,
             back: b.page.as_ref().is_some_and(|p| p.can_go_back()),
             forward: b.page.as_ref().is_some_and(|p| p.can_go_forward()),
