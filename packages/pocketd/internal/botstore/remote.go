@@ -137,9 +137,9 @@ func (s *Store) Receive(sh Shipment, from, project string) error {
 				}
 			}
 			if _, err := tx.Exec(`UPDATE bots SET name = ?, host = ?, project_id = ?, template = ?, template_key = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?,
-				github_identity = ?, avatar = ?, paused = 0, first_run = ?, agent = ?, workers = ?, terminal = ?, new_work = ?, keep_to = ?, memory_adopted = 1 WHERE id = ?`,
+				github_identity = ?, avatar = ?, paused = 0, first_run = ?, agent = ?, workers = ?, terminal = ?, new_work = ?, keep_to = ?, tickets = ?, memory_adopted = 1 WHERE id = ?`,
 				b.Name, b.Host, null(b.Project), b.Template, b.TemplateKey, null(b.Model), b.Effort, nullList(b.Tools), jsonList(b.DisallowedTools), b.Access,
-				null(b.GitHubIdentity), b.Avatar, b.FirstRun, b.Agent, nullList(b.Workers), b.Terminal, b.NewWork, jsonList(b.KeepTo), b.ID); err != nil {
+				null(b.GitHubIdentity), b.Avatar, b.FirstRun, b.Agent, nullList(b.Workers), b.Terminal, b.NewWork, jsonList(b.KeepTo), b.Tickets, b.ID); err != nil {
 				return err
 			}
 			if err := setProjects(tx, b.ID, b.Projects); err != nil {

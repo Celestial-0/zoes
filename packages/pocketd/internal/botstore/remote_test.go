@@ -198,3 +198,28 @@ func TestABotShippedByAnOlderPocketdAsksBeforeNewWork(t *testing.T) {
 		t.Fatalf("host's copy = %+v, %v", got, err)
 	}
 }
+
+func TestAReshippedBotTakesTheTicketOptInItsOwnerNowHas(t *testing.T) {
+	mac, host := newStore(t), newStore(t)
+	b := mac.bot(t, Bot{Name: "Builder"})
+	sh, err := mac.s.Ship(b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.s.Receive(sh, "mac", ""); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	if _, err := mac.s.UpdateBot(b.ID, BotPatch{Tickets: &on}); err != nil {
+		t.Fatal(err)
+	}
+	if sh, err = mac.s.Ship(b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.s.Receive(sh, "mac", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := host.s.Bot(b.ID); !got.Tickets {
+		t.Fatalf("host's copy = %+v, want tickets on", got)
+	}
+}
