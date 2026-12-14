@@ -2,7 +2,7 @@
 // worktree, then the session in its new sidebar row. Mirrors modals/new_session.rs and creating.rs.
 
 (() => {
-const D = window.AnywhereDesktop;
+const D = window.ZoesDesktop;
 const { ic, esc, AGENTS } = AW;
 
 const SAMPLE = 'Add notification preferences to the settings screen';
@@ -305,7 +305,7 @@ document.addEventListener('desktop:screen', (e) => {
   D.api.draw();
 });
 
-AnywhereTour.define('worktrees', [
+ZoesTour.define('worktrees', [
   ['wait', 500],
   ['click', '[data-act="menu"][data-v="branch"]'],
   ['wait', 500],

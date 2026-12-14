@@ -213,7 +213,7 @@ pub struct Worktree {
     pub path: String,
     pub branch: String,
     pub main: bool,
-    /// Anywhere made it, whatever folder it is in.
+    /// Zoes made it, whatever folder it is in.
     pub made: bool,
     /// When its folder was made, if known.
     pub created: Option<SystemTime>,
@@ -320,9 +320,9 @@ pub const INIT_BRANCH: &str = "main";
 pub fn init_empty(run: &Runner, dir: &str) -> Result<(), String> {
     let commit = [
         "-c",
-        "user.name=Anywhere",
+        "user.name=Zoes",
         "-c",
-        "user.email=anywhere@localhost",
+        "user.email=zoes@localhost",
         "-c",
         "commit.gpgsign=false",
         "commit",
@@ -563,7 +563,7 @@ mod tests {
     }
 
     #[test]
-    fn a_worktree_pocketd_marked_is_one_anywhere_made() {
+    fn a_worktree_pocketd_marked_is_one_zoes_made() {
         let dir = scratch_repo("made");
         let repo = dir.join("repo");
         let r = repo.to_str().unwrap();
@@ -628,7 +628,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hosts_worktree_is_one_anywhere_made_when_its_git_folder_there_holds_the_marker() {
+    fn a_hosts_worktree_is_one_zoes_made_when_its_git_folder_there_holds_the_marker() {
         let host = Files(std::collections::HashMap::from([
             (
                 "worktree list",

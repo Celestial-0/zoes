@@ -20,7 +20,7 @@ In a session shown as a chat, the user types a prompt in the bottom composer and
 Preconditions:
 
 - Scenario `sessions`. The chat comes from the `new-session` journey, because existing fixture sessions open as terminals (see Gotchas).
-- `S=.claude/skills/verify-anywhere/scripts; OUT=.ui-review/shots/verify/chat-$(date +%Y%m%d-%H%M%S)`.
+- `S=.claude/skills/verify-zoes/scripts; OUT=.ui-review/shots/verify/chat-$(date +%Y%m%d-%H%M%S)`.
 
 - **Follow-up typed (before).** Create the session, then click the chat composer and type. Run `CAPTURE_KEYS="cmd-n;enter" CAPTURE_CLICKS="792,451;528,771" CAPTURE_TYPE="Start|Now add a test" $S/drive.sh sessions $OUT/before typed=key,click,type,key,pause,pause,pause,click,type`. `impl-typed.png` shows the first exchange and "Now add a test" in the bottom composer.
 - **Follow-up sent (after).** The same, plus Enter. Run `CAPTURE_KEYS="cmd-n;enter;enter" CAPTURE_CLICKS="792,451;528,771" CAPTURE_TYPE="Start|Now add a test" $S/drive.sh sessions $OUT/after sent=key,click,type,key,pause,pause,pause,click,type,key,pause,pause,pause`. `impl-sent.png` shows a second bubble "Now add a test" followed by a second reply.

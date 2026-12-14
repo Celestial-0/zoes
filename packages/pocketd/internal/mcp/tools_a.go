@@ -35,10 +35,15 @@ func allTools() []Tool {
 
 func fail(code, message string) error { return &orch.Failure{Code: code, Message: message} }
 
-// commandID scopes a client's request id to the calling session.
+// commandID scopes a client's request id to the calling session. A zoes_ tool
+// keys under its name from before the rename, so a call retried across the
+// upgrade finds the receipt the older pocketd kept.
 func commandID(c *Call, tool, clientID string) string {
 	if clientID == "" {
 		return ""
+	}
+	if rest, renamed := strings.CutPrefix(tool, "zoes_"); renamed {
+		tool = "anywhere_" + rest
 	}
 	return "mcp:" + c.Caller.ID + ":" + tool + ":" + clientID
 }
@@ -267,43 +272,43 @@ func groupA() []Tool {
 			Description: "Start 1 to 20 independent sessions in your checkout, each with its own prompt. They aren't your children and don't wake you.",
 			Schema:      `{"type":"object","required":["threads"],"properties":{"threads":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"object","properties":{"prompt":{"type":"string"},"title":{"type":"string"},"target":` + targetSchema + `}}},"clientRequestId":{"type":"string"}}}`,
 			Run:         createThreads},
-		{Name: "anywhere_thread_launch", Group: "A",
+		{Name: "zoes_thread_launch", Group: "A",
 			Description: "Start one session in a project: in its root, a new worktree, or an existing worktree.",
 			Schema:      `{"type":"object","properties":{"prompt":{"type":"string"},"title":{"type":"string"},"target":` + targetSchema + `,"checkout":{"type":"object","properties":{"strategy":{"type":"string","enum":["root","worktree","existing_worktree"]},"worktree":{"type":"string"},"project":{"type":"string"}}},"scratch":{"type":"boolean"},"clientRequestId":{"type":"string"}}}`,
 			Run:         threadLaunch},
-		{Name: "anywhere_thread_list", Group: "A",
+		{Name: "zoes_thread_list", Group: "A",
 			Description: "List sessions in your project (or all), newest first.",
 			Schema:      `{"type":"object","properties":{"allProjects":{"type":"boolean"},"statuses":{"type":"array","items":{"type":"string"}},"titleContains":{"type":"string"},"includeSubagents":{"type":"boolean"},"includeClosed":{"type":"boolean"},"cursor":{"type":"integer"},"limit":{"type":"integer","maximum":100}}}`,
 			Run:         threadList},
-		{Name: "anywhere_thread_search", Group: "A",
+		{Name: "zoes_thread_search", Group: "A",
 			Description: "Search sessions' conversations, titles, branch names and pull requests. Delegated children are left out.",
 			Schema:      `{"type":"object","required":["query"],"properties":{"query":{"type":"string"},"allProjects":{"type":"boolean"},"limit":{"type":"integer","maximum":50}}}`,
 			Run:         threadSearch},
-		{Name: "anywhere_thread_read", Group: "A",
+		{Name: "zoes_thread_read", Group: "A",
 			Description: "Read a session's conversation (view 'messages') or its tool activity (view 'activity'), about 30k characters at a time, by position.",
 			Schema:      `{"type":"object","properties":{"threadId":{"type":"string"},"view":{"type":"string","enum":["messages","activity"]},"afterPosition":{"type":"integer"},"beforePosition":{"type":"integer"},"limit":{"type":"integer","maximum":100},"maxCharsPerItem":{"type":"integer","maximum":20000}}}`,
 			Run:         threadRead},
-		{Name: "anywhere_thread_send", Group: "A",
+		{Name: "zoes_thread_send", Group: "A",
 			Description: "Send a message to a session. mode 'auto' queues it while the session works; 'queue' always queues; 'steer' sends it now.",
 			Schema:      `{"type":"object","required":["threadId","message"],"properties":{"threadId":{"type":"string"},"message":{"type":"string"},"mode":{"type":"string","enum":["auto","queue","steer"]},"clientRequestId":{"type":"string"}}}`,
 			Run:         threadSend},
-		{Name: "anywhere_thread_wait", Group: "A",
+		{Name: "zoes_thread_wait", Group: "A",
 			Description: "Wait up to 45 s for a session's turn to end or to need someone. Returns waitTimedOut when it didn't.",
 			Schema:      `{"type":"object","required":["threadId"],"properties":{"threadId":{"type":"string"},"timeoutMs":{"type":"number"}}}`,
 			Run:         threadWait},
-		{Name: "anywhere_thread_interrupt", Group: "A",
+		{Name: "zoes_thread_interrupt", Group: "A",
 			Description: "Stop a session's current turn.",
 			Schema:      `{"type":"object","required":["threadId"],"properties":{"threadId":{"type":"string"}}}`,
 			Run:         threadInterrupt},
-		{Name: "anywhere_thread_configure", Group: "A",
+		{Name: "zoes_thread_configure", Group: "A",
 			Description: "Read or set a session's model, effort and model options. A session stays one agent: fork it to change agents.",
 			Schema:      `{"type":"object","properties":{"threadId":{"type":"string"},"agent":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"},"options":{"type":"object","additionalProperties":{"type":"string"}}}}`,
 			Run:         threadConfigure},
-		{Name: "anywhere_pending_request", Group: "A",
+		{Name: "zoes_pending_request", Group: "A",
 			Description: "List the open questions of a session under you, or answer one. Permission asks are the user's.",
 			Schema:      `{"type":"object","properties":{"threadId":{"type":"string"},"taskId":{"type":"string"},"requestId":{"type":"string"},"answers":{"type":"object","additionalProperties":{"type":"string"},"description":"Answer per question text."}}}`,
 			Run:         pendingRequest},
-		{Name: "anywhere_queue", Group: "A",
+		{Name: "zoes_queue", Group: "A",
 			Description: "List, edit, cancel, reorder or send now the messages queued for a session.",
 			Schema:      `{"type":"object","properties":{"threadId":{"type":"string"},"action":{"type":"string","enum":["list","edit","cancel","reorder","send_now"]},"entryId":{"type":"string"},"text":{"type":"string"},"before":{"type":"string"}}}`,
 			Run:         queueTool},
@@ -598,7 +603,7 @@ func createThreads(ctx context.Context, c *Call) (any, error) {
 	payloads := make([]orch.LaunchPayload, len(p.Threads))
 	for i, t := range p.Threads {
 		if t.Target.Environment != "" {
-			return nil, fail(orch.CodeUnsupported, "create_threads runs on this "+machine.Word+"; use anywhere_thread_launch for a linked host")
+			return nil, fail(orch.CodeUnsupported, "create_threads runs on this "+machine.Word+"; use zoes_thread_launch for a linked host")
 		}
 		lp, err := launchPayload(c, t.Prompt, t.Title, t.Target)
 		if err != nil {
@@ -686,7 +691,7 @@ func threadLaunch(ctx context.Context, c *Call) (any, error) {
 	} else if lp.Project == "" {
 		return nil, fail(orch.CodeInvalid, "This session isn't in a project; name checkout.project")
 	}
-	r, err := c.dispatch(orch.NewCommand(commandID(c, "anywhere_thread_launch", p.ClientRequestID), orch.CmdSessionCreate, c.Caller.ID, lp))
+	r, err := c.dispatch(orch.NewCommand(commandID(c, "zoes_thread_launch", p.ClientRequestID), orch.CmdSessionCreate, c.Caller.ID, lp))
 	if err != nil {
 		return nil, err
 	}
@@ -964,7 +969,7 @@ func threadSend(ctx context.Context, c *Call) (any, error) {
 	if err := ceiling(c, sum); err != nil {
 		return nil, err
 	}
-	r, err := c.dispatch(orch.NewCommand(commandID(c, "anywhere_thread_send", p.ClientRequestID), orch.CmdMessageSend, sum.ID, orch.SendPayload{Text: p.Message, Mode: p.Mode, Origin: orch.OriginUser}))
+	r, err := c.dispatch(orch.NewCommand(commandID(c, "zoes_thread_send", p.ClientRequestID), orch.CmdMessageSend, sum.ID, orch.SendPayload{Text: p.Message, Mode: p.Mode, Origin: orch.OriginUser}))
 	if err != nil {
 		return nil, err
 	}

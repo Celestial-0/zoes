@@ -1,7 +1,7 @@
 // Sessions: the new-session page, a chat, a terminal running an agent, and the Files panel from the rail.
 
 (() => {
-const D = window.AnywhereDesktop;
+const D = window.ZoesDesktop;
 const { ic, esc, fileIcon, folder, sized, AGENTS } = AW;
 
 const TREE = [

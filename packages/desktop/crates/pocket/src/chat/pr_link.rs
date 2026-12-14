@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn a_github_pull_request_url_names_its_repo_and_number() {
-        assert_eq!(at("https://github.com/Mingo023/Anywhere/pull/198"), Some(("Mingo023".into(), "Anywhere".into(), 198)));
+        assert_eq!(at("https://github.com/Mingo023/Zoes/pull/198"), Some(("Mingo023".into(), "Zoes".into(), 198)));
         assert_eq!(at("https://www.github.com/o/r/pull/7/files#diff-1"), Some(("o".into(), "r".into(), 7)));
         for url in [
             "https://github.com/o/r/issues/7",
@@ -228,10 +228,10 @@ mod tests {
 
     #[test]
     fn a_chip_for_an_unknown_pr_keeps_the_links_own_words() {
-        let url = "https://github.com/o/Anywhere/pull/7";
+        let url = "https://github.com/o/Zoes/pull/7";
         let pr = PrRef::parse(url).unwrap();
         assert_eq!(pr.label("the fix", url), "the fix");
-        assert_eq!(pr.label(url, url), "Anywhere#7");
+        assert_eq!(pr.label(url, url), "Zoes#7");
     }
 
     #[test]

@@ -462,7 +462,7 @@ func TestAFolderProjectAboveARepoProjectDoesNotTakeItsWorktrees(t *testing.T) {
 	}
 }
 
-func TestDeletingAWorktreeTakesTheOnesAnywhereMadeForItsSessionsSubagents(t *testing.T) {
+func TestDeletingAWorktreeTakesTheOnesZoesMadeForItsSessionsSubagents(t *testing.T) {
 	var b bench
 	tree := func(name string) string { return filepath.Join(b.root, "pocket", name) }
 	var childTerm string
@@ -516,7 +516,7 @@ func TestDeletingAWorktreeTakesTheOnesAnywhereMadeForItsSessionsSubagents(t *tes
 		t.Fatal("the child's terminal is still open")
 	}
 	if _, err := os.Stat(tree("unmade")); err != nil {
-		t.Fatalf("a worktree Anywhere didn't make went: %v", err)
+		t.Fatalf("a worktree Zoes didn't make went: %v", err)
 	}
 }
 

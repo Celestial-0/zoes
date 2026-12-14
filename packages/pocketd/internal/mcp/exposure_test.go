@@ -2,12 +2,15 @@ package mcp
 
 import (
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"pocketd/internal/proto"
 )
 
-func TestToolSearchForQueueListsAnywhereQueueAndItStaysListed(t *testing.T) {
+func TestToolSearchForQueueListsZoesQueueAndItStaysListed(t *testing.T) {
 	f := newFixture(t)
 	_, out := f.rpc(t, "/mcp", f.token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tool_search","arguments":{"query":"queue"}}}`)
 	found := out["result"].(map[string]any)["structuredContent"].(map[string]any)["tools"].([]any)
@@ -15,13 +18,13 @@ func TestToolSearchForQueueListsAnywhereQueueAndItStaysListed(t *testing.T) {
 	for _, x := range found {
 		names = append(names, x.(map[string]any)["name"].(string))
 	}
-	if !slices.Contains(names, "anywhere_queue") {
+	if !slices.Contains(names, "zoes_queue") {
 		t.Fatalf("tool_search \"queue\" found %v", names)
 	}
 	for range 2 {
 		_, out = f.rpc(t, "/mcp", f.token, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
-		if listed := toolNames(t, out); !slices.Contains(listed, "anywhere_queue") {
-			t.Fatalf("tools/list = %v, want anywhere_queue to stay listed", listed)
+		if listed := toolNames(t, out); !slices.Contains(listed, "zoes_queue") {
+			t.Fatalf("tools/list = %v, want zoes_queue to stay listed", listed)
 		}
 	}
 }
@@ -54,26 +57,78 @@ func TestAnUnsupportedProtocolVersionHeaderIsRefusedAndASupportedOneAccepted(t *
 	}
 }
 
-func TestEnvironmentToolsListNewNamesAndKeepOldNamesCallable(t *testing.T) {
+func TestEnvironmentToolsAreListedUnderTheirNewNames(t *testing.T) {
 	k := NewToolkit(nil)
-	found := k.search("environment")
 	names := map[string]bool{}
-	for _, tool := range found {
+	for _, tool := range k.search("environment") {
 		names[tool.Name] = true
-		if strings.HasPrefix(tool.Name, "anywhere_environment_") {
-			t.Fatal(tool.Name)
-		}
 	}
 	for _, name := range []string{"zoes_environment_links", "zoes_environment_link", "zoes_environment_unlink"} {
 		if !names[name] {
 			t.Fatal("missing " + name)
 		}
 	}
+}
+
+func TestARetryAcrossTheRenameKeysItsCommandAsTheOlderPocketdDid(t *testing.T) {
+	c := &Call{Caller: proto.AgentSummary{ID: "s1"}}
+	if got := commandID(c, "zoes_thread_send", "r1"); got != "mcp:s1:anywhere_thread_send:r1" {
+		t.Fatalf("got %q", got)
+	}
+	if got := commandID(c, "delegate_task", "r1"); got != "mcp:s1:delegate_task:r1" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAnUnknownOldNameIsRefusedUnderTheNameItWasCalledBy(t *testing.T) {
+	f := newFixture(t)
+	sc, isErr := f.call(t, "anywhere_nope", `{}`)
+	e, _ := sc["error"].(map[string]any)
+	if msg, _ := e["message"].(string); !isErr || msg != "Unknown tool anywhere_nope" {
+		t.Fatalf("got %v", sc)
+	}
+}
+
+func TestNoToolIsListedUnderTheOldAnywhereName(t *testing.T) {
+	k := NewToolkit(nil)
+	for _, query := range []string{"", "thread", "queue", "environment", "pending request", "workflow", "background"} {
+		for _, tool := range k.search(query) {
+			if strings.HasPrefix(tool.Name, "anywhere_") || strings.Contains(strings.ToLower(tool.Description), "anywhere_") {
+				t.Fatalf("search %q lists %s", query, tool.Name)
+			}
+		}
+	}
+	for name := range k.tools {
+		if strings.HasPrefix(name, "anywhere_") {
+			t.Fatal(name)
+		}
+	}
+	for _, name := range DirectOnly {
+		if strings.HasPrefix(name, "anywhere_") {
+			t.Fatal(name)
+		}
+	}
+}
+
+func TestAThreadListRunsUnderTheOldAnywhereName(t *testing.T) {
+	f := newFixture(t)
+	if old, now := f.ok(t, "anywhere_thread_list", `{}`), f.ok(t, "zoes_thread_list", `{}`); !reflect.DeepEqual(old, now) {
+		t.Fatalf("anywhere_thread_list = %v, zoes_thread_list = %v", old, now)
+	}
+}
+
+func TestEveryToolIsKnownUnderItsOldAnywhereName(t *testing.T) {
 	f := newFixture(t)
 	f.host.envs = &fakeEnvironments{}
-	for _, name := range []string{"zoes_environment_links", "anywhere_environment_links"} {
-		if _, isErr := f.call(t, name, `{}`); isErr {
-			t.Fatal(name)
+	for name := range NewToolkit(nil).tools {
+		rest, renamed := strings.CutPrefix(name, "zoes_")
+		if !renamed {
+			continue
+		}
+		sc, isErr := f.call(t, "anywhere_"+rest, `{}`)
+		e, _ := sc["error"].(map[string]any)
+		if msg, _ := e["message"].(string); isErr && strings.HasPrefix(msg, "Unknown tool") {
+			t.Errorf("anywhere_%s: %s", rest, msg)
 		}
 	}
 }

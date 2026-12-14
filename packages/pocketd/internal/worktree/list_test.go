@@ -87,7 +87,7 @@ func TestProjectsLeaveOutAFolderThatIsGone(t *testing.T) {
 	}
 }
 
-func TestProjectsListTheWorktreesTrackedAndThoseAPersonMadeInAnywhere(t *testing.T) {
+func TestProjectsListTheWorktreesTrackedAndThoseAPersonMadeInZoes(t *testing.T) {
 	p := repo(t)
 	root := filepath.Join(p, "..", "trees")
 	f := registry.File{Projects: []string{p}, Worktree: registry.Worktree{Root: root}}

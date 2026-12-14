@@ -1,8 +1,8 @@
-# Anywhere ships as a notarized universal DMG on GitHub Releases and dl.zoes.dev, and updates through Sparkle
+# Zoes ships as a notarized universal DMG on GitHub Releases and dl.zoes.dev, and updates through Sparkle
 
 Users download `Zoes.dmg` from a landing page whose button points at `zoes.dev/download/mac`, which redirects to `dl.zoes.dev/latest/Zoes.dmg`, a Cloudflare R2 bucket behind Cloudflare's cache. One script, `scripts/release-mac.sh`, builds a universal (arm64 + x86_64) `Anywhere.app`, signs it with a Developer ID under the hardened runtime (no entitlements needed), notarizes and staples the DMG, signs the update with Sparkle's EdDSA key, writes `appcast.xml`, copies the DMG to R2 and uploads both to the release. It runs on the maintainer's Mac first and later unchanged in a tag-triggered GitHub Actions workflow, free for a public repo. Updates use Sparkle 2 (MIT) rather than a Zed-style updater of our own, because strangers' machines hit the cases Sparkle already handles: an app run from Downloads, /Applications without write access, a bad signature. The cost is a bundled framework and an `objc2` bridge.
 
-`pocketd` ships inside the app as `Contents/Library/Helpers/AnywhereDaemon.app`, a bundle named "Anywhere", so privacy prompts from its terminals say "Anywhere" rather than "pocketd". The app registers it with `SMAppService.agent` on first launch, without a welcome screen; if the user turns it off in Login Items, the "Not starting?" state offers to open Login Items. This needs macOS 13. A moved or deleted app takes its daemon along, which a LaunchAgent plist with an absolute path would not.
+`pocketd` ships inside the app as `Contents/Library/Helpers/AnywhereDaemon.app`, a bundle that reads "Zoes", so privacy prompts from its terminals say "Zoes" rather than "pocketd". The app registers it with `SMAppService.agent` on first launch, without a welcome screen; if the user turns it off in Login Items, the "Not starting?" state offers to open Login Items. This needs macOS 13. A moved or deleted app takes its daemon along, which a LaunchAgent plist with an absolute path would not.
 
 Linux and Windows get an unsigned archive on the same release and on `dl.zoes.dev`, `Zoes-<os>-amd64`, holding `pocket-desktop` and `pocketd`; `scripts/release-desktop.sh` builds it and adds it once `release-mac.sh` has created the release. On first launch the app has that `pocketd` install itself as a systemd user unit or a Scheduled Task. These builds have no updater yet. The Release workflow takes a version, tags the commit and dispatches both release workflows on the tag.
 
@@ -20,10 +20,10 @@ Linux and Windows get an unsigned archive on the same release and on `dl.zoes.de
 | | Release | Dev |
 |---|---|---|
 | Bundle ID | `dev.mingo.anywhere`, never renamed | `dev.mingo.anywhere.dev` |
-| Name | Anywhere | Anywhere Dev |
+| Name | Zoes | Zoes Dev |
 | Daemon label | `dev.mingo.anywhere.pocketd` | `dev.mingo.anywhere.dev.pocketd` |
 | Host service label | `dev.mingo.anywhere.host.pocketd` | `dev.mingo.anywhere.dev.host.pocketd` |
-| Home | `~/.anywhere` | `~/.anywhere/dev` |
+| Home | `~/.zoes` | `~/.zoes/dev` |
 | Updates | Sparkle feed | none |
 
 Builds before the move kept the home in `~/.coding-pocket` and `~/.coding-pocket-dev`. On macOS and Linux, pocketd moves the old home's files into the new one on its first start, holding the lock, and leaves a symlink at the old path, because running agents, holders and host services still use paths under it. Until the move is done, the old home stays the home everywhere. Windows keeps the old home: a symlink needs Developer Mode there, and the open lock file can't be renamed.

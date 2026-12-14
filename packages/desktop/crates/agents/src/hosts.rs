@@ -141,7 +141,7 @@ pub enum Progress {
     Running,
     Done,
     Error(String),
-    /// An error a retry can't fix, such as a pocketd the Anywhere app owns.
+    /// An error a retry can't fix, such as a pocketd the Zoes app owns.
     Final(String),
 }
 
@@ -247,7 +247,7 @@ mod tests {
         let Some(Event::HostProgress { progress, .. }) = event(golden_text!("server/host_progress_error.json")) else { panic!("no error") };
         assert_eq!(progress, Progress::Error("No release for linux/arm".into()));
         let Some(Event::HostProgress { progress, .. }) = event(golden_text!("server/host_progress_final.json")) else { panic!("no final error") };
-        assert!(matches!(progress, Progress::Final(text) if text.ends_with("update the Anywhere app on this Mac instead")));
+        assert!(matches!(progress, Progress::Final(text) if text.ends_with("update the Zoes app on this Mac instead")));
         let f: Value = serde_json::from_str(golden_text!("server/stream_host_link.json")).unwrap();
         let item: crate::Item = serde_json::from_value(f["item"].clone()).unwrap();
         assert_eq!((item.kind.as_str(), item.hint.as_str(), item.reason.as_str()), ("host_link", "vps", "The build needs the GPU box."));

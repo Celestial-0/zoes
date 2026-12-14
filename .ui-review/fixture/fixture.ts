@@ -479,7 +479,7 @@ const registryVerb = (f: { type: string; path?: string; repo?: Record<string, un
 };
 
 // As pocketd's project.list, read from git when sent: each project's main worktree, then the tracked ones, oldest folder first.
-// The worktrees made for subagents (delegate-*) carry Anywhere's marker but stay out, as pocketd leaves out an agent's.
+// The worktrees made for subagents (delegate-*) carry Zoes's marker but stay out, as pocketd leaves out an agent's.
 const gitOut = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", "-C", cwd, ...args], { env: { ...process.env, HOME: home } }).stdout.toString();
 // A folder that isn't a repository lists as its own main worktree.
 const worktreesOf = (project: string) =>
@@ -602,7 +602,7 @@ const hostVerb = (ws: Ws, f: { type: string; id: string; hostId: string; target:
     const fail = process.env.FIXTURE_HOST_INSTALL;
     const end =
       fail === "final"
-        ? [{ kind: "error", text: "pocketd here runs from /Applications/Anywhere.app, which an update can't replace; update the Anywhere app on this Mac instead", final: true }]
+        ? [{ kind: "error", text: "pocketd here runs from /Applications/Anywhere.app, which an update can't replace; update the Zoes app on this Mac instead", final: true }]
         : fail === "failed"
           ? [{ kind: "error", text: "pocketd didn't answer after starting" }]
           : [];
@@ -1091,7 +1091,7 @@ const hostGh = (cwd: string, argv: string[]) => {
   if (argv[0] === "sh" && argv[2]?.includes("gh auth token") && argv[4] === "gh") return hostGhAs(["me", "work"].includes(argv[3]) ? argv[3] : "me", cwd, argv.slice(5));
   return null;
 };
-// What a handoff left on devbox, for evidence: the worktree's branch, commits and changes, Anywhere's marker, and the conversation moved there.
+// What a handoff left on devbox, for evidence: the worktree's branch, commits and changes, Zoes's marker, and the conversation moved there.
 const handoffState = (tree: string) => {
   const sh = (argv: string[], cwd = tree) => new TextDecoder().decode(Bun.spawnSync(argv, { cwd, env: { ...process.env, HOME: devHome } }).stdout).trim();
   const gitdir = sh(["git", "rev-parse", "--absolute-git-dir"]);
@@ -1140,8 +1140,8 @@ const handoffOp = (op: HandoffOp, reply: (msg: object) => void, h = handoffHosts
     }
   } else if (op.op === "fs.mkdir") {
     try { mkdirSync(op.path, { recursive: op.parents }); reply({}); } catch (e) { fail(e); }
-  } else if (op.op === "fs.write" && process.env.FIXTURE_HANDOFF_SEND_FAILS && op.path.includes("/.anywhere/handoff/")) reply({ ev: "error", error: "no space left on device" });
-  else if (op.op === "fs.write" && process.env.FIXTURE_HANDOFF_OFFLINE && !dropped && op.path.includes("/.anywhere/handoff/")) {
+  } else if (op.op === "fs.write" && process.env.FIXTURE_HANDOFF_SEND_FAILS && /\/\.(zoes|anywhere)\/handoff\//.test(op.path)) reply({ ev: "error", error: "no space left on device" });
+  else if (op.op === "fs.write" && process.env.FIXTURE_HANDOFF_OFFLINE && !dropped && /\/\.(zoes|anywhere)\/handoff\//.test(op.path)) {
     dropped = true;
     if (hostsWs) setLink(hostsWs, h.id, { state: "retrying", failure: "dropped" });
     setTimeout(() => reply({ ev: "error", error: "connection closed" }), 300);

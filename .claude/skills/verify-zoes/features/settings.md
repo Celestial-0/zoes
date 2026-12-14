@@ -20,7 +20,7 @@ Cmd+, opens Settings: a section list (General, Appearance, Notifications & Sound
 Preconditions:
 
 - Any scenario. Defaults: "Restore tabs and splits" on, "Open at login" off.
-- `S=.claude/skills/verify-anywhere/scripts; OUT=.ui-review/shots/verify/settings-$(date +%Y%m%d-%H%M%S)`.
+- `S=.claude/skills/verify-zoes/scripts; OUT=.ui-review/shots/verify/settings-$(date +%Y%m%d-%H%M%S)`.
 
 - **Open.** Run `CAPTURE_KEYS="cmd-,;cmd-," CAPTURE_CLICKS="1146,546" $S/drive.sh sessions $OUT open=key toggled=key,click`.
 - **Open result.** `impl-open.png` shows the "General" header, "Updates, startup, quitting…", and "Restore tabs and splits" switched on (green).

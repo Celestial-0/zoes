@@ -2,7 +2,7 @@
 // right, and an editor to write a new one. A run that asks for a decision is a session that needs you.
 
 (() => {
-const D = window.AnywhereDesktop;
+const D = window.ZoesDesktop;
 const { ic, esc, AGENTS } = AW;
 const api = () => D.api;
 
@@ -525,7 +525,7 @@ function refresh() {
   if (th) th.textContent = scheduleLabel() ?? 'Schedule';
 }
 
-AnywhereTour.define('automations', [
+ZoesTour.define('automations', [
   ['wait', 500],
   ['click', '.ahead [data-act="new"]'],
   ['wait', 600],

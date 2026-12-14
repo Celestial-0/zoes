@@ -19,7 +19,7 @@ import (
 
 func TestAnMCPCallWithABadTokenIsRefusedWith401(t *testing.T) {
 	h, _, term, _ := chatClaude(t)
-	url, auth := anywhereOf(t, h, term)
+	url, auth := zoesOf(t, h, term)
 	if got := toolsListStatus(t, url, auth); got != http.StatusOK {
 		t.Fatalf("its own token: status %d", got)
 	}
@@ -32,7 +32,7 @@ func TestAnMCPCallWithABadTokenIsRefusedWith401(t *testing.T) {
 
 func TestAnMCPTokenOfASessionThatClosedIsRefusedWith401(t *testing.T) {
 	h, phone, term, agent := chatClaude(t)
-	url, auth := anywhereOf(t, h, term)
+	url, auth := zoesOf(t, h, term)
 	if got := toolsListStatus(t, url, auth); got != http.StatusOK {
 		t.Fatalf("before it closed: status %d", got)
 	}
@@ -43,7 +43,7 @@ func TestAnMCPTokenOfASessionThatClosedIsRefusedWith401(t *testing.T) {
 
 func TestAnMCPTokenOfASessionStillRunningWorksAfterADayIdle(t *testing.T) {
 	h, _, term, _ := chatClaude(t)
-	url, auth := anywhereOf(t, h, term)
+	url, auth := zoesOf(t, h, term)
 	if got := toolsListStatus(t, url, auth); got != http.StatusOK {
 		t.Fatalf("fresh: status %d", got)
 	}
@@ -65,7 +65,7 @@ func TestAnMCPTokenOfASessionStillRunningWorksAfterADayIdle(t *testing.T) {
 
 func TestAStartThatResumesNoAgentsRevokesTheTokensOfTheSessionsItClosesAndRemovesTheirConfig(t *testing.T) {
 	h, _, term, _ := chatClaude(t)
-	before, auth := anywhereOf(t, h, term)
+	before, auth := zoesOf(t, h, term)
 
 	h.Restart()
 
@@ -85,7 +85,7 @@ func TestAToolCallOverTheCallersAccessIsRefusedAsForbidden(t *testing.T) {
 		t.Fatalf("got %s", broader.Raw)
 	}
 	args, _ := json.Marshal(map[string]string{"threadId": broader.AgentID, "message": "hello from below"})
-	phone.Prompt(parent, "mcp anywhere_thread_send "+string(args))
+	phone.Prompt(parent, "mcp zoes_thread_send "+string(args))
 	phone.WaitFor("the refusal", saysAbout(parent, `"code":"forbidden"`, "broader than this session"))
 	if got := timelineOf(phone, broader.AgentID); len(got) != 0 {
 		t.Fatalf("the session above it got %q", got)

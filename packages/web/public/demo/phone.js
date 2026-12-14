@@ -615,6 +615,6 @@ if (!still) setInterval(() => {
   figure.querySelectorAll('[data-since]').forEach((el) => { el.textContent = fmt(Math.max(0, Math.round((Date.now() - +el.dataset.since) / 1000))); });
 }, 1000);
 
-if (!featured) window.AnywherePhone = phone;
+if (!featured) window.ZoesPhone = phone;
 show(['home'], 'none');
 });

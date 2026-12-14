@@ -132,7 +132,7 @@ pub struct Builtin {
     /// Every pocketd runs it, so it counts as installed until pocketd says what is. The others wait for that word: a
     /// pocketd older than them never gives it.
     pub assumed_installed: bool,
-    /// Anywhere reads its status from a chat alone, so a session started with a prompt is always a chat.
+    /// Zoes reads its status from a chat alone, so a session started with a prompt is always a chat.
     pub chat_only_status: bool,
     /// It runs every tool without asking, so it only runs with full access; `ProviderInfo::never_asks` has pocketd's word.
     pub never_asks: bool,
@@ -151,15 +151,15 @@ pub(crate) const THINKING: &[&str] = &["off", "minimal", "low", "medium", "high"
 pub(crate) const GROK_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh"];
 
 /// Opens an ACP agent and a session in `CWD`, whose reply lists its models.
-const ACP_INPUT: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false,"session":{"configOptions":{"boolean":{}}}},"clientInfo":{"name":"anywhere","version":"0"}}}
+const ACP_INPUT: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false,"session":{"configOptions":{"boolean":{}}}},"clientInfo":{"name":"zoes","version":"0"}}}
 {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":{cwd},"mcpServers":[]}}"#;
 
 /// Asks Cursor's ACP server for its models, each with its own settings; `catalogs::acp_answered` is its reply. It
 /// declares the model picker pocketd's Cursor session does, so it lists the models and settings a session takes.
-const CURSOR_INPUT: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false,"_meta":{"parameterizedModelPicker":true}},"clientInfo":{"name":"anywhere","version":"0"}}}
+const CURSOR_INPUT: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false,"_meta":{"parameterizedModelPicker":true}},"clientInfo":{"name":"zoes","version":"0"}}}
 {"jsonrpc":"2.0","id":2,"method":"cursor/list_available_models","params":{}}"#;
 
-/// What the agents after Claude and Codex share: Anywhere reads no hooks or session files of theirs, so only a chat reports status.
+/// What the agents after Claude and Codex share: Zoes reads no hooks or session files of theirs, so only a chat reports status.
 const CHAT_ONLY_DEFAULTS: Builtin = Builtin {
     id: "",
     command: "",

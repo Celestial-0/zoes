@@ -2,7 +2,7 @@ use crate::{Host, run_with};
 
 fn git(host: &dyn Host, cwd: &str, index: Option<&str>, args: &[&str]) -> Result<String, String> {
     let env: Vec<(&str, &str)> = index.map(|i| ("GIT_INDEX_FILE", i)).into_iter().collect();
-    let mut argv = vec!["git", "-c", "user.name=Anywhere", "-c", "user.email=handoff@anywhere.local"];
+    let mut argv = vec!["git", "-c", "user.name=Zoes", "-c", "user.email=handoff@zoes.local"];
     argv.extend_from_slice(args);
     run_with(host, cwd, &env, &argv)
 }

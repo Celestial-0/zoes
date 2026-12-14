@@ -1353,9 +1353,9 @@ mod tests {
 
     #[test]
     fn a_short_id_takes_its_prefix_from_the_project() {
-        assert_eq!(ticket_key("anywhere", 12).as_deref(), Some("ANY-12"));
+        assert_eq!(ticket_key("zoes", 12).as_deref(), Some("ZOE-12"));
         assert_eq!(ticket_key("my-room", 3).as_deref(), Some("MYR-3"));
-        assert_eq!(ticket_key("anywhere", 0), None);
+        assert_eq!(ticket_key("zoes", 0), None);
     }
 
     #[test]

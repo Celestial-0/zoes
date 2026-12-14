@@ -70,7 +70,7 @@ func get(ctx context.Context, url string, headers map[string]string, v any) erro
 	for k, h := range headers {
 		req.Header.Set(k, h)
 	}
-	req.Header.Set("User-Agent", "anywhere")
+	req.Header.Set("User-Agent", "zoes")
 	res, err := client.Do(req)
 	if err != nil {
 		return err

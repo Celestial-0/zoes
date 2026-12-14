@@ -762,12 +762,12 @@ mod tests {
 
     fn fleet() -> Vec<Entry<'static>> {
         vec![
-            entry("anywhere", "/Users/me/code/anywhere", None),
+            entry("zoes", "/Users/me/code/zoes", None),
             entry("api", "/srv/api", Some("build")),
             entry("web", "/Users/mini/web", Some("mini")),
             entry("docs", "/Users/me/code/docs", None),
             entry("api", "/srv/api", Some("pc")),
-            entry("anywhere", "/srv/anywhere", Some("build")),
+            entry("zoes", "/srv/zoes", Some("build")),
         ]
     }
 
@@ -796,7 +796,7 @@ mod tests {
         assert_eq!(rows(&on(Some("build")), "/srv"), [1, 5]);
         assert_eq!(rows(&Scope::All, "mac-mini"), [2]);
         assert!(rows(&on(Some("mini")), "mac-mini").is_empty(), "within one machine its name says nothing");
-        assert_eq!(rows(&Scope::All, "anywhere build"), [5]);
+        assert_eq!(rows(&Scope::All, "zoes build"), [5]);
     }
 
     #[test]
@@ -898,11 +898,11 @@ mod tests {
 
     fn grouped_fleet() -> Vec<Entry<'static>> {
         vec![
-            entry("anywhere", "/Users/me/code/anywhere", None),
+            entry("zoes", "/Users/me/code/zoes", None),
             entry("api", "/srv/api", Some("build")),
             entry("web", "/Users/mini/web", Some("mini")),
             entry("docs", "/Users/me/code/docs", None),
-            entry("anywhere", "/srv/anywhere", Some("build")),
+            entry("zoes", "/srv/zoes", Some("build")),
         ]
     }
 
@@ -944,7 +944,7 @@ mod tests {
         assert_eq!(only("docs"), [3]);
         assert_eq!(only("/srv"), [1, 4]);
         assert_eq!(only("mac-mini"), [2]);
-        assert_eq!(only("anywhere build"), [4]);
+        assert_eq!(only("zoes build"), [4]);
         assert!(only("nothing").is_empty());
     }
 

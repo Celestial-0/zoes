@@ -2,7 +2,7 @@
 // connects, installs pocketd with the app's own step labels, and lists the host as connected.
 
 (() => {
-const D = window.AnywhereDesktop;
+const D = window.ZoesDesktop;
 const { ic, esc, AGENTS } = AW;
 const api = () => D.api;
 
@@ -366,7 +366,7 @@ D.register('hosts', {
   },
 });
 
-AnywhereTour.define('hosts', [
+ZoesTour.define('hosts', [
   ['wait', 1800],
   ['click', '[data-act="addhost"]'],
   ['wait', 500],

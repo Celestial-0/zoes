@@ -1,4 +1,4 @@
-// Autoplay for the desktop demo: a screen defines its steps with AnywhereTour.define, and playing it moves a drawn
+// Autoplay for the desktop demo: a screen defines its steps with ZoesTour.define, and playing it moves a drawn
 // pointer and fires the same clicks, keys and typing a visitor would, so each feature shows itself on its own.
 //
 // Steps: ['wait', ms] · ['click', selector] · ['hover', selector] · ['type', selector, text] · ['key', selector, key]
@@ -82,7 +82,7 @@ const STEPS = {
 const length = (steps) => steps.reduce((ms, [kind, a, b]) =>
   ms + (kind === 'wait' ? a : kind === 'type' ? MOVE + b.length * CHAR : kind === 'key' ? 0 : MOVE + 250), 0);
 
-window.AnywhereTour = {
+window.ZoesTour = {
   define(id, steps) { scripts[id] = steps; },
   /** How long a screen's script runs, in ms; undefined for a screen that plays itself. */
   length(id) { return scripts[id] && length(scripts[id]); },

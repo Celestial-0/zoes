@@ -24,7 +24,7 @@ func TestAnAgentListsLinkedHostsWithWhetherEachIsReachable(t *testing.T) {
 	waitLink(owner, "devbox", proto.LinkFailed, "auth")
 	phone, parent := phoneChat(t, mac)
 
-	phone.Prompt(parent, `mcp anywhere_environment_links {}`)
+	phone.Prompt(parent, `mcp zoes_environment_links {}`)
 	phone.WaitFor("devbox unreachable", saysAbout(parent, `"environmentId":"devbox"`, `"status":"unreachable"`, "didn't accept your SSH keys", `"notListed"`))
 
 	if err := os.Remove(noKeys); err != nil {
@@ -32,7 +32,7 @@ func TestAnAgentListsLinkedHostsWithWhetherEachIsReachable(t *testing.T) {
 	}
 	owner.Send(map[string]any{"type": "host.retry", "id": "retry", "hostId": "devbox"})
 	waitLink(owner, "devbox", proto.LinkOnline, "")
-	phone.Prompt(parent, `mcp anywhere_environment_links {}`)
+	phone.Prompt(parent, `mcp zoes_environment_links {}`)
 	phone.WaitFor("devbox reachable", saysAbout(parent, `"environmentId":"devbox"`, `"status":"reachable"`))
 }
 
@@ -43,7 +43,7 @@ func TestUnlinkRefusesAHostWithATaskRunningThere(t *testing.T) {
 	phone.Prompt(parent, `mcp delegate_task {"task":"hang","target":{"environmentId":"devbox"},"isolation":"shared"}`)
 	task := hostTask(mac, phone, parent, 1, "working")
 
-	phone.Prompt(parent, `mcp anywhere_environment_unlink {"environmentId":"devbox"}`)
+	phone.Prompt(parent, `mcp zoes_environment_unlink {"environmentId":"devbox"}`)
 
 	phone.WaitFor("the refusal", saysAbout(parent, "conflict", "run on devbox"))
 	if saved, err := savedHosts(mac.Home); err != nil || len(saved) != 1 {
@@ -51,7 +51,7 @@ func TestUnlinkRefusesAHostWithATaskRunningThere(t *testing.T) {
 	}
 	phone.Prompt(parent, `mcp task_cancel {"taskId":"`+task.TaskID+`"}`)
 	hostTask(mac, phone, parent, 1, "cancelled")
-	phone.Prompt(parent, `mcp anywhere_environment_unlink {"environmentId":"devbox"}`)
+	phone.Prompt(parent, `mcp zoes_environment_unlink {"environmentId":"devbox"}`)
 	answerMachine(owner, machineCard(owner, "unlink"), "allow")
 	phone.WaitFor("the unlink", saysAbout(parent, `"removed":true`))
 	if saved, err := savedHosts(mac.Home); err != nil || len(saved) != 0 {
@@ -64,7 +64,7 @@ func TestAskingToLinkAHostPostsACardInTheChat(t *testing.T) {
 	phone, parent := phoneChat(t, mac)
 	owner := mac.Owner(proto.CapMachinePolicy)
 
-	phone.Prompt(parent, `mcp anywhere_environment_link {"hint":"vps","reason":"The build needs the GPU box."}`)
+	phone.Prompt(parent, `mcp zoes_environment_link {"hint":"vps","reason":"The build needs the GPU box."}`)
 
 	answerMachine(owner, machineCard(owner, "link"), "allow")
 	phone.WaitAll("the card and the pending reply",

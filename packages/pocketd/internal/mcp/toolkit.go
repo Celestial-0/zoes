@@ -106,7 +106,7 @@ type Tool struct {
 var Direct = []string{"orchestrator_capabilities", "delegate_task", "task_status", "tool_search", "html_render"}
 
 // DirectOnly are the blocking tools on Codex's second server.
-var DirectOnly = []string{"anywhere_thread_wait", "delegate_task"}
+var DirectOnly = []string{"zoes_thread_wait", "delegate_task"}
 
 // Toolkit holds the tools and which ones each session has loaded.
 type Toolkit struct {
@@ -190,10 +190,12 @@ func (k *Toolkit) Call(ctx context.Context, g Grant, name string, args json.RawM
 		}
 		return success(map[string]any{"tools": res, "note": "These tools are now listed for this session; call them directly."}), changed
 	}
-	if strings.HasPrefix(name, "anywhere_environment_") {
-		name = "zoes_environment_" + strings.TrimPrefix(name, "anywhere_environment_")
+	// Sessions started before the rename still hold the old names.
+	known := name
+	if rest, old := strings.CutPrefix(name, "anywhere_"); old {
+		known = "zoes_" + rest
 	}
-	t, ok := k.tools[name]
+	t, ok := k.tools[known]
 	if !ok {
 		return failure(&orch.Failure{Code: orch.CodeNotFound, Message: "Unknown tool " + name}), false
 	}

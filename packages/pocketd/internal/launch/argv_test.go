@@ -209,7 +209,7 @@ func TestAForkPutsTheSessionIdInItsArgsBeforeTheFlags(t *testing.T) {
 	}
 }
 
-// Only a chat gets Anywhere's tools (MCPFlags), so a Codex fork, which runs
+// Only a chat gets Zoes's tools (MCPFlags), so a Codex fork, which runs
 // in the TUI, gets none.
 func TestACodexForkIsATerminalSessionAndAClaudeForkAChat(t *testing.T) {
 	for provider, chat := range map[string]bool{"claude": true, "codex": false} {

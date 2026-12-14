@@ -313,7 +313,7 @@ func TestCreateThreadsStartsNothingWhenAnEntryNamesAnUnknownAgent(t *testing.T) 
 
 func TestThreadLaunchStartsASessionInTheProjectRoot(t *testing.T) {
 	f := newFixture(t)
-	sc := f.ok(t, "anywhere_thread_launch", `{"prompt":"look around","checkout":{"strategy":"root"}}`)
+	sc := f.ok(t, "zoes_thread_launch", `{"prompt":"look around","checkout":{"strategy":"root"}}`)
 	if sc["status"] != "started" || sc["link"] != "anywhere://session/child" {
 		t.Fatalf("launch = %v", sc)
 	}
@@ -322,7 +322,7 @@ func TestThreadLaunchStartsASessionInTheProjectRoot(t *testing.T) {
 	if p.Checkout != "root" || p.Project != "/repo" || p.Prompt != "look around" {
 		t.Errorf("payload = %+v", p)
 	}
-	if _, isErr := f.call(t, "anywhere_thread_launch", `{"checkout":{"strategy":"existing_worktree"}}`); !isErr {
+	if _, isErr := f.call(t, "zoes_thread_launch", `{"checkout":{"strategy":"existing_worktree"}}`); !isErr {
 		t.Error("an existing_worktree launch named no worktree")
 	}
 }
@@ -334,7 +334,7 @@ func TestThreadListShowsTheProjectsSessionsWithLinksAndHidesChildrenUnlessAsked(
 	f.addSession(t, proto.AgentSummary{ID: "s2", Provider: "claude", Access: "edits", Status: "idle", Project: "/other", Title: "Elsewhere"}, "", "")
 	f.addSession(t, proto.AgentSummary{ID: "kid", Provider: "codex", Access: "edits", Status: "working", Project: "/repo", Title: "Child"}, "parent", "subagent")
 
-	sc := f.ok(t, "anywhere_thread_list", `{}`)
+	sc := f.ok(t, "zoes_thread_list", `{}`)
 	if got := threadIDs(sc); !slices.Equal(got, []string{"parent", "s1"}) {
 		t.Errorf("default list = %v", got)
 	}
@@ -344,10 +344,10 @@ func TestThreadListShowsTheProjectsSessionsWithLinksAndHidesChildrenUnlessAsked(
 			t.Errorf("entry without its link: %v", x)
 		}
 	}
-	if got := threadIDs(f.ok(t, "anywhere_thread_list", `{"includeSubagents":true}`)); !slices.Equal(got, []string{"kid", "parent", "s1"}) {
+	if got := threadIDs(f.ok(t, "zoes_thread_list", `{"includeSubagents":true}`)); !slices.Equal(got, []string{"kid", "parent", "s1"}) {
 		t.Errorf("with children = %v", got)
 	}
-	if got := threadIDs(f.ok(t, "anywhere_thread_list", `{"allProjects":true}`)); !slices.Equal(got, []string{"parent", "s1", "s2"}) {
+	if got := threadIDs(f.ok(t, "zoes_thread_list", `{"allProjects":true}`)); !slices.Equal(got, []string{"parent", "s1", "s2"}) {
 		t.Errorf("all projects = %v", got)
 	}
 }
@@ -355,7 +355,7 @@ func TestThreadListShowsTheProjectsSessionsWithLinksAndHidesChildrenUnlessAsked(
 func TestThreadListRefusesANegativeCursor(t *testing.T) {
 	f := newFixture(t)
 	f.seed(t, f.host.parent)
-	sc, isErr := f.call(t, "anywhere_thread_list", `{"cursor":-1}`)
+	sc, isErr := f.call(t, "zoes_thread_list", `{"cursor":-1}`)
 	if !isErr || errorCode(sc) != orch.CodeInvalid {
 		t.Fatalf("a negative cursor gave %v", sc)
 	}
@@ -367,7 +367,7 @@ func TestThreadSearchFindsASessionByItsConversationTitleOrBranch(t *testing.T) {
 	f.addSession(t, proto.AgentSummary{ID: "kid", Provider: "codex", Access: "edits", Status: "idle", Project: "/repo", Title: "Refactor child", Branch: "feat/orchestrator-edge-kid"}, "parent", "subagent")
 	f.say(t, "s1", proto.Item{ID: "i1", Seq: 4, Ts: 1, Kind: "user", Text: "find the needle in the haystack"})
 	for query, want := range map[string]string{"needle": "s1", "Refactor": "s1", "orchestrator-edge": "s1"} {
-		sc := f.ok(t, "anywhere_thread_search", fmt.Sprintf(`{"query":%q}`, query))
+		sc := f.ok(t, "zoes_thread_search", fmt.Sprintf(`{"query":%q}`, query))
 		results, _ := sc["results"].([]any)
 		if len(results) != 1 {
 			t.Errorf("%q: results = %v, want only %s (children are left out)", query, results, want)
@@ -378,11 +378,11 @@ func TestThreadSearchFindsASessionByItsConversationTitleOrBranch(t *testing.T) {
 			t.Errorf("%q: thread = %v", query, thread)
 		}
 	}
-	hits, _ := f.ok(t, "anywhere_thread_search", `{"query":"needle"}`)["results"].([]any)
+	hits, _ := f.ok(t, "zoes_thread_search", `{"query":"needle"}`)["results"].([]any)
 	if len(hits) != 1 || hits[0].(map[string]any)["position"] != float64(4) {
 		t.Errorf("a conversation hit has no position: %v", hits)
 	}
-	if sc := f.ok(t, "anywhere_thread_search", `{"query":"nothing like this"}`); sc["results"] != nil {
+	if sc := f.ok(t, "zoes_thread_search", `{"query":"nothing like this"}`); sc["results"] != nil {
 		t.Errorf("results = %v", sc["results"])
 	}
 }
@@ -392,7 +392,7 @@ func TestThreadSearchFindsASessionByItsBranchsPullRequest(t *testing.T) {
 	f.addSession(t, proto.AgentSummary{ID: "s1", Provider: "claude", Access: "edits", Status: "idle", Project: "/repo", Worktree: "/repo/wt", Title: "Edge", Branch: "feat/edge"}, "", "")
 	f.host.prs = map[string]*proto.PR{"/repo/wt": {Number: 268, Title: "Orchestrator in pocketd", URL: "https://github.com/o/r/pull/268"}}
 	for _, query := range []string{"#268", "268", "orchestrator in", "https://github.com/o/r/pull/268"} {
-		results, _ := f.ok(t, "anywhere_thread_search", fmt.Sprintf(`{"query":%q}`, query))["results"].([]any)
+		results, _ := f.ok(t, "zoes_thread_search", fmt.Sprintf(`{"query":%q}`, query))["results"].([]any)
 		if len(results) != 1 || results[0].(map[string]any)["thread"].(map[string]any)["threadId"] != "s1" ||
 			results[0].(map[string]any)["snippet"] != "PR #268 Orchestrator in pocketd" {
 			t.Errorf("%q: results = %v", query, results)
@@ -412,7 +412,7 @@ func TestThreadSearchLeavesOtherProjectsAndChildrenOutBeforeItsLimit(t *testing.
 		}
 	}
 	for _, limit := range []int{1, 2} {
-		results, _ := f.ok(t, "anywhere_thread_search", fmt.Sprintf(`{"query":"needle","limit":%d}`, limit))["results"].([]any)
+		results, _ := f.ok(t, "zoes_thread_search", fmt.Sprintf(`{"query":"needle","limit":%d}`, limit))["results"].([]any)
 		if len(results) != 1 || results[0].(map[string]any)["thread"].(map[string]any)["threadId"] != "s1" {
 			t.Errorf("limit %d: results = %v, want s1", limit, results)
 		}
@@ -478,14 +478,14 @@ func TestThreadReadPagesMessagesAndGivesAWorkflowItsTaskIDInTheActivityView(t *t
 	}
 	f.host.tasks["parent/tu1"] = "task-9"
 
-	msgs := f.ok(t, "anywhere_thread_read", `{}`)
+	msgs := f.ok(t, "zoes_thread_read", `{}`)
 	if len(msgs["items"].([]any)) != 2 || msgs["thread"].(map[string]any)["link"] != parentLink {
 		t.Errorf("messages = %v", msgs)
 	}
-	if after := f.ok(t, "anywhere_thread_read", `{"afterPosition":1}`)["items"].([]any); len(after) != 1 || after[0].(map[string]any)["text"] != "started it" {
+	if after := f.ok(t, "zoes_thread_read", `{"afterPosition":1}`)["items"].([]any); len(after) != 1 || after[0].(map[string]any)["text"] != "started it" {
 		t.Errorf("after position 1 = %v", after)
 	}
-	activity := f.ok(t, "anywhere_thread_read", `{"view":"activity"}`)["items"].([]any)
+	activity := f.ok(t, "zoes_thread_read", `{"view":"activity"}`)["items"].([]any)
 	if len(activity) != 2 {
 		t.Fatalf("activity = %v", activity)
 	}
@@ -501,9 +501,9 @@ func TestWorkflowStopSendsTheTaskIDTheActivityViewGave(t *testing.T) {
 	f := newFixture(t)
 	f.host.items["parent"] = []proto.Item{{ID: "i3", Seq: 3, Kind: "tool", Call: &proto.ToolCall{ToolUseID: "tu1", Name: "Workflow", Status: "running", Detail: proto.ToolDetail{Kind: "other"}}}}
 	f.host.tasks["parent/tu1"] = "task-9"
-	rows, _ := f.ok(t, "anywhere_thread_read", `{"view":"activity"}`)["items"].([]any)
+	rows, _ := f.ok(t, "zoes_thread_read", `{"view":"activity"}`)["items"].([]any)
 	taskID, _ := rows[0].(map[string]any)["taskId"].(string)
-	sc := f.ok(t, "anywhere_workflow_stop", fmt.Sprintf(`{"taskId":%q}`, taskID))
+	sc := f.ok(t, "zoes_workflow_stop", fmt.Sprintf(`{"taskId":%q}`, taskID))
 	if sc["status"] != "stop_requested" || sc["link"] != parentLink {
 		t.Errorf("workflow_stop = %v", sc)
 	}
@@ -517,7 +517,7 @@ func TestThreadSendStartsOrQueuesAndRefusesASessionBroaderThanTheCaller(t *testi
 	f := newFixtureAs(t, "working", "full")
 	f.addSession(t, proto.AgentSummary{ID: "s1", Provider: "claude", Access: "edits", Status: "idle", Project: "/repo"}, "", "")
 	f.addSession(t, proto.AgentSummary{ID: "busy", Provider: "claude", Access: "edits", Status: "working", Project: "/repo"}, "", "")
-	sc := f.ok(t, "anywhere_thread_send", `{"threadId":"s1","message":"go on"}`)
+	sc := f.ok(t, "zoes_thread_send", `{"threadId":"s1","message":"go on"}`)
 	if sc["queued"] != false || sc["link"] != "anywhere://session/s1" {
 		t.Errorf("send to an idle session = %v", sc)
 	}
@@ -525,18 +525,18 @@ func TestThreadSendStartsOrQueuesAndRefusesASessionBroaderThanTheCaller(t *testi
 		s := f.eff.effects(orch.EffTurnStart)
 		return len(s) == 1 && s[0].Lane == "s1" && strings.Contains(string(s[0].Payload), "go on")
 	})
-	if sc := f.ok(t, "anywhere_thread_send", `{"threadId":"busy","message":"later"}`); sc["queued"] != true {
+	if sc := f.ok(t, "zoes_thread_send", `{"threadId":"busy","message":"later"}`); sc["queued"] != true {
 		t.Errorf("send to a working session = %v", sc)
 	}
 
 	narrow := newFixtureAs(t, "working", "edits")
 	narrow.addSession(t, proto.AgentSummary{ID: "wide", Provider: "claude", Access: "full", Status: "idle", Project: "/repo"}, "", "")
 	for tool, args := range map[string]string{
-		"anywhere_thread_send":      `{"threadId":"wide","message":"hi"}`,
-		"anywhere_thread_interrupt": `{"threadId":"wide"}`,
-		"anywhere_thread_configure": `{"threadId":"wide","model":"m"}`,
-		"anywhere_thread_update":    `{"threadId":"wide","title":"x"}`,
-		"anywhere_queue":            `{"threadId":"wide","action":"cancel","entryId":"q"}`,
+		"zoes_thread_send":      `{"threadId":"wide","message":"hi"}`,
+		"zoes_thread_interrupt": `{"threadId":"wide"}`,
+		"zoes_thread_configure": `{"threadId":"wide","model":"m"}`,
+		"zoes_thread_update":    `{"threadId":"wide","title":"x"}`,
+		"zoes_queue":            `{"threadId":"wide","action":"cancel","entryId":"q"}`,
 	} {
 		if sc, isErr := narrow.call(t, tool, args); !isErr || errorCode(sc) != orch.CodeForbidden {
 			t.Errorf("%s on a broader session: %v", tool, sc)
@@ -554,13 +554,13 @@ func TestThreadWaitReturnsOnceTheTurnEndsOrTimesOut(t *testing.T) {
 	f := newFixture(t)
 	f.addSession(t, proto.AgentSummary{ID: "idle", Provider: "claude", Access: "edits", Status: "idle", Project: "/repo"}, "", "")
 	f.addSession(t, proto.AgentSummary{ID: "busy", Provider: "claude", Access: "edits", Status: "working", Project: "/repo"}, "", "")
-	if sc := f.ok(t, "anywhere_thread_wait", `{"threadId":"idle"}`); sc["waitTimedOut"] != false || sc["link"] != "anywhere://session/idle" {
+	if sc := f.ok(t, "zoes_thread_wait", `{"threadId":"idle"}`); sc["waitTimedOut"] != false || sc["link"] != "anywhere://session/idle" {
 		t.Errorf("idle = %v", sc)
 	}
-	if sc := f.ok(t, "anywhere_thread_wait", `{"threadId":"busy","timeoutMs":50}`); sc["waitTimedOut"] != true || sc["status"] != "working" {
+	if sc := f.ok(t, "zoes_thread_wait", `{"threadId":"busy","timeoutMs":50}`); sc["waitTimedOut"] != true || sc["status"] != "working" {
 		t.Errorf("busy = %v", sc)
 	}
-	if _, isErr := f.call(t, "anywhere_thread_wait", `{"threadId":"parent"}`); !isErr {
+	if _, isErr := f.call(t, "zoes_thread_wait", `{"threadId":"parent"}`); !isErr {
 		t.Error("a session waited on itself")
 	}
 }
@@ -568,7 +568,7 @@ func TestThreadWaitReturnsOnceTheTurnEndsOrTimesOut(t *testing.T) {
 func TestThreadInterruptStopsAnotherSessionsTurn(t *testing.T) {
 	f := newFixture(t)
 	f.addSession(t, proto.AgentSummary{ID: "busy", Provider: "claude", Access: "edits", Status: "working", Project: "/repo"}, "", "")
-	sc := f.ok(t, "anywhere_thread_interrupt", `{"threadId":"busy"}`)
+	sc := f.ok(t, "zoes_thread_interrupt", `{"threadId":"busy"}`)
 	if sc["status"] != "interrupt_requested" || sc["link"] != "anywhere://session/busy" {
 		t.Errorf("interrupt = %v", sc)
 	}
@@ -580,11 +580,11 @@ func TestThreadInterruptStopsAnotherSessionsTurn(t *testing.T) {
 func TestThreadConfigureReadsAndSetsModelAndRefusesAnotherAgent(t *testing.T) {
 	f := newFixture(t)
 	f.addSession(t, proto.AgentSummary{ID: "s1", Provider: "claude", Access: "edits", Status: "idle", Project: "/repo", Model: "m1"}, "", "")
-	read := f.ok(t, "anywhere_thread_configure", `{"threadId":"s1"}`)
+	read := f.ok(t, "zoes_thread_configure", `{"threadId":"s1"}`)
 	if read["model"] != "m1" || read["link"] != "anywhere://session/s1" || len(f.effectKinds()) != 0 {
 		t.Errorf("read = %v, effects %v", read, f.effectKinds())
 	}
-	set := f.ok(t, "anywhere_thread_configure", `{"threadId":"s1","model":"m2","effort":"high"}`)
+	set := f.ok(t, "zoes_thread_configure", `{"threadId":"s1","model":"m2","effort":"high"}`)
 	if set["link"] != "anywhere://session/s1" {
 		t.Errorf("set = %v", set)
 	}
@@ -592,7 +592,7 @@ func TestThreadConfigureReadsAndSetsModelAndRefusesAnotherAgent(t *testing.T) {
 	if len(cfg) != 1 || !strings.Contains(string(cfg[0].Payload), `"model":"m2"`) || !strings.Contains(string(cfg[0].Payload), `"effort":"high"`) {
 		t.Errorf("configure effects = %+v", cfg)
 	}
-	if sc, isErr := f.call(t, "anywhere_thread_configure", `{"threadId":"s1","agent":"codex"}`); !isErr || errorCode(sc) != orch.CodeUnsupported {
+	if sc, isErr := f.call(t, "zoes_thread_configure", `{"threadId":"s1","agent":"codex"}`); !isErr || errorCode(sc) != orch.CodeUnsupported {
 		t.Errorf("changing the agent: %v", sc)
 	}
 }
@@ -606,15 +606,15 @@ func TestPendingRequestListsAChildsQuestionAndAnswersIt(t *testing.T) {
 		open, _ := f.store.Requests("kid", "open")
 		return len(open) == 1
 	})
-	list := f.ok(t, "anywhere_pending_request", `{"threadId":"kid"}`)
+	list := f.ok(t, "zoes_pending_request", `{"threadId":"kid"}`)
 	qs := list["questions"].([]any)
 	if len(qs) != 1 || qs[0].(map[string]any)["requestId"] != "r1" || list["link"] != "anywhere://session/kid" {
 		t.Fatalf("list = %v", list)
 	}
-	if sc, isErr := f.call(t, "anywhere_pending_request", `{"threadId":"stranger"}`); !isErr || errorCode(sc) != orch.CodeForbidden {
+	if sc, isErr := f.call(t, "zoes_pending_request", `{"threadId":"stranger"}`); !isErr || errorCode(sc) != orch.CodeForbidden {
 		t.Errorf("a session outside the caller's: %v", sc)
 	}
-	done := f.ok(t, "anywhere_pending_request", `{"threadId":"kid","requestId":"r1","answers":{"Which?":"A"}}`)
+	done := f.ok(t, "zoes_pending_request", `{"threadId":"kid","requestId":"r1","answers":{"Which?":"A"}}`)
 	if done["status"] != "answered" || done["link"] != "anywhere://session/kid" {
 		t.Errorf("answer = %v", done)
 	}
@@ -626,12 +626,12 @@ func TestPendingRequestListsAChildsQuestionAndAnswersIt(t *testing.T) {
 func TestQueueToolListsAndCancelsTheMessagesQueuedForASession(t *testing.T) {
 	f := newFixture(t)
 	f.addSession(t, proto.AgentSummary{ID: "busy", Provider: "claude", Access: "edits", Status: "working", Project: "/repo"}, "", "")
-	entry := f.ok(t, "anywhere_thread_send", `{"threadId":"busy","message":"later","mode":"queue"}`)["entryId"].(string)
-	list := f.ok(t, "anywhere_queue", `{"threadId":"busy"}`)
+	entry := f.ok(t, "zoes_thread_send", `{"threadId":"busy","message":"later","mode":"queue"}`)["entryId"].(string)
+	list := f.ok(t, "zoes_queue", `{"threadId":"busy"}`)
 	if entries := list["entries"].([]any); len(entries) != 1 || entries[0].(map[string]any)["text"] != "later" || list["link"] != "anywhere://session/busy" {
 		t.Fatalf("list = %v", list)
 	}
-	cancelled := f.ok(t, "anywhere_queue", fmt.Sprintf(`{"threadId":"busy","action":"cancel","entryId":%q}`, entry))
+	cancelled := f.ok(t, "zoes_queue", fmt.Sprintf(`{"threadId":"busy","action":"cancel","entryId":%q}`, entry))
 	if len(cancelled["entries"].([]any)) != 0 || cancelled["link"] != "anywhere://session/busy" {
 		t.Errorf("after cancel = %v", cancelled)
 	}
@@ -643,7 +643,7 @@ func TestAForkFromClaudeToCodexCarriesTheConversationAsAContextBlock(t *testing.
 		{ID: "i1", Seq: 1, Kind: "user", Text: "fix the parser"},
 		{ID: "i2", Seq: 2, Kind: "assistant", Text: "the bug is in lex"},
 	}
-	sc := f.ok(t, "anywhere_thread_transfer", `{"action":"fork","target":{"agent":"codex"},"prompt":"carry on"}`)
+	sc := f.ok(t, "zoes_thread_transfer", `{"action":"fork","target":{"agent":"codex"},"prompt":"carry on"}`)
 	if sc["status"] != "started" || sc["link"] != "anywhere://session/fork" || sc["native"] != false {
 		t.Fatalf("fork = %v", sc)
 	}
@@ -663,7 +663,7 @@ func TestAForkFromClaudeToCodexCarriesTheConversationAsAContextBlock(t *testing.
 
 func TestRenameAndRegenerateTitleRunNothingButTheTitleEffect(t *testing.T) {
 	f := newFixture(t)
-	sc := f.ok(t, "anywhere_thread_update", `{"title":"A better name"}`)
+	sc := f.ok(t, "zoes_thread_update", `{"title":"A better name"}`)
 	if sc["link"] != parentLink {
 		t.Errorf("update = %v", sc)
 	}
@@ -673,11 +673,11 @@ func TestRenameAndRegenerateTitleRunNothingButTheTitleEffect(t *testing.T) {
 	if p := string(f.eff.effects(orch.EffRename)[0].Payload); p != `{"title":"A better name"}` {
 		t.Errorf("rename payload = %s", p)
 	}
-	f.ok(t, "anywhere_thread_update", `{"regenerateTitle":true}`)
+	f.ok(t, "zoes_thread_update", `{"regenerateTitle":true}`)
 	if kinds := f.effectKinds(); !slices.Equal(kinds, []string{orch.EffRename, orch.EffNaming}) {
 		t.Errorf("regenerate ran %v", kinds)
 	}
-	if _, isErr := f.call(t, "anywhere_thread_update", `{}`); !isErr {
+	if _, isErr := f.call(t, "zoes_thread_update", `{}`); !isErr {
 		t.Error("an update with no title or regenerateTitle was accepted")
 	}
 }
@@ -688,7 +688,7 @@ func TestOrganizeRunsOneEffectPerAction(t *testing.T) {
 	for _, c := range []struct{ action, want string }{{"pin", orch.EffPin}, {"unpin", orch.EffPin}, {"mark_unread", orch.EffMarkUnread}, {"archive", orch.EffClose}} {
 		action, want := c.action, c.want
 		before := len(f.effectKinds())
-		sc := f.ok(t, "anywhere_thread_organize", fmt.Sprintf(`{"threadId":"s1","action":%q}`, action))
+		sc := f.ok(t, "zoes_thread_organize", fmt.Sprintf(`{"threadId":"s1","action":%q}`, action))
 		if sc["link"] != "anywhere://session/s1" {
 			t.Errorf("%s: %v", action, sc)
 		}
@@ -701,7 +701,7 @@ func TestOrganizeRunsOneEffectPerAction(t *testing.T) {
 		t.Errorf("pin payloads = %s, %s", pins[0].Payload, pins[1].Payload)
 	}
 	for _, action := range []string{"snooze", "settle"} {
-		if sc, isErr := f.call(t, "anywhere_thread_organize", fmt.Sprintf(`{"threadId":"s1","action":%q}`, action)); !isErr || errorCode(sc) != orch.CodeUnsupported {
+		if sc, isErr := f.call(t, "zoes_thread_organize", fmt.Sprintf(`{"threadId":"s1","action":%q}`, action)); !isErr || errorCode(sc) != orch.CodeUnsupported {
 			t.Errorf("%s: %v", action, sc)
 		}
 	}
@@ -711,7 +711,7 @@ func TestBackgroundWaitHoldsTheTasksAnOpenCodeSessionDeclaredAndRefusesOtherAgen
 	f := newFixture(t)
 	f.host.parent.Provider = "opencode"
 	f.host.background["bg1"] = true
-	sc := f.ok(t, "anywhere_background_wait", `{"taskIds":["bg1","nope"]}`)
+	sc := f.ok(t, "zoes_background_wait", `{"taskIds":["bg1","nope"]}`)
 	if got := fmt.Sprint(sc["matched"], sc["unmatched"]); got != "[bg1] [nope]" {
 		t.Errorf("matched/unmatched = %s", got)
 	}
@@ -723,7 +723,7 @@ func TestBackgroundWaitHoldsTheTasksAnOpenCodeSessionDeclaredAndRefusesOtherAgen
 	codex := newFixture(t)
 	codex.host.parent.Provider = "codex"
 	codex.host.background["bg1"] = true
-	if sc, isErr := codex.call(t, "anywhere_background_wait", `{"taskIds":["bg1"]}`); !isErr || errorCode(sc) != orch.CodeUnsupported {
+	if sc, isErr := codex.call(t, "zoes_background_wait", `{"taskIds":["bg1"]}`); !isErr || errorCode(sc) != orch.CodeUnsupported {
 		t.Errorf("codex: %v", sc)
 	}
 }

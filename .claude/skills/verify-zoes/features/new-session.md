@@ -22,7 +22,7 @@ The user describes a task in the New session composer, picks an agent, project a
 Preconditions:
 
 - `doctor.sh` exits 0. Scenario `sessions`: `app-android` is the default project and Claude Code the default agent.
-- From the repo root: `S=.claude/skills/verify-anywhere/scripts; OUT=.ui-review/shots/verify/new-session-$(date +%Y%m%d-%H%M%S)`.
+- From the repo root: `S=.claude/skills/verify-zoes/scripts; OUT=.ui-review/shots/verify/new-session-$(date +%Y%m%d-%H%M%S)`.
 
 - **Open and type (before).** Press Cmd+N, click the composer, type the prompt. Run `CAPTURE_KEYS="cmd-n" CAPTURE_CLICKS="792,451" CAPTURE_TYPE="Fix the parser test" $S/drive.sh sessions $OUT/before typed=key,click,type`. `impl-typed.png` shows "What should we build next?", the prompt in the composer, and the send button turned dark. `pocketd-frames.jsonl` has no `agent.create`.
 - **Send (after).** Same journey, then Enter. Run `CAPTURE_KEYS="cmd-n;enter" CAPTURE_CLICKS="792,451" CAPTURE_TYPE="Fix the parser test" $S/drive.sh sessions $OUT/after sent=key,click,type,key,pause,pause,pause`. `impl-sent.png` shows a tab titled with the prompt (Claude Code), the prompt bubble on the right, "Claude worked for 1s" and the reply. The sidebar has a new selected row under `app-android` (`Local 1` for a local checkout).

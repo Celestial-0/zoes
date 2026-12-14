@@ -1,4 +1,4 @@
-# Anywhere
+# Zoes
 
 Watch and drive coding agents running on a Mac, from the desktop app and the phone.
 
@@ -25,7 +25,7 @@ A named place over a project's own checkout, listed under the project with its w
 _Avoid_: workspace, branch workspace
 
 **Scratch**:
-A place with no project: a folder Anywhere makes under `~/.anywhere/sessions`, an empty git repository of its own, with its own terminals, tabs and session list. The sidebar lists them above Projects, under Sessions. pocketd knows each as a Project; only the sidebar and the new session page tell them apart. One is made when a session is sent with No project picked, which is what the Sessions `+` starts on. Deleting one closes its terminals and removes its folder.
+A place with no project: a folder Zoes makes under `~/.zoes/sessions` (`~/.anywhere/sessions` on installs whose home hasn't moved), an empty git repository of its own, with its own terminals, tabs and session list. The sidebar lists them above Projects, under Sessions. pocketd knows each as a Project; only the sidebar and the new session page tell them apart. One is made when a session is sent with No project picked, which is what the Sessions `+` starts on. Deleting one closes its terminals and removes its folder.
 _Avoid_: project-less workspace
 
 **Group**:
@@ -59,6 +59,10 @@ _Avoid_: session id, transcript
 **Compare**:
 The Changes panel's other scope, beside Uncommitted: the files a worktree changed against a branch it is compared **against**: its base (the branch it was created from) or another local or remote branch. It diffs from where the worktree left that branch to HEAD, as a pull request shows the branch. It is read-only, and each worktree remembers its own. A ref that goes away sends it back to the base.
 _Avoid_: branch diff, branch scope
+
+**Anywhere**:
+Zoes's former name. Still in bundle ids, `Anywhere.app`, the `anywhere` CLI alias and legacy `~/.anywhere` paths, which existing installs rely on; new names say Zoes.
+_Avoid_: using it in new names, code or docs
 
 ### Status
 
@@ -128,7 +132,7 @@ _Avoid_: pending, backlog
 ### Orchestrator
 
 **Delegated session**:
-A session another session started through Anywhere's tools to do part of its work: its child. It runs with its parent's access, in a new worktree unless asked to share the parent's checkout, and is an ordinary session in the sidebar. When it settles, its last reply is its result, and pocketd wakes the parent to read it. Its Done neither alerts nor enters Up next.
+A session another session started through Zoes's tools to do part of its work: its child. It runs with its parent's access, in a new worktree unless asked to share the parent's checkout, and is an ordinary session in the sidebar. When it settles, its last reply is its result, and pocketd wakes the parent to read it. Its Done neither alerts nor enters Up next.
 _Avoid_: sub-agent (Claude's in-process helpers), worker, team member
 
 **Queue**:
@@ -142,7 +146,7 @@ A Claude Code session with a fixed role, its rules, skills and model coming from
 _Avoid_: profile, persona, agent (an agent is the CLI it runs on)
 
 **Team**:
-A set of Bots working for one project, made when the user creates it there, with the rules for how they work together and a folder of notes they share. Its PM keeps one conversation for as long as the Team lives; resetting it starts a new one and keeps the notes. Anywhere ships one kind, the Software house; users can't edit it or make their own yet.
+A set of Bots working for one project, made when the user creates it there, with the rules for how they work together and a folder of notes they share. Its PM keeps one conversation for as long as the Team lives; resetting it starts a new one and keeps the notes. Zoes ships one kind, the Software house; users can't edit it or make their own yet.
 _Avoid_: crew, squad, plugin (the format it ships in)
 
 **Software house**:

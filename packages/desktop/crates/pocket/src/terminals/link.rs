@@ -17,7 +17,7 @@ pub(crate) fn replaced(ours: &str, on_disk: Option<&str>) -> bool {
 pub(crate) enum Hint {
     /// No bundled service (dev build): install one by hand.
     Install,
-    /// The user switched Anywhere off in Login Items.
+    /// The user switched Zoes off in Login Items.
     LoginItems,
     /// The bundled service is on, yet pocketd isn't answering.
     Reopen,

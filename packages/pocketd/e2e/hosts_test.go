@@ -322,7 +322,7 @@ func TestAHostThatRefusedTheKeyRetriesWhenAClientSaysHello(t *testing.T) {
 	os.Remove(keys)
 	// pocketd waits 10s after a first refusal before it tries the key again.
 	time.Sleep(10 * time.Second)
-	// As agents and the anywhere CLI say hello: without hosts.v1, and from no phone.
+	// As agents and the zoes CLI say hello: without hosts.v1, and from no phone.
 	mac.Owner(proto.CapBoard)
 	time.Sleep(time.Second)
 	owner.Send(map[string]any{"type": "host.list", "id": "list"})

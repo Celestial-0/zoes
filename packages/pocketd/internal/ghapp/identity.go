@@ -35,7 +35,7 @@ func author(role string) (string, string) {
 	if name == "" {
 		name = "Bot"
 	}
-	return name + " (Anywhere Software house)", "anywhere-bots@users.noreply.github.com"
+	return name + " (Zoes Software house)", "anywhere-bots@users.noreply.github.com"
 }
 
 // NoCreds is a Bot with no GitHub credentials and no folder of its own to be isolated in: no token in its
@@ -106,7 +106,7 @@ func writeIdentity(dir string, env Env, why string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	const header = "# Anywhere Software house: a bot's own config, written by pocketd at every launch.\n"
+	const header = "# Zoes Software house: a bot's own config, written by pocketd at every launch.\n"
 	if _, err := os.Stat(filepath.Join(dir, "gitconfig")); os.IsNotExist(err) {
 		if err := atomicfile.Write(filepath.Join(dir, "gitconfig"), []byte(header), 0o600); err != nil {
 			return err

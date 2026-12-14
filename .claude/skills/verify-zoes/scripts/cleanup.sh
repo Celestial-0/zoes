@@ -8,6 +8,6 @@ for f in $(find "$ev" -name run.pid 2>/dev/null); do
   for p in $1 ${3:-}; do
     ps -p "$p" -o command= 2>/dev/null | grep -qE 'fixture\.ts|pocket-desktop' && kill "$p" && echo "stopped $p"
   done
-  case ${2:-} in "${TMPDIR:-/tmp}"*/verify-anywhere.*|/tmp/verify-anywhere.*|/private/*/verify-anywhere.*) rm -rf "$2" "$2.log" && echo "removed $2" ;; esac
+  case ${2:-} in "${TMPDIR:-/tmp}"*/verify-zoes.*|/tmp/verify-zoes.*|/private/*/verify-zoes.*) rm -rf "$2" "$2.log" && echo "removed $2" ;; esac
   rm -f "$f"
 done

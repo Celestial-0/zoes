@@ -41,7 +41,7 @@ const others = alternatives.filter((o) => o !== alt);
 	</ul>
 	<h2 id="why-anywhere">Why people pick Zoes</h2>
 	<ul>
-		{alt.whyAnywhere.map((item) => <li set:html={item} />)}
+		{alt.whyZoes.map((item) => <li set:html={item} />)}
 	</ul>
 	<Fragment slot="cta" set:html={alt.cta} />
 	<section slot="after-cta" class="alt-others" aria-labelledby="other-comparisons">

@@ -118,7 +118,7 @@ fn access_index(access: &str) -> usize {
     ACCESSES.iter().position(|a| *a == access).unwrap_or(0)
 }
 
-/// What a provider's row says under its name: how Anywhere reads its status and which statuses that gives, as "Hooks ·
+/// What a provider's row says under its name: how Zoes reads its status and which statuses that gives, as "Hooks ·
 /// Needs you, Done, Failed". An agent that never asks has no Needs you, and says why. `found` is where it was found.
 pub(super) fn status_line(source: &str, never_asks: bool, found: Option<&str>) -> String {
     let [needs, done, failed] = [Status::NeedsYou, Status::Done, Status::Failed].map(Status::label);
@@ -127,7 +127,7 @@ pub(super) fn status_line(source: &str, never_asks: bool, found: Option<&str>) -
     std::iter::once(source.to_string()).chain([reports]).chain(found.map(String::from)).collect::<Vec<_>>().join(" \u{b7} ")
 }
 
-/// How Anywhere reads a provider's status, for its page's Status row.
+/// How Zoes reads a provider's status, for its page's Status row.
 pub(super) fn status_source(provider: &str) -> String {
     let how = providers::known(provider).status_via;
     let [needs, done, failed] = [Status::NeedsYou, Status::Done, Status::Failed].map(Status::label);

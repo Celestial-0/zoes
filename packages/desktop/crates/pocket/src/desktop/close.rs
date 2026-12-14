@@ -10,7 +10,7 @@ enum CmdW {
     Hide,
 }
 
-/// An open overlay keeps ⌘W. With no tab to close, ⌘W hides the window if closing it keeps Anywhere running; it never quits.
+/// An open overlay keeps ⌘W. With no tab to close, ⌘W hides the window if closing it keeps Zoes running; it never quits.
 fn cmd_w(overlay: bool, tab: Option<(PaneId, usize)>, hides: bool) -> CmdW {
     match tab {
         _ if overlay => CmdW::Nothing,
@@ -20,7 +20,7 @@ fn cmd_w(overlay: bool, tab: Option<(PaneId, usize)>, hides: bool) -> CmdW {
     }
 }
 
-/// Whether closing the window keeps Anywhere running; only macOS has a Dock to bring it back from.
+/// Whether closing the window keeps Zoes running; only macOS has a Dock to bring it back from.
 fn hides(close_quits: bool) -> bool {
     cfg!(target_os = "macos") && !close_quits
 }
@@ -37,7 +37,7 @@ pub(crate) fn hidden() -> bool {
     }
 }
 
-/// Activates Anywhere, unhiding the window if closing it hid it.
+/// Activates Zoes, unhiding the window if closing it hid it.
 pub(crate) fn show(cx: &App) {
     #[cfg(target_os = "macos")]
     {

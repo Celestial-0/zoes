@@ -6,16 +6,16 @@
 set -eu
 [ $# -ge 3 ] || { sed -n 2,5p "$0"; exit 2; }
 scenario=$1 out=$2; shift 2
-# Inside an Anywhere terminal this points at the user's live pocketd and would win over POCKET_HOME.
+# Inside a Zoes terminal this points at the user's live pocketd and would win over POCKET_HOME.
 unset POCKETD_SOCK
 root=$(cd "$(dirname "$0")/../../../.." && pwd)
 bin="$root/packages/desktop/target/release/pocket-desktop"
 # One verify build at a time machine-wide, on half the cores: parallel sessions otherwise pin every core.
-lockf -k "${TMPDIR:-/tmp}/verify-anywhere-build.lock" \
+lockf -k "${TMPDIR:-/tmp}/verify-zoes-build.lock" \
   cargo build -q --release -j $(( $(sysctl -n hw.ncpu) / 2 )) -p pocket --features capture --manifest-path "$root/packages/desktop/Cargo.toml"
 mkdir -p "$out"
 out=$(cd "$out" && pwd -P)
-fx=$(mktemp -d "${TMPDIR:-/tmp}/verify-anywhere.XXXXXX")
+fx=$(mktemp -d "${TMPDIR:-/tmp}/verify-zoes.XXXXXX")
 pid= app=
 cleanup() {
   for p in $app $pid; do kill "$p" 2>/dev/null || true; done

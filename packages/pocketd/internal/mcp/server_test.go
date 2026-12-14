@@ -223,7 +223,7 @@ func TestTheDirectServerListsOnlyTheBlockingTools(t *testing.T) {
 		t.Fatalf("tools = %s", got)
 	}
 	_, out = f.rpc(t, "/mcp?direct=1", f.token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
-	if got := strings.Join(toolNames(t, out), ","); got != "anywhere_thread_wait,delegate_task" {
+	if got := strings.Join(toolNames(t, out), ","); got != "delegate_task,zoes_thread_wait" {
 		t.Fatalf("direct tools = %s", got)
 	}
 }
@@ -260,7 +260,7 @@ func TestToolSearchListsTheToolsItFoundAndTellsTheStream(t *testing.T) {
 		t.Fatal("no list_changed")
 	}
 	_, out := f.rpc(t, "/mcp", f.token, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
-	if names := toolNames(t, out); !strings.Contains(strings.Join(names, ","), "anywhere_thread_send") {
+	if names := toolNames(t, out); !strings.Contains(strings.Join(names, ","), "zoes_thread_send") {
 		t.Fatalf("tools after search = %v", names)
 	}
 }
@@ -453,7 +453,7 @@ func TestUnlinkWithoutACardServiceRefusesAtEveryAccess(t *testing.T) {
 		f := newFixtureAs(t, "working", access)
 		envs := &fakeEnvironments{list: []Environment{{ID: "devbox", Label: "Dev Box", State: "online"}}}
 		f.host.envs = envs
-		sc, isErr := f.call(t, "anywhere_environment_unlink", `{"environmentId":"devbox"}`)
+		sc, isErr := f.call(t, "zoes_environment_unlink", `{"environmentId":"devbox"}`)
 		if !isErr || errorCode(sc) != orch.CodeForbidden || len(envs.removed) != 0 {
 			t.Fatalf("%s: %v removed %v", access, sc, envs.removed)
 		}
@@ -464,7 +464,7 @@ func TestLinkingEvenAnOnlineHostNeedsACardService(t *testing.T) {
 	f := newFixture(t)
 	envs := &fakeEnvironments{list: []Environment{{ID: "devbox", Label: "Dev Box", State: "online"}}}
 	f.host.envs = envs
-	sc, isErr := f.call(t, "anywhere_environment_link", `{"environmentId":"devbox"}`)
+	sc, isErr := f.call(t, "zoes_environment_link", `{"environmentId":"devbox"}`)
 	if !isErr || errorCode(sc) != orch.CodeForbidden || len(envs.cards) != 0 {
 		t.Fatalf("%v cards %v", sc, envs.cards)
 	}

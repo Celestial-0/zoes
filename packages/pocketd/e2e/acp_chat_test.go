@@ -581,7 +581,7 @@ func TestAChatHermesIsHandedWhatItsBackgroundSubAgentDidOnceItEnds(t *testing.T)
 	if !took {
 		t.Fatal("the turn ended before Hermes took back what its sub-agent did")
 	}
-	h.WaitScreen(term, "prompt: [Anywhere internal background handoff]")
+	h.WaitScreen(term, "prompt: [Zoes internal background handoff]")
 }
 
 func TestAnUpgradeKeepsTheChatHermesAndReasksItsOpenPermission(t *testing.T) {

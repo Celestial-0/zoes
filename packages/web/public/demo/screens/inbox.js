@@ -2,7 +2,7 @@
 // so a session answered in one moves in the other and in the sidebar.
 
 (() => {
-const D = window.AnywhereDesktop;
+const D = window.ZoesDesktop;
 const { ic, esc, AGENTS } = AW;
 
 const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>');
@@ -254,7 +254,7 @@ D.register('inbox', {
   },
 });
 
-AnywhereTour.define('inbox', [
+ZoesTour.define('inbox', [
   ['wait', 2000],
   ['click', '.ibx-detail .allow [data-v="yes"]'],
   ['wait', 2200],
@@ -510,7 +510,7 @@ D.register('activity', {
   },
 });
 
-AnywhereTour.define('activity', [
+ZoesTour.define('activity', [
   ['wait', 2500],
   ['click', '.act-ask [data-act="allow"]'],
   ['wait', 5500],

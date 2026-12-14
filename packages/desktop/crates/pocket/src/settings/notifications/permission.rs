@@ -45,6 +45,6 @@ mod tests {
 
     #[test]
     fn the_settings_link_opens_this_app_in_notifications() {
-        assert_eq!(settings_url("dev.anywhere.app"), "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=dev.anywhere.app");
+        assert_eq!(settings_url("dev.zoes.app"), "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=dev.zoes.app");
     }
 }

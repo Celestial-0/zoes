@@ -65,7 +65,7 @@ const (
 // Session is one agent's ACP session: it sends the prompts, maps what the
 // agent says to timeline events, and answers what it asks.
 type Session struct {
-	// MCP gives Anywhere's MCP server entries for the agent; nil gives none.
+	// MCP gives Zoes's MCP server entries for the agent; nil gives none.
 	MCP func() []any
 	// Shown is whether the agent already shows the session's history, as one
 	// restored from the store does: a load's replay of it is dropped.
@@ -316,7 +316,7 @@ func (s *Session) Open(w jsonrpc.Wire, cwd, saved string, l state.Launch, left L
 	return nil, nil
 }
 
-// servers is Anywhere's MCP server for session/new and session/load, when the
+// servers is Zoes's MCP server for session/new and session/load, when the
 // agent's initialize says it takes MCP over HTTP; none otherwise.
 func (s *Session) servers(init json.RawMessage) []any {
 	if s.MCP == nil {
@@ -342,7 +342,7 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 		caps[k] = v
 	}
 	init, err := s.call(c, OpenWait, "initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": caps,
-		"clientInfo": map[string]string{"name": "anywhere", "title": "Anywhere", "version": "0"}})
+		"clientInfo": map[string]string{"name": "zoes", "title": "Zoes", "version": "0"}})
 	if err != nil {
 		return opened{}, err
 	}
@@ -1425,7 +1425,7 @@ func (s *Session) flush() {
 		}
 		// Grok's history has what it told itself of a sub-agent's end as a
 		// prompt, and Hermes's what pocketd handed back of one.
-		if !strings.HasPrefix(b.text, "<system-reminder>") && !strings.HasPrefix(b.text, handoffHeader) {
+		if !strings.HasPrefix(b.text, "<system-reminder>") && !strings.HasPrefix(b.text, handoffHeader) && !strings.HasPrefix(b.text, legacyHandoffHeader) {
 			s.record(timeline.Event{Kind: "user", Text: b.text})
 		}
 		s.answered = false

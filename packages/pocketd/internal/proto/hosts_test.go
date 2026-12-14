@@ -16,7 +16,7 @@ var hostsServerGolden = map[string]any{
 	"host_progress_step":  NewHostProgress("devbox", true, InstallProgress{Kind: "step", Step: "download"}),
 	"host_progress_error": NewHostProgress("devbox", false, InstallProgress{Kind: "error", Text: "No release for linux/arm"}),
 	"host_progress_final": NewHostProgress("devbox", true, InstallProgress{Kind: "error", Final: true,
-		Text: "pocketd here runs from /opt/pocketd, which an update can't replace; update the Anywhere app on this Mac instead"}),
+		Text: "pocketd here runs from /opt/pocketd, which an update can't replace; update the Zoes app on this Mac instead"}),
 	"error_host_ssh": NewCodedError("h6", CodeHostSSH, "Wrong password.", "auth"),
 	"delegation_update_remote": NewDelegationUpdate("a1", Delegation{TaskID: "task1", ParentID: "a1", ChildID: "devbox/a2", Title: "Write the tests", Agent: "codex",
 		Status: "working", EnvironmentID: "devbox", CreatedAt: 1}),

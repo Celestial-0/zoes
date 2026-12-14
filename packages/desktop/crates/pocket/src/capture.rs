@@ -1552,7 +1552,7 @@ const STEPS: [(&str, Step); 476] = [
     ("settings-sounds-done-off", |d, _, _| d.store.sounds.done = false),
     ("settings-banners-off", |d, _, _| d.store.notifications.banners = false),
     ("settings-sound-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some("notification-sound"), cx))),
-    ("settings-custom-sound", |d, _, _| d.store.sounds.add("/tmp/anywhere-capture/Doorbell.mp3".into())),
+    ("settings-custom-sound", |d, _, _| d.store.sounds.add("/tmp/zoes-capture/Doorbell.mp3".into())),
     ("settings-every-two-days", |d, _, _| d.store.automations.every = 2880),
     ("settings-undo-toast", |d, _, cx| {
         let undo = crate::settings::toasts::Undo::new(|_, _, _| {});

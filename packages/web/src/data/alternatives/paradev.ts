@@ -45,7 +45,7 @@ export default {
 		"You want a phone app on the App Store today.",
 		"Your team needs cloud workspaces, Slack and Linear integrations, SSO or a SOC 2 Type II report.",
 	],
-	whyAnywhere: [
+	whyZoes: [
 		"Automations, SSH hosts and the CLI with no paid plan.",
 		"No account, and a public promise of no cloud or premium tier.",
 		"A signed, notarized Mac app that updates itself.",

@@ -41,7 +41,7 @@ pub fn project_of<'a>(cwd: &str, projects: &'a [String], worktrees: &Worktrees) 
     projects.iter().filter_map(|p| Some((reach(p)?, p))).max_by_key(|(n, _)| *n).map(|(_, p)| p)
 }
 
-/// Whether `w` is a tree of its own rather than a folder of its project's main tree: the main worktree, one Anywhere made, or one `tracked`.
+/// Whether `w` is a tree of its own rather than a folder of its project's main tree: the main worktree, one Zoes made, or one `tracked`.
 fn lists(w: &Worktree, tracked: impl Fn(&str) -> bool) -> bool {
     w.main || w.made || tracked(&w.path)
 }
@@ -632,7 +632,7 @@ mod tests {
     }
 
     #[test]
-    fn a_worktree_anywhere_made_holds_its_folders_untracked_and_one_made_elsewhere_is_left_to_import() {
+    fn a_worktree_zoes_made_holds_its_folders_untracked_and_one_made_elsewhere_is_left_to_import() {
         let mut worktrees = trees("/a/foo", &["/a/foo", "/w/ours", "/w/theirs"]);
         worktrees.get_mut("/a/foo").unwrap()[1].made = true;
         let paths = |trees: Vec<Worktree>| trees.into_iter().map(|w| w.path).collect::<Vec<_>>();

@@ -64,7 +64,7 @@ try {
 
   $zip = "pocketd-windows-$arch.zip"
   $runtime = Join-Path $HomeDir "runtime\$Version"
-  $tmp = Join-Path ([IO.Path]::GetTempPath()) ("anywhere-" + [Guid]::NewGuid())
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) ("zoes-" + [Guid]::NewGuid())
   New-Item -ItemType Directory -Path $tmp | Out-Null
   try {
     $want = $env:ANYWHERE_SHA256

@@ -143,7 +143,7 @@ func TestArchivingASessionRevokesItsTokenAndRemovesItsConfigThroughTheCloseHook(
 		t.Fatal(err)
 	}
 	json.Unmarshal(raw, &cfg)
-	token, _ := strings.CutPrefix(cfg.McpServers["anywhere"].Headers["Authorization"], "Bearer ")
+	token, _ := strings.CutPrefix(cfg.McpServers["zoes"].Headers["Authorization"], "Bearer ")
 	if _, err := tokens.Resolve(token); err != nil {
 		t.Fatalf("a fresh token: %v", err)
 	}

@@ -1,5 +1,5 @@
 (() => {
-  if (window.__anywherePick) return;
+  if (window.__zoesPick) return;
   const BLUE = '#2f80ed';
   const MAX_HTML = 2000;
   const MAX_DEPTH = 3;
@@ -199,7 +199,7 @@
   addEventListener('scroll', redraw, { capture: true, passive: true });
   addEventListener('resize', redraw);
 
-  window.__anywherePick = {
+  window.__zoesPick = {
     set,
     marks: (list) => {
       marks = list;

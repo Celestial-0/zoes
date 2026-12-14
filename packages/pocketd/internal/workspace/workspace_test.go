@@ -45,7 +45,7 @@ func repo(t *testing.T, name string) string {
 	return dir
 }
 
-// made adds a worktree on a new branch as Anywhere makes one for a person, marked so the list shows it.
+// made adds a worktree on a new branch as Zoes makes one for a person, marked so the list shows it.
 func made(t *testing.T, project, branch, path string) {
 	t.Helper()
 	git(t, project, "worktree", "add", "-q", "-b", branch, path)
@@ -159,7 +159,7 @@ func TestTrackingAWorktreeOnTheDesktopPushesTheListWithIt(t *testing.T) {
 	}
 }
 
-func TestClaimingAWorktreeAnywhereMadePushesTheListWithIt(t *testing.T) {
+func TestClaimingAWorktreeZoesMadePushesTheListWithIt(t *testing.T) {
 	p := repo(t, "pocket")
 	root := filepath.Join(filepath.Dir(p), "trees")
 	wt := filepath.Join(root, "pocket", "calm-otter")

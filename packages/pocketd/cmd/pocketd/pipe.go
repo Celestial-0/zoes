@@ -72,7 +72,7 @@ func onPath(name string) bool { return !strings.Contains(filepath.ToSlash(name),
 // agentDefaults is the env a chat agent gets unless the user sets it.
 // CLAUDE_CODE_MCP_STARTUP_WAIT_MS caps, in ms, how long claude -p given
 // --mcp-config holds its first turn for MCP servers still connecting. Left
-// alone it waits out each one: 13s for a server awaiting a login. Anywhere's
+// alone it waits out each one: 13s for a server awaiting a login. Zoes's
 // own server is local and connects well inside the cap.
 // CLAUDE_CODE_ENABLE_TODO_TOOLS gives claude -p TaskCreate and TaskUpdate,
 // which only the interactive claude has by default; the Tasks card draws them.

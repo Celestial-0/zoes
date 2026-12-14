@@ -283,7 +283,7 @@ func (c *conn) inspected(t linkedTree) (proto.InspectedTree, error) {
 
 // removeWorktree closes the terminals opened in the worktree at path, removes
 // its folder and its name, and its branch when asked; the same for each
-// worktree Anywhere made for its sessions' subagents, here first and on linked
+// worktree Zoes made for its sessions' subagents, here first and on linked
 // hosts before that, so a failure leaves the worktree at path to retry from.
 // The main worktree, branches whose commits nothing else holds, and a host
 // that refuses or is offline refuse the delete before anything here closes,

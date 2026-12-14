@@ -44,7 +44,7 @@ export default {
 		"You want a headless server install, or a hosted Cloud machine.",
 		"You use Devin.",
 	],
-	whyAnywhere: [
+	whyZoes: [
 		"No account, ever: no sync service and no cloud tier.",
 		"A Board, automations and delegated work built in.",
 		"SSH hosts on Mac, Linux and Windows, set up for you.",

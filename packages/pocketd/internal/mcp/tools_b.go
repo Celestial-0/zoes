@@ -56,13 +56,13 @@ func ContextBlock(title string, items []proto.Item, after int64) string {
 
 func groupB() []Tool {
 	return []Tool{
-		{Name: "anywhere_thread_move", Group: "B", Description: "Move a session and its code to a linked machine. Waits for its turn and tasks by default. Machine policy applies.", Schema: `{"type":"object","required":["machineId","requestId"],"properties":{"threadId":{"type":"string"},"machineId":{"type":"string"},"requestId":{"type":"string"},"now":{"type":"boolean"}}}`, Run: threadMove},
-		{Name: "anywhere_thread_transfer", Group: "B",
+		{Name: "zoes_thread_move", Group: "B", Description: "Move a session and its code to a linked machine. Waits for its turn and tasks by default. Machine policy applies.", Schema: `{"type":"object","required":["machineId","requestId"],"properties":{"threadId":{"type":"string"},"machineId":{"type":"string"},"requestId":{"type":"string"},"now":{"type":"boolean"}}}`, Run: threadMove},
+		{Name: "zoes_thread_transfer", Group: "B",
 			Description: "Move conversation context between sessions. 'fork' copies a session into a new one, on any agent; 'merge_back' sends a summary of this session since the split into a related session; 'status' lists transfers. Never touches git.",
 			Schema: `{"type":"object","required":["action"],"properties":{"action":{"type":"string","enum":["fork","merge_back","status"]},"threadId":{"type":"string"},"targetThreadId":{"type":"string"},"target":` + targetSchema +
 				`,"isolation":{"type":"string","enum":["shared","worktree"]},"title":{"type":"string"},"prompt":{"type":"string"},"sourcePoint":{"type":"integer"}}}`,
 			Run: threadTransfer},
-		{Name: "anywhere_thread_update", Group: "B",
+		{Name: "zoes_thread_update", Group: "B",
 			Description: "Rename a session, or have Zoes name it again from its latest prompts and reply.",
 			Schema:      `{"type":"object","properties":{"threadId":{"type":"string"},"title":{"type":"string"},"regenerateTitle":{"type":"boolean"},"clientRequestId":{"type":"string"}}}`,
 			Run:         threadUpdate},
@@ -303,13 +303,13 @@ func threadUpdate(ctx context.Context, c *Call) (any, error) {
 	e := c.Host.Engine()
 	switch {
 	case p.Regenerate:
-		r, err := c.dispatch(orch.NewCommand(commandID(c, "anywhere_thread_update", p.ClientRequestID), orch.CmdSessionRetitle, sum.ID, nil))
+		r, err := c.dispatch(orch.NewCommand(commandID(c, "zoes_thread_update", p.ClientRequestID), orch.CmdSessionRetitle, sum.ID, nil))
 		if err != nil {
 			return nil, err
 		}
 		e.Wait(r.Effects, 30*time.Second)
 	case strings.TrimSpace(p.Title) != "":
-		if _, err := c.dispatchWait(orch.NewCommand(commandID(c, "anywhere_thread_update", p.ClientRequestID), orch.CmdSessionRename, sum.ID, orch.TitlePayload{Title: p.Title}), 10*time.Second); err != nil {
+		if _, err := c.dispatchWait(orch.NewCommand(commandID(c, "zoes_thread_update", p.ClientRequestID), orch.CmdSessionRename, sum.ID, orch.TitlePayload{Title: p.Title}), 10*time.Second); err != nil {
 			return nil, err
 		}
 	default:

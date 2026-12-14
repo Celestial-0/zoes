@@ -212,7 +212,7 @@ func (s *Settings) Limits() (depth, perSession, perMac int) {
 	return s.number("orchestrator", "depth", 3, 1, 5), s.number("orchestrator", "perSession", 6, 1, 20), s.number("orchestrator", "perMac", 12, 1, 50)
 }
 
-// MCPPort is the loopback port of Anywhere's MCP server; 0 until the first start picks one.
+// MCPPort is the loopback port of Zoes's MCP server; 0 until the first start picks one.
 func (s *Settings) MCPPort() int { return s.number("mcp", "port", 0, 1024, 65535) }
 
 func (s *Settings) SetMCPPort(n int) error { return s.set("mcp", "port", n) }

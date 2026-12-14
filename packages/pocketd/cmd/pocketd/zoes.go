@@ -22,7 +22,7 @@ import (
 	"pocketd/internal/providers"
 )
 
-func anywhereUsage() string {
+func zoesUsage() string {
 	return `usage: zoes project list [--json]
        zoes session list [--json]
        zoes session read [--limit 200] [--json] <id>
@@ -56,11 +56,11 @@ const settleFor = 500 * time.Millisecond
 
 var errUsage = errors.New("usage")
 
-func anywhereMain(args []string, stdout, stderr io.Writer) int {
-	code, err := anywhere(args, stdout)
+func zoesMain(args []string, stdout, stderr io.Writer) int {
+	code, err := zoes(args, stdout)
 	switch {
 	case errors.Is(err, errUsage):
-		fmt.Fprintln(stderr, anywhereUsage())
+		fmt.Fprintln(stderr, zoesUsage())
 		return exitUsage
 	case err != nil:
 		fmt.Fprintln(stderr, "zoes:", err)
@@ -69,11 +69,11 @@ func anywhereMain(args []string, stdout, stderr io.Writer) int {
 	return code
 }
 
-func anywhere(args []string, stdout io.Writer) (int, error) {
+func zoes(args []string, stdout io.Writer) (int, error) {
 	if len(args) < 2 {
 		return 0, errUsage
 	}
-	flags := flag.NewFlagSet("anywhere", flag.ContinueOnError)
+	flags := flag.NewFlagSet("zoes", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	rest := args[2:]
 	switch args[0] + " " + args[1] {
@@ -403,7 +403,7 @@ func sessionCreateCmd(flags *flag.FlagSet, args []string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	requestID := fmt.Sprintf("anywhere-%d-%d", os.Getpid(), time.Now().UnixNano())
+	requestID := fmt.Sprintf("zoes-%d-%d", os.Getpid(), time.Now().UnixNano())
 	raw, err := c.call("agent.created", map[string]any{"type": "agent.create", "requestId": requestID, "spec": spec})
 	if err != nil {
 		return err

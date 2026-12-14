@@ -12,8 +12,8 @@ import (
 	"testing"
 )
 
-// anywhereOf is the MCP server the Claude chat in terminal was launched with: its URL and Authorization header.
-func anywhereOf(t *testing.T, h *Harness, terminal string) (url, auth string) {
+// zoesOf is the MCP server the Claude chat in terminal was launched with: its URL and Authorization header.
+func zoesOf(t *testing.T, h *Harness, terminal string) (url, auth string) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(h.Home, "state", "mcp", terminal+".json"))
 	if err != nil {
@@ -26,7 +26,7 @@ func anywhereOf(t *testing.T, h *Harness, terminal string) (url, auth string) {
 		} `json:"mcpServers"`
 	}
 	json.Unmarshal(raw, &cfg)
-	s := cfg.McpServers["anywhere"]
+	s := cfg.McpServers["zoes"]
 	return s.URL, s.Headers["Authorization"]
 }
 
@@ -77,16 +77,16 @@ func TestAClaudeParentDelegatesToACodexChildAndIsWokenWithItsResult(t *testing.T
 	}
 }
 
-func TestACodexParentSeesTheAnywhereToolsAndDelegates(t *testing.T) {
+func TestACodexParentSeesTheZoesToolsAndDelegates(t *testing.T) {
 	h, phone, _, parent := chatCodex(t, map[string]any{"access": "ask"})
 	phone.Prompt(parent, "mcp tools/list")
-	phone.WaitFor("the tools", streamOf(parent, "assistant", "echo: anywhere_thread_wait delegate_task html_render orchestrator_capabilities task_status tool_search"))
+	phone.WaitFor("the tools", streamOf(parent, "assistant", "echo: delegate_task html_render orchestrator_capabilities task_status tool_search zoes_thread_wait"))
 
 	phone.Prompt(parent, "mcp orchestrator_capabilities")
 	capabilities := saysAbout(parent, "echo: ", "agents")
 	phone.WaitFor("the capabilities, unasked", func(m Message) bool {
 		if asked(m) {
-			t.Fatalf("asked before an anywhere tool: %s", m.Raw)
+			t.Fatalf("asked before a zoes tool: %s", m.Raw)
 		}
 		return capabilities(m)
 	})
@@ -98,7 +98,7 @@ func TestACodexParentSeesTheAnywhereToolsAndDelegates(t *testing.T) {
 	}
 }
 
-func TestAnACPParentSeesTheAnywhereToolsAndDelegates(t *testing.T) {
+func TestAnACPParentSeesTheZoesToolsAndDelegates(t *testing.T) {
 	h, phone, _, parent := chatACP(t, "grok", nil)
 	phone.Prompt(parent, "mcp tools/list")
 	phone.WaitFor("the tools", streamOf(parent, "assistant", "echo: delegate_task html_render orchestrator_capabilities task_status tool_search"))

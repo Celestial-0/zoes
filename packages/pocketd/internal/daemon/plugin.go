@@ -39,7 +39,7 @@ func (d *Daemon) WritePlugin() error {
 		hooks[event] = []any{group}
 	}
 	files := map[string]any{
-		".claude-plugin/plugin.json": map[string]string{"name": "anywhere", "version": "1.0.0", "description": "Shows Claude sessions in Zoes."},
+		".claude-plugin/plugin.json": map[string]string{"name": "zoes", "version": "1.0.0", "description": "Shows Claude sessions in Zoes."},
 		"hooks/hooks.json":           map[string]any{"hooks": hooks},
 	}
 	for name, v := range files {

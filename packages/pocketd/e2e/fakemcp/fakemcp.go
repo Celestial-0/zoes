@@ -1,4 +1,4 @@
-// Package fakemcp is the MCP client the fake agents use to reach Anywhere's
+// Package fakemcp is the MCP client the fake agents use to reach Zoes's
 // server, as the real agents do with the config they are launched with.
 package fakemcp
 

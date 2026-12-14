@@ -44,7 +44,7 @@ export default {
 		"You want an iOS app you can install today.",
 		"Your team needs multiplayer and admin features. Zoes doesn't offer these and won't sell a cloud tier.",
 	],
-	whyAnywhere: [
+	whyZoes: [
 		"Open source under MIT, with no account and no paid tier.",
 		"Ten agent CLIs, signed in with your own accounts.",
 		"Local sessions and automations outlive the window, with no cloud workspace needed.",

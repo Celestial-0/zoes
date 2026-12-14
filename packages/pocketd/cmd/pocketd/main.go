@@ -29,7 +29,7 @@ func command(argv0 string) string {
 
 func main() {
 	if name := command(os.Args[0]); name == "zoes" || name == "anywhere" {
-		os.Exit(anywhereMain(os.Args[1:], os.Stdout, os.Stderr))
+		os.Exit(zoesMain(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, usage)

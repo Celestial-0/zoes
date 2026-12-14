@@ -1,6 +1,6 @@
-# Anywhere desktop verification map
+# Zoes desktop verification map
 
-The maintained source for verifying what a user can do in the Anywhere desktop app. Read this index first, then use the matching feature file as the recipe. Harness details (steps, argument order, evidence files) are in `../SKILL.md`.
+The maintained source for verifying what a user can do in the Zoes desktop app. Read this index first, then use the matching feature file as the recipe. Harness details (steps, argument order, evidence files) are in `../SKILL.md`.
 
 ## Baseline preconditions
 

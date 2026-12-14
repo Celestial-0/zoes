@@ -43,7 +43,7 @@ export default {
 		"You want to run any program as the agent, Aider and Gemini included, through <code>-p</code> or profiles.",
 		"You want one flag that auto-accepts prompts for every instance.",
 	],
-	whyAnywhere: [
+	whyZoes: [
 		"A Needs you inbox, Dock badge and notifications, so you see which agent is waiting.",
 		"Review, commit and pull request beside each session.",
 		"Real terminal sessions when you want them, chat when you don't.",

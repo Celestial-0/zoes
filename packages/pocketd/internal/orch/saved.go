@@ -48,7 +48,7 @@ type HostTree struct {
 }
 
 // Archive keeps in lineage, past the retention Prune applies, each closed
-// session whose folder kept says still holds a worktree Anywhere made, and the
+// session whose folder kept says still holds a worktree Zoes made, and the
 // host subagents of those it keeps; it drops the rest. Run before Prune.
 func (s *Store) Archive(now time.Time, kept func(cwd string) bool) error {
 	cut := now.UnixMilli() - ClosedKept.Milliseconds()

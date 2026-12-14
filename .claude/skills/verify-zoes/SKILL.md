@@ -1,13 +1,13 @@
 ---
-name: verify-anywhere
-description: Drive the Anywhere desktop app (pocket-desktop, Rust/GPUI) like a user and capture proof — real keystrokes and clicks against a disposable fake pocketd, with screenshots, the frames the app sent to pocketd, and the fixture repos' git state. Use to prove a desktop change works end to end (new session, chat, palette, Changes, settings, board), not just that it compiles or unit-tests pass.
+name: verify-zoes
+description: Drive the Zoes desktop app (pocket-desktop, Rust/GPUI) like a user and capture proof — real keystrokes and clicks against a disposable fake pocketd, with screenshots, the frames the app sent to pocketd, and the fixture repos' git state. Use to prove a desktop change works end to end (new session, chat, palette, Changes, settings, board), not just that it compiles or unit-tests pass.
 ---
 
-# Verify Anywhere (desktop)
+# Verify Zoes (desktop)
 
 The primary surface is the macOS desktop app in `packages/desktop` (binary `pocket-desktop`). It is driven through its own **capture mode** (`--capture`, `crates/pocket/src/capture.rs`) against the **fake pocketd** in `.ui-review/fixture/fixture.ts`, which serves the daemon's socket and websocket, seeds git repos and agents, and answers prompts like an agent would. Nothing touches the user's real pocketd, `~/.anywhere`, `~/.coding-pocket*`, or `$HOME`.
 
-Not covered here: the Go daemon on its own (`packages/pocketd`, has its own e2e under `packages/pocketd/e2e`), the `anywhere` CLI (`pocketd anywhere …`), and the iOS app (`packages/ios`).
+Not covered here: the Go daemon on its own (`packages/pocketd`, has its own e2e under `packages/pocketd/e2e`), the `zoes` CLI, and the iOS app (`packages/ios`).
 
 Read `features/README.md` before driving; each feature file is the recipe.
 
@@ -28,7 +28,7 @@ All three are in `scripts/` and run from any directory.
 There is no long-lived server: each `drive.sh` call is one isolated launch.
 
 ```sh
-S=.claude/skills/verify-anywhere/scripts
+S=.claude/skills/verify-zoes/scripts
 OUT=.ui-review/shots/verify/new-session-$(date +%Y%m%d-%H%M%S)
 CAPTURE_KEYS="cmd-n" CAPTURE_CLICKS="792,451" CAPTURE_TYPE="Fix the parser test" \
   $S/drive.sh sessions "$OUT" 1-typed=key,click,type
@@ -36,9 +36,9 @@ CAPTURE_KEYS="cmd-n" CAPTURE_CLICKS="792,451" CAPTURE_TYPE="Fix the parser test"
 
 What it does, in order:
 
-1. `cargo build -q --release -p pocket --features capture` in `packages/desktop`, on half the cores (`-j`), and only one such build at a time across the machine (a `lockf` on `$TMPDIR/verify-anywhere-build.lock`; other runs wait). Cold build is several minutes; then seconds. Judge speed only in release.
-2. Unsets `POCKETD_SOCK`: inside an Anywhere terminal it points at the user's live pocketd and would win over `POCKET_HOME`.
-3. Starts `bun .ui-review/fixture/fixture.ts <scenario> <scratch>` with `FIXTURE_LOG=<out>/pocketd-frames.jsonl`, and waits for its `ready` line (30s cap). The scratch dir is `$TMPDIR/verify-anywhere.XXXXXX`, holding `home/code/<repo>` git repos and worktrees plus `pocket/` (socket, config, `desktop.json`).
+1. `cargo build -q --release -p pocket --features capture` in `packages/desktop`, on half the cores (`-j`), and only one such build at a time across the machine (a `lockf` on `$TMPDIR/verify-zoes-build.lock`; other runs wait). Cold build is several minutes; then seconds. Judge speed only in release.
+2. Unsets `POCKETD_SOCK`: inside a Zoes terminal it points at the user's live pocketd and would win over `POCKET_HOME`.
+3. Starts `bun .ui-review/fixture/fixture.ts <scenario> <scratch>` with `FIXTURE_LOG=<out>/pocketd-frames.jsonl`, and waits for its `ready` line (30s cap). The scratch dir is `$TMPDIR/verify-zoes.XXXXXX`, holding `home/code/<repo>` git repos and worktrees plus `pocket/` (socket, config, `desktop.json`).
 4. Runs `HOME=<scratch>/home POCKET_HOME=<scratch>/pocket pocket-desktop --capture <out> <specs…>`. The window is off-screen and unfocused, 1440×900 points, light theme. It quits after the last screen.
 5. Reads git state, then kills the fixture and deletes the scratch dir.
 
@@ -120,11 +120,11 @@ Proof standards:
 `drive.sh` cleans up after itself on exit, Ctrl-C or failure. It kills the two pids it started (fixture, app) and deletes its scratch dir and `run.pid`. If it was killed with SIGKILL, or the session died, run:
 
 ```sh
-.claude/skills/verify-anywhere/scripts/cleanup.sh            # or pass the evidence root
+.claude/skills/verify-zoes/scripts/cleanup.sh            # or pass the evidence root
 ```
 
-It kills only pids recorded in `run.pid` that are still `fixture.ts` or `pocket-desktop`, and removes only `verify-anywhere.*` scratch dirs. Never `pkill pocket-desktop` or `pkill bun`: the user's own Anywhere and other agents' fixtures share those names. Evidence directories are never deleted by cleanup; delete old ones by hand when no longer needed.
+It kills only pids recorded in `run.pid` that are still `fixture.ts` or `pocket-desktop`, and removes only `verify-zoes.*` scratch dirs. Never `pkill pocket-desktop` or `pkill bun`: the user's own Zoes and other agents' fixtures share those names. Evidence directories are never deleted by cleanup; delete old ones by hand when no longer needed.
 
 ## Isolation
 
-Runs are independent. Each gets its own scratch `HOME`/`POCKET_HOME`, a random fixture port (45000–49999), and its own unix socket, so parallel runs and the user's running Anywhere don't collide. Give parallel runs different `<out-dir>`s. `CAPTURE_HOLD=1` keeps the window shown and the app running after the last screen. `drive.sh` then waits forever, so don't use it with the helper.
+Runs are independent. Each gets its own scratch `HOME`/`POCKET_HOME`, a random fixture port (45000–49999), and its own unix socket, so parallel runs and the user's running Zoes don't collide. Give parallel runs different `<out-dir>`s. `CAPTURE_HOLD=1` keeps the window shown and the app running after the last screen. `drive.sh` then waits forever, so don't use it with the helper.

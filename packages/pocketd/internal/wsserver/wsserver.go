@@ -467,7 +467,7 @@ func (c *conn) handle(raw []byte) {
 		c.boardFeed(caps)
 		c.hostsFeed(caps)
 		// A phone or the desktop saying hello means someone is logged in, so a key they hold may be in ssh-agent now.
-		// Agents and the anywhere CLI say hello too, and often, but they don't mean anyone is.
+		// Agents and the zoes CLI say hello too, and often, but they don't mean anyone is.
 		if c.s.Hosts != nil && (c.phoneID() != "" || c.who.Has(peer.Own) && slices.Contains(caps, proto.CapHosts)) {
 			c.s.Hosts.RetryRefused()
 		}

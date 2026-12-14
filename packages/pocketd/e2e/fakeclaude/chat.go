@@ -29,7 +29,7 @@ import (
 //	agent <d>    start a sub-agent in the background, then go on as slow
 //	workflow <label>  launch a Workflow in the background, then go on as slow
 //	/compact     compact
-//	mcp <tool> <json>  call an Anywhere tool through --mcp-config, then reply its result
+//	mcp <tool> <json>  call a Zoes tool through --mcp-config, then reply its result
 //	put-file <path> <text>  write text to path under its cwd, as an Edit would, then reply "wrote <path>"
 //	history      reply the prompts the conversation holds before this one, as "echo: a | b"
 //

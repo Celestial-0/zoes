@@ -1,6 +1,6 @@
 # Give your bots their own GitHub identity
 
-Anywhere's Software house bots (PM, Tech lead, Dev, QA, DevOps, Designer) write code, push branches and open pull
+Zoes's Software house bots (PM, Tech lead, Dev, QA, DevOps, Designer) write code, push branches and open pull
 requests. You stay the client: you review the work, approve it and press Merge, and merging to `main` is what
 deploys production. Bots must never be able to do that themselves.
 
@@ -17,7 +17,7 @@ It takes about ten minutes, once.
    the organization's **Settings → Developer settings → GitHub Apps**).
 2. **GitHub App name**: anything, such as `acme-bots`. Commits and pull requests will show `acme-bots[bot]`.
 3. **Homepage URL**: any URL, such as your repository's.
-4. **Webhook**: untick **Active**. Anywhere needs no webhook.
+4. **Webhook**: untick **Active**. Zoes needs no webhook.
 5. **Repository permissions**, and nothing else:
    - Contents: **Read and write**
    - Pull requests: **Read and write**
@@ -42,12 +42,12 @@ repositories** and pick each repository the bots work on. You can add more later
 In a repository the App is not installed on, bots get no GitHub credentials at all: they code, commit, test and
 run the app locally, and their PM asks you to install the App. They never act as you.
 
-## 4. Tell Anywhere about the App
+## 4. Tell Zoes about the App
 
-On the Mac that runs Anywhere:
+On the Mac that runs Zoes (a Mac that linked the command before the rename has only `anywhere`, which works the same):
 
 ```sh
-anywhere bots github-app --app-id 123456 --key ~/Downloads/acme-bots.2026-12-03.private-key.pem
+zoes bots github-app --app-id 123456 --key ~/Downloads/acme-bots.2026-12-03.private-key.pem
 ```
 
 The key goes into your Keychain, where only pocketd reads it; the App ID goes into pocketd's config. You can delete
@@ -57,7 +57,7 @@ restart.
 To put bots back on your own login:
 
 ```sh
-anywhere bots github-app --clear
+zoes bots github-app --clear
 ```
 
 ## 5. Protect `main` with a ruleset

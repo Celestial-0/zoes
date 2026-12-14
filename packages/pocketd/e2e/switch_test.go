@@ -196,7 +196,7 @@ func onWork(h *Harness) {
 func TestANewSessionOnAnAccountAtItsLimitIsNamedFromAnother(t *testing.T) {
 	h := Start(t, launchReady(""), resumingAccounts, onWork)
 	os.WriteFile(filepath.Join(h.Home, ".anywhere", "accounts", "claude", "work", "limited"), nil, 0o600)
-	id, errOut, code := h.anywhere("session", "create", "--access", "ask", "--new-worktree", "--prompt", "hello")
+	id, errOut, code := h.zoes("session", "create", "--access", "ask", "--new-worktree", "--prompt", "hello")
 	if code != 0 {
 		t.Fatalf("exited %d: %s %s", code, id, errOut)
 	}

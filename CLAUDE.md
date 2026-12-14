@@ -6,6 +6,10 @@ pocketd is the backend. Anything another device sees (projects and their setting
 
 `desktop.json` holds this desktop's own view: window, layout, panels, appearance, project order on the sidebar. Shared fields it still writes are a cache of what pocketd last sent, never the source. The iOS app keeps its own the same way. See `docs/plans/2026-11-24-pocketd-owns-shared-state.md`.
 
+## The old name
+
+Zoes was called Anywhere. New code, names, tools and docs say Zoes. `docs/plans`, `docs/orchestrators`, `docs/designs`, `docs/mobile` and `.ui-review/prototypes` predate the rename: read Anywhere there as Zoes. The `anywhere` names still in code are kept on purpose (bundle ids, paths, refs, headers, env vars and aliases existing installs rely on; see `docs/plans/2026-12-14-drop-anywhere-name.md`); don't copy them into new names.
+
 ## Desktop code layout
 
 Follow `docs/adr/0003-desktop-code-layout.md` (Zed's split); its map says where new code goes.

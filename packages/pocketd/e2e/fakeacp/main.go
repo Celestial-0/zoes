@@ -6,14 +6,14 @@
 //
 //	<text>          reply "echo: <text>" in two chunks
 //	run <cmd>       ask to run cmd, then reply "echo: ran <cmd>", or "echo: skipped <cmd>" if refused
-//	mcp <tool> <json>  call an Anywhere tool through the servers session/new gave, or "mcp tools/list", then reply its result;
+//	mcp <tool> <json>  call a Zoes tool through the servers session/new gave, or "mcp tools/list", then reply its result;
 //	                more lines go on: "mcp <tool> <json>" again, or "await <name>" until $HOME/.acp-fake/<name> exists
 //	delegate <task> run a sub-agent on task in a session of its own, as OpenCode 2 does, which reports "did <task>";
 //	                as hermes, in the background, telling its work only in a transcript;
 //	                as agy, in an invoke_subagent call that ends as it launches (or once $HOME/.acp-fake/<name> exists
 //	                for "delegate await <name>"), then the sub-agent's "echo <task>" on this session, its id "<sub-agent>:<call>";
 //	                "delegate await <name>" runs its first call until $HOME/.acp-fake/<name> exists
-//	[Anywhere internal background handoff] …
+//	[Zoes internal background handoff] …
 //	                as hermes, reply "echo: took back <summary>" of each transcript tail it holds
 //	think <text>    think first, then reply
 //	put-file <path> <text>  write text to path under its cwd, then reply "echo: wrote <path>"
@@ -480,7 +480,7 @@ func (a *agent) turn(id json.RawMessage, text string, stop chan struct{}, t *ste
 		}
 	} else if task, ok := arg("delegate "); ok {
 		a.delegate(task)
-	} else if strings.HasPrefix(text, "[Anywhere internal background handoff]") && a.name == "hermes" {
+	} else if strings.HasPrefix(text, "[Zoes internal background handoff]") && a.name == "hermes" {
 		a.takeBack(text)
 	} else if rest, ok := arg("think "); ok {
 		a.update(map[string]any{"sessionUpdate": "agent_thought_chunk", "content": textBlock("thinking about " + rest)})

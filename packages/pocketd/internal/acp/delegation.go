@@ -260,7 +260,10 @@ func (d *delegation) end(ok bool) timeline.Event {
 }
 
 // handoffHeader starts the prompt that hands Hermes what its sub-agents did.
-const handoffHeader = "[Anywhere internal background handoff]"
+const handoffHeader = "[Zoes internal background handoff]"
+
+// legacyHandoffHeader is what Hermes's history holds of handoffs made before the rename.
+const legacyHandoffHeader = "[Anywhere internal background handoff]"
 
 // tailSize is how much of the end of each transcript is handed back.
 const tailSize = 6000

@@ -35,7 +35,7 @@ func TestClaudeGetsItsTokenFromAPrivateFileNotArgv(t *testing.T) {
 
 	flags := h.ClaudeFlags("t1", "claude")
 	path := filepath.Join(dir, "mcp", "t1.json")
-	if strings.Join(flags, " ") != "--mcp-config="+path+" --allowedTools=mcp__anywhere__*" {
+	if strings.Join(flags, " ") != "--mcp-config="+path+" --allowedTools=mcp__zoes__*" {
 		t.Fatalf("flags = %v", flags)
 	}
 	info, err := os.Stat(path)
@@ -50,7 +50,7 @@ func TestClaudeGetsItsTokenFromAPrivateFileNotArgv(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(path)
 	json.Unmarshal(raw, &cfg)
-	token, _ := strings.CutPrefix(cfg.McpServers["anywhere"].Headers["Authorization"], "Bearer ")
+	token, _ := strings.CutPrefix(cfg.McpServers["zoes"].Headers["Authorization"], "Bearer ")
 	if g, err := tokens.Resolve(token); err != nil || g.Terminal != "t1" {
 		t.Fatalf("token resolves to %+v, %v", g, err)
 	}

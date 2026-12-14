@@ -303,7 +303,7 @@ pub(crate) struct Fleet {
     pub notices: HashMap<String, String>,
     pub password: PasswordForm,
     pub edit: EditForm,
-    /// Hosts whose update can't run from here, as one whose pocketd the Anywhere app there owns.
+    /// Hosts whose update can't run from here, as one whose pocketd the Zoes app there owns.
     pub stuck: HashSet<String>,
     /// The host just added, lit on its row for `ADDED_FLASH`.
     pub added: Option<(String, Instant)>,

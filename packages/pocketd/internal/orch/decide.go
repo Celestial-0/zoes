@@ -347,7 +347,7 @@ func decide(st State, cmd Command) (Decision, error) {
 			return Decision{}, err
 		}
 		if p.Agent != "" && p.Agent != st.Session.Agent {
-			return Decision{}, refuse(CodeUnsupported, "A session stays one agent. Fork it with anywhere_thread_transfer to continue on "+p.Agent)
+			return Decision{}, refuse(CodeUnsupported, "A session stays one agent. Fork it with zoes_thread_transfer to continue on "+p.Agent)
 		}
 		return Decision{Effects: []Effect{effect(cmd.Session, EffConfigure, p)}}, nil
 	case CmdSessionSettings:
@@ -669,7 +669,7 @@ func blocked(t Delegation, requestID string, payload json.RawMessage) Decision {
 		// The parent's wait reports hasPendingQuestion instead.
 		return d
 	}
-	text := fmt.Sprintf("Delegated task %s (%q) is blocked on a question. Read it with anywhere_pending_request (taskId %q) and answer it when the answer follows from the task or the user's instructions; otherwise ask the user.", t.TaskID, t.Title, t.TaskID)
+	text := fmt.Sprintf("Delegated task %s (%q) is blocked on a question. Read it with zoes_pending_request (taskId %q) and answer it when the answer follows from the task or the user's instructions; otherwise ask the user.", t.TaskID, t.Title, t.TaskID)
 	d.Follow = append(d.Follow, NewCommand("", CmdMessageSend, t.ParentID, SendPayload{Text: text, Origin: OriginQuestion, Refs: []string{requestID}}))
 	d.Effects = append(d.Effects, effect(t.ParentID, EffDelivery, DeliveryPayload{TaskIDs: []string{t.TaskID}, ChildIDs: []string{t.ChildID}, Outcome: "asks", Question: QuestionText(payload), Titles: []string{t.Title}, Agents: []string{t.Agent}}))
 	return d

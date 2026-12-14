@@ -8,7 +8,7 @@ import (
 // TeamsDir is the folder under pocketd's state folder that holds every Team's folder.
 const TeamsDir = "teams"
 
-// Kind is the only kind of Team Anywhere makes.
+// Kind is the only kind of Team Zoes makes.
 const Kind = "software-house"
 
 // ValidTeamID is "team-" and 1 to 32 of a-z, 0-9 and -: safe as a folder name and in a claude argument.
@@ -32,6 +32,6 @@ func TeamIn(dir string) (string, bool) {
 // TeamPrompt is the line every session of Team id is told, naming its folder dir. It holds no apostrophe, which a
 // resumed argv refuses.
 func TeamPrompt(id, dir string) string {
-	return "You work for Anywhere Software house team " + id + ". The team folder is " + dir +
+	return "You work for Zoes Software house team " + id + ". The team folder is " + dir +
 		": NOTES.md and requests/<slug>/ live there, and every bot of the team reads and writes it."
 }

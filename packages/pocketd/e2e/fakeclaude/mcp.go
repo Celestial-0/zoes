@@ -29,7 +29,7 @@ func callMCP(line string) string {
 		} `json:"mcpServers"`
 	}
 	json.Unmarshal(raw, &cfg)
-	server := cfg.McpServers["anywhere"]
+	server := cfg.McpServers["zoes"]
 	if args == "" {
 		args = "{}"
 	}

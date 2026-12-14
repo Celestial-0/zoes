@@ -3,7 +3,7 @@
 // the app's push; Back (or Esc) returns.
 
 (() => {
-const D = window.AnywhereDesktop;
+const D = window.ZoesDesktop;
 const { ic, esc, AGENTS } = AW;
 
 const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>');
@@ -275,7 +275,7 @@ function playPush(root) {
 }
 
 // The tour answers the child's question, so the parent hears back from all three.
-AnywhereTour.define('delegated', [
+ZoesTour.define('delegated', [
   ['wait', 2200],
   ['click', '.dg-row[data-v="c1"]'],
   ['wait', 900],

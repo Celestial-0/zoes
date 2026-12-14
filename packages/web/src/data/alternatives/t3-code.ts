@@ -44,7 +44,7 @@ export default {
 		"You want a built-in remote, T3 Connect, that doesn't need Tailscale.",
 		"You want one button to commit, push and open a pull request, including stacked and amended PRs.",
 	],
-	whyAnywhere: [
+	whyZoes: [
 		"Sessions keep running after you close the window, with nothing to set up.",
 		"No product account, no hosted service, no premium tier.",
 		"SSH hosts on Mac, Linux and Windows, with session handoff.",
