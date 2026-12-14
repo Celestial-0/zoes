@@ -208,8 +208,12 @@ func localPath(p string) bool {
 	return p != "" && filepath.IsLocal(filepath.FromSlash(p)) && !strings.Contains(p, `\`)
 }
 
+// ConflictSuffix ends the name a file the host changed is kept under when the owner changed the same file here since it
+// was sent: the owner's stays where it is.
+const ConflictSuffix = ".host"
+
 // TakeBack keeps what a run on another host changed in bot id's folder and memory: each file whose revision there is
-// not the one sent (sent: path -> revision), each fact made there (one this bot has had, whatever its owner did with
+// not the one sent (sent: path -> revision) and that the owner hasn't changed here since, each fact made there (one this bot has had, whatever its owner did with
 // it since, stays as it is here), and the end of its first-run setup. MEMORY.md is pocketd's to write, so it comes
 // back as facts. A file the host lost stays here: nothing is deleted. It gives the files taken back.
 func (s *Store) TakeBack(id string, sent map[string]string, back Shipment) ([]string, error) {
@@ -226,10 +230,14 @@ func (s *Store) TakeBack(id string, sent map[string]string, back Shipment) ([]st
 		if p == "MEMORY.md" || sent[p] == Revision(body) {
 			continue
 		}
-		if err := s.change(func() error { return replaceFile(dir, filepath.FromSlash(p), body) }); err != nil {
+		at := p
+		if mine, err := readPlain(dir, filepath.FromSlash(p)); err == nil && Revision(mine) != sent[p] && Revision(mine) != Revision(body) {
+			at = p + ConflictSuffix
+		}
+		if err := s.change(func() error { return replaceFile(dir, filepath.FromSlash(at), body) }); err != nil {
 			return taken, err
 		}
-		taken = append(taken, p)
+		taken = append(taken, at)
 	}
 	if err := s.keepFacts(id, back.Facts); err != nil {
 		return taken, err

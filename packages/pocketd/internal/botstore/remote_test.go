@@ -341,3 +341,29 @@ func TestWhatAHostLastHeldIsKeptAcrossARestart(t *testing.T) {
 		t.Fatalf("a bot that is gone: %v", err)
 	}
 }
+
+func TestTakingBackNeverOverwritesAFileTheOwnerChangedWhileTheBotRanElsewhere(t *testing.T) {
+	mac, host := newStore(t), newStore(t)
+	b := mac.bot(t, Bot{Name: "Builder"})
+	sh, _ := mac.s.Ship(b.ID)
+	if err := host.s.Receive(sh, "mac", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(host.s.Dir(b.ID), "SOUL.md"), []byte("the host's soul"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mac.s.Dir(b.ID), "SOUL.md"), []byte("the owner's soul"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	back, _ := host.s.Ship(b.ID)
+	taken, err := mac.s.TakeBack(b.ID, Revisions(sh.Files), back)
+	if err != nil || !slices.Equal(taken, []string{"SOUL.md" + ConflictSuffix}) {
+		t.Fatalf("taken = %v, %v", taken, err)
+	}
+	if body, _ := os.ReadFile(filepath.Join(mac.s.Dir(b.ID), "SOUL.md")); string(body) != "the owner's soul" {
+		t.Fatalf("SOUL.md = %q", body)
+	}
+	if body, _ := os.ReadFile(filepath.Join(mac.s.Dir(b.ID), "SOUL.md"+ConflictSuffix)); string(body) != "the host's soul" {
+		t.Fatalf("the host's version = %q", body)
+	}
+}
