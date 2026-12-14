@@ -21,6 +21,21 @@ func saidBy(p *Phone, agent, text string) string {
 	return m.Item.Text
 }
 
+// waitClosed waits for chat to be closed: by the update that closes it, or by the agent list, which says so if that
+// update went by while the test waited for something else.
+func waitClosed(p *Phone, chat string) {
+	p.t.Helper()
+	p.Send(map[string]any{"type": "agent.list", "id": "closed-" + chat})
+	p.WaitFor("the chat to close", func(m Message) bool {
+		if m.Type != "agent.list" {
+			return statusOf(chat, "closed")(m)
+		}
+		var list struct{ Agents []proto.AgentSummary }
+		json.Unmarshal([]byte(m.Raw), &list)
+		return slices.ContainsFunc(list.Agents, func(a proto.AgentSummary) bool { return a.ID == chat && a.Status == "closed" })
+	})
+}
+
 // A bot moved to Codex ends its Claude Home chat and opens the next on Codex, which says so and runs with the bot's
 // preamble and none of the owner's own MCP servers. It answers, hands work to a bot on Claude, and starts a worker on
 // a harness its owner allows; one on a harness not allowed is refused, naming the ones that are. After a restart it
@@ -33,7 +48,7 @@ func TestABotOnCodexAnswersHandsOffAndStartsOnlyAllowedWorkers(t *testing.T) {
 	phone.Send(map[string]any{"type": "bot.update", "id": "bu", "botId": bot, "patch": map[string]any{"agent": "codex", "workers": []string{"codex", "claude"}}})
 	waitBot(phone, "the bot on codex", bot, func(b proto.BotInfo) bool { return b.Agent == "codex" })
 	home := botChatOpens(phone, bot, first)
-	phone.WaitFor("the Claude chat to close", statusOf(first, "closed"))
+	waitClosed(phone, first)
 	h.WaitScreen(botNow(h, bot).TerminalID, "echo: "+proto.BotKickoff)
 	h.eventually("the switch notice", func() bool {
 		chats := botTimeline(phone, "tl", map[string]any{"botId": bot}).Chats
