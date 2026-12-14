@@ -373,7 +373,7 @@ func (s *Store) makeDraftBot(tx *sql.Tx, d BotDraft, now int64) (Bot, []string, 
 	if err != nil {
 		return Bot{}, nil, err
 	}
-	if taken, err := nameTaken(tx, b.Host, b.Name); err != nil {
+	if taken, err := nameTaken(tx, b.Host, b.Name, ""); err != nil {
 		return Bot{}, nil, err
 	} else if taken {
 		return Bot{}, nil, fmt.Errorf("%s: %w", b.Name, ErrNameTaken)

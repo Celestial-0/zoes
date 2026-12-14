@@ -100,12 +100,9 @@ func (s *Store) UpdateBot(id string, p BotPatch) (Bot, error) {
 				}
 			}
 		}
-		var taken bool
-		if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM bots WHERE host = ? AND name = ? COLLATE NOCASE AND id <> ?)`,
-			b.Host, b.Name, b.ID).Scan(&taken); err != nil {
+		if taken, err := nameTaken(s.db, b.Host, b.Name, b.ID); err != nil {
 			return err
-		}
-		if taken {
+		} else if taken {
 			return ErrNameTaken
 		}
 		var soul []byte

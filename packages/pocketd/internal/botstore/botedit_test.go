@@ -93,6 +93,23 @@ func TestRenamingABotToAnotherBotsNameIsRefusedButItsOwnNameInAnotherCaseIsNot(t
 	}
 }
 
+func TestTwoNamesThatDifferOnlyInANonASCIICaseAreTheSameName(t *testing.T) {
+	f := newStore(t)
+	echo := f.bot(t, Bot{Name: "Écho"})
+	if _, err := f.s.CreateBot(Bot{Name: "écho"}, []byte("soul"), nil, 2); !errors.Is(err, ErrNameTaken) {
+		t.Fatalf("a second Écho: err = %v, want ErrNameTaken", err)
+	}
+	scout := f.bot(t, Bot{Name: "Scout"})
+	taken := "éCHO"
+	if _, err := f.s.UpdateBot(scout.ID, BotPatch{Name: &taken}); !errors.Is(err, ErrNameTaken) {
+		t.Fatalf("a rename to Écho: err = %v, want ErrNameTaken", err)
+	}
+	own := "écho"
+	if got, err := f.s.UpdateBot(echo.ID, BotPatch{Name: &own}); err != nil || got.Name != own {
+		t.Fatalf("Écho renamed in its own case: %+v, %v", got, err)
+	}
+}
+
 func TestAnUpdateWithABadAccessOrIdentityChangesNothing(t *testing.T) {
 	f := newStore(t)
 	b := f.bot(t, Bot{Name: "Scout"})

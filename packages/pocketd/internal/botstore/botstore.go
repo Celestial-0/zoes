@@ -396,10 +396,24 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 
 	return setAllow(q, b.ID, nil, b.Allow, b.CreatedAt)
 }
 
-func nameTaken(q querier, host, name string) (bool, error) {
-	var taken bool
-	err := q.QueryRow(`SELECT EXISTS (SELECT 1 FROM bots WHERE host = ? AND name = ? COLLATE NOCASE)`, host, name).Scan(&taken)
-	return taken, err
+// nameTaken says whether a bot of host other than except has name, ignoring case as FindAny does; the unique index
+// folds only ASCII, so it alone would let "Écho" and "écho" both in.
+func nameTaken(q querier, host, name, except string) (bool, error) {
+	rows, err := q.Query(`SELECT name FROM bots WHERE host = ? AND id <> ?`, host, except)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var other string
+		if err := rows.Scan(&other); err != nil {
+			return false, err
+		}
+		if strings.EqualFold(other, name) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 // CreateBot makes bot b with its folder: SOUL.md holding soul, an empty MEMORY.md, memory/ and skills/
@@ -410,7 +424,7 @@ func (s *Store) CreateBot(b Bot, soul []byte, skills map[string][]byte, now int6
 		if b, err = prepareBot(b, now); err != nil {
 			return err
 		}
-		if taken, err := nameTaken(s.db, b.Host, b.Name); err != nil {
+		if taken, err := nameTaken(s.db, b.Host, b.Name, ""); err != nil {
 			return err
 		} else if taken {
 			return ErrNameTaken
@@ -495,7 +509,7 @@ func uniqueName(q querier, base string, taken []string) (string, error) {
 		if slices.ContainsFunc(taken, func(t string) bool { return strings.EqualFold(t, name) }) {
 			continue
 		}
-		if hit, err := nameTaken(q, "", name); err != nil || !hit {
+		if hit, err := nameTaken(q, "", name, ""); err != nil || !hit {
 			return name, err
 		}
 	}
