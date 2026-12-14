@@ -27,7 +27,7 @@ import Blog from "../../layouts/Blog.astro";
 				{ "@type": "Question", "name": "Is Zoes built on Electron?", "acceptedAnswer": { "@type": "Answer", "text": "Zoes's desktop app is written in Rust on GPUI, with a Go daemon called pocketd that owns the terminals and keeps agents running after the window closes. It uses no Electron or Tauri: there is no bundled Chromium and no Node runtime." } },
 				{ "@type": "Question", "name": "What is GPUI?", "acceptedAnswer": { "@type": "Answer", "text": "GPUI is the Rust UI framework Zoes's desktop window is built with. It draws the interface on the GPU. Its home page is gpui.rs." } },
 				{ "@type": "Question", "name": "Are there other native apps for running coding agents?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Zeron is also built with Rust and GPUI, with desktop builds for macOS, Windows and Linux. MonoCode ships an experimental Rust and GPUI preview next to its React/Tauri production app. Orca, Paradev, Synara and T3 Code are Electron apps." } },
-				{ "@type": "Question", "name": "Does Zoes run on Linux and Windows?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Zoes publishes builds for Linux on x86_64 and Windows on x64 next to the macOS app. They are unsigned and have no updater, and you run pocket-desktop from the unpacked folder. pocketd installs itself as a systemd user service on Linux and a scheduled task on Windows." } }
+				{ "@type": "Question", "name": "Does Zoes run on Linux and Windows?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Zoes publishes builds for Linux on x86_64 and Windows on x64 next to the macOS app. They are unsigned and have no updater: on Linux one command installs and updates Zoes, and on Windows an installer does. pocketd installs itself as a systemd user service on Linux and a scheduled task on Windows." } }
 			]
 		},
 		{
@@ -119,7 +119,7 @@ import Blog from "../../layouts/Blog.astro";
 					<h3>Are there other native apps for running coding agents?</h3>
 					<p>Yes. Zeron is also built with Rust and GPUI, with desktop builds for macOS, Windows and Linux. MonoCode ships an experimental Rust and GPUI preview next to its React/Tauri production app. Orca, Paradev, Synara and T3 Code are Electron apps.</p>
 					<h3>Does Zoes run on Linux and Windows?</h3>
-					<p>Yes. Zoes publishes builds for Linux on x86_64 and Windows on x64 next to the macOS app. They are unsigned and have no updater, and you run pocket-desktop from the unpacked folder. pocketd installs itself as a systemd user service on Linux and a scheduled task on Windows.</p>
+					<p>Yes. Zoes publishes builds for Linux on x86_64 and Windows on x64 next to the macOS app. They are unsigned and have no updater: on Linux one command installs and updates Zoes, and on Windows an installer does. pocketd installs itself as a systemd user service on Linux and a scheduled task on Windows.</p>
 				</section>
 			</article>
 			<nav class="pager" aria-label="Previous and next">

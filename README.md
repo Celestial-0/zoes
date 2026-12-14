@@ -30,11 +30,11 @@ Supported agents and how to install them: [zoes.dev/docs/agents](https://zoes.de
 
 **macOS** (13 or later): download [Zoes.dmg](https://zoes.dev/download/mac) and drag Zoes to Applications.
 
-**Linux** (x86_64): download [Zoes-linux-amd64.tar.gz](https://zoes.dev/download/linux).
+**Linux** (x86_64): run `curl -fsSL https://zoes.dev/install.sh | sh`. Run it again to update.
 
-**Windows** (x86_64): download [Zoes-windows-amd64.zip](https://zoes.dev/download/windows).
+**Windows** (x64): download and run [Zoes-windows-amd64-setup.exe](https://zoes.dev/download/windows). It installs for your user, without admin rights.
 
-See the [install docs](https://zoes.dev/docs/install) to unpack the Linux or Windows archive and to install the `zoes` command.
+Both builds are unsigned. See the [install docs](https://zoes.dev/docs/install) for updating, uninstalling, the plain archives, and the `zoes` command.
 
 ## Contributing
 

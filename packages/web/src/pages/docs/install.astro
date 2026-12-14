@@ -44,22 +44,29 @@ import Docs from "../../layouts/Docs.astro";
 				<p>On first launch, the app registers its background service, pocketd, as a login item. If you turn it off in the macOS Login Items settings, Zoes says <strong>Zoes's background service is off.</strong> and offers <strong>Open Login Items</strong>.</p>
 				<p>Updates install through Sparkle. To check for one, open Settings with <kbd>⌘,</kbd>, select <strong>General</strong>, and click <strong>Check now</strong> under <strong>Software update</strong>. When an update is ready, click <strong>Restart to update</strong>. Agents and terminals keep running through an update.</p>
 
-				<h2 id="install-on-linux-or-windows">Install on Linux or Windows</h2>
-				<p>Zoes publishes builds for Linux and Windows on x86_64. It is unsigned and has no updater. To update, download the new archive.</p>
-				<ol>
-					<li>Download the archive for your system:
-						<ul>
-							<li>Linux: <a href="/download/linux">Zoes-linux-amd64.tar.gz</a></li>
-							<li>Windows: <a href="/download/windows">Zoes-windows-amd64.zip</a></li>
-						</ul>
-					</li>
-					<li>Unpack it. You get a <code>Zoes</code> folder that holds <code>pocket-desktop</code> and <code>pocketd</code>.</li>
-					<li>Run <code>pocket-desktop</code> from that folder. On Windows, run <code>pocket-desktop.exe</code>.</li>
-				</ol>
-				<p>On first launch, pocketd installs itself as a background service. On Linux it is a systemd user service. On Windows it is a scheduled task.</p>
-				<p>Each launch also adds Zoes, with its icon, to the app menu on Linux and the Start menu on Windows, pointing at the folder you ran it from. If you move the folder, run <code>pocket-desktop</code> from its new place once to update the entry.</p>
+				<h2 id="install-on-linux">Install on Linux</h2>
+				<p>Zoes publishes a build for Linux on x86_64. It is unsigned and has no updater.</p>
+				<p>Run the install script in a terminal. It needs no root:</p>
+				<pre><code>curl -fsSL https://zoes.dev/install.sh | sh</code></pre>
+				<p>The script puts the app in <code>~/.local/share/zoes/Zoes</code>, links the <code>zoes</code> command into <code>~/.local/bin</code>, and opens Zoes. On first launch, Zoes adds itself, with its icon, to the app menu, and pocketd installs itself as a systemd user service.</p>
+				<p>To update, run the same command again, then restart Zoes. Agents keep running while pocketd restarts onto the new version.</p>
+				<p>To remove Zoes, run the script with <code>--uninstall</code>. This stops pocketd and the agents it runs, and keeps your projects and settings in <code>~/.zoes</code>:</p>
+				<pre><code>curl -fsSL https://zoes.dev/install.sh | sh -s -- --uninstall</code></pre>
 				<p>The Linux build needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later) and these libraries, which a desktop install usually has: libxcb, libxkbcommon and libxkbcommon-x11, plus libwayland-client and libwayland-egl on Wayland, and Vulkan or EGL for drawing. On Debian or Ubuntu:</p>
 				<pre><code>sudo apt install libxcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libwayland-egl1 libvulkan1 libegl1</code></pre>
+				<p>To install by hand instead, download <a href="/download/linux">Zoes-linux-amd64.tar.gz</a>, unpack it, and run <code>pocket-desktop</code> from the <code>Zoes</code> folder. Each launch points the app menu entry at the folder you ran it from.</p>
+
+				<h2 id="install-on-windows">Install on Windows</h2>
+				<p>Zoes publishes a build for Windows on x64. It is unsigned and has no updater.</p>
+				<ol>
+					<li>Download <a href="/download/windows">Zoes-windows-amd64-setup.exe</a>.</li>
+					<li>Open it. Because the installer is unsigned, Windows SmartScreen may say <strong>Windows protected your PC</strong>. Click <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+					<li>Click <strong>Install</strong>. It needs no administrator rights.</li>
+				</ol>
+				<p>Zoes installs to <code>%LOCALAPPDATA%\Programs\Zoes</code> and adds itself to the Start menu. pocketd installs itself as a scheduled task that starts when you log in.</p>
+				<p>To update, download and run the new installer. It closes Zoes and restarts pocketd, which closes terminals that are running.</p>
+				<p>To remove Zoes, open <strong>Settings</strong> &gt; <strong>Apps</strong> &gt; <strong>Installed apps</strong>, find <strong>Zoes</strong>, and click <strong>Uninstall</strong>. This stops pocketd and the agents it runs, and keeps your projects and settings.</p>
+				<p>To run Zoes without installing it, download <a href="/download/windows-zip">Zoes-windows-amd64.zip</a>, unpack it, and run <code>pocket-desktop.exe</code> from the <code>Zoes</code> folder.</p>
 
 				<h2 id="install-an-agent">Install an agent</h2>
 				<p>Zoes doesn't include any agent. It runs the agent command line tools it finds on your login <code>PATH</code>. Install at least one and sign in to it. The commands for each agent are in <a href="/docs/agents">Supported agents</a>.</p>
@@ -80,14 +87,9 @@ import Docs from "../../layouts/Docs.astro";
 				</div>
 
 				<h3>On Linux</h3>
-				<ol>
-					<li>Make a link named <code>zoes</code> in a folder on your <code>PATH</code> that points at <code>pocketd</code> in the unpacked <code>Zoes</code> folder. For example, from the folder that holds <code>Zoes</code>:
-				<pre><code>ln -s "$PWD/Zoes/pocketd" ~/.local/bin/zoes</code></pre>
-					</li>
-					<li>Install the skill:
-				<pre><code>Zoes/pocketd skill install</code></pre>
-					</li>
-				</ol>
+				<p>The install script already linked <code>~/.local/bin/zoes</code> and installed the skill. If you unpacked the archive by hand, do it yourself from the folder that holds <code>Zoes</code>:</p>
+				<pre><code>ln -s "$PWD/Zoes/pocketd" ~/.local/bin/zoes
+Zoes/pocketd skill install</code></pre>
 
 				<h3>Check the command</h3>
 				<p>Open a new terminal outside Zoes and list your projects:</p>

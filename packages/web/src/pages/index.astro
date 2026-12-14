@@ -97,7 +97,7 @@ const sessions = [
           </a>
           <a class="btn ghost" href="#tour-window">Explore the app <span aria-hidden="true">↓</span></a>
         </div>
-        <p class="fine">macOS 13+ · Also available for <a href="#download">Linux</a></p>
+        <p class="fine">macOS 13+ · Also available for <a href="#download">Linux and Windows</a></p>
       </div>
 
       <div class="agents" aria-label="Agents Zoes runs">
@@ -255,14 +255,14 @@ const sessions = [
         <article class="card">
           <i class="os" data-icon="terminal"></i>
           <h3>Linux</h3>
-          <p>x86_64. Unsigned, no updater: download the new archive to update.</p>
-          <a class="btn ghost" href="/download/linux">Download .tar.gz</a>
+          <p>x86_64. Unsigned. One command installs it, and running it again updates it.</p>
+          <a class="btn ghost" href="/docs/install#install-on-linux">Install command</a>
         </article>
         <article class="card">
           <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>
           <h3>Windows</h3>
-          <p>x64 builds come with the next release. Windows machines can already be <a href="/docs/hosts">hosts</a>.</p>
-          <a class="btn ghost" href="https://github.com/mingo023/anywhere/releases">See releases</a>
+          <p>x64. Unsigned, no admin rights needed: run the new installer to update.</p>
+          <a class="btn ghost" href="/download/windows">Download installer</a>
         </article>
       </div>
       <p class="cli-more"><a href="/docs/install">Install guide →</a></p>
@@ -272,7 +272,7 @@ const sessions = [
       <div class="faq-inner">
         <h2>Questions</h2>
         <div class="faq-list">
-          <details open><summary>What is Zoes?</summary><p>A native desktop app for watching and driving many coding agents in one window. The window is Rust on GPUI, and a small Go daemon runs the agents. It runs on macOS 13 or later, with a build for Linux too. Windows machines can be remote hosts over SSH.</p></details>
+          <details open><summary>What is Zoes?</summary><p>A native desktop app for watching and driving many coding agents in one window. The window is Rust on GPUI, and a small Go daemon runs the agents. It runs on macOS 13 or later, with builds for Linux and Windows too.</p></details>
           <details><summary>Which coding agents does it support?</summary><p>Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent and Antigravity. Zoes runs the CLIs you already installed and signed in to.</p></details>
           <details><summary>Can I run multiple Claude Code or Codex agents at once?</summary><p>Yes. Sessions are grouped by project and git worktree. Each one is Working, Needs you, Done, Failed or Idle, and Needs you, Failed and Done show in the sidebar, the inbox, the Dock badge and notifications. Activity shows every session across projects in columns by status.</p></details>
           <details><summary>Can one agent hand work to other agents?</summary><p>Yes. Zoes's orchestrator gives each chat tools over MCP to start delegated sessions, wait for them and read their results. Each delegated session gets its own worktree, can run on another machine, and wakes its parent when it settles.</p></details>
@@ -342,7 +342,7 @@ const sessions = [
       "name": "Zoes",
       "url": "https://zoes.dev",
       "description": "Free, open-source coding agent workspace: one chat delegates work to Claude Code, Codex, Cursor CLI and more agents, on this Mac or other machines, and hands sessions off between agents and machines.",
-      "operatingSystem": "macOS, Linux, iOS",
+      "operatingSystem": "macOS, Linux, Windows, iOS",
       "applicationCategory": "DeveloperApplication",
       "offers": {
         "@type": "Offer",
@@ -392,7 +392,7 @@ const sessions = [
           "name": "What is Zoes?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "A native desktop app for watching and driving many coding agents in one window. The window is Rust on GPUI, and a small Go daemon runs the agents. It runs on macOS 13 or later, with a build for Linux too. Windows machines can be remote hosts over SSH."
+            "text": "A native desktop app for watching and driving many coding agents in one window. The window is Rust on GPUI, and a small Go daemon runs the agents. It runs on macOS 13 or later, with builds for Linux and Windows too."
           }
         },
         {

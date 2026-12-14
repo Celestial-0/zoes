@@ -25,7 +25,7 @@ import Blog from "../../layouts/Blog.astro";
 			"@type": "HowTo",
 			"name": "Script a coding agent from your shell with the zoes command",
 			"step": [
-				{ "@type": "HowToStep", "name": "Install the zoes command", "text": "On macOS, open Settings, General, and click Install next to Command line tool. On Linux, link zoes to the pocketd in the unpacked Zoes folder." },
+				{ "@type": "HowToStep", "name": "Install the zoes command", "text": "On macOS, open Settings, General, and click Install next to Command line tool. On Linux, the install script links zoes into ~/.local/bin." },
 				{ "@type": "HowToStep", "name": "Start a session with a prompt", "text": "Run zoes session create --new-worktree --provider claude --prompt with your task, and keep the session id it prints." },
 				{ "@type": "HowToStep", "name": "Wait for the result", "text": "Run zoes session wait with the id. It exits 0 for done, 3 for failed, 4 for needsYou, 5 for timeout and 6 for closed." },
 				{ "@type": "HowToStep", "name": "Read the reply", "text": "Run zoes session read with the id to print the agent's last reply." }
@@ -63,7 +63,7 @@ import Blog from "../../layouts/Blog.astro";
 				<p><code>zoes</code> is pocketd, Zoes's background service, run under another name. <code>anywhere</code>, the old name, still works too. Sessions it starts show in the desktop app like any other.</p>
 				<ul>
 					<li><strong>macOS.</strong> Open Settings › <strong>General</strong>, find <strong>Command line tool</strong> under <strong>Startup &amp; background</strong>, and click <strong>Install</strong>. Zoes links <code>/usr/local/bin/zoes</code> and <code>/usr/local/bin/anywhere</code> to the pocketd inside the app. The button is only in release builds.</li>
-					<li><strong>Linux.</strong> Link <code>zoes</code> to the pocketd in the unpacked <code>Zoes</code> folder, then install the skill:
+					<li><strong>Linux.</strong> The install script, <code>curl -fsSL https://zoes.dev/install.sh | sh</code>, links <code>~/.local/bin/zoes</code> and installs the skill. With an archive you unpacked by hand, do both yourself:
 				<pre><code>ln -s "$PWD/Zoes/pocketd" ~/.local/bin/zoes
 Zoes/pocketd skill install</code></pre>
 					</li>

@@ -98,7 +98,7 @@ import Blog from "../../layouts/Blog.astro";
 				<p>Conductor's Cloud FAQ is clear about its local workspaces: "Local workspace sessions run on your Mac. If you close the app or shut down your Mac, those sessions end." Its answer for long runs is Cloud. Zoes's answer is a local daemon. pocketd runs every session and starts at login, so closing the window doesn't stop an agent, and on macOS the app itself stays in the background by default. See <a href="/docs/sessions">Sessions and status</a> and <a href="/blog/coding-agents-keep-running-after-closing-window">Keep coding agents running after you close the window</a>.</p>
 
 				<h3>Linux and Windows builds, and SSH hosts</h3>
-				<p>Zoes publishes Linux and Windows archives next to the Mac app. To be straight about them: they are unsigned and have no updater, and you run <code>pocket-desktop</code> from the unpacked folder. You can also add a Mac, Linux, or Windows machine as a host over SSH. Zoes installs pocketd there, and that host's projects show in your sidebar while their agents run on the host. See <a href="/docs/hosts">Run agents on another machine over SSH</a>.</p>
+				<p>Zoes publishes Linux and Windows builds next to the Mac app. To be straight about them: they are unsigned and have no updater. On Linux, one command installs Zoes and running it again updates it; on Windows, you run the new installer. You can also add a Mac, Linux, or Windows machine as a host over SSH. Zoes installs pocketd there, and that host's projects show in your sidebar while their agents run on the host. See <a href="/docs/hosts">Run agents on another machine over SSH</a>.</p>
 
 				<h3>Automations, Board, and the <code>zoes</code> CLI are included</h3>
 				<ul>

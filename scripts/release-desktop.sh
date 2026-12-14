@@ -1,10 +1,11 @@
 #!/bin/sh
 # Builds the Linux or Windows desktop: pocket-desktop with pocketd beside it, which installs itself as the
 # user's service on first launch (crates/daemon/src/service/bundled.rs), packed as
-# packages/desktop/target/release-<target>/Zoes-<target>.tar.gz (.zip on Windows). Unsigned, no auto-update.
+# packages/desktop/target/release-<target>/Zoes-<target>.tar.gz (.zip on Windows, plus Zoes-windows-amd64-setup.exe from
+# scripts/zoes-setup.iss). Unsigned, no auto-update.
 # Usage: scripts/release-desktop.sh <version> <linux-amd64|linux-arm64|windows-amd64> [--publish]    e.g. 0.1.0 linux-amd64
 # Linux builds for the machine it runs on.
-# Windows builds on Windows: gpui compiles its release shaders with the SDK's fxc.exe. It needs cargo-zigbuild.
+# Windows builds on Windows: gpui compiles its release shaders with the SDK's fxc.exe. It needs cargo-zigbuild and Inno Setup's iscc.
 # --publish needs tag v<version> at HEAD, a clean tree, gh logged in and the R2 keys scripts/upload-r2.sh needs, and adds the
 # archive to dl.zoes.dev and to the release scripts/release-mac.sh creates, waiting up to two hours for it.
 set -eu
@@ -76,6 +77,8 @@ pack() {
     windows-*)
       ARCHIVE="$OUT/Zoes-$PLATFORM.zip"
       if command -v zip >/dev/null; then (cd "$OUT" && zip -qr "$ARCHIVE" Zoes); else (cd "$OUT" && 7z a -tzip "$ARCHIVE" Zoes >/dev/null); fi
+      ZOES_VERSION="$VERSION" ZOES_SOURCE="$(cygpath -w "$OUT/Zoes")" ZOES_OUT="$(cygpath -w "$OUT")" iscc -Q "$(cygpath -w "$ROOT/scripts/zoes-setup.iss")"
+      SETUP="$OUT/Zoes-$PLATFORM-setup.exe"
       ;;
   esac
 }
@@ -87,11 +90,11 @@ publish() {
     [ "$tries" -le 120 ] || fail "release v$VERSION never appeared; release-mac.sh creates it"
     sleep 60
   done
-  "$ROOT/scripts/upload-r2.sh" "v$VERSION" "$ARCHIVE"
-  gh release upload "v$VERSION" "$ARCHIVE" --repo "$REPO" --clobber
+  "$ROOT/scripts/upload-r2.sh" "v$VERSION" "$ARCHIVE" ${SETUP:+"$SETUP"}
+  gh release upload "v$VERSION" "$ARCHIVE" ${SETUP:+"$SETUP"} --repo "$REPO" --clobber
   # An older tag's run that ends last mustn't replace a newer archive.
   if [ "$(gh release view --repo "$REPO" --json tagName -q .tagName)" = "v$VERSION" ]; then
-    "$ROOT/scripts/upload-r2.sh" latest "$ARCHIVE"
+    "$ROOT/scripts/upload-r2.sh" latest "$ARCHIVE" ${SETUP:+"$SETUP"}
   fi
 }
 
@@ -112,13 +115,14 @@ main() {
     *) echo "$usage" >&2; exit 2 ;;
   esac
   OUT="$DESKTOP/target/release-$PLATFORM"
+  SETUP=
   rm -rf "$OUT"
   mkdir -p "$OUT/Zoes"
   if [ "$PUBLISH" = 1 ]; then check_tag; fi
   build
   pack
   if [ "$PUBLISH" = 1 ]; then publish; fi
-  echo "release-desktop: $ARCHIVE"
+  echo "release-desktop: $ARCHIVE ${SETUP:-}"
 }
 
 main "$@"

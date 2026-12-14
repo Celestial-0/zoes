@@ -1,5 +1,5 @@
 # Adds the Linux and Windows desktops to a tagged release: scripts/release-desktop.sh, which waits for release-mac.yml to create it.
-# Runs on a v* tag push, or dispatched on a tag by release.yml. Unsigned.
+# Runs on a v* tag push, or dispatched on a tag by release.yml. Unsigned. Windows also gets a setup .exe.
 # Dispatched on a branch, it only builds, as version 0.0.0, and keeps the archives as the run's artifacts.
 name: Release Linux and Windows
 
@@ -101,6 +101,12 @@ jobs:
           rustup target add x86_64-pc-windows-gnu
           cargo install --locked cargo-zigbuild
 
+      # Builds the setup .exe from scripts/zoes-setup.iss; the runner image has no Inno Setup.
+      - name: Inno Setup
+        run: |
+          choco install innosetup --version=6.5.4 --no-progress -y
+          echo "C:\Program Files (x86)\Inno Setup 6" >> "$GITHUB_PATH"
+
       - name: Release
         if: github.ref_type == 'tag'
         env:
@@ -119,5 +125,13 @@ jobs:
         if: github.ref_type != 'tag'
         with:
           path: packages/desktop/target/release-windows-amd64/Zoes-windows-amd64.*
+          archive: false
+          if-no-files-found: error
+
+      # archive: false takes one file per upload.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type != 'tag'
+        with:
+          path: packages/desktop/target/release-windows-amd64/Zoes-windows-amd64-setup.exe
           archive: false
           if-no-files-found: error
