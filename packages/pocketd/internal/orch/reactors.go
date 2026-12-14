@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"time"
 
 	"pocketd/internal/agent"
@@ -129,7 +130,7 @@ func (e *Engine) settleChild(c TurnChange) {
 	e.running.Add(1)
 	go func() {
 		defer e.running.Done()
-		e.awaitTurnEnd(c.Session)
+		e.awaitTurnEnd(c.Session, c.Turn)
 		p.Summary, p.Turn = e.store.LatestReply(c.Session), c.Turn
 		if e.PR != nil && t.Isolation == "worktree" && t.Environment == "" {
 			p.PR = e.PR(c.Session)
@@ -223,7 +224,7 @@ func (e *Engine) settleHandoffs(c TurnChange) bool {
 	}
 	if c.Stopped || c.Failed {
 		for _, t := range ts {
-			settle(e.store.LatestReply(c.Session), t)
+			settle(e.store.reply(c.Session, c.Turn), t)
 		}
 		return true
 	}
@@ -231,8 +232,8 @@ func (e *Engine) settleHandoffs(c TurnChange) bool {
 	e.running.Add(1)
 	go func() {
 		defer e.running.Done()
-		e.awaitTurnEnd(c.Session)
-		reply := e.store.LatestReply(c.Session)
+		e.awaitTurnEnd(c.Session, c.Turn)
+		reply := e.store.reply(c.Session, c.Turn)
 		for _, t := range ts {
 			settle(reply, t)
 		}
@@ -261,7 +262,7 @@ func (e *Engine) followUpThere(c TurnChange) {
 	e.running.Add(1)
 	go func() {
 		defer e.running.Done()
-		e.awaitTurnEnd(c.Session)
+		e.awaitTurnEnd(c.Session, c.Turn)
 		var brief string
 		if e.store.db.QueryRow(promptedThere, c.Session, c.Turn).Scan(&brief) != nil {
 			return
@@ -351,12 +352,11 @@ func (e *Engine) pumpOthers(parent string) {
 // turnEndWait bounds how long a settle waits for the turn's reply to reach the timeline.
 const turnEndWait = 3 * time.Second
 
-// awaitTurnEnd waits, up to turnEndWait, for the session's last turn to reach its
+// awaitTurnEnd waits, up to turnEndWait, for the session's turn (0 for its last) to reach its
 // timeline: a turn ends on the agent's stream, and its reply comes through
 // the transcript after.
-func (e *Engine) awaitTurnEnd(session string) {
-	var before int
-	e.store.db.QueryRow(`SELECT results_before FROM turns WHERE session_id = ? ORDER BY id DESC LIMIT 1`, session).Scan(&before)
+func (e *Engine) awaitTurnEnd(session string, turn int64) {
+	_, before := e.store.turn(session, turn)
 	deadline := time.Now().Add(turnEndWait)
 	for time.Now().Before(deadline) {
 		var n int
@@ -372,17 +372,36 @@ func (e *Engine) awaitTurnEnd(session string) {
 	}
 }
 
-// LatestReply is the newest assistant text outside sub-agents of the session's latest turn: after the
-// result that ended the turn before it.
-func (s *Store) LatestReply(session string) string {
-	var before int
-	s.db.QueryRow(`SELECT results_before FROM turns WHERE session_id = ? ORDER BY id DESC LIMIT 1`, session).Scan(&before)
-	var after int64
+// turn is the session's turn id (0 for its last) and how many results its timeline held as that turn began.
+func (s *Store) turn(session string, turn int64) (id int64, before int) {
+	s.db.QueryRow(`SELECT id, results_before FROM turns WHERE session_id = ?1 AND ?2 IN (0, id) ORDER BY id DESC LIMIT 1`, session, turn).Scan(&id, &before)
+	return id, before
+}
+
+// LatestReply is the newest assistant text outside sub-agents of the session's latest turn.
+func (s *Store) LatestReply(session string) string { return s.reply(session, 0) }
+
+// reply is the newest assistant text outside sub-agents of the session's turn (0 for its last): after the result that
+// ended the turn before it, and up to the one that ended it.
+func (s *Store) reply(session string, turn int64) string {
+	id, before := s.turn(session, turn)
+	result := func(n int) (seq int64, ok bool) {
+		err := s.db.QueryRow(`SELECT seq FROM items WHERE session_id = ? AND kind = 'result' AND parent_tool = '' ORDER BY seq LIMIT 1 OFFSET ?`, session, n-1).Scan(&seq)
+		return seq, err == nil
+	}
+	var after, until int64 = 0, math.MaxInt64
 	if before > 0 {
-		s.db.QueryRow(`SELECT seq FROM items WHERE session_id = ? AND kind = 'result' AND parent_tool = '' ORDER BY seq LIMIT 1 OFFSET ?`, session, before-1).Scan(&after)
+		after, _ = result(before)
+	}
+	var next int
+	if s.db.QueryRow(`SELECT results_before FROM turns WHERE session_id = ? AND id > ? ORDER BY id LIMIT 1`, session, id).Scan(&next) == nil {
+		// The next turn may begin before this one's result is in.
+		if seq, ok := result(max(next, before+1)); ok {
+			until = seq
+		}
 	}
 	var text string
-	s.db.QueryRow(`SELECT text FROM items WHERE session_id = ? AND kind = 'assistant' AND parent_tool = '' AND seq > ? ORDER BY seq DESC LIMIT 1`, session, after).Scan(&text)
+	s.db.QueryRow(`SELECT text FROM items WHERE session_id = ? AND kind = 'assistant' AND parent_tool = '' AND seq > ? AND seq < ? ORDER BY seq DESC LIMIT 1`, session, after, until).Scan(&text)
 	return text
 }
 

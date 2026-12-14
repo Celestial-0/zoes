@@ -510,6 +510,32 @@ func TestAHandOffToABusyHomeChatIsQueuedThenDeliveredAndSettledByItsTurn(t *test
 	}
 }
 
+// A hand-off is answered with its own turn's reply, though the owner's next turn began before that reply came through.
+func TestAHandOffIsSettledWithItsOwnReplyWhenTheNextTurnIsAlreadyOn(t *testing.T) {
+	e, s, f, k := homeEngine(t)
+	if _, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the login form", Bot: "QA"})); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(turnStarts(f, "home-qa")) == 1 })
+	for _, status := range []string{"working", "done", "working"} {
+		k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: status})
+	}
+	for i, text := range []string{"Login form passes", "Owner, here is your answer"} {
+		n := int64(2 * i)
+		k.Item("home-qa", 1, proto.Item{ID: fmt.Sprint("a", i), Seq: n + 1, Kind: "assistant", Text: text})
+		k.Item("home-qa", 1, proto.Item{ID: fmt.Sprint("r", i), Seq: n + 2, Kind: "result", OK: true})
+	}
+	k.Flush()
+	tasks := func() []Delegation {
+		ts, _ := s.Delegations(`child_id = 'home-qa'`)
+		return ts
+	}
+	waitFor(t, func() bool { ts := tasks(); return len(ts) == 1 && ts[0].Terminal() })
+	if got := tasks()[0]; got.Status != TaskCompleted || got.Summary != "Login form passes" {
+		t.Fatalf("settled %s with %q", got.Status, got.Summary)
+	}
+}
+
 // A hand-off the Home chat hands on records one more hand-off of depth; the engine finds the depth from the turn.
 func TestAHandOffFromAHandOffsTurnRecordsTheNextDepth(t *testing.T) {
 	e, s, f, k := homeEngine(t)
