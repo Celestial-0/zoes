@@ -79,3 +79,69 @@ fn external_host_uses_local_rendering_services(cx: &mut TestAppContext) {
     assert!(highlights.load(Ordering::SeqCst) > 0);
     assert!(images.load(Ordering::SeqCst) > 0);
 }
+
+/// A split changes the list's path. Its old nodes can still be alive when
+/// the same document returns to the wide pane. Count painted underlines so
+/// this checks the actual lines, even when the row's height is correct.
+#[gpui::test]
+fn closing_a_split_restores_the_paragraphs_original_lines(cx: &mut TestAppContext) {
+    use gpui::{
+        AppContext as _, Entity, InteractiveElement as _, ListAlignment, ListState, Styled as _,
+        list, px,
+    };
+    use gpui_base::text::{TextView, TextViewState};
+
+    struct Chat {
+        doc: Entity<TextViewState>,
+        list: ListState,
+        split: bool,
+    }
+
+    impl Render for Chat {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let doc = self.doc.clone();
+            div()
+                .id(if self.split { "split" } else { "single" })
+                .w(px(if self.split { 160. } else { 540. }))
+                .h(px(400.))
+                .child(
+                    list(self.list.clone(), move |_, _, _| {
+                        let style = TextViewStyle::default().with_link_underline(gpui::black());
+                        div()
+                            .w_full()
+                            .child(TextView::new(&doc).style(style))
+                            .into_any_element()
+                    })
+                    .size_full(),
+                )
+        }
+    }
+
+    cx.update(gpui_base::init);
+    let (chat, cx) = cx.add_window_view(|_, cx| Chat {
+        doc: cx.new(|cx| {
+            TextViewState::markdown(
+                "[A paragraph that fits in the full pane](https://example.org)",
+                cx,
+            )
+        }),
+        list: ListState::new(1, ListAlignment::Top, px(0.)),
+        split: false,
+    });
+    for split in [false, true, false, true, false] {
+        chat.update(cx, |chat, cx| {
+            chat.split = split;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let lines = cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.painted_underlines().len()
+        });
+        if split {
+            assert!(lines > 1);
+        } else {
+            assert_eq!(lines, 1);
+        }
+    }
+}

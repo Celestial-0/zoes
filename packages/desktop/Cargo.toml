@@ -163,6 +163,7 @@ gpui-fast-windows = { path = "vendor/gpui-fast-windows" }
 # It also passes a right-click on a link to `on_link_click` while text is selected, so a link menu can open over a selection; upstream has no equivalent.
 # It also gives assistive technology no value for an input over 512 KB, since copying it out every render froze a 50 MB file; upstream has no equivalent.
 # It also keeps the text-selection scope stacks in a `RefCell` inside their global, since writing the global in every draw marks each view that reads it changed; upstream has no equivalent.
+# It also lets gpui-fast retain Markdown text per layout node, so closing a split restores the original line breaks; drop once upstream does.
 gpui-base = { path = "vendor/gpui-base" }
 # gpui-fast-wgpu 0.1.13 drawing a texture the app hands over (`Window::paint_texture`, a surface on Linux), inside rounded
 # clips too, and sharing its device, which asks for Vulkan's DMA-BUF import where the GPU has it, so the in-app browser's

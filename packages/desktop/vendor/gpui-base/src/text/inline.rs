@@ -1153,6 +1153,17 @@ impl Element for Inline {
             .unwrap_or_else(|| window.text_style());
         let runs = text_runs(self.text.len(), &text_style, &self.highlights);
 
+        // gpui-fast already retains measurements per layout node. A list row
+        // can have separate live nodes in the split and unsplit pane trees.
+        // Sharing a StyledText between them overwrites the wide node's lines
+        // with the narrow wraps while its cached height stays unchanged.
+        if cfg!(feature = "gpui-fast") {
+            self.styled_text = StyledText::new(self.text.clone()).with_runs(runs);
+            return self
+                .styled_text
+                .request_layout(global_element_id, inspector_id, window, cx);
+        }
+
         // Reuse the previous frame's shaped text when it was shaped from the
         // same text, runs and style; `StyledText` consumes its runs on every
         // layout, so they are handed over again either way.
@@ -2818,7 +2829,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "gpui-fast")))]
 mod retained_layout_tests {
     use gpui::Styled as _;
     use gpui::{
