@@ -182,3 +182,19 @@ func TestAFirstRunFinishedOnTheHostIsFinishedHere(t *testing.T) {
 		t.Fatalf("bot = %+v, soul %q", got, soul)
 	}
 }
+
+func TestABotShippedByAnOlderPocketdAsksBeforeNewWork(t *testing.T) {
+	mac, host := newStore(t), newStore(t)
+	b := mac.bot(t, Bot{Name: "Builder"})
+	sh, err := mac.s.Ship(b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh.Bot.NewWork = ""
+	if err := host.s.Receive(sh, "mac", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := host.s.Bot(b.ID); err != nil || got.NewWork != NewWorkAsk {
+		t.Fatalf("host's copy = %+v, %v", got, err)
+	}
+}

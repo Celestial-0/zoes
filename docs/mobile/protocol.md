@@ -383,6 +383,10 @@ The phone offers `bots.v2` and `board.v1` in its hello. pocketd then sends an ow
 
 pocketd opens a new bot's Home chat itself on `bot.create` and sends it the hidden kickoff turn `Zoes: you were just created. Start your first-run setup.`. Its timeline shows that turn as `{kind:"notice", text:"Bot created", created:true}`, never as the owner's message. `BotInfo` carries `firstRun` (true until the turn answering the owner's first message ends), `kickoff` (`starting` | `running` | `replied` | `start_failed` | `no_reply`; absent for none) and `kickoffError` (why a `start_failed` or `no_reply` one failed). The first `bot.open` after a failed kickoff retries it once; `bot.kickoff.retry {id, botId}` retries it in a new Home chat and answers with an ack or a coded error (`unknown_bot`).
 
+### The Zoes bot design's data
+
+`BotInfo` also carries `projects` (paths in order; `project` is the first), `pinned` and `pinnedAt` (unix ms; the strip is oldest first), `job` (SOUL.md's first paragraph), `newWork` (`now` | `ask`), `folders` (globs it keeps to; an edit outside is flagged, never blocked) and `allow` (commands it runs without asking). `bot.update`'s patch takes each of them; `job` rewrites only that paragraph. `bot.create` takes `projects`. `bot.read` takes `unread: true` (Mark as unread), which moves the mark back to just before the bot's latest message. pocketd sends `bot.marks {botId, marks: [{agentId, itemId, reactions, pinned}]}` on `bot.open`. The owner's item in a bot's chat may carry `replyTo {agentId, itemId, snippet}`. All are absent from an older pocketd.
+
 ## Deep links
 
 `anywhere://pair?v=1&h=…&c=…&n=…` (pairing, unchanged), `anywhere://mac/<serverId>`, `anywhere://mac/<serverId>/agent/<agentId>`.
