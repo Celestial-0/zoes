@@ -109,9 +109,23 @@ func TestABotFollowsUpWithItsOwnChildButNeverAsTheUser(t *testing.T) {
 	if p.Text != "also test the logout" || p.Origin == "" || p.Origin == orch.OriginUser {
 		t.Fatalf("turn = %+v, want the bot's text with an origin other than the user's", p)
 	}
-	ts, err := f.store.Delegations(`child_id = 'child' ORDER BY created_at DESC, rowid DESC`)
-	if err != nil || len(ts) != 2 || ts[0].TaskID == task || ts[0].Status != orch.TaskWorking || ts[0].Brief != "also test the logout" {
-		t.Fatalf("delegations = %+v, %v; want a working follow-up on the settled task", ts, err)
+	tasks := func() []orch.Delegation {
+		ts, err := f.store.Delegations(`child_id = 'child' ORDER BY created_at DESC, rowid DESC`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ts
+	}
+	if ts := tasks(); len(ts) != 1 {
+		t.Fatalf("delegations = %+v; want no follow-up before the message starts a turn", ts)
+	}
+	k := orch.NewSink(f.store)
+	defer k.Close()
+	k.OnTurn = f.engine.OnTurn
+	k.Summary(proto.AgentSummary{ID: "child", Provider: "claude", Access: "full", Status: "working", Project: "/repo"})
+	eventually(t, "the follow-up", func() bool { return len(tasks()) == 2 })
+	if ts := tasks(); ts[0].TaskID == task || ts[0].Status != orch.TaskWorking || ts[0].Brief != "also test the logout" {
+		t.Fatalf("delegations = %+v; want a working follow-up on the settled task", ts)
 	}
 }
 

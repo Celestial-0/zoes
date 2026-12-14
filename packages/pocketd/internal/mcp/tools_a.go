@@ -999,25 +999,16 @@ func threadSend(ctx context.Context, c *Call) (any, error) {
 	if err := ceiling(c, sum); err != nil {
 		return nil, err
 	}
-	bot := isBot(c)
-	origin := orch.OriginUser
-	if bot {
-		origin = orch.OriginContext
+	send := orch.SendPayload{Text: p.Message, Mode: p.Mode, Origin: orch.OriginUser}
+	if isBot(c) {
+		send.Origin, send.Refs = orch.OriginContext, []string{orch.RefFollowUp}
 	}
-	e := c.Host.Engine()
-	r, err := c.dispatch(orch.NewCommand(commandID(c, "zoes_thread_send", p.ClientRequestID), orch.CmdMessageSend, sum.ID, orch.SendPayload{Text: p.Message, Mode: p.Mode, Origin: origin}))
+	r, err := c.dispatch(orch.NewCommand(commandID(c, "zoes_thread_send", p.ClientRequestID), orch.CmdMessageSend, sum.ID, send))
 	if err != nil {
 		return nil, err
 	}
 	var res map[string]any
 	json.Unmarshal(r.Result, &res)
-	if bot && res["queued"] == false {
-		// The engine opens a follow-up only on a turn the user's or a wake's prompt starts, so a bot's message to a
-		// session whose task settled opens it here, and the bot still hears the report.
-		if ts, err := e.Store().Delegations(`child_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, sum.ID); err == nil && len(ts) == 1 && ts[0].Terminal() {
-			e.Dispatch(orch.NewCommand("", orch.CmdDelegateFollow, ts[0].ParentID, orch.TaskPayload{TaskID: ts[0].TaskID, Brief: p.Message}))
-		}
-	}
 	res["threadId"], res["link"] = sum.ID, Link(sum.ID)
 	return res, nil
 }

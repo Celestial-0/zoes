@@ -245,6 +245,9 @@ const (
 
 	// RefPaused marks an entry held because the bot was paused, apart from one a Stop held.
 	RefPaused = "paused"
+	// RefFollowUp marks a bot's message to a session under it: the turn it starts is a follow-up of the session's
+	// settled task, as one of the user's is.
+	RefFollowUp = "follow-up"
 
 	EntryPending   = "pending"
 	EntrySending   = "sending"

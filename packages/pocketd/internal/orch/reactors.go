@@ -64,11 +64,12 @@ func (e *Engine) dropChildren(parent string) {
 
 // prompted is the text of the prompt pocketd sent a session that started the turn that began; a turn the agent starts
 // on its own, as on a background task's notice, has none. A wake counts: it is how a child hears that its own children
-// finished, and its turn may give the report it held back for them. A prompt sent to an idle agent waits, running, for
+// finished, and its turn may give the report it held back for them. So does a bot's message (RefFollowUp). A prompt sent to an idle agent waits, running, for
 // its turn and then says it started one; pocketd may send it before the sink records the turn before as ended. Without
 // that word, as from a host, only a prompt sent after that end and not turnless counts.
 const prompted = `SELECT json_extract(payload, '$.text') FROM outbox WHERE session_id = ?1 AND kind = '` + EffTurnStart + `'
-	AND json_extract(payload, '$.origin') IN ('` + OriginUser + `', '` + OriginWake + `')
+	AND (json_extract(payload, '$.origin') IN ('` + OriginUser + `', '` + OriginWake + `')
+		OR EXISTS (SELECT 1 FROM json_each(payload, '$.refs') WHERE value = '` + RefFollowUp + `'))
 	AND created_at <= (SELECT started_at FROM turns WHERE id = ?2)
 	AND CASE
 		WHEN state = 'running' THEN 1
