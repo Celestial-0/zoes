@@ -102,6 +102,14 @@ func (s *Store) UpdateBot(id string, p BotPatch) (Bot, error) {
 		if taken {
 			return ErrNameTaken
 		}
+		var soul []byte
+		if p.Job != nil {
+			cur, err := readPlain(BotDir(s.state, b.ID), "SOUL.md")
+			if err != nil {
+				return err
+			}
+			soul = []byte(WithJob(string(cur), *p.Job))
+		}
 		if err := s.inTx(func(tx *sql.Tx) error {
 			if err := updateOne(tx, `UPDATE bots SET name = ?, project_id = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?, github_identity = ?, askers = ?, avatar = ?, paused = ?, code_work = ?, open_at_once = ?, ticket_quiet = ?, ticket_only_found = ?, tickets = ?, bot_wakes = ?, agent = ?, workers = ?, runs_on = ?, remote_home = ?, pinned_at = ?, new_work = ?, keep_to = ? WHERE id = ?`,
 				b.Name, null(b.Project), null(b.Model), b.Effort, nullList(b.Tools), jsonList(b.DisallowedTools), b.Access,
@@ -121,15 +129,10 @@ func (s *Store) UpdateBot(id string, p BotPatch) (Bot, error) {
 		}); err != nil {
 			return err
 		}
-		if p.Job == nil {
+		if soul == nil {
 			return nil
 		}
-		dir := BotDir(s.state, b.ID)
-		soul, err := readPlain(dir, "SOUL.md")
-		if err != nil {
-			return err
-		}
-		return replaceFile(dir, "SOUL.md", []byte(WithJob(string(soul), *p.Job)))
+		return replaceFile(BotDir(s.state, b.ID), "SOUL.md", soul)
 	})
 	if err != nil {
 		return Bot{}, err

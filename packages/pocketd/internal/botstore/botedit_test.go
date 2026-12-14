@@ -2,6 +2,8 @@ package botstore
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -185,6 +187,21 @@ func TestAPatchedJobRewritesOnlySoulsFirstParagraph(t *testing.T) {
 	soul, _ := f.s.ReadBotFile(b.ID, "SOUL.md")
 	if f.s.BotJob(b.ID) != job || !strings.Contains(soul.Content, "## How I work") {
 		t.Fatalf("soul = %q", soul.Content)
+	}
+}
+
+func TestAJobPatchThatCantReadTheSoulChangesNothingElse(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "Scout"})
+	if err := os.Remove(filepath.Join(BotDir(f.state, b.ID), "SOUL.md")); err != nil {
+		t.Fatal(err)
+	}
+	codex, job := "codex", "Find pages that fell."
+	if _, err := f.s.UpdateBot(b.ID, BotPatch{Agent: &codex, Job: &job}); err == nil {
+		t.Fatal("a job patch with no SOUL.md to rewrite succeeded")
+	}
+	if again, _ := f.s.Bot(b.ID); again.Harness() != "claude" {
+		t.Fatalf("the harness switched to %q though the patch failed", again.Harness())
 	}
 }
 
