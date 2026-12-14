@@ -56,7 +56,8 @@ func (s *Store) PutFile(bot, id, name string, data []byte) error {
 		return ErrNoFile
 	}
 	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
-	if name == "." || name == ".." || name == "/" || strings.ContainsFunc(name, unicode.IsControl) {
+	// On Windows IsLocal also refuses a ":", which names a stream of the file there, and device names as NUL.
+	if name == "." || !filepath.IsLocal(name) || strings.ContainsFunc(name, unicode.IsControl) {
 		return errors.New("That file has no name to keep it under")
 	}
 	dir := filepath.Join(s.sentDir(bot), id)
