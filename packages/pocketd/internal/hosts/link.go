@@ -256,20 +256,25 @@ func (s *supervisor) connect(ctx context.Context, tunnel int, backoff *Backoff) 
 		return endFailed, FailNotRunning
 	}
 	local := m.paths.Socket(s.id)
+	// A token kept for a host that isn't Windows means its ssh refused to forward to the socket before.
+	owner, paired := loadOwner(m.paths.Token(s.id))
 	var fwd []string
 	var token, command string
 	var err error
-	if windows {
-		owner, ok := loadOwner(m.paths.Token(s.id))
-		if !ok {
+	switch {
+	case windows:
+		if !paired {
 			var failure Failure
-			if owner, failure = m.pair(ctx, h, found.Dir); failure != "" {
+			if owner, failure = m.pair(ctx, h, pairCommand(found.Dir, m.name)); failure != "" {
 				return endFailed, failure
 			}
 		}
 		fwd, err = tcpForward(local, int(owner.Port))
 		token, command = owner.Token, windowsTunnelCommand()
-	} else {
+	case paired:
+		fwd, err = tcpForward(local, int(owner.Port))
+		token, command = owner.Token, tunnelCommand
+	default:
 		fwd, err = forward(local, found.Home, found.Dir)
 		command = tunnelCommand
 	}
@@ -311,11 +316,17 @@ func (s *supervisor) connect(ctx context.Context, tunnel int, backoff *Backoff) 
 	stdin.Close()
 	cmd.Process.Kill()
 	cmd.Wait()
-	switch e {
-	case endUnpaired:
+	switch {
+	case e == endUnpaired:
 		os.Remove(m.paths.Token(s.id))
-	case endExited:
+	case e == endExited:
 		return endFailed, classify(stderr.String())
+	case !windows && !paired && failure == FailNotRunning && refusesSocketForward(stderr.String()):
+		// ssh stays up but closes each forwarded connection, which reads as pocketd not running.
+		if _, failure := m.pair(ctx, h, unixPairCommand(found.Dir, m.name)); failure != "" {
+			return endFailed, failure
+		}
+		return endRetry, ""
 	}
 	return e, failure
 }

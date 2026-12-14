@@ -401,6 +401,7 @@ impl<B: Backend> Worker<B> {
 
     fn saw(&mut self, paths: &[PathBuf]) {
         let mut replan = BTreeSet::new();
+        let mut rewatch = BTreeSet::new();
         for path in paths {
             let is_dir = path.is_dir();
             for (root, w) in &self.roots {
@@ -414,6 +415,18 @@ impl<B: Backend> Worker<B> {
                 if moved || path.file_name().is_some_and(|n| n == ".gitignore") {
                     replan.insert(root.clone());
                 }
+                // On Linux, a watched folder named by an event was made, removed or moved. Already made again by the time its
+                // removal is read, it looks unchanged, but its watch went with the old one.
+                if !WHOLE_TREES && is_dir && !moved && w.folders.contains_key(path) && *path != w.layout.tree {
+                    rewatch.insert(path.clone());
+                    // Its new folders went unseen too.
+                    replan.insert(root.clone());
+                }
+            }
+        }
+        for dir in &rewatch {
+            if self.watching.remove(dir).is_some() {
+                self.backend.unwatch(dir);
             }
         }
         if replan.is_empty() {
@@ -423,6 +436,8 @@ impl<B: Backend> Worker<B> {
             self.replan(root);
         }
         let refused = self.apply();
+        // A folder watched again may have changed between its old watch and its new one.
+        self.shared.changed.store(true, Ordering::Release);
         if !refused.is_empty() {
             let lost: Vec<Root> = self.roots.iter().filter(|(_, w)| w.folders.keys().any(|f| refused.contains(f))).map(|(r, _)| r.clone()).collect();
             self.covered(|c| lost.iter().for_each(|r| _ = c.remove(r)));
@@ -588,11 +603,13 @@ mod system {
 
 #[cfg(test)]
 mod tests {
-    use super::{Layout, Root, Watch, counts, layout, roots, shared_state, walk};
+    use super::{Layout, Msg, Root, Seen, Watch, Worker, counts, layout, roots, shared_state, system, walk};
     use ignore::gitignore::{Gitignore, GitignoreBuilder};
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet, HashMap};
     use std::path::{Path, PathBuf};
     use std::process::Command;
+    use std::sync::atomic::Ordering;
+    use std::sync::{Arc, mpsc};
     use std::time::{Duration, Instant};
 
     fn git(dir: &Path, args: &[&str]) {
@@ -856,5 +873,30 @@ mod tests {
         w.watch(&[Root::Tree(main.clone())].into());
         assert!(until(|| !w.covers(&[Root::Git(linked.clone())])));
         assert!(w.covers(&[Root::Tree(main)]));
+    }
+
+    #[test]
+    fn a_folder_made_again_before_its_removal_is_read_is_watched_again() {
+        let (_dir, main, _linked) = repo("race");
+        let (to, from) = mpsc::channel();
+        let backend = system::backend(to).unwrap();
+        let mut w = Worker { backend, shared: Arc::default(), roots: HashMap::new(), watching: BTreeMap::new() };
+        w.set([Root::Tree(main.clone())].into());
+        let read = |w: &mut Worker<_>| {
+            std::thread::sleep(Duration::from_millis(400));
+            while let Ok(msg) = from.try_recv() {
+                if let Msg::Seen(Seen::Paths(paths)) = msg {
+                    w.saw(&paths);
+                }
+            }
+            w.shared.changed.swap(false, Ordering::AcqRel)
+        };
+        read(&mut w);
+
+        std::fs::remove_dir_all(main.join("src")).unwrap();
+        std::fs::create_dir(main.join("src")).unwrap();
+        assert!(read(&mut w), "the folder removed and made again counts");
+        std::fs::write(main.join("src/c.rs"), "c\n").unwrap();
+        assert!(read(&mut w), "a file in the folder made again counts");
     }
 }

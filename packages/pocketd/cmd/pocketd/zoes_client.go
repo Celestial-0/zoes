@@ -34,7 +34,7 @@ type client struct {
 	board   []proto.Ticket
 }
 
-func dialClient(ctx context.Context, sock string) (*client, error) {
+func dialClient(ctx context.Context, sock string, caps ...string) (*client, error) {
 	unix := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
 	}}}
@@ -45,7 +45,7 @@ func dialClient(ctx context.Context, sock string) (*client, error) {
 	// agent.list and a timeline page can be far over the 32KB default.
 	ws.SetReadLimit(-1)
 	c := &client{ctx: ctx, ws: ws, agents: map[string]proto.AgentSummary{}, began: map[string]bool{}}
-	raw, err := c.call("hello.ok", map[string]any{"type": "hello", "clientId": "zoes", "protocolVersion": proto.MaxVersion, "caps": []string{proto.CapBoard, proto.CapScopes}})
+	raw, err := c.call("hello.ok", map[string]any{"type": "hello", "clientId": "zoes", "protocolVersion": proto.MaxVersion, "caps": append([]string{proto.CapBoard, proto.CapScopes}, caps...)})
 	if err != nil {
 		ws.CloseNow()
 		return nil, err
@@ -144,9 +144,14 @@ func (c *client) call(want string, m map[string]any) ([]byte, error) {
 	}
 }
 
+// refused is pocketd's error reply to a verb.
+type refused struct{ code, message string }
+
+func (r refused) Error() string { return r.message }
+
 func refusal(e proto.Error) error {
 	if e.Code == proto.CodeScopeDenied {
 		return errInsideTerminal
 	}
-	return errors.New(e.Message)
+	return refused{e.Code, e.Message}
 }

@@ -247,23 +247,25 @@ func TestARemovedSocketIsListenedOnAgain(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
+	// The socket is bound, then made the owner's: a dial can land in between.
+	private := func() bool {
+		st, err := os.Stat(path)
+		return runtime.GOOS == "windows" || err == nil && st.Mode().Perm() == 0o600
+	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		c, err := Dial(path)
 		if err == nil {
 			c.Close()
-			break
+			if private() {
+				break
+			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("socket never came back: %v", err)
+			st, serr := os.Stat(path)
+			t.Fatalf("socket never came back as the owner's: %v; %v %v", err, st, serr)
 		}
 		time.Sleep(10 * time.Millisecond)
-	}
-	if runtime.GOOS == "windows" {
-		return
-	}
-	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o600 {
-		t.Fatalf("%v %v", st, err)
 	}
 }
 
