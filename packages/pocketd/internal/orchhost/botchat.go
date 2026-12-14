@@ -113,9 +113,9 @@ func (h *Host) StopBot(ctx context.Context, id string) (Stopped, error) {
 		}
 		if b.RemoteHome != "" {
 			// What the owner sent it waits here for the next send, as after any Stop.
-			h.engine.DispatchWait(orch.NewCommand("", orch.CmdSessionStop, b.RemoteHome, orch.StopPayload{By: proto.StoppedByOwner}), stopWait)
+			_, err = h.engine.DispatchWait(orch.NewCommand("", orch.CmdSessionStop, b.RemoteHome, orch.StopPayload{By: proto.StoppedByOwner}), stopWait)
 		}
-		return Stopped{r.Turns, r.Workers, r.Queued}, nil
+		return Stopped{r.Turns, r.Workers, r.Queued}, err
 	}
 	var own []proto.AgentSummary
 	for _, s := range h.Registry.List() {
