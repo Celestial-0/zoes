@@ -22,6 +22,14 @@ UI follows the interaction rules in `docs/DESIGN.md` (a popover's trigger shuts 
 
 Before committing, from `packages/desktop`: `cargo fmt --all`, `cargo build --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`. A lint the code must break carries `#[expect(lint, reason = "…")]`, never `#[allow]`. CI also runs gofmt, `go vet` and staticcheck on pocketd, the pushrelay Worker's typecheck and tests, the protocol package's golden tests, and `swift test` on the iOS kit. For view changes, capture screens before and after with `.ui-review/fixture/capture.sh <dir> <name>=<steps>…` and compare.
 
+## Filing issues
+
+Write the body from `.github/ISSUE_TEMPLATE/bug_report.md` or `feature_request.md`, keeping its headings and labels: `gh issue create --title "…" --label bug --label "type: fix" --body-file <file>` (`--label "type: feature"` for features). A bug must reproduce from the issue alone: steps, expected vs actual, version or commit, OS and log lines. Fill only what you checked, and say whether a cause is confirmed or only read from code.
+
+## Opening PRs
+
+Write the body from `.github/pull_request_template.md`, keeping its headings, and add exactly one `type:` label.
+
 ## Desktop performance
 
 Treat repos with 1000+ changed files as the normal case.
