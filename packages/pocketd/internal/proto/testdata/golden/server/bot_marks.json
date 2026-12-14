@@ -1,0 +1,21 @@
+{
+  "type": "bot.marks",
+  "botId": "bot-1",
+  "marks": [
+    {
+      "agentId": "a1",
+      "itemId": "i3",
+      "reactions": [
+        "👍",
+        "🎉"
+      ],
+      "pinned": false
+    },
+    {
+      "agentId": "a2",
+      "itemId": "i1",
+      "reactions": [],
+      "pinned": true
+    }
+  ]
+}

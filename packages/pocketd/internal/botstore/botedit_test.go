@@ -155,3 +155,115 @@ func TestAHarnessSwitchDropsTheOldHarnesssModelAndKeepsTheWorkers(t *testing.T) 
 		t.Fatalf("a switch that names its model keeps it: %+v, %v", again, err)
 	}
 }
+
+func TestAJobIsTheSoulsFirstParagraphAndRewritingItKeepsTheInstructions(t *testing.T) {
+	soul := "Watch our rankings\nevery morning.\n\n## How I work\n\nShort notes."
+	if got := Job(soul); got != "Watch our rankings every morning." {
+		t.Fatalf("job = %q", got)
+	}
+	if got := WithJob(soul, " Find pages\nthat fell. "); got != "Find pages that fell.\n\n## How I work\n\nShort notes." {
+		t.Fatalf("soul = %q", got)
+	}
+	if Job(string(StarterSoul(""))) != "" {
+		t.Fatal("the starter's placeholder reads as a job")
+	}
+	if got := WithJob("# Scout\n\nRules.", "Find pages."); got != "Find pages.\n\n# Scout\n\nRules." || Job("# Scout\n\nRules.") != "" {
+		t.Fatalf("a soul opening with a heading = %q", got)
+	}
+}
+
+func TestAPatchedJobRewritesOnlySoulsFirstParagraph(t *testing.T) {
+	f := newStore(t)
+	b, err := f.s.CreateBot(Bot{Name: "Scout"}, StarterSoul("Watch rankings."), nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := "Find pages that fell."
+	if _, err := f.s.UpdateBot(b.ID, BotPatch{Job: &job}); err != nil {
+		t.Fatal(err)
+	}
+	soul, _ := f.s.ReadBotFile(b.ID, "SOUL.md")
+	if f.s.BotJob(b.ID) != job || !strings.Contains(soul.Content, "## How I work") {
+		t.Fatalf("soul = %q", soul.Content)
+	}
+}
+
+func TestABotWorksInManyProjectsAndTheFirstLeads(t *testing.T) {
+	f := newStore(t)
+	if _, err := f.db.Exec(`INSERT INTO projects (id, path, position) VALUES ('p3', '/r', 2)`); err != nil {
+		t.Fatal(err)
+	}
+	b := f.bot(t, Bot{Name: "Scout", Projects: []string{"p2", "p1", "p3"}})
+	if got, _ := f.s.Bot(b.ID); got.Project != "p2" || !reflect.DeepEqual(got.Projects, []string{"p2", "p1", "p3"}) {
+		t.Fatalf("bot = %+v", got)
+	}
+	order := []string{"p3", "p2"}
+	if _, err := f.s.UpdateBot(b.ID, BotPatch{Projects: &order}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.s.Bot(b.ID); got.Project != "p3" || !reflect.DeepEqual(got.Projects, order) {
+		t.Fatalf("after reordering, bot = %+v", got)
+	}
+	one := "p1"
+	if _, err := f.s.UpdateBot(b.ID, BotPatch{Project: &one}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.s.Bot(b.ID); got.Project != "p1" || !reflect.DeepEqual(got.Projects, []string{"p1"}) {
+		t.Fatalf("after setting one project, bot = %+v", got)
+	}
+	if _, err := f.db.Exec(`DELETE FROM projects WHERE id = 'p1'`); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.s.Bot(b.ID); got.Project != "" || got.Projects != nil {
+		t.Fatalf("after its project went, bot = %+v", got)
+	}
+	twice := []string{"p2", "p2"}
+	if _, err := f.s.UpdateBot(b.ID, BotPatch{Projects: &twice}); err == nil {
+		t.Fatal("a project listed twice was taken")
+	}
+}
+
+func TestPinningKeepsWhenAndUnpinningClearsIt(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "Scout"})
+	on, off := true, false
+	got, err := f.s.UpdateBot(b.ID, BotPatch{Pinned: &on})
+	if err != nil || got.PinnedAt == 0 {
+		t.Fatalf("pinned = %+v, %v", got, err)
+	}
+	again, _ := f.s.UpdateBot(b.ID, BotPatch{Pinned: &on})
+	if again.PinnedAt != got.PinnedAt {
+		t.Fatal("pinning a pinned bot moved it in the strip")
+	}
+	if got, _ := f.s.UpdateBot(b.ID, BotPatch{Pinned: &off}); got.PinnedAt != 0 {
+		t.Fatalf("unpinned = %+v", got)
+	}
+}
+
+func TestNewWorkFoldersAndCommandsRoundTrip(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "Scout"})
+	if b.NewWork != NewWorkAsk {
+		t.Fatalf("new work = %q, want ask by default", b.NewWork)
+	}
+	now, folders, allow := NewWorkNow, []string{"apps/web/**"}, []string{"pnpm vitest run apps/web", "git status*"}
+	if _, err := f.s.UpdateBot(b.ID, BotPatch{NewWork: &now, KeepTo: &folders, Allow: &allow}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := f.s.Bot(b.ID)
+	if got.NewWork != NewWorkNow || !reflect.DeepEqual(got.KeepTo, folders) || !reflect.DeepEqual(got.Allow, allow) {
+		t.Fatalf("bot = %+v", got)
+	}
+	removed := []string{"git status*"}
+	if _, err := f.s.UpdateBot(b.ID, BotPatch{Allow: &removed}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.s.Bot(b.ID); !reflect.DeepEqual(got.Allow, removed) {
+		t.Fatalf("after Remove, allow = %v", got.Allow)
+	}
+	for _, p := range []BotPatch{{NewWork: ptr("later")}, {KeepTo: &[]string{"/etc/**"}}, {KeepTo: &[]string{"../x"}}, {Allow: &[]string{" "}}} {
+		if _, err := f.s.UpdateBot(b.ID, p); err == nil {
+			t.Fatalf("%+v was taken", p)
+		}
+	}
+}

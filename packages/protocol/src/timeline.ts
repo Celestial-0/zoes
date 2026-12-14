@@ -126,6 +126,8 @@ export const TimelineItem = Schema.extend(
     origin: Schema.optional(Schema.Union(Schema.Literal("wake", "question", "context", "handoff", "ticket"), Schema.String.pipe(Schema.pattern(/^machine-grant:/)))),
     /** The bot that handed this turn over, on an item of origin "handoff". */
     from: Schema.optional(Schema.String),
+    /** What the owner's message in a bot's chat replies to: item `itemId` of session `agentId`, quoted as `snippet`. */
+    replyTo: Schema.optional(Schema.Struct({ agentId: Schema.String, itemId: Schema.String, snippet: Schema.String })),
   }),
 );
 export type TimelineItem = typeof TimelineItem.Type;

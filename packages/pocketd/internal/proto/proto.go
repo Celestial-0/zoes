@@ -174,19 +174,29 @@ type Item struct {
 	Origin string
 	// From is the name of the bot that handed the work over, on a user item of origin handoff.
 	From string
+	// ReplyTo is what the owner's item in a bot's chat replies to.
+	ReplyTo *ReplyTo
+}
+
+// ReplyTo is the item a message replies to: item ItemID of session AgentID, quoted as Snippet.
+type ReplyTo struct {
+	AgentID string `json:"agentId"`
+	ItemID  string `json:"itemId"`
+	Snippet string `json:"snippet"`
 }
 
 func (it Item) MarshalJSON() ([]byte, error) {
 	type head struct {
-		Kind            string `json:"kind"`
-		ID              string `json:"id"`
-		Seq             int64  `json:"seq"`
-		Ts              int64  `json:"ts"`
-		ParentToolUseID string `json:"parentToolUseId,omitempty"`
-		Origin          string `json:"origin,omitempty"`
-		From            string `json:"from,omitempty"`
+		Kind            string   `json:"kind"`
+		ID              string   `json:"id"`
+		Seq             int64    `json:"seq"`
+		Ts              int64    `json:"ts"`
+		ParentToolUseID string   `json:"parentToolUseId,omitempty"`
+		Origin          string   `json:"origin,omitempty"`
+		From            string   `json:"from,omitempty"`
+		ReplyTo         *ReplyTo `json:"replyTo,omitempty"`
 	}
-	h := head{it.Kind, it.ID, it.Seq, it.Ts, it.ParentToolUseID, it.Origin, it.From}
+	h := head{it.Kind, it.ID, it.Seq, it.Ts, it.ParentToolUseID, it.Origin, it.From, it.ReplyTo}
 	switch it.Kind {
 	case "user", "assistant", "thinking", "plan":
 		return json.Marshal(struct {
@@ -277,6 +287,7 @@ func (it *Item) UnmarshalJSON(b []byte) error {
 		ParentToolUseID string     `json:"parentToolUseId"`
 		Origin          string     `json:"origin"`
 		From            string     `json:"from"`
+		ReplyTo         *ReplyTo   `json:"replyTo"`
 		Text            string     `json:"text"`
 		Call            *ToolCall  `json:"call"`
 		Items           []TaskItem `json:"items"`
@@ -293,7 +304,7 @@ func (it *Item) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*it = Item{ID: w.ID, Seq: w.Seq, Ts: w.Ts, Kind: w.Kind, Text: w.Text, Call: w.Call, Tasks: w.Items, Trigger: w.Trigger,
-		OK: w.OK, DurationMs: w.DurationMs, Error: w.Error, Usage: w.Usage, ParentToolUseID: w.ParentToolUseID, Origin: w.Origin, From: w.From, Switch: w.Switch, Created: w.Created}
+		OK: w.OK, DurationMs: w.DurationMs, Error: w.Error, Usage: w.Usage, ParentToolUseID: w.ParentToolUseID, Origin: w.Origin, From: w.From, ReplyTo: w.ReplyTo, Switch: w.Switch, Created: w.Created}
 	switch w.Kind {
 	case "delivery":
 		it.Delivery = &Delivery{}

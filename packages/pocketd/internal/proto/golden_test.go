@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/providers"
 )
 
@@ -225,6 +226,21 @@ var serverGolden = map[string]any{
 		{ID: "bot-2", Name: "Scout", Access: "ask", CreatedAt: 2, Unread: true, UnreadAgentID: "a1", UnreadItemID: "i4"},
 	}),
 	"bot_list_empty": NewBotList(nil),
+	"bot_list_design": NewBotList([]BotInfo{
+		{ID: "bot-6", Name: "Scout", Project: "/Users/me/dev/zoes", Projects: []string{"/Users/me/dev/zoes", "/Users/me/dev/site", "/Users/me/dev/docs"},
+			Access: "ask", Avatar: "mascot:cap:mint", CreatedAt: 6, Pinned: true, PinnedAt: 7, Job: "Finds pages that fell in search and says why.",
+			NewWork: "now", Folders: []string{"apps/web/**"}, Allow: []string{"pnpm vitest run apps/web", "git status*"}},
+	}),
+	"bot_marks": NewBotMarks("bot-1", []botstore.Mark{
+		{AgentID: "a1", ItemID: "i3", Kind: botstore.MarkReact, Value: "👍", At: 1},
+		{AgentID: "a2", ItemID: "i1", Kind: botstore.MarkPin, At: 2},
+		{AgentID: "a1", ItemID: "i3", Kind: botstore.MarkReact, Value: "🎉", At: 3},
+	}),
+	"bot_marks_empty": NewBotMarks("bot-2", nil),
+	"bot_timeline_reply": NewBotTimeline("tl", "bot-1", []BotChat{
+		{AgentID: "a2", StartedAt: 5, Items: []Item{{ID: "i2", Seq: 2, Ts: 6, Kind: "user", Text: "Why that one?",
+			ReplyTo: &ReplyTo{AgentID: "a1", ItemID: "i4", Snippet: "I'd drop the old sitemap"}}}},
+	}, false),
 	"bot_list_harness": NewBotList([]BotInfo{
 		{ID: "bot-4", Name: "Reviewer", Agent: "codex", Model: "gpt-5.5", Workers: []string{"codex", "claude"}, Access: "ask", CreatedAt: 4},
 	}),

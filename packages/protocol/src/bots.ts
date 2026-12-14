@@ -24,6 +24,23 @@ export type CodeWork = typeof CodeWork.Type;
 export const TicketWake = Schema.Literal("merged", "failed", "closed");
 export type TicketWake = typeof TicketWake.Type;
 
+/** How a bot's new work starts: right away, or after asking its owner (the default). */
+export const NewWork = Schema.Literal("now", "ask");
+export type NewWork = typeof NewWork.Type;
+
+/** A reaction the owner may put on an item of a bot's chat. */
+export const Reaction = Schema.Literal("👍", "❤️", "🎉", "👀", "✅", "🙏");
+export type Reaction = typeof Reaction.Type;
+
+/** The owner's marks on one item of a bot's chat: its reactions, in the order they were added, and whether it is pinned. */
+export const ItemMarks = Schema.Struct({
+  agentId: Schema.String,
+  itemId: Schema.String,
+  reactions: Schema.Array(Schema.String),
+  pinned: Schema.Boolean,
+});
+export type ItemMarks = typeof ItemMarks.Type;
+
 /** A bot's rule for taking hand-offs: the bot `from` hands it work `about`, and wants an answer within `answerWithinHours`. */
 export const BotWake = Schema.Struct({
   from: Schema.String,
@@ -54,7 +71,7 @@ export const BotInfo = Schema.Struct({
   githubIdentity: Schema.optional(Schema.String),
   paused: Schema.optional(Schema.Boolean),
   terminalId: Schema.optional(Schema.String),
-  /** An emoji; absent for the bot's initials on a colour tile. */
+  /** Its mascot, `mascot:<accessory>:<colour>` (the desktop's `ui::mascot` Look), or from an older client an emoji; absent for the default mascot. */
   avatar: Schema.optional(Schema.String),
   /** True until the turn answering the owner's first message ends. */
   firstRun: Schema.optional(Schema.Boolean),
@@ -86,6 +103,19 @@ export const BotInfo = Schema.Struct({
   homeAgentId: Schema.optional(Schema.String),
   /** "Couldn't reach <host>": its work waits until the host is back or the owner moves it here (`host: ""`). */
   hostError: Schema.optional(Schema.String),
+  /** The projects it works in, by path, in order; `project` is the first, kept for older clients. */
+  projects: Schema.optional(Schema.Array(Schema.String)),
+  /** Pinned to the strip at the top; `pinnedAt` (unix ms) orders the strip, oldest first. */
+  pinned: Schema.optional(Schema.Boolean),
+  pinnedAt: Schema.optional(Schema.Number),
+  /** What it is for: SOUL.md's first paragraph. Its instructions are the rest of SOUL.md, through bot.file. */
+  job: Schema.optional(Schema.String),
+  /** How its new work starts: "now" (Starts right away) or "ask" (Asks before starting). */
+  newWork: Schema.optional(NewWork),
+  /** The folders it keeps to, globs relative to the project such as `apps/web/**`; none is anywhere. An edit outside them is flagged before merge, never blocked. */
+  folders: Schema.optional(Schema.Array(Schema.String)),
+  /** The commands it runs without asking: the command text, with an optional trailing `*`. */
+  allow: Schema.optional(Schema.Array(Schema.String)),
 });
 export type BotInfo = typeof BotInfo.Type;
 
@@ -146,6 +176,15 @@ export const BotPatch = Schema.Struct({
   botWakes: Schema.optional(Schema.Array(BotWake)),
   /** Moves it to a linked host by id, or back to this computer with ""; its next Home chat starts there. */
   host: Schema.optional(Schema.String),
+  /** Replaces the projects it works in, by path; `project` becomes the first. */
+  projects: Schema.optional(Schema.Array(Schema.String)),
+  pinned: Schema.optional(Schema.Boolean),
+  /** Rewrites only SOUL.md's first paragraph; "" puts back the placeholder that asks the owner. */
+  job: Schema.optional(Schema.String),
+  newWork: Schema.optional(NewWork),
+  /** Replace their lists; Remove in settings sends `allow` without that rule. */
+  folders: Schema.optional(Schema.Array(Schema.String)),
+  allow: Schema.optional(Schema.Array(Schema.String)),
 });
 export type BotPatch = typeof BotPatch.Type;
 
@@ -338,6 +377,8 @@ export const BotClient = [
     /** The harness it runs on, a provider id (Claude Code when absent), and those its workers may run on. */
     agent: Schema.optional(Schema.String),
     workers: Schema.optional(Schema.Array(Schema.String)),
+    /** The projects it works in, by path, in order; `project` is ignored when this is set. */
+    projects: Schema.optional(Schema.Array(Schema.String)),
   }),
   Schema.Struct({ type: Schema.Literal("bot.update"), ...BotRef, patch: BotPatch, ackOwnLogin: Schema.optional(Schema.Boolean) }),
   Schema.Struct({ type: Schema.Literal("bot.delete"), ...BotRef }),
@@ -380,8 +421,9 @@ export const BotClient = [
   }),
   /** Reads a file a `file` card names. */
   Schema.Struct({ type: Schema.Literal("bot.attachment"), ...BotRef, fileId: Schema.String }),
-  /** The owner read the bot's chat up to item `seq` of Home chat `agentId`. */
-  Schema.Struct({ type: Schema.Literal("bot.read"), ...BotRef, agentId: Schema.String, seq: Schema.Number }),
+  /** The owner read the bot's chat up to item `seq` of Home chat `agentId`; a mark already past it stays. With `unread`
+   * (Mark as unread), the mark moves back to just before the bot's latest message instead. */
+  Schema.Struct({ type: Schema.Literal("bot.read"), ...BotRef, agentId: Schema.String, seq: Schema.Number, unread: Schema.optional(Schema.Literal(true)) }),
   /** Hands a To do or Queued ticket to a bot, which is told in its Home chat and may start it. */
   Schema.Struct({ type: Schema.Literal("bot.ticket.hand"), ...BotRef, ticketId: Schema.String }),
   Schema.Struct({
@@ -441,6 +483,8 @@ export const BotServer = [
     chats: Schema.Array(Schema.Struct({ agentId: Schema.String, startedAt: Schema.Number, items: Schema.Array(TimelineItem) })),
     hasOlder: Schema.Boolean,
   }),
+  /** Every mark on a bot's chat, one entry per item; sent on bot.open and after each change. */
+  Schema.Struct({ type: Schema.Literal("bot.marks"), botId: Schema.String, marks: Schema.Array(ItemMarks) }),
   /** The answer to template.list (with its `id`), and a push after a change (without). */
   Schema.Struct({ type: Schema.Literal("template.list"), id: Schema.optional(Schema.String), templates: Schema.Array(TemplateInfo) }),
 ] as const;

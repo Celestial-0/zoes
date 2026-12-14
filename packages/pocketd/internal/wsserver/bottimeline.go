@@ -52,13 +52,41 @@ func (c *conn) botAttachment(m proto.ClientMessage) error {
 }
 
 // botRead moves the owner's read mark of a bot's chat forward to item seq of Home chat agentId; one already past it
-// stays, so a client that lags makes nothing unread again.
+// stays, so a client that lags makes nothing unread again. With unread, it moves the mark back instead.
 func (c *conn) botRead(m proto.ClientMessage) error {
 	if c.s.Bots == nil || c.s.Orch == nil || !slices.Contains(c.caps, proto.CapBotsV2) {
 		return proto.ErrMalformed
 	}
+	if m.Unread {
+		c.botDone(m.ID, c.s.markUnread(m.BotID))
+		return nil
+	}
 	c.botDone(m.ID, c.s.markRead(m.BotID, m.AgentID, int64(m.Seq)))
 	return nil
+}
+
+// markUnread moves bot's read mark back to just before the latest thing it said; a mark already before it stays.
+func (s *Server) markUnread(bot string) error {
+	if _, err := s.Bots.Bot(bot); err != nil {
+		return err
+	}
+	agent, seq, err := s.Orch.Store().LastSaid(bot)
+	if err != nil || agent == "" {
+		return err
+	}
+	chats, err := s.Orch.Store().HomeChats(bot)
+	if err != nil {
+		return err
+	}
+	at := func(id string) int { return slices.IndexFunc(chats, func(c orch.HomeChat) bool { return c.ID == id }) }
+	read, readSeq, err := s.Bots.ReadMark(bot)
+	if err != nil {
+		return err
+	}
+	if was := at(read); was < at(agent) || was == at(agent) && readSeq < seq {
+		return nil
+	}
+	return s.Bots.SetReadMark(bot, agent, seq-1)
 }
 
 func (s *Server) markRead(bot, agent string, seq int64) error {

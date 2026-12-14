@@ -1,6 +1,7 @@
 package botstore
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -85,6 +86,9 @@ func (s *Store) Receive(sh Shipment, from, project string) error {
 	}
 	b := sh.Bot
 	b.Host, b.Project, b.RunsOn, b.RemoteHome, b.Terminal, b.Paused = from, project, "", "", "", false
+	// The sender's project ids mean nothing here: the copy works in project only.
+	b.Projects = nil
+	b = withProjects(b)
 	if !strings.HasPrefix(b.ID, "bot_") || strings.ContainsAny(b.ID, `/\.`) {
 		return ErrUnknown
 	}
@@ -131,15 +135,21 @@ func (s *Store) Receive(sh Shipment, from, project string) error {
 				}
 			}
 			if _, err := tx.Exec(`UPDATE bots SET name = ?, host = ?, project_id = ?, template = ?, template_key = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?,
-				github_identity = ?, avatar = ?, paused = 0, first_run = ?, agent = ?, workers = ?, terminal = ?, memory_adopted = 1 WHERE id = ?`,
+				github_identity = ?, avatar = ?, paused = 0, first_run = ?, agent = ?, workers = ?, terminal = ?, new_work = ?, keep_to = ?, memory_adopted = 1 WHERE id = ?`,
 				b.Name, b.Host, null(b.Project), b.Template, b.TemplateKey, null(b.Model), b.Effort, nullList(b.Tools), jsonList(b.DisallowedTools), b.Access,
-				null(b.GitHubIdentity), b.Avatar, b.FirstRun, b.Agent, nullList(b.Workers), b.Terminal, b.ID); err != nil {
+				null(b.GitHubIdentity), b.Avatar, b.FirstRun, b.Agent, nullList(b.Workers), b.Terminal, cmp.Or(b.NewWork, NewWorkAsk), jsonList(b.KeepTo), b.ID); err != nil {
 				return err
 			}
-			for _, q := range []string{`DELETE FROM bot_skills WHERE bot_id = ?`, `DELETE FROM bot_memory WHERE bot_id = ?`, `DELETE FROM bot_connectors WHERE bot_id = ?`} {
+			if err := setProjects(tx, b.ID, b.Projects); err != nil {
+				return err
+			}
+			for _, q := range []string{`DELETE FROM bot_skills WHERE bot_id = ?`, `DELETE FROM bot_memory WHERE bot_id = ?`, `DELETE FROM bot_connectors WHERE bot_id = ?`, `DELETE FROM bot_allow WHERE bot_id = ?`} {
 				if _, err := tx.Exec(q, b.ID); err != nil {
 					return err
 				}
+			}
+			if err := setAllow(tx, b.ID, nil, b.Allow, b.CreatedAt); err != nil {
+				return err
 			}
 			for name, sha := range sh.Skills {
 				if err := approve(tx, b.ID, name, sha, b.CreatedAt); err != nil {

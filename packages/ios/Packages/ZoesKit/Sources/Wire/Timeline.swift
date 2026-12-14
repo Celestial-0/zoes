@@ -251,20 +251,38 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
     public var origin: String?
     /// A hand-off's: the name of the bot that handed the work over.
     public var from: String?
+    /// What the owner's message in a bot's chat replies to.
+    public var replyTo: ReplyTo?
     public var body: TimelineBody
 
-    public init(id: String, seq: Int, ts: Int, parentToolUseId: String? = nil, origin: String? = nil, from: String? = nil, body: TimelineBody) {
+    public init(
+        id: String, seq: Int, ts: Int, parentToolUseId: String? = nil, origin: String? = nil, from: String? = nil, replyTo: ReplyTo? = nil,
+        body: TimelineBody
+    ) {
         self.id = id
         self.seq = seq
         self.ts = ts
         self.parentToolUseId = parentToolUseId
         self.origin = origin
         self.from = from
+        self.replyTo = replyTo
         self.body = body
     }
 
+    /// The item a message replies to: item `itemId` of session `agentId`, quoted as `snippet`.
+    public struct ReplyTo: Codable, Hashable, Sendable {
+        public var agentId: String
+        public var itemId: String
+        public var snippet: String
+        public init(agentId: String, itemId: String, snippet: String) {
+            self.agentId = agentId
+            self.itemId = itemId
+            self.snippet = snippet
+        }
+    }
+
     enum Keys: String, CodingKey {
-        case kind, id, seq, ts, parentToolUseId, origin, from, text, call, items, trigger, ok, durationMs, error, usage
+        case kind, id, seq, ts, parentToolUseId, origin, from, replyTo, text, call, items, trigger, ok, durationMs, error, usage
         case taskIds, childIds, titles, agents, outcome, question
         case environmentId, hint, reason
         case prs, name, botId, fileId, size
@@ -280,6 +298,7 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         parentToolUseId = try c.decodeIfPresent(String.self, forKey: .parentToolUseId)
         origin = try c.decodeIfPresent(String.self, forKey: .origin)
         from = try c.decodeIfPresent(String.self, forKey: .from)
+        replyTo = try c.decodeIfPresent(ReplyTo.self, forKey: .replyTo)
         let kind = try c.decode(String.self, forKey: .kind)
         let text = { try c.decode(String.self, forKey: .text) }
         switch kind {
@@ -339,6 +358,7 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         try c.encodeIfPresent(parentToolUseId, forKey: .parentToolUseId)
         try c.encodeIfPresent(origin, forKey: .origin)
         try c.encodeIfPresent(from, forKey: .from)
+        try c.encodeIfPresent(replyTo, forKey: .replyTo)
         switch body {
         case .user(let text), .assistant(let text), .thinking(let text), .plan(let text):
             try c.encode(text, forKey: .text)

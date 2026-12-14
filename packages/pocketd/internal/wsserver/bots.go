@@ -77,6 +77,7 @@ func (c *conn) pushBots() {
 	paths := projectPaths(f)
 	infos := botInfos(bs, paths, connectors)
 	for i := range infos {
+		infos[i].Job = c.s.Bots.BotJob(bs[i].ID)
 		c.s.unread(&infos[i])
 		if c.s.HostError != nil && bs[i].RunsOn != "" {
 			infos[i].HostError = c.s.HostError(bs[i])
@@ -118,7 +119,19 @@ func botInfos(bs []botstore.Bot, paths map[string]string, connectors map[string]
 			Avatar: b.Avatar, FirstRun: b.FirstRun, Kickoff: b.Kickoff, KickoffError: b.KickoffError, CreatedAt: b.CreatedAt, Connectors: connectors[b.ID],
 			CodeWork: b.CodeWork, OpenAtOnce: b.OpenAtOnce, TicketQuiet: b.QuietTicketChanges, TicketOnlyFound: b.TicketOnlyFound, Tickets: b.Tickets,
 			BotWakes: botWakes(b.BotWakes), Host: b.RunsOn, HomeAgentID: home,
+			Projects: projectsAt(b.Projects, paths), Pinned: b.PinnedAt != 0, PinnedAt: b.PinnedAt, NewWork: b.NewWork, Folders: b.KeepTo, Allow: b.Allow,
 		})
+	}
+	return out
+}
+
+// projectsAt is the paths of ids, in order, leaving out those no longer listed.
+func projectsAt(ids []string, paths map[string]string) []string {
+	var out []string
+	for _, id := range ids {
+		if p := paths[id]; p != "" {
+			out = append(out, p)
+		}
 	}
 	return out
 }

@@ -62,6 +62,19 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
     public var host: String?
     public var homeAgentId: String?
     public var hostError: String?
+    /// The projects it works in, by path, in order; `project` is the first, kept for older clients.
+    public var projects: [String]?
+    /// Pinned to the strip at the top; `pinnedAt` (unix ms) orders the strip, oldest first.
+    public var pinned: Bool?
+    public var pinnedAt: Int?
+    /// What it is for: SOUL.md's first paragraph.
+    public var job: String?
+    /// How its new work starts: now or ask.
+    public var newWork: String?
+    /// The folders it keeps to, globs relative to the project; nil is anywhere.
+    public var folders: [String]?
+    /// The commands it runs without asking.
+    public var allow: [String]?
 
     public init(
         id: String, name: String, project: String? = nil, template: String? = nil, model: String? = nil,
@@ -71,7 +84,9 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
         connectors: [String]? = nil, codeWork: String? = nil, openAtOnce: Int? = nil,
         ticketQuiet: [String]? = nil, ticketOnlyFound: Bool? = nil, tickets: Bool? = nil,
         botWakes: [BotWake]? = nil, unread: Bool? = nil, unreadAgentId: String? = nil, unreadItemId: String? = nil,
-        host: String? = nil, homeAgentId: String? = nil, hostError: String? = nil
+        host: String? = nil, homeAgentId: String? = nil, hostError: String? = nil,
+        projects: [String]? = nil, pinned: Bool? = nil, pinnedAt: Int? = nil, job: String? = nil, newWork: String? = nil,
+        folders: [String]? = nil, allow: [String]? = nil
     ) {
         self.id = id
         self.name = name
@@ -103,6 +118,13 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
         self.host = host
         self.homeAgentId = homeAgentId
         self.hostError = hostError
+        self.projects = projects
+        self.pinned = pinned
+        self.pinnedAt = pinnedAt
+        self.job = job
+        self.newWork = newWork
+        self.folders = folders
+        self.allow = allow
     }
 }
 
@@ -170,14 +192,31 @@ public struct BotPatch: Codable, Hashable, Sendable {
     public var botWakes: [BotWake]?
     /// Moves it to a linked host by id, or back to this computer with ""; its next Home chat starts there.
     public var host: String?
+    /// Replaces the projects it works in, by path; `project` becomes the first.
+    public var projects: [String]?
+    public var pinned: Bool?
+    /// Rewrites only SOUL.md's first paragraph.
+    public var job: String?
+    public var newWork: String?
+    /// Replace their lists.
+    public var folders: [String]?
+    public var allow: [String]?
 
     public init(
         name: String? = nil, project: String? = nil, model: String? = nil, effort: String? = nil,
         agent: String? = nil, workers: [String]? = nil, access: String? = nil, githubIdentity: String? = nil, avatar: String? = nil, paused: Bool? = nil, askers: [String]? = nil,
         tools: [String]? = nil, allTools: Bool? = nil, disallowedTools: [String]? = nil,
         codeWork: String? = nil, openAtOnce: Int? = nil, ticketQuiet: [String]? = nil, ticketOnlyFound: Bool? = nil,
-        tickets: Bool? = nil, botWakes: [BotWake]? = nil, host: String? = nil
+        tickets: Bool? = nil, botWakes: [BotWake]? = nil, host: String? = nil,
+        projects: [String]? = nil, pinned: Bool? = nil, job: String? = nil, newWork: String? = nil,
+        folders: [String]? = nil, allow: [String]? = nil
     ) {
+        self.projects = projects
+        self.pinned = pinned
+        self.job = job
+        self.newWork = newWork
+        self.folders = folders
+        self.allow = allow
         self.name = name
         self.project = project
         self.model = model
@@ -486,6 +525,30 @@ public struct BotChat: Codable, Hashable, Sendable {
 }
 
 /// A page of a bot's chat across its home chats, oldest first.
+/// The owner's marks on one item of a bot's chat: its reactions, in the order they were added, and whether it is pinned.
+public struct ItemMarks: Codable, Hashable, Sendable {
+    public var agentId: String
+    public var itemId: String
+    public var reactions: [String]
+    public var pinned: Bool
+    public init(agentId: String, itemId: String, reactions: [String] = [], pinned: Bool = false) {
+        self.agentId = agentId
+        self.itemId = itemId
+        self.reactions = reactions
+        self.pinned = pinned
+    }
+}
+
+/// Every mark on a bot's chat, sent on `bot.open` and after each change.
+public struct BotMarks: Codable, Hashable, Sendable {
+    public var botId: String
+    public var marks: [ItemMarks]
+    public init(botId: String, marks: [ItemMarks]) {
+        self.botId = botId
+        self.marks = marks
+    }
+}
+
 /// The answer to `bot.attachment`.
 public struct BotAttachment: Codable, Hashable, Sendable {
     public var botId: String
@@ -573,11 +636,14 @@ extension ClientMessage {
         /// The harness it runs on, a provider id (Claude Code when nil), and those its workers may run on.
         public var agent: String?
         public var workers: [String]?
+        /// The projects it works in, by path, in order; `project` is ignored when set.
+        public var projects: [String]?
         public init(
             name: String, hostId: String? = nil, project: String? = nil, template: String? = nil, job: String? = nil,
             avatar: String? = nil, githubIdentity: String? = nil, ackOwnLogin: Bool? = nil, automationId: String? = nil,
-            agent: String? = nil, workers: [String]? = nil
+            agent: String? = nil, workers: [String]? = nil, projects: [String]? = nil
         ) {
+            self.projects = projects
             self.name = name
             self.hostId = hostId
             self.project = project
@@ -623,10 +689,13 @@ extension ClientMessage {
         public var botId: String
         public var agentId: String
         public var seq: Int
-        public init(botId: String, agentId: String, seq: Int) {
+        /// Mark as unread: moves the mark back to just before the bot's latest message.
+        public var unread: Bool?
+        public init(botId: String, agentId: String, seq: Int, unread: Bool? = nil) {
             self.botId = botId
             self.agentId = agentId
             self.seq = seq
+            self.unread = unread
         }
     }
 

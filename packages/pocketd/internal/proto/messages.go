@@ -142,8 +142,10 @@ type ClientMessage struct {
 	Template, Job, Avatar, GitHubIdentity string
 	Members, Omit                         []string
 	// BotAgent is the harness bot.create makes its bot on, Workers those its workers may run on.
-	BotAgent              string
-	Workers               []string
+	BotAgent string
+	Workers  []string
+	// Projects are the projects bot.create's bot works in, by path, in order; Project is ignored when set.
+	Projects              []string
 	AckOwnLogin           bool
 	Content, BaseRevision string
 	BotPatch              *BotPatch
@@ -172,8 +174,9 @@ type ClientMessage struct {
 	Trash        bool
 	TeardownSecs int
 	Teardown     *bool
-	// Seq is the last item of Home chat AgentID the owner read, on bot.read.
+	// Seq is the last item of Home chat AgentID the owner read, on bot.read; Unread moves the mark back instead.
 	Seq    int
+	Unread bool
 	FileID string
 	// Pid is the listener port.stop ends.
 	Pid int

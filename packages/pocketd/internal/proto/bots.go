@@ -50,7 +50,8 @@ type BotInfo struct {
 	GitHubIdentity string   `json:"githubIdentity,omitempty"`
 	Paused         bool     `json:"paused,omitempty"`
 	TerminalID     string   `json:"terminalId,omitempty"`
-	// Avatar is an emoji, "" for the bot's initials on a colour tile. FirstRun is true until the turn answering
+	// Avatar is its mascot, "mascot:<accessory>:<colour>" (the desktop's ui::mascot Look), or from an older client an
+	// emoji; "" for the default mascot. FirstRun is true until the turn answering
 	// the owner's first message ends. Kickoff is where its first turn, BotKickoff, stands (a Kickoff* value, ""
 	// for a bot made before kickoffs or on a linked host); KickoffError says why a start_failed or no_reply one failed.
 	Avatar       string `json:"avatar,omitempty"`
@@ -82,7 +83,25 @@ type BotInfo struct {
 	Host        string `json:"host,omitempty"`
 	HomeAgentID string `json:"homeAgentId,omitempty"`
 	HostError   string `json:"hostError,omitempty"`
+	// Projects are the projects it works in, by path, in order; Project is the first, kept for older clients.
+	Projects []string `json:"projects,omitempty"`
+	// Pinned puts it in the strip at the top; PinnedAt is when, unix ms, and orders the strip oldest first.
+	Pinned   bool  `json:"pinned,omitempty"`
+	PinnedAt int64 `json:"pinnedAt,omitempty"`
+	// Job is what it is for: SOUL.md's first paragraph. Its instructions are the rest of SOUL.md, read and written
+	// through bot.file.
+	Job string `json:"job,omitempty"`
+	// NewWork is how its new work starts: now (right away) or ask (asks before starting).
+	NewWork string `json:"newWork,omitempty"`
+	// Folders are the folders it keeps to, globs relative to the project such as "apps/web/**"; none is anywhere.
+	// An edit outside them is flagged before merge, never blocked.
+	Folders []string `json:"folders,omitempty"`
+	// Allow are the commands it runs without asking: the command text, with an optional trailing *.
+	Allow []string `json:"allow,omitempty"`
 }
+
+// NewWorks are how a bot's new work may start: right away, or after asking its owner (the default).
+var NewWorks = []string{botstore.NewWorkNow, botstore.NewWorkAsk}
 
 // BotWake is a bot's rule for taking hand-offs: the bot From hands it work About, and wants an answer within
 // AnswerWithinHours. A rule that is off is kept, and told to no one.
@@ -224,6 +243,15 @@ type BotPatch struct {
 	BotWakes *[]BotWake `json:"botWakes,omitempty"`
 	// Host moves it to a linked host by id, or back to this computer with "": its next Home chat starts there.
 	Host *string `json:"host,omitempty"`
+	// Projects replaces the projects it works in, by path; Project is its first. Pinned pins it to the top or unpins it.
+	Projects *[]string `json:"projects,omitempty"`
+	Pinned   *bool     `json:"pinned,omitempty"`
+	// Job rewrites only SOUL.md's first paragraph; "" puts back the placeholder that asks the owner.
+	Job     *string `json:"job,omitempty"`
+	NewWork *string `json:"newWork,omitempty"`
+	// Folders and Allow replace their lists; Remove in settings sends Allow without that rule.
+	Folders *[]string `json:"folders,omitempty"`
+	Allow   *[]string `json:"allow,omitempty"`
 }
 
 // GroupPatch is group.update's change; a nil field stays as it is. Members replaces the list in order; a bot in
@@ -596,4 +624,41 @@ func NewBotActivity(id, botID string, entries []ActivityEntry) BotActivity {
 		entries = []ActivityEntry{}
 	}
 	return BotActivity{"bot.activity", id, botID, entries}
+}
+
+// ItemMarks is the owner's marks on one item of a bot's chat: its reactions, in the order they were added, and
+// whether it is pinned.
+type ItemMarks struct {
+	AgentID   string   `json:"agentId"`
+	ItemID    string   `json:"itemId"`
+	Reactions []string `json:"reactions"`
+	Pinned    bool     `json:"pinned"`
+}
+
+// BotMarks is every mark on a bot's chat. It is sent on bot.open and again after each change.
+type BotMarks struct {
+	Type  string      `json:"type"`
+	BotID string      `json:"botId"`
+	Marks []ItemMarks `json:"marks"`
+}
+
+// NewBotMarks folds ms, oldest first, into one entry per item, in the order each item was first marked.
+func NewBotMarks(botID string, ms []botstore.Mark) BotMarks {
+	out := []ItemMarks{}
+	at := map[[2]string]int{}
+	for _, m := range ms {
+		key := [2]string{m.AgentID, m.ItemID}
+		i, ok := at[key]
+		if !ok {
+			i, at[key] = len(out), len(out)
+			out = append(out, ItemMarks{AgentID: m.AgentID, ItemID: m.ItemID, Reactions: []string{}})
+		}
+		switch m.Kind {
+		case botstore.MarkReact:
+			out[i].Reactions = append(out[i].Reactions, m.Value)
+		case botstore.MarkPin:
+			out[i].Pinned = true
+		}
+	}
+	return BotMarks{"bot.marks", botID, out}
 }

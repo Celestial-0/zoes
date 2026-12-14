@@ -18,7 +18,8 @@ var botVerbs = map[string]verbDecoder{
 			f.optionalString("template", &m.Template) && f.optionalString("job", &m.Job) && f.optionalString("avatar", &m.Avatar) &&
 			f.optionalString("githubIdentity", &m.GitHubIdentity) && (m.GitHubIdentity == "" || slices.Contains(GitHubIdentities, m.GitHubIdentity)) &&
 			f.optionalBool("ackOwnLogin", &m.AckOwnLogin) && f.optionalString("automationId", &m.AutomationID) &&
-			f.optionalString("agent", &m.BotAgent) && f.optionalList("workers", &m.Workers)
+			f.optionalString("agent", &m.BotAgent) && f.optionalList("workers", &m.Workers) &&
+			f.optionalList("projects", &m.Projects) && distinct(m.Projects)
 	},
 	"bot.update": func(f fields, m *ClientMessage) bool {
 		m.BotPatch = new(BotPatch)
@@ -42,7 +43,7 @@ var botVerbs = map[string]verbDecoder{
 	"bot.activity":         botRef,
 	"bot.attachment":       func(f fields, m *ClientMessage) bool { return botRef(f, m) && f.text("fileId", &m.FileID) },
 	"bot.read": func(f fields, m *ClientMessage) bool {
-		return botRef(f, m) && f.text("agentId", &m.AgentID) && f.integer("seq", &m.Seq, 1, 1<<53)
+		return botRef(f, m) && f.text("agentId", &m.AgentID) && f.integer("seq", &m.Seq, 1, 1<<53) && f.optionalBool("unread", &m.Unread)
 	},
 	"bot.timeline": func(f fields, m *ClientMessage) bool {
 		return botRef(f, m) && f.optionalString("agentId", &m.AgentID) && f.optional("beforeSeq", &m.BeforeSeq) &&
@@ -164,8 +165,12 @@ func (p BotPatch) valid() bool {
 	changes := p.Name != nil || p.Project != nil || p.Model != nil || p.Effort != nil || p.Access != nil || p.GitHubIdentity != nil ||
 		p.Avatar != nil || p.Paused != nil || p.Askers != nil || p.Tools != nil || p.AllTools || p.DisallowedTools != nil ||
 		p.CodeWork != nil || p.OpenAtOnce != nil || p.TicketQuiet != nil || p.TicketOnlyFound != nil || p.Tickets != nil || p.BotWakes != nil ||
-		p.Agent != nil || p.Workers != nil || p.Host != nil
+		p.Agent != nil || p.Workers != nil || p.Host != nil || p.Projects != nil || p.Pinned != nil || p.Job != nil ||
+		p.NewWork != nil || p.Folders != nil || p.Allow != nil
 	return changes &&
+		(p.Projects == nil || distinct(*p.Projects)) &&
+		(p.NewWork == nil || slices.Contains(NewWorks, *p.NewWork)) &&
+		filled(p.Folders) && (p.Allow == nil || distinct(*p.Allow)) &&
 		(p.Agent == nil || providers.Get(*p.Agent) != nil) &&
 		(p.Workers == nil || distinct(*p.Workers) && !slices.ContainsFunc(*p.Workers, func(h string) bool { return providers.Get(h) == nil })) &&
 		(p.CodeWork == nil || slices.Contains(CodeWorks, *p.CodeWork)) &&

@@ -40,6 +40,7 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 	case "bot.open":
 		w, key := launchWho(c.who), "bot:"+m.BotID+":"+c.key+":"+m.ID
 		go func() { c.botDone(m.ID, c.s.openBot(w, key, m.BotID, "")) }()
+		c.pushMarks(m.BotID)
 	case "bot.kickoff.retry":
 		w, key := launchWho(c.who), "bot:"+m.BotID+":"+c.key+":"+m.ID
 		go func() { c.botDone(m.ID, c.s.retryKickoff(w, key, m.BotID)) }()
@@ -49,10 +50,24 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 	case "bot.file.write":
 		f, err := c.s.Bots.WriteBotFile(m.BotID, m.Path, m.Content, m.BaseRevision)
 		c.botFile(m, f, err)
+		// The job is SOUL.md's first paragraph: bot.list carries it.
+		if err == nil && f.Path == "SOUL.md" {
+			c.s.Bots.Touch()
+		}
 	default:
 		return proto.ErrMalformed
 	}
 	return nil
+}
+
+// pushMarks sends every mark on bot id's chat; a read that fails sends nothing.
+func (c *conn) pushMarks(id string) {
+	ms, err := c.s.Bots.Marks(id)
+	if err != nil {
+		log.Printf("bots: reading the marks of %s: %v", id, err)
+		return
+	}
+	c.send(proto.NewBotMarks(id, ms))
 }
 
 // errOwnLoginNotAcknowledged refuses moving a bot or a group onto the owner's own GitHub login without the client
@@ -114,16 +129,20 @@ func (s *Server) createBot(m proto.ClientMessage) (botstore.Bot, error) {
 		m.BotAgent = auto.Provider
 	}
 	var project string
-	if auto.ID != "" {
+	var projects []string
+	switch {
+	case auto.ID != "":
 		m.Job = cmp.Or(m.Job, auto.Prompt)
 		project, err = s.automationProject(auto.Folder)
-	} else {
+	case len(m.Projects) > 0:
+		projects, err = s.projectIDs(m.Projects)
+	default:
 		project, err = s.projectID(m.Project)
 	}
 	if err != nil {
 		return botstore.Bot{}, err
 	}
-	b := botstore.Bot{Name: m.Name, Project: project, Template: m.Template, Avatar: m.Avatar,
+	b := botstore.Bot{Name: m.Name, Project: project, Projects: projects, Template: m.Template, Avatar: m.Avatar,
 		GitHubIdentity: m.GitHubIdentity, Agent: m.BotAgent, Workers: m.Workers, FirstRun: true}
 	soul, skills := botstore.StarterSoul(m.Job), map[string][]byte(nil)
 	if m.Template != "" {
@@ -231,7 +250,15 @@ func (s *Server) updateBot(m proto.ClientMessage) error {
 	}
 	patch := botstore.BotPatch{Name: p.Name, Model: p.Model, Effort: p.Effort, Access: p.Access, Agent: p.Agent, Workers: p.Workers,
 		GitHubIdentity: p.GitHubIdentity, Avatar: p.Avatar, Tools: p.Tools, DisallowedTools: p.DisallowedTools,
-		Askers: p.Askers, Paused: p.Paused, CodeWork: p.CodeWork, OpenAtOnce: p.OpenAtOnce, QuietTicketChanges: p.TicketQuiet, TicketOnlyFound: p.TicketOnlyFound, Tickets: p.Tickets, BotWakes: storeBotWakes(p.BotWakes)}
+		Askers: p.Askers, Paused: p.Paused, CodeWork: p.CodeWork, OpenAtOnce: p.OpenAtOnce, QuietTicketChanges: p.TicketQuiet, TicketOnlyFound: p.TicketOnlyFound, Tickets: p.Tickets, BotWakes: storeBotWakes(p.BotWakes),
+		Pinned: p.Pinned, Job: p.Job, NewWork: p.NewWork, KeepTo: p.Folders, Allow: p.Allow}
+	if p.Projects != nil {
+		ids, err := s.projectIDs(*p.Projects)
+		if err != nil {
+			return err
+		}
+		patch.Projects = &ids
+	}
 	if p.AllTools {
 		every := []string(nil) // a pointer to no list: every built-in tool
 		patch.Tools = &every
@@ -358,6 +385,19 @@ func (s *Server) projectID(path string) (string, error) {
 		return id, nil
 	}
 	return "", errUnknownProject
+}
+
+// projectIDs is the ids of the projects at paths, in order.
+func (s *Server) projectIDs(paths []string) ([]string, error) {
+	ids := make([]string, 0, len(paths))
+	for _, p := range paths {
+		id, err := s.projectID(p)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 // openBot shows bot id's home chat: a live one stays, else a new chat starts and becomes the bot's home chat. group

@@ -288,3 +288,35 @@ func TestABotInTwoGroupsKeepsTheFirst(t *testing.T) {
 		t.Fatalf("members = %q", got)
 	}
 }
+
+func TestMigration039GivesEachBotItsProjectAsItsFirstAndAsksBeforeNewWork(t *testing.T) {
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "pocketd.db")+"?_pragma=foreign_keys(on)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := sqlmigrate.Run(db, upTo(t, 38)); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO projects (id, path, position) VALUES ('p1', '/p', 0)`,
+		`INSERT INTO bots (id, name, project_id, created_at, position) VALUES ('a', 'A', 'p1', 1, 0), ('b', 'B', NULL, 1, 1)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := sqlmigrate.Run(db, migrations); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := db.QueryRow(`SELECT group_concat(bot_id || ':' || project_id || ':' || position, ' ') FROM bot_projects`).Scan(&got); err != nil || got != "a:p1:0" {
+		t.Fatalf("bot_projects = %q, %v", got, err)
+	}
+	var newWork, keepTo string
+	var pinned sql.NullInt64
+	if err := db.QueryRow(`SELECT new_work, keep_to, pinned_at FROM bots WHERE id = 'b'`).Scan(&newWork, &keepTo, &pinned); err != nil || newWork != "ask" || keepTo != "[]" || pinned.Valid {
+		t.Fatalf("b = %q %q %v, %v", newWork, keepTo, pinned, err)
+	}
+}

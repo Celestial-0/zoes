@@ -211,3 +211,10 @@ test("the connector verbs decode, and a bot lists its connectors by name", () =>
   const list = Schema.decodeUnknownSync(protocol.ServerMessage)({ type: "bot.list", bots: [{ id: "bot_a", name: "PM", access: "ask", createdAt: 1, connectors: ["linear"] }] }, { onExcessProperty: "error" });
   assert.deepEqual(list.bots[0].connectors, ["linear"]);
 });
+
+// New work starts only now or after asking; a reaction mark lists its emoji in order.
+test("a bot's new work is now or ask, and bot.marks lists each item's reactions", () => {
+  assert.ok(Either.isLeft(decode({ type: "bot.list", bots: [{ id: "b", name: "S", access: "ask", createdAt: 1, newWork: "later" }] })));
+  const msg = ok({ type: "bot.marks", botId: "b", marks: [{ agentId: "a1", itemId: "i1", reactions: ["👍", "🎉"], pinned: true }] });
+  assert.deepEqual(msg.marks[0].reactions, ["👍", "🎉"]);
+});

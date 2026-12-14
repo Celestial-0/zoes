@@ -67,6 +67,27 @@ func (s *Store) Unread(bot, agent string, seq int64) (session, item string, err 
 	return "", "", nil
 }
 
+// LastSaid is the latest item of bot's chat that makes it unread, and the Home chat it is in; "" when the bot has said
+// nothing yet.
+func (s *Store) LastSaid(bot string) (session string, seq int64, err error) {
+	chats, err := s.HomeChats(bot)
+	if err != nil {
+		return "", 0, err
+	}
+	for _, c := range slices.Backward(chats) {
+		items, err := s.itemsAfter(c.ID, 0)
+		if err != nil {
+			return "", 0, err
+		}
+		for _, it := range slices.Backward(items) {
+			if _, says := unreadAs(it); says {
+				return c.ID, it.Seq, nil
+			}
+		}
+	}
+	return "", 0, nil
+}
+
 // unreadAs says whether the divider may sit above it, and whether it alone makes the chat unread.
 func unreadAs(it proto.Item) (divides, says bool) {
 	switch it.Kind {
