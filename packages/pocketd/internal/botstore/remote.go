@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // MaxShipment bounds the bytes of the files a Shipment carries: a bot's folder is notes, not a repository.
@@ -207,10 +208,8 @@ func (s *Store) TakeBack(id string, sent map[string]string, back Shipment) ([]st
 		}
 		taken = append(taken, p)
 	}
-	for _, f := range back.Facts {
-		if err := s.keepFact(id, f); err != nil {
-			return taken, err
-		}
+	if err := s.keepFacts(id, back.Facts); err != nil {
+		return taken, err
 	}
 	if b.FirstRun && !back.Bot.FirstRun {
 		if err := s.EndFirstRun(id); err != nil {
@@ -220,20 +219,32 @@ func (s *Store) TakeBack(id string, sent map[string]string, back Shipment) ([]st
 	return taken, nil
 }
 
-// keepFact adds fact f a run made elsewhere to bot id's memory under its own id, unless this bot has had it.
-func (s *Store) keepFact(id string, f Fact) error {
-	if _, err := FactText(f.Text); err != nil || f.State == FactArchived {
+// keepFacts adds each fact a run made elsewhere to bot id's memory under its own id, unless this bot has had it, and
+// rewrites MEMORY.md once.
+func (s *Store) keepFacts(id string, fs []Fact) error {
+	if len(fs) == 0 {
 		return nil
 	}
-	return s.memoryChange(id, f.CreatedAt, func(tx *sql.Tx) (bool, error) {
-		var had bool
-		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM bot_memory WHERE id = ?1) OR EXISTS (SELECT 1 FROM bot_memory_history WHERE fact_id = ?1)`, f.ID).Scan(&had); err != nil || had {
-			return false, err
+	return s.memoryChange(id, time.Now().UnixMilli(), func(tx *sql.Tx) (bool, error) {
+		for _, f := range fs {
+			if _, err := FactText(f.Text); err != nil || f.State == FactArchived {
+				continue
+			}
+			var had bool
+			if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM bot_memory WHERE id = ?1) OR EXISTS (SELECT 1 FROM bot_memory_history WHERE fact_id = ?1)`, f.ID).Scan(&had); err != nil {
+				return false, err
+			}
+			if had {
+				continue
+			}
+			if err := putFact(tx, id, f); err != nil {
+				return false, err
+			}
+			if err := record(tx, id, f.ID, ChangeAdded, ActorBot, nil, &f, f.CreatedAt); err != nil {
+				return false, err
+			}
 		}
-		if err := putFact(tx, id, f); err != nil {
-			return false, err
-		}
-		return true, record(tx, id, f.ID, ChangeAdded, ActorBot, nil, &f, f.CreatedAt)
+		return true, nil
 	})
 }
 

@@ -246,3 +246,32 @@ func TestAFolderOverTheShipmentLimitIsRefusedWithoutReadingItWhole(t *testing.T)
 		t.Fatalf("refusing the shipment allocated %d MB", read>>20)
 	}
 }
+
+func TestTakingBackManyFactsRewritesMemoryOnceAndKeepsEachNewOne(t *testing.T) {
+	mac, host := newStore(t), newStore(t)
+	b := mac.bot(t, Bot{Name: "Builder"})
+	for _, text := range []string{"Node 16 is current", "CI runs on Fridays"} {
+		if _, _, err := mac.s.Remember(b.ID, text, SourceChat, "home chat", 2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sh, _ := mac.s.Ship(b.ID)
+	if err := host.s.Receive(sh, "mac", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := host.s.Remember(b.ID, "Deploys need a tag", SourceChat, "home chat", 3); err != nil {
+		t.Fatal(err)
+	}
+	back, _ := host.s.Ship(b.ID)
+	heard := 0
+	mac.s.Subscribe(func() { heard++ })
+	if _, err := mac.s.TakeBack(b.ID, Revisions(sh.Files), back); err != nil {
+		t.Fatal(err)
+	}
+	if facts, _, _ := mac.s.Memory(b.ID); len(facts) != 3 {
+		t.Fatalf("facts = %+v, want the new one beside the two it had", facts)
+	}
+	if heard != 1 {
+		t.Fatalf("memory was changed %d times, want once", heard)
+	}
+}
