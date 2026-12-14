@@ -80,12 +80,14 @@ func (bs Bots) turnEnded(terminal string, items []proto.Item, attached, settled 
 	if err != nil || run.Kind != botstore.KindChat {
 		return nil
 	}
+	// A kickoff being retried is still starting its chat: wait to know which chat is the bot's.
+	defer lockHome(run.BotID)()
 	b, err := bs.Store.Bot(run.BotID)
 	if err != nil || !b.FirstRun {
 		return err
 	}
 	t := judge(items)
-	if (b.Kickoff == botstore.KickoffStarting || b.Kickoff == botstore.KickoffRunning) && (t.replied || settled) {
+	if b.Terminal == terminal && (b.Kickoff == botstore.KickoffStarting || b.Kickoff == botstore.KickoffRunning) && (t.replied || settled) {
 		state, why := botstore.KickoffReplied, ""
 		if !t.replied {
 			state, why = botstore.KickoffNoReply, cmp.Or(t.why, providers.Get(b.Harness()).Name+" ended its first turn without a reply")

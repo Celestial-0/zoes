@@ -23,6 +23,9 @@ func firstRunChat(t *testing.T) (Bots, *botstore.Store, botstore.Bot) {
 	if err := s.Bind(run.ID, "t1", "a1"); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.SetBotTerminal(r.ID, "t1"); err != nil {
+		t.Fatal(err)
+	}
 	if err := b.started(run.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -99,6 +102,27 @@ func TestAKickoffWithNoReplyFailsWithItsReason(t *testing.T) {
 	}
 	if got := botNow(t, s, r.ID); got.Kickoff != botstore.KickoffStartFailed || got.KickoffError != "Claude Code didn't start: not logged in" {
 		t.Fatalf("kickoff %q, %q", got.Kickoff, got.KickoffError)
+	}
+}
+
+// The end of a chat a retried kickoff replaced says nothing of the retry, not even while the retry is still starting.
+func TestAReplacedChatsEndLeavesTheRetriedKickoffAlone(t *testing.T) {
+	b, s, r := firstRunChat(t)
+	opened := lockHome(r.ID)
+	if err := s.SetBotTerminal(r.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	judged := make(chan error)
+	go func() { judged <- b.turnEnded("t1", []proto.Item{created}, false, true) }()
+	if err := s.SetBotTerminal(r.ID, "t2"); err != nil {
+		t.Fatal(err)
+	}
+	opened()
+	if err := <-judged; err != nil {
+		t.Fatal(err)
+	}
+	if got := botNow(t, s, r.ID); got.Kickoff != botstore.KickoffRunning {
+		t.Fatalf("the replaced chat left the retry at %q, %q", got.Kickoff, got.KickoffError)
 	}
 }
 
