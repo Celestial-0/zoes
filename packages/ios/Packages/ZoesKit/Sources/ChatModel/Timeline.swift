@@ -172,7 +172,7 @@ private let quietAsk = "starts with \u{201C}Quiet:\u{201D}"
 func isQuietReply(_ prompt: Message?, _ reply: String) -> Bool {
     guard let prompt, prompt.text.contains(quietAsk) else { return false }
     let line = reply.trimmingCharacters(in: .whitespacesAndNewlines)
-    return line.lowercased().hasPrefix("quiet:") && !line.contains("\n")
+    return line.lowercased().hasPrefix("quiet:") && !line.contains(where: \.isNewline)
 }
 
 func toolId(_ item: TimelineItem, _ call: Wire.ToolCall) -> String {

@@ -37,6 +37,10 @@ func aWakesQuietReplyIsLeftOutOfTheChatButAFindingIsNot() {
     #expect(found.turns[0].blocks.count == 1)
     let multi = fold(items(#"[{"kind": "user", "text": "\#(ask)"}, {"kind": "assistant", "text": "Quiet: CI is green.\nBut look."}]"#))
     #expect(multi.turns[0].blocks.count == 1)
+    for separator in [#"\u2028"#, #"\r\n"#, #"\u0085"#] {
+        let split = fold(items(#"[{"kind": "user", "text": "\#(ask)"}, {"kind": "assistant", "text": "Quiet: CI is green.\#(separator)But deploy failed."}]"#))
+        #expect(split.turns[0].blocks.count == 1)
+    }
 }
 
 @Test("a reply that says quiet to a prompt that never asked for it stays")
