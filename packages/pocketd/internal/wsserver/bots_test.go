@@ -73,6 +73,25 @@ func TestAnOwnerSpeakingBotsV2GetsBotsAndGroupsOnHelloAndAgainAfterAChange(t *te
 	}
 }
 
+func TestASecondHelloOnTheSameSocketGetsTheBotsAndGroupsAgain(t *testing.T) {
+	_, _, p := local(t, peer.OwnerOf(1), func(s *Server) {
+		db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+		store := botstore.Open(db, filepath.Join(t.TempDir(), "state"), os.RemoveAll)
+		if _, err := store.CreateBot(botstore.Bot{Name: "Scout", Access: "ask"}, []byte("soul"), nil, 1); err != nil {
+			t.Fatal(err)
+		}
+		s.Bots = store
+	})
+	helloWith(p, proto.CapBotsV2)
+	p.recvType("bot.list")
+	p.recvType("group.list")
+	helloWith(p, proto.CapBotsV2)
+	if bots := p.recvType("bot.list")["bots"].([]any); len(bots) != 1 {
+		t.Fatalf("bots = %v", bots)
+	}
+	p.recvType("group.list")
+}
+
 // A bot's project id goes out as the project's path, its home chat as terminalId, and an id no longer listed as no project.
 func TestABotsProjectIsSentAsItsPathAndItsConnectorsByName(t *testing.T) {
 	paths := projectPaths(registry.File{Projects: []string{"/w/app"}, Repos: map[string]registry.Repo{"/w/app": {ID: "p1"}}})

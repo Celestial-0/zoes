@@ -233,6 +233,7 @@ type conn struct {
 	stopRegistry      func()
 	stopPorts         func()
 	stopBots          func()
+	pushBotsAgain     func()
 	// botFiles are the files for bots this conn has part of, by file id; marked the bots whose marks changed since this
 	// conn was last sent them.
 	botFiles map[string]*botFile

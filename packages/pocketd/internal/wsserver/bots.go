@@ -14,18 +14,24 @@ import (
 // botsFeed sends bot.list and group.list to an owner connection that offers bots.v2, on hello and after each change
 // the bot store commits.
 func (c *conn) botsFeed(caps []string) {
-	if c.s.Bots == nil || !c.who.Has(peer.Own) || !slices.Contains(caps, proto.CapBotsV2) || c.stopBots != nil {
+	if c.s.Bots == nil || !c.who.Has(peer.Own) || !slices.Contains(caps, proto.CapBotsV2) {
+		return
+	}
+	if c.stopBots != nil {
+		c.pushBotsAgain()
 		return
 	}
 	// One slot: changes that land while a push runs fold into one more push, and the store's writer never waits.
 	changed := make(chan struct{}, 1)
-	unsubscribe := c.s.Bots.Subscribe(func() {
+	nudge := func() {
 		select {
 		case changed <- struct{}{}:
 		default:
 		}
-	})
+	}
+	unsubscribe := c.s.Bots.Subscribe(nudge)
 	ctx, cancel := context.WithCancel(c.ctx)
+	c.pushBotsAgain = nudge
 	c.s.botFeeds.Store(c, nil)
 	c.stopBots = func() {
 		unsubscribe()
