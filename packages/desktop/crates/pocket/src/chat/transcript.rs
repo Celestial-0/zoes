@@ -1,3 +1,4 @@
+use super::files::Files;
 use super::fold::{self, Live};
 use super::images::{self, Images, Opener};
 use super::jump::{self, Glide, Seek};
@@ -52,6 +53,8 @@ pub(crate) struct Side {
     pub(crate) send_now: bool,
     pub(crate) delegated_by: Option<(String, String)>,
     pub(crate) here: std::path::PathBuf,
+    /// The folder a host's images are copied into.
+    pub(crate) copies: std::path::PathBuf,
     pub(crate) pick_open: Option<String>,
     pub(crate) delegations: Vec<Delegation>,
     pub(crate) machine_faces: std::collections::HashMap<String, crate::delegated::MachineFace>,
@@ -1031,6 +1034,10 @@ impl View {
         .detach();
     }
 
+    pub(super) fn files(&self) -> Files {
+        Files::of(&self.side.agent.cwd, self.side.copies.clone())
+    }
+
     fn row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let side = self.side.clone();
         let agent = self.agent.clone();
@@ -1054,8 +1061,8 @@ impl View {
         let creates = self.creates.clone();
         let this = cx.weak_entity();
         let diagrams = self.diagrams.clone();
-        let local = hosts::split(&side.agent.cwd).0.is_none();
-        let pictures = Opener::new(cx, self.images.drawn.clone(), self.embeds.clone(), local);
+        let files = self.files();
+        let pictures = Opener::new(cx, self.images.drawn.clone(), self.embeds.clone(), files.clone());
         let view = &mut *self;
         // Field by field, so the code highlights stay free to borrow mutably.
         let s = &view.session;
@@ -1263,15 +1270,14 @@ impl View {
                         finding::paint(&mut view.finding, ix, &id, false, &doc, window, cx);
                         let reply =
                             markdown::block(TextView::new(&doc), open.clone()).plugin(pr_link::PrLinks { peeks, open: open.clone(), view: this.clone() });
-                        div().child(match local {
-                            // An image amid text draws as TextView draws it, which reads a file only under an `image_base`.
-                            true => reply.image_base(Path::new(&side.agent.cwd)).plugin(images::ReplyImages {
-                                cwd: side.agent.cwd.clone().into(),
-                                group: SharedString::from(format!("{id}-reply")),
-                                view: this.clone(),
-                            }),
-                            false => reply,
-                        })
+                        // An image amid text draws as TextView draws it, which reads a file only under an `image_base`.
+                        let reply = if files.local() { reply.image_base(Path::new(&side.agent.cwd)) } else { reply };
+                        div().child(reply.plugin(images::ReplyImages {
+                            cwd: side.agent.cwd.clone(),
+                            files: files.clone(),
+                            group: SharedString::from(format!("{id}-reply")),
+                            view: this.clone(),
+                        }))
                     }
                 };
                 let plan = range.start == 0

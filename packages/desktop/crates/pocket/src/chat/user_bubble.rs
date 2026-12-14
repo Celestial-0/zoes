@@ -1,4 +1,5 @@
 use super::composer::{RADIUS, block_shade, code_shade};
+use super::files::Files;
 use super::images::{self, Opener};
 use super::mention::{hidden, paint_icons, tint};
 use super::selectable::selectable;
@@ -285,13 +286,15 @@ pub(super) fn send_now(id: &str, tip: &'static str) -> Stateful<Div> {
         .child("Send now")
 }
 
-/// Where a sent image shows from: its own path, or once that fails to load, this Mac's copy of it in `here`. Picked
-/// before drawing, as a fallback drawn inside the failed image would sit in its fixed-height box.
-fn image_source(path: &str, here: &Path, window: &mut Window, cx: &mut App) -> PathBuf {
-    let own = PathBuf::from(path);
-    match window.use_asset::<ImgResourceLoader>(&Resource::from(own.clone()), cx) {
-        Some(Err(_)) => here.join(own.file_name().unwrap_or_default()),
-        _ => own,
+/// The key a sent image shows from: its own path, else this Mac's copy of it in `here`; one sent to a host tries the copy
+/// first, which is missing when another device sent it. Picked before drawing, as a fallback drawn inside the failed
+/// image would sit in its fixed-height box.
+fn image_key(path: &str, files: &Files, here: &Path, window: &mut Window, cx: &mut App) -> String {
+    let copy = here.join(Path::new(path).file_name().unwrap_or_default()).to_string_lossy().into_owned();
+    let (first, other) = if files.local() { (files.key(path), copy) } else { (copy, files.key(path)) };
+    match window.use_asset::<ImgResourceLoader>(&Resource::from(PathBuf::from(&first)), cx) {
+        Some(Err(_)) => other,
+        _ => first,
     }
 }
 
@@ -344,7 +347,7 @@ pub(super) fn bubble(
         })
         .collect();
     let content = div().flex().flex_col().gap(px(LINE_HEIGHT / 2.)).children(content);
-    let shown: Vec<PathBuf> = images.iter().map(|path| image_source(path, here, window, cx)).collect();
+    let shown: Vec<String> = images.iter().map(|path| image_key(path, &pictures.files, here, window, cx)).collect();
     let (group, opens) = (SharedString::from(format!("{id}-images")), images::pictures(&shown));
     let attached = (!images.is_empty() || !files.is_empty() || !elements.is_empty()).then(|| {
         let fit = IMAGE_MAX_W.min(width * WIDTH - 2.);
@@ -360,7 +363,7 @@ pub(super) fn bubble(
             .justify_end()
             .items_end()
             .gap(px(8.))
-            .children(shown.iter().enumerate().map(|(i, path)| pictures.wrap(&group, &opens, i, sent_image(path.clone(), fit)).flex_none()))
+            .children(shown.iter().enumerate().map(|(i, key)| pictures.wrap(&group, &opens, i, sent_image(pictures.files.source(key), fit)).flex_none()))
             .children(files.into_iter().enumerate().map(card))
             .children(elements.into_iter().enumerate().map(element))
     });

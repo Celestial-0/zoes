@@ -8,7 +8,7 @@ use super::user_bubble::{grow, tween};
 use chat::{Diff, ToolCall, ToolKind, ToolStatus};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Instant;
 use theme::*;
 
@@ -98,7 +98,11 @@ const VIEWED_H: f32 = 140.;
 /// The image a call read; only an absolute path, as a relative one has no folder to read from.
 fn viewed_image(call: &ToolCall) -> Option<&str> {
     match &call.kind {
-        ToolKind::Read { path } if call.status == ToolStatus::Ok && Path::new(path).is_absolute() && crate::composer::is_image(Path::new(path)) => Some(path),
+        ToolKind::Read { path }
+            if call.status == ToolStatus::Ok && (Path::new(path).has_root() || hosts::on_windows(path)) && crate::composer::is_image(Path::new(path)) =>
+        {
+            Some(path)
+        }
         _ => None,
     }
 }
@@ -283,7 +287,7 @@ fn file_chip(path: &str, failed: bool) -> Div {
 /// One tool call: dim and shut when it went well, red with its error a click away when it failed.
 /// An edit's chip opens its diff, a command's row the command whole and what it printed. `settled` says the work around it is over, so a call still running runs in the background.
 pub(crate) fn row(call: &ToolCall, settled: bool, pictures: Option<&Opener>, tools: &Entity<Tools>, cx: &App) -> Div {
-    if let (ToolKind::Page { title, path }, ToolStatus::Ok, Some(opener)) = (&call.kind, call.status, pictures.filter(|o| o.local))
+    if let (ToolKind::Page { title, path }, ToolStatus::Ok, Some(opener)) = (&call.kind, call.status, pictures.filter(|o| o.files.local()))
         && !path.is_empty()
     {
         return super::pages::embed(&call.id, title, path, opener).unwrap_or_else(|| page_card(&call.id, title, path, opener));
@@ -391,12 +395,18 @@ pub(crate) fn row(call: &ToolCall, settled: bool, pictures: Option<&Opener>, too
         }
         _ => None,
     };
-    let viewed = viewed_image(call).zip(pictures.filter(|p| p.local)).map(|(path, pictures)| {
-        let path = PathBuf::from(path);
+    let viewed = viewed_image(call).zip(pictures).map(|(path, pictures)| {
+        let key = pictures.files.key(path);
         let none = || div().into_any_element();
-        let shot = img(path.clone()).h(px(VIEWED_H)).max_w(px(320.)).rounded(px(8.)).object_fit(ObjectFit::Contain).with_loading(none).with_fallback(none);
+        let shot = img(pictures.files.source(&key))
+            .h(px(VIEWED_H))
+            .max_w(px(320.))
+            .rounded(px(8.))
+            .object_fit(ObjectFit::Contain)
+            .with_loading(none)
+            .with_fallback(none);
         let group = SharedString::from(format!("{}-viewed", call.id));
-        div().pt(px(2.)).pb(px(6.)).flex().child(pictures.wrap(&group, &images::pictures(&[path]), 0, shot))
+        div().pt(px(2.)).pb(px(6.)).flex().child(pictures.wrap(&group, &images::pictures(&[key]), 0, shot))
     });
     div().w_full().min_w_0().flex().flex_col().child(head).children(body).children(viewed)
 }
@@ -492,6 +502,7 @@ mod tests {
         let read = |path: &str, status| ToolCall { status, ..call("Read", ToolKind::Read { path: path.into() }) };
         assert_eq!(viewed_image(&read("/r/shots/a.PNG", ToolStatus::Ok)), Some("/r/shots/a.PNG"));
         assert_eq!(viewed_image(&read("shots/a.png", ToolStatus::Ok)), None, "a relative path has no folder to read from");
+        assert_eq!(viewed_image(&read(r"C:\shots\a.png", ToolStatus::Ok)), Some(r"C:\shots\a.png"), "a Windows host's path is absolute here too");
         assert_eq!(viewed_image(&read("/r/a.png", ToolStatus::Running)), None);
         assert_eq!(viewed_image(&read("/r/a.png", ToolStatus::Failed)), None);
         assert_eq!(viewed_image(&read("/r/a.rs", ToolStatus::Ok)), None);

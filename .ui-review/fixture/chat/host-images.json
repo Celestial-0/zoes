@@ -1,0 +1,33 @@
+[
+ {
+  "id": "u1",
+  "kind": "user",
+  "text": "Look at the rocket and pizza icons, in the shots folder.\n\n# Attached images\n\n- /home/dev/shots/rocket.png\n- /home/dev/shots/pizza.png"
+ },
+ {
+  "id": "t1",
+  "kind": "tool",
+  "call": {
+   "toolUseId": "tu-t1",
+   "name": "Read",
+   "detail": {
+    "kind": "read",
+    "path": "/home/dev/shots/rocket.png"
+   },
+   "status": "ok",
+   "output": "[image]",
+   "durationMs": 12
+  }
+ },
+ {
+  "id": "a1",
+  "kind": "assistant",
+  "text": "The rocket reads well at small sizes. Here is the pizza next to it:\n\n![pizza](/home/dev/shots/pizza.png) ![books](/home/dev/shots/books.png)"
+ },
+ {
+  "id": "r1",
+  "kind": "result",
+  "ok": true,
+  "durationMs": 4200
+ }
+]

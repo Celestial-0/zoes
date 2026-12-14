@@ -5,6 +5,7 @@ pub(crate) mod composer;
 mod diff;
 pub(super) mod drafts;
 mod end_row;
+mod files;
 mod find;
 mod find_bar;
 mod fold;
@@ -395,6 +396,7 @@ impl Desktop {
             send_now: self.chat_caps(&agent.provider).send_now,
             delegated_by: self.delegated_by(id),
             here: self.store.home().join("attachments"),
+            copies: self.store.home().join("host-images"),
             pick_open: self.chats.dock.read(cx).pick.open_in(id).map(str::to_string),
             delegations: self.agents.delegations.of(id).to_vec(),
             machine_faces: self.task_machine_faces(),

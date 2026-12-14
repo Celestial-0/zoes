@@ -474,7 +474,7 @@ fn shared(home: &str, pocket: &str) -> String {
 
 /// A write that blocks past `write_timeout` fails, so a host that stopped reading can't hold the lock `call` writes under.
 fn open(endpoint: &Endpoint, write_timeout: Duration) -> io::Result<Conn> {
-    let stream = endpoint.connect(FS_TIMEOUT).map_err(io::Error::other)?;
+    let stream = endpoint.connect(FS_TIMEOUT).map_err(|e| io::Error::new(ErrorKind::NotConnected, e))?;
     stream.set_write_timeout(Some(write_timeout))?;
     let shared: Shared = Arc::new(Mutex::new(Some(State::default())));
     let reader = BufReader::new(stream.try_clone()?);
@@ -983,5 +983,11 @@ mod tests {
         let info = |caps: &[&str]| HostInfo { caps: caps.iter().map(|c| c.to_string()).collect(), ..HostInfo::default() };
         assert!(info(&["host.v2", "fs.v1", "exec.v1"]).serves_projects());
         assert!(!info(&["fs.v1"]).serves_projects());
+    }
+
+    #[test]
+    fn a_host_whose_socket_is_gone_reads_as_not_connected() {
+        let client = Client::new("devbox", std::env::temp_dir().join(format!("no-such-host-{}.sock", std::process::id())));
+        assert_eq!(client.list("/r").unwrap_err().kind(), ErrorKind::NotConnected);
     }
 }

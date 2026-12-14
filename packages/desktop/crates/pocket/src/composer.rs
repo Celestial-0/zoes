@@ -589,7 +589,7 @@ fn pasted_path(text: &str, dir: &Path) -> PathBuf {
 }
 
 /// Owner-only, like the rest of Pocket's files: screenshots and pastes can hold secrets.
-fn save_private(bytes: &[u8], path: &Path) -> std::io::Result<()> {
+pub(crate) fn save_private(bytes: &[u8], path: &Path) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(true);
