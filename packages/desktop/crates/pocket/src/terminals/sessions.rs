@@ -35,6 +35,12 @@ impl Session {
     }
 }
 
+#[derive(Debug, Default, PartialEq)]
+pub struct Output {
+    pub rang: bool,
+    pub copied: Option<String>,
+}
+
 /// pocketd's terminals this window is attached to. Exited ones stay until closed so their last screen can be read.
 #[derive(Default)]
 pub struct Sessions {
@@ -59,30 +65,31 @@ impl Sessions {
         added
     }
 
-    /// Applies a daemon message; true when the output rang the bell.
-    pub fn apply(&mut self, m: &Msg) -> bool {
-        let Some(s) = self.items.iter_mut().find(|s| s.info.id == m.id) else { return false };
+    /// A snapshot replays old output, so it never reports a bell or copy.
+    pub fn apply(&mut self, m: &Msg) -> Output {
+        let Some(s) = self.items.iter_mut().find(|s| s.info.id == m.id) else { return Output::default() };
         match m.ev.as_str() {
             "snapshot" => {
                 let mut t = Term::new(m.cols.max(1), m.rows.max(1));
                 t.configure(&self.config);
                 t.write(&m.bytes());
                 t.take_bell();
+                t.take_copied();
                 s.term = Some(Grid::new(t));
             }
             "output" => {
-                return s.term.as_ref().is_some_and(|t| {
+                if let Some(t) = &s.term {
                     let mut t = t.get();
                     t.write(&m.bytes());
-                    t.take_bell()
-                });
+                    return Output { rang: t.take_bell(), copied: t.take_copied() };
+                }
             }
             "resize" => s.term.iter().for_each(|t| t.get().resize(m.cols.max(1), m.rows.max(1))),
             "exit" => s.exit = Some(m.code),
             "foreground" => s.info.foreground = m.text.clone(),
             _ => {}
         }
-        false
+        Output::default()
     }
 
     pub fn configure(&mut self, c: Config) {
@@ -109,6 +116,11 @@ impl Sessions {
     pub fn remove(&mut self, id: &str) {
         self.items.retain(|s| s.info.id != id);
     }
+}
+
+/// Every terminal on every host is attached, so only the one the user is in may take the clipboard.
+pub fn clipboard_copy(copied: Option<String>, from: &str, focused: Option<&str>) -> Option<String> {
+    copied.filter(|_| focused == Some(from))
 }
 
 /// What every terminal takes from the user's settings.
@@ -157,6 +169,23 @@ mod tests {
         let (f, cells) = term.frame();
         let text: String = cells[..3].iter().map(|c| char::from_u32(c.cp).unwrap()).collect();
         assert_eq!((text.as_str(), f.cols, f.cursor_x), ("hi!", 20, 3));
+    }
+
+    #[test]
+    fn a_copy_in_new_output_reaches_the_app_but_one_replayed_in_a_snapshot_does_not() {
+        let mut s = Sessions::default();
+        s.sync(vec![info("a")]);
+        assert_eq!(s.apply(&msg("snapshot", "a", "\x1b]52;c;b2xk\x07")), Output::default());
+        assert_eq!(s.apply(&msg("output", "a", "x")), Output::default());
+        assert_eq!(s.apply(&msg("output", "a", "\x1b]52;c;bmV3\x07")).copied.as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn only_the_focused_terminals_copy_reaches_the_clipboard() {
+        let copy = || Some("hi".to_string());
+        assert_eq!(clipboard_copy(copy(), "a", Some("a")).as_deref(), Some("hi"));
+        assert_eq!(clipboard_copy(copy(), "b", Some("a")), None);
+        assert_eq!(clipboard_copy(copy(), "a", None), None);
     }
 
     #[test]
@@ -225,8 +254,8 @@ mod tests {
     fn output_reports_the_bell_but_a_snapshot_replays_silently() {
         let mut s = Sessions::default();
         s.sync(vec![info("a")]);
-        assert!(!s.apply(&msg("snapshot", "a", "\x07")));
-        assert!(!s.apply(&msg("output", "a", "hi")));
-        assert!(s.apply(&msg("output", "a", "\x07")));
+        assert!(!s.apply(&msg("snapshot", "a", "\x07")).rang);
+        assert!(!s.apply(&msg("output", "a", "hi")).rang);
+        assert!(s.apply(&msg("output", "a", "\x07")).rang);
     }
 }

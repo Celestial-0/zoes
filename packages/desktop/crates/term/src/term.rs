@@ -106,6 +106,8 @@ unsafe extern "C" {
     fn pt_new(cols: u16, rows: u16, scrollback: usize) -> *mut c_void;
     fn pt_write(p: *mut c_void, data: *const u8, len: usize);
     fn pt_take_bell(p: *mut c_void) -> u8;
+    fn pt_take_copied(p: *mut c_void, len: *mut usize) -> *mut u8;
+    fn pt_copied_free(text: *mut u8);
     fn pt_configure(p: *mut c_void, scrollback: usize, palette: *const [u8; 3], cursor: u8, blink: u8);
     fn pt_palette(p: *mut c_void, out: *mut [u8; 3]);
     fn pt_mode(p: *mut c_void, dec: u16) -> u8;
@@ -140,6 +142,18 @@ impl Term {
     /// Whether a BEL arrived since the last call.
     pub fn take_bell(&mut self) -> bool {
         unsafe { pt_take_bell(self.ptr) == 1 }
+    }
+
+    /// Text a program put on the clipboard (OSC 52) since the last call; the latest wins.
+    pub fn take_copied(&mut self) -> Option<String> {
+        let mut len = 0;
+        let text = unsafe { pt_take_copied(self.ptr, &mut len) };
+        if text.is_null() {
+            return None;
+        }
+        let copied = String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(text, len) }).into_owned();
+        unsafe { pt_copied_free(text) };
+        Some(copied)
     }
 
     /// ANSI colours 0–15 as a program would see them now.
@@ -359,6 +373,38 @@ mod tests {
         t.write(b"a\x07b");
         assert!(t.take_bell());
         assert!(!t.take_bell());
+    }
+
+    #[test]
+    fn a_programs_osc_52_copy_is_reported_once() {
+        let mut t = Term::new(10, 2);
+        assert_eq!(t.take_copied(), None);
+        t.write(b"\x1b]52;c;b3NjNTIgd29ya3M=\x07");
+        assert_eq!(t.take_copied().as_deref(), Some("osc52 works"));
+        assert_eq!(t.take_copied(), None);
+    }
+
+    #[test]
+    fn an_osc_52_copy_with_no_selector_goes_to_the_clipboard() {
+        let mut t = Term::new(10, 2);
+        t.write(b"\x1b]52;;aGk=\x07");
+        assert_eq!(t.take_copied().as_deref(), Some("hi"));
+    }
+
+    #[test]
+    fn only_the_latest_of_several_copies_is_kept() {
+        let mut t = Term::new(10, 2);
+        t.write(b"\x1b]52;c;b25l\x07\x1b]52;c;dHdv\x07");
+        assert_eq!(t.take_copied().as_deref(), Some("two"));
+    }
+
+    #[test]
+    fn osc_52_reads_empty_payloads_bad_base64_and_other_clipboards_copy_nothing() {
+        let mut t = Term::new(10, 2);
+        for seq in ["\x1b]52;c;?\x07", "\x1b]52;c;\x07", "\x1b]52;c;!!!\x07", "\x1b]52;p;aGk=\x07", "\x1b]52;s;aGk=\x07"] {
+            t.write(seq.as_bytes());
+            assert_eq!(t.take_copied(), None, "{seq:?}");
+        }
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::desktop::Desktop;
 use crate::desktop::chrome::Confirm;
 use crate::terminals::bell::Bell;
 use crate::terminals::link::Link;
-use crate::terminals::sessions::Sessions;
+use crate::terminals::sessions::{Sessions, clipboard_copy};
 use agents::locals::is_local;
 use daemon::{Info, Msg};
 use gpui_kit::*;
@@ -409,8 +409,12 @@ impl Desktop {
                 self.terminals.update(cx, |t, cx| t.watch_link(cx));
             }
             _ => {
-                if self.terminals.update(cx, |t, _| t.sessions.apply(&m)) {
+                let output = self.terminals.update(cx, |t, _| t.sessions.apply(&m));
+                if output.rang {
                     self.ring(&m.id, cx);
+                }
+                if let Some(text) = clipboard_copy(output.copied, &m.id, self.terminal.focused.as_deref()) {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
                 }
             }
         }

@@ -40,6 +40,8 @@ typedef struct {
   bool reported;
   uint16_t reported_col, reported_row;
   bool bell;
+  uint8_t* copied;
+  size_t copied_len;
 } PTerm;
 
 typedef struct {
@@ -55,6 +57,28 @@ static void rgb(uint8_t out[3], GhosttyColorRgb c) { out[0] = c.r; out[1] = c.g;
 static void on_bell(GhosttyTerminal t, void* userdata) {
   (void)t;
   ((PTerm*)userdata)->bell = true;
+}
+
+static void on_clipboard_write(GhosttyTerminal t, void* userdata, const GhosttyClipboardWrite* w) {
+  (void)t;
+  PTerm* p = userdata;
+  GhosttyClipboardWriteReply reply = {.size = sizeof reply, .result = GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED};
+  for (size_t i = 0; w->location == GHOSTTY_CLIPBOARD_LOCATION_STANDARD && i < w->contents_len; i++) {
+    GhosttyString mime = w->contents[i].mime, data = w->contents[i].data;
+    if (mime.len < 10 || memcmp(mime.ptr, "text/plain", 10) || (mime.len > 10 && mime.ptr[10] != ';')) continue;
+    uint8_t* copy = malloc(data.len ? data.len : 1);
+    if (!copy) {
+      reply.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_IO_ERROR;
+      break;
+    }
+    memcpy(copy, data.ptr, data.len);
+    free(p->copied);
+    p->copied = copy;
+    p->copied_len = data.len;
+    reply.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS;
+    break;
+  }
+  w->reply(w, &reply);
 }
 
 PTerm* pt_new(uint16_t cols, uint16_t rows, size_t scrollback) {
@@ -85,6 +109,7 @@ PTerm* pt_new(uint16_t cols, uint16_t rows, size_t scrollback) {
   ghostty_terminal_set(p->term, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blink);
   ghostty_terminal_set(p->term, GHOSTTY_TERMINAL_OPT_USERDATA, p);
   ghostty_terminal_set(p->term, GHOSTTY_TERMINAL_OPT_BELL, (const void*)on_bell);
+  ghostty_terminal_set(p->term, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, (const void*)on_clipboard_write);
   ghostty_selection_gesture_event_set(p->press, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_TIME_NS, &time);
   ghostty_selection_gesture_event_set(p->press, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_INTERVAL_NS, &interval);
   ghostty_selection_gesture_event_set(p->press, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_DISTANCE, &distance);
@@ -98,6 +123,16 @@ uint8_t pt_take_bell(PTerm* p) {
   p->bell = false;
   return rang;
 }
+
+uint8_t* pt_take_copied(PTerm* p, size_t* len) {
+  uint8_t* text = p->copied;
+  *len = p->copied_len;
+  p->copied = NULL;
+  p->copied_len = 0;
+  return text;
+}
+
+void pt_copied_free(uint8_t* text) { free(text); }
 
 // Only ANSI 0–15 change; 16–255 stay libghostty's, and colours a program set by OSC stay too.
 void pt_configure(PTerm* p, size_t scrollback, const uint8_t palette[16][3], uint8_t cursor, uint8_t blink) {
@@ -393,5 +428,6 @@ void pt_free(PTerm* p) {
   if (p->rows) ghostty_render_state_row_iterator_free(p->rows);
   if (p->rs) ghostty_render_state_free(p->rs);
   if (p->term) ghostty_terminal_free(p->term);
+  free(p->copied);
   free(p);
 }
