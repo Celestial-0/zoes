@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 
 	"pocketd/internal/agent"
@@ -78,7 +79,7 @@ func (d *Daemon) holdRoot(root *agent.Agent, req proto.PermissionRequest) {
 }
 
 // releaseRoot ends one member request on root; after the last, root goes back to the phase it left, unless
-// something else has moved it since.
+// something else has moved it since or it waits on a request of its own.
 func (d *Daemon) releaseRoot(root *agent.Agent) {
 	d.mu.Lock()
 	h := d.routed[root.ID()]
@@ -92,7 +93,8 @@ func (d *Daemon) releaseRoot(root *agent.Agent) {
 	}
 	delete(d.routed, root.ID())
 	d.mu.Unlock()
-	if root.Turn() != "needsYou" {
+	own := func(r proto.PermissionRequest) bool { return r.AgentID == root.ID() && r.FromAgentID == "" }
+	if root.Turn() != "needsYou" || slices.ContainsFunc(d.Broker.Open(), own) {
 		return
 	}
 	switch h.left {

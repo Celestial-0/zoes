@@ -172,6 +172,31 @@ func TestTheRootWaitsUntilTheLastMemberRequestIsAnswered(t *testing.T) {
 	}
 }
 
+// A root with a request of its own open keeps waiting at Needs you after a member's is answered.
+func TestARootWithItsOwnRequestOpenStaysAtNeedsYou(t *testing.T) {
+	d := newDaemon(t)
+	_, root := claudeIn(t, d)
+	_, member := claudeIn(t, d)
+	root.a.Working()
+	d.Route = routeTo(member.a.ID(), root.a.ID(), Route{From: "QA", Approver: botstore.Owner})
+	members := hookAsking(d, member, bashAsk)
+	eventually(t, "the member's request", func() bool { return len(d.Broker.Open()) == 1 })
+	asked := d.Broker.Open()[0].RequestID
+	own := hookAsking(d, root, bashAsk)
+	eventually(t, "the root's own request", func() bool { return len(d.Broker.Open()) == 2 })
+
+	d.Broker.Resolve(asked, broker.Answer{Decision: "allow"})
+	<-members
+	if s := root.a.Summary().Status; s != "needsYou" {
+		t.Fatalf("root %s with its own request open", s)
+	}
+	d.Broker.Resolve(d.Broker.Open()[0].RequestID, broker.Answer{Decision: "allow"})
+	<-own
+	if s := root.a.Summary().Status; s != "working" {
+		t.Fatalf("root %s after both, want working", s)
+	}
+}
+
 // A member's question stays on the member, where the orchestrator hands it to the delegator.
 func TestAMembersQuestionStaysWithTheMember(t *testing.T) {
 	d := newDaemon(t)
