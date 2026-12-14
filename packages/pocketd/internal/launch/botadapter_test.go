@@ -14,6 +14,7 @@ import (
 	"pocketd/internal/hub"
 	"pocketd/internal/proto"
 	"pocketd/internal/state"
+	"pocketd/internal/statedb/dbtest"
 )
 
 // startOn starts bot as a root chat run on provider at access, and gives the spec start left and the run it made.
@@ -80,6 +81,19 @@ func TestACodexBotCarriesItsBotInTheThreadAtAsk(t *testing.T) {
 	}
 	if l.BotCodex("t-unknown") != nil {
 		t.Fatal("a terminal that runs no bot got a bot")
+	}
+}
+
+// While pocketd can't tell whether a terminal runs a bot, its Codex chat starts with no servers of the owner's.
+func TestACodexChatWhoseRunCantBeReadGetsNoneOfTheOwnersServers(t *testing.T) {
+	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+	l := &Launcher{Bots: Bots{Store: botstore.Open(db, t.TempDir(), os.RemoveAll)}}
+	if l.BotCodex("t1") != nil {
+		t.Fatal("a terminal that runs no bot got a bot")
+	}
+	db.Close()
+	if l.BotCodex("t1") == nil {
+		t.Fatal("a terminal whose run can't be read was taken for one that runs no bot")
 	}
 }
 

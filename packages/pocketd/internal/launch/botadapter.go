@@ -2,6 +2,7 @@ package launch
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"maps"
 	"os"
@@ -184,8 +185,11 @@ func (l *Launcher) BotCodex(terminal string) *daemon.CodexBot {
 		runID = v.(string)
 	} else if run, err := l.Bots.Store.RunOfTerminal(terminal); err == nil {
 		runID = run.ID
-	} else {
+	} else if errors.Is(err, botstore.ErrUnknown) {
 		return nil
+	} else {
+		log.Printf("bots: the run in %s: %v", terminal, err)
+		return &daemon.CodexBot{Config: map[string]any{}}
 	}
 	b := bots.Bot{Run: runID}
 	r, f := l.Bots.botRun(b)
