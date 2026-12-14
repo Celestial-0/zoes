@@ -3,6 +3,7 @@ package orch
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -151,6 +152,30 @@ func TestCancellingAHandOffDoesNotInterruptTheHomeChat(t *testing.T) {
 	}
 	if f := d.Follow[0]; f.Kind != CmdQueueCancelRefs || f.Session != "home-qa" {
 		t.Fatalf("follow = %+v, want the queued hand-off withdrawn", f)
+	}
+}
+
+// A hand-off the bot's pause held is withdrawn as one still queued is, so waking the bot sends nothing cancelled. What a
+// Stop held, what another task queued and what is already on its way stay.
+func TestCancellingAHandOffWithdrawsThePromptAPauseHolds(t *testing.T) {
+	st := parentState("done", 0)
+	st.Queue = []QueueEntry{
+		{ID: "paused", Text: "Test it", State: EntryHeld, Refs: []string{"task_1", RefPaused}},
+		{ID: "pending", Text: "Test it", State: EntryPending, Refs: []string{"task_1"}},
+		{ID: "other", Text: "Check the copy", State: EntryHeld, Refs: []string{"task_2", RefPaused}},
+		{ID: "stopped", Text: "Test it", State: EntryHeld, Refs: []string{"task_1"}},
+		{ID: "sending", Text: "Test it", State: EntrySending, Refs: []string{"task_1"}},
+	}
+	d, err := decide(st, NewCommand("c", CmdQueueCancelRefs, "p", EntryPayload{Ref: "task_1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range d.Queue {
+		got = append(got, e.ID+" "+e.State)
+	}
+	if want := []string{"paused " + EntryCancelled, "pending " + EntryCancelled}; !slices.Equal(got, want) {
+		t.Fatalf("withdrew %q, want %q", got, want)
 	}
 }
 

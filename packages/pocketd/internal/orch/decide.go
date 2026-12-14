@@ -592,7 +592,7 @@ func queueEdit(st State, cmd Command, p EntryPayload) (Decision, error) {
 	if cmd.Kind == CmdQueueCancelRefs {
 		var d Decision
 		for _, e := range st.Queue {
-			if e.State == EntryPending && slices.Contains(e.Refs, p.Ref) {
+			if (e.State == EntryPending || pausedEntry(e)) && slices.Contains(e.Refs, p.Ref) {
 				e.State = EntryCancelled
 				d.Queue = append(d.Queue, e)
 			}
