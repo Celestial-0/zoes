@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -367,7 +368,10 @@ func TestATokenIdleADayExpiresAndARevokedOneStopsWorking(t *testing.T) {
 	}
 }
 
-type fakeSchedules struct{ autos map[string]proto.Automation }
+type fakeSchedules struct {
+	autos map[string]proto.Automation
+	ran   []string
+}
 
 func (s *fakeSchedules) List() []proto.Automation {
 	var out []proto.Automation
@@ -383,8 +387,11 @@ func (s *fakeSchedules) Save(a proto.Automation) (proto.Automation, error) {
 	s.autos[a.ID] = a
 	return a, nil
 }
-func (s *fakeSchedules) Delete(id string) error              { delete(s.autos, id); return nil }
-func (s *fakeSchedules) RunNow(id string) (proto.Run, error) { return proto.Run{ID: "r"}, nil }
+func (s *fakeSchedules) Delete(id string) error { delete(s.autos, id); return nil }
+func (s *fakeSchedules) RunNow(id string) (proto.Run, error) {
+	s.ran = append(s.ran, id)
+	return proto.Run{ID: "r"}, nil
+}
 func (s *fakeSchedules) Get(id string) (proto.Automation, bool) {
 	a, ok := s.autos[id]
 	return a, ok
@@ -778,8 +785,8 @@ func TestAnOwnerSessionStillSchedulesEditsDeletesAndRunsAnAutomation(t *testing.
 			t.Errorf("%s %s: %v", c.tool, c.args, out)
 		}
 	}
-	if _, ok := sched.autos["new"]; !ok {
-		t.Errorf("stored: %+v", sched.autos)
+	if _, ok := sched.autos["new"]; !ok || !slices.Equal(sched.ran, []string{"users"}) {
+		t.Errorf("stored: %+v, ran %q", sched.autos, sched.ran)
 	}
 }
 
