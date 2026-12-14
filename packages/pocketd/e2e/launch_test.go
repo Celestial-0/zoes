@@ -212,6 +212,22 @@ func TestANewLocalTakesItsNameFromTheFirstPrompt(t *testing.T) {
 	o.WaitFor("the Local's name", func(m Message) bool { return m.Type == "local.list" && strings.Contains(m.Raw, `"name":"Say hello"`) })
 }
 
+// waitTimelinePrompt waits for prompt in the agent's timeline, which retitling reads: the transcript reaches it after the
+// screen and the turn's end do.
+func waitTimelinePrompt(p *Phone, agentID, prompt string) {
+	p.t.Helper()
+	for i := range 100 {
+		id := fmt.Sprintf("tl-%d", i)
+		p.Send(map[string]any{"type": "agent.timeline", "id": id, "agentId": agentID})
+		page := p.WaitFor("the timeline", func(m Message) bool { return m.Type == "agent.timeline" && m.ID == id })
+		if strings.Contains(page.Raw, `"kind":"user"`) && strings.Contains(page.Raw, `"text":"`+prompt+`"`) {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	p.t.Fatalf("the timeline never had %q", prompt)
+}
+
 func TestRegeneratingATitleRenamesTheSessionAndTheWorktreeTheUserNamed(t *testing.T) {
 	h := Start(t, launchReady(""))
 	o := h.Owner("names.v1")
@@ -222,13 +238,16 @@ func TestRegeneratingATitleRenamesTheSessionAndTheWorktreeTheUserNamed(t *testin
 	if done.Type != "agent.created" {
 		t.Fatalf("got %s", done.Raw)
 	}
-	h.WaitScreen(c.TerminalID, "echo: hello")
+	// The fake names every session "Say hello": the first prompt's name lands first, and retitling can't change it.
+	o.WaitFor("the session's name", func(m Message) bool {
+		return m.Type == "agent.update" && m.Agent.ID == done.AgentID && m.Agent.Title == "Say hello"
+	})
+	waitTimelinePrompt(o, done.AgentID, "hello")
 	o.Send(map[string]any{"type": "worktree.rename", "id": "n", "path": c.Cwd, "title": "Mine"})
 	o.WaitFor("the user's name", func(m Message) bool { return m.Type == "worktree.names" && m.Names[c.Cwd] == "Mine" })
 	o.Send(map[string]any{"type": "agent.retitle", "id": "rt", "agentId": done.AgentID})
-	o.WaitAll("the worktree's new name, the session's and the ack",
+	o.WaitAll("the worktree's new name and the ack",
 		func(m Message) bool { return m.Type == "worktree.names" && m.Names[c.Cwd] == "Say hello" },
-		func(m Message) bool { return m.Type == "agent.update" && m.Agent.Title == "Say hello" },
 		func(m Message) bool { return m.Type == "ack" && m.ID == "rt" })
 }
 
@@ -238,12 +257,16 @@ func TestRegeneratingATitleRenamesTheLocalItRunsIn(t *testing.T) {
 	o.Send(map[string]any{"type": "local.create", "id": "l", "localId": "local-1", "project": h.Repo, "name": "Local 2"})
 	o.WaitFor("the placeholder", func(m Message) bool { return m.Type == "local.list" && strings.Contains(m.Raw, `"name":"Local 2"`) })
 	create(o, "r1", inRepo(h, map[string]any{"checkout": map[string]any{"local": "local-1"}, "prompt": "hello"}))
-	c := reply(o, "agent.creating", "error")
+	reply(o, "agent.creating", "error")
 	done := reply(o, "agent.created", "error")
 	if done.Type != "agent.created" {
 		t.Fatalf("got %s", done.Raw)
 	}
-	h.WaitScreen(c.TerminalID, "echo: hello")
+	// The fake names every session "Say hello": the first prompt's name lands first, and retitling can't change it.
+	o.WaitFor("the session's name", func(m Message) bool {
+		return m.Type == "agent.update" && m.Agent.ID == done.AgentID && m.Agent.Title == "Say hello"
+	})
+	waitTimelinePrompt(o, done.AgentID, "hello")
 	o.Send(map[string]any{"type": "local.rename", "id": "n", "localId": "local-1", "title": "Mine"})
 	o.WaitFor("the user's name", func(m Message) bool { return m.Type == "local.list" && strings.Contains(m.Raw, `"name":"Mine"`) })
 	o.Send(map[string]any{"type": "agent.retitle", "id": "rt", "agentId": done.AgentID})
@@ -262,7 +285,11 @@ func TestAPhoneThatCantRenameTheWorktreeRegeneratesOnlyTheSessionsTitle(t *testi
 	if done.Type != "agent.created" {
 		t.Fatalf("got %s", done.Raw)
 	}
-	h.WaitScreen(c.TerminalID, "echo: hello")
+	// The fake names every session "Say hello": the first prompt's name lands first, and retitling can't change it.
+	o.WaitFor("the session's name", func(m Message) bool {
+		return m.Type == "agent.update" && m.Agent.ID == done.AgentID && m.Agent.Title == "Say hello"
+	})
+	waitTimelinePrompt(o, done.AgentID, "hello")
 	o.Send(map[string]any{"type": "worktree.rename", "id": "n", "path": c.Cwd, "title": "Mine"})
 	o.WaitFor("the user's name", func(m Message) bool { return m.Type == "worktree.names" && m.Names[c.Cwd] == "Mine" })
 	p := h.Paired("names.v1")
@@ -270,7 +297,6 @@ func TestAPhoneThatCantRenameTheWorktreeRegeneratesOnlyTheSessionsTitle(t *testi
 	if r := p.WaitFor("the reply", func(m Message) bool { return m.ID == "rt" }); r.Type != "ack" {
 		t.Fatalf("got %s", r.Raw)
 	}
-	o.WaitFor("the session's new name", func(m Message) bool { return m.Type == "agent.update" && m.Agent.Title == "Say hello" })
 	o.Send(map[string]any{"type": "worktree.rename", "id": "n2", "path": h.Repo, "title": "Probe"})
 	later := o.WaitFor("a later names snapshot", func(m Message) bool { return m.Type == "worktree.names" && m.Names[h.Repo] == "Probe" })
 	if got := later.Names[c.Cwd]; got != "Mine" {
