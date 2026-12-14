@@ -64,6 +64,11 @@ impl ConfirmText {
         Self { title: format!("Delete {name}?"), action: "Delete", facts, dirty, lost, danger: true }
     }
 
+    fn forget(name: &str, terminals: usize) -> Self {
+        let facts = closes(terminals).into_iter().chain(["Zoes can't reach its files, so they stay on that machine".to_string()]).collect();
+        Self { title: format!("Delete {name}?"), action: "Delete", facts, dirty: 0, lost: 0, danger: true }
+    }
+
     fn teardown_failed(tree: &str) -> Self {
         let facts = vec!["Its teardown script failed".into(), "Deleting anyway skips it".into()];
         Self { title: format!("Couldn't tear down {}", basename(tree)), action: "Delete anyway", facts, dirty: 0, lost: 0, danger: true }
@@ -239,6 +244,7 @@ fn enter_confirms(key: &Keystroke, confirm: &Confirm) -> bool {
             Confirm::DeleteWorktree { .. }
                 | Confirm::DeleteLocal(_)
                 | Confirm::DeleteScratch { .. }
+                | Confirm::Forget { .. }
                 | Confirm::DeleteAutomation(_)
                 | Confirm::DeleteTicket(_)
                 | Confirm::DeleteTeam(_)
@@ -562,6 +568,10 @@ impl Desktop {
             Confirm::DeleteScratch { path, dirty, lost } => {
                 ConfirmText::delete_scratch(&self.place_name(path), path, *dirty, *lost, self.tree_terminals(path, cx).len())
             }
+            Confirm::Forget { key, .. } => {
+                let terminals = if self.reachable(key) { self.tree_terminals(key, cx).len() } else { 0 };
+                ConfirmText::forget(&self.place_name(key), terminals)
+            }
             Confirm::TeardownFailed { failed, .. } => ConfirmText::teardown_failed(failed),
             Confirm::Discard(paths) => ConfirmText::discard(paths, self.repo(cx).map_or(&[], |r| r.files.as_slice())),
             Confirm::CloseSession(id) => {
@@ -649,6 +659,7 @@ impl Desktop {
             Confirm::DeleteWorktree { removal, .. } => self.delete_worktree(removal, cx),
             Confirm::DeleteLocal(id) => self.delete_local(&id, cx),
             Confirm::DeleteScratch { path, .. } => self.delete_scratch(&path, cx),
+            Confirm::Forget { project, key } => self.forget_place(project, &key, cx),
             Confirm::TeardownFailed { removal, .. } => self.delete_worktree(Removal { teardown: false, ..removal }, cx),
             Confirm::Discard(paths) => self.discard(paths, cx),
             Confirm::SwitchAgent { agent, provider, model } => _ = self.open_switched_chat(&agent, &provider, &model, true, cx),
@@ -700,6 +711,7 @@ mod tests {
         assert!(enter_confirms(&enter, &delete));
         assert!(enter_confirms(&enter, &Confirm::DeleteAutomation("a".into())));
         assert!(enter_confirms(&enter, &Confirm::DeleteTeam("team-a".into())));
+        assert!(enter_confirms(&enter, &Confirm::Forget { project: "//devbox/p".into(), key: "//devbox/w".into() }));
         assert!(!enter_confirms(&Keystroke::parse("cmd-enter").unwrap(), &delete));
         assert!(!enter_confirms(&Keystroke::parse("space").unwrap(), &delete));
         let removal = Removal { project: "/p".into(), tree: "/t".into(), branch: None, delete_branch: false, teardown: true };
@@ -727,6 +739,13 @@ mod tests {
         assert_eq!(ConfirmText::delete_scratch("calm-river", &path, 2, 0, 0), text("Delete calm-river?", "Delete", &[folder], 2));
         assert_eq!(ConfirmText::delete_scratch("calm-river", &path, 0, 0, 1), text("Delete calm-river?", "Delete", &["Closes 1 terminal", folder], 0));
         assert_eq!(ConfirmText::delete_scratch("calm-river", &path, 0, 3, 0).warning().as_deref(), Some("3 commits on no other branch will be lost."));
+    }
+
+    #[test]
+    fn deleting_on_a_machine_out_of_reach_says_the_files_stay_there() {
+        let stay = "Zoes can't reach its files, so they stay on that machine";
+        assert_eq!(ConfirmText::forget("calm-river", 0), text("Delete calm-river?", "Delete", &[stay], 0));
+        assert_eq!(ConfirmText::forget("calm-river", 1), text("Delete calm-river?", "Delete", &["Closes 1 terminal", stay], 0));
     }
 
     #[test]

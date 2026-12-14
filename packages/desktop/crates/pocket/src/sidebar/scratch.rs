@@ -102,8 +102,8 @@ impl Desktop {
 
     /// Deletes a folder with nothing to lose straight away, and asks about any other.
     pub(super) fn ask_delete_scratch(&mut self, path: String, cx: &mut Context<Self>) {
-        if let Some(host) = hosts::split(&path).0.filter(|h| hosts::remote::connected(h).is_none()) {
-            self.fail(format!("{} isn't connected", self.host_name(host)), cx);
+        if hosts::split(&path).0.is_some_and(|h| hosts::remote::connected(h).is_none()) {
+            self.ask(Confirm::Forget { project: path.clone(), key: path }, cx);
             return cx.notify();
         }
         let job = path.clone();
@@ -125,12 +125,16 @@ impl Desktop {
 
     pub(crate) fn delete_scratch(&mut self, path: &str, cx: &mut Context<Self>) {
         let trash = self.store.worktree.trash;
+        self.forget_scratch(path, cx);
+        let folder = path.to_string();
+        cx.background_executor().spawn(async move { dispose_scratch(&folder, trash) }).detach();
+    }
+
+    pub(crate) fn forget_scratch(&mut self, path: &str, cx: &mut Context<Self>) {
         self.remove_project(path, cx);
         self.workspaces.update(cx, |w, _| w.remove(path));
         self.store.forget_scratch(path);
         self.store.save();
-        let folder = path.to_string();
-        cx.background_executor().spawn(async move { dispose_scratch(&folder, trash) }).detach();
         cx.notify();
     }
 }

@@ -713,6 +713,11 @@ impl Desktop {
         !self.agents.caps.is_empty() && !self.agents.hosts_offered()
     }
 
+    /// Its pocketd answers, which says nothing of its files: those need `hosts::remote::connected`, never there for a Cloud machine.
+    pub(crate) fn reachable(&self, key: &str) -> bool {
+        hosts::split(key).0.is_none_or(|h| self.fleet.hosts.links.online(h) || self.fleet.cloud.plan.connected(h))
+    }
+
     /// The host's name as the user sees it: the one they renamed it to, else the one it was added with.
     pub(crate) fn host_name(&self, id: &str) -> String {
         self.store.sidebar.space_names.get(id).cloned().unwrap_or_else(|| self.added_name(id))

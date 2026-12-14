@@ -155,11 +155,16 @@ impl Desktop {
 
     /// The worktrees `p` lists on the sidebar; `None` until its pocketd has listed them.
     pub fn listed_trees(&self, p: &str) -> Option<Vec<git::Worktree>> {
-        self.agents.projects.get(p).map(|trees| listed(trees))
+        let mut trees = listed(self.agents.projects.get(p)?);
+        trees.retain(|w| !self.store.forgotten.contains_key(&w.path));
+        Some(trees)
     }
 
     pub(crate) fn untracked_trees(&self, p: &str) -> Vec<git::Worktree> {
-        self.worktrees.get(p).map(|w| project::untracked(w, |t| self.store.is_tracked(t))).unwrap_or_default()
+        let (mut hidden, shown): (Vec<_>, Vec<_>) =
+            self.worktrees.get(p).into_iter().flatten().cloned().partition(|w| self.store.forgotten.contains_key(&w.path));
+        hidden.extend(project::untracked(&shown, |t| self.store.is_tracked(t)));
+        hidden
     }
 
     pub(crate) fn import_worktrees(&mut self, p: &str, cx: &mut Context<Self>) {

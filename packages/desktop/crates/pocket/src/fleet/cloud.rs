@@ -51,6 +51,10 @@ impl Plan {
         self.linked.get(host_id).map(|machine| (machine, self.reach.get(host_id)))
     }
 
+    pub(crate) fn connected(&self, host_id: &str) -> bool {
+        matches!(self.direct(host_id), Some((_, Some(Reach::Connected { .. }))))
+    }
+
     pub(crate) fn close_target<'a>(&self, id: &'a str) -> Option<(&'a str, &'a str)> {
         let (host, terminal) = hosts::session::untag(id);
         let host = host.filter(|host| self.linked.contains_key(*host))?;
@@ -348,7 +352,9 @@ mod tests {
         assert_eq!(p.direct("cloud").map(|(m, reach)| (m.name.as_str(), reach)), Some(("CLOUD", None)));
         assert!(p.direct("ssh").is_none());
         p.reach("cloud", Reach::Connected { address: "10.0.0.1:4518".into() });
-        assert!(matches!(p.direct("cloud"), Some((_, Some(Reach::Connected { .. })))));
+        assert!(p.connected("cloud"));
+        p.reach("cloud", Reach::Unreachable("offline".into()));
+        assert!(!p.connected("cloud"));
         p.unlink("cloud");
         assert!(p.direct("cloud").is_none());
     }

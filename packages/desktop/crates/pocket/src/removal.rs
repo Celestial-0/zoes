@@ -175,6 +175,10 @@ impl Desktop {
         if self.removals.running(&asked.tree) {
             return;
         }
+        if !self.reachable(&asked.tree) {
+            self.ask(Confirm::Forget { project: asked.project, key: asked.tree }, cx);
+            return cx.notify();
+        }
         let host = hosts::split(&asked.tree).0;
         if self.agents.deletes_outdated(host) {
             return self.fail_with(outdated(self.named(host)), cx);
@@ -191,7 +195,10 @@ impl Desktop {
                 }
                 self.removals.asked.insert(request, asked);
             }
-            None => self.fail(format!("{} isn't connected", self.host_name(host.unwrap_or_default())), cx),
+            None => {
+                self.ask(Confirm::Forget { project: asked.project, key: asked.tree }, cx);
+                cx.notify();
+            }
         }
     }
 
@@ -284,6 +291,19 @@ impl Desktop {
         cx.notify();
     }
 
+    /// Takes a thread or worktree off this app and leaves its folder on the machine holding it.
+    pub(crate) fn forget_place(&mut self, project: String, key: &str, cx: &mut Context<Self>) {
+        self.store.forgotten.insert(key.to_string(), project.clone());
+        if self.store.is_scratch(key) {
+            return self.forget_scratch(key, cx);
+        }
+        if self.worktree.as_deref() == Some(key) {
+            self.select_tree(project, None, cx);
+        }
+        self.forget_tree(key, cx);
+        cx.notify();
+    }
+
     pub(crate) fn forget_tree(&mut self, tree: &str, cx: &mut Context<Self>) {
         for id in self.tree_terminals(tree, cx) {
             self.close_pane(&id, cx);
@@ -292,7 +312,10 @@ impl Desktop {
         for trees in self.worktrees.values_mut() {
             trees.retain(|w| w.path != tree);
         }
-        self.agents.unlist(tree);
+        // A forgotten tree stays listed, only hidden: its pocketd wouldn't list it again when it's imported back.
+        if !self.store.forgotten.contains_key(tree) {
+            self.agents.unlist(tree);
+        }
         self.workspaces.update(cx, |w, _| w.remove(tree));
         self.repos.remove(tree);
         self.prs.forget(tree);

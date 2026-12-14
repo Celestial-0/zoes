@@ -162,6 +162,7 @@ impl Desktop {
         let automations = matches!(ev, Event::Automations { .. });
         let board = matches!(ev, Event::Board { .. });
         let locals = matches!(ev, Event::Locals(_));
+        let projects = matches!(ev, Event::Projects(_));
         if let Event::Asked(ask) = &ev {
             self.board_needs_toast(ask, cx);
         }
@@ -223,6 +224,9 @@ impl Desktop {
         self.chat_entries_steered(cx);
         if connected {
             self.registry_connected(host);
+        }
+        if let Some(host) = host.filter(|_| projects) {
+            self.projects_listed(host, cx);
         }
         if providers || (host.is_none() && listed.is_some()) {
             self.sync_agent_cli(providers, cx);

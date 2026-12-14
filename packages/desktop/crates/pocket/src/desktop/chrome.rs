@@ -90,6 +90,11 @@ pub enum Confirm {
         dirty: usize,
         lost: usize,
     },
+    /// A thread or worktree on a machine that can't be reached: it leaves this app, its folder stays there.
+    Forget {
+        project: String,
+        key: String,
+    },
     /// `failed`'s teardown failed, so nothing went; deleting anyway deletes `removal` again without teardowns.
     TeardownFailed {
         removal: Removal,
