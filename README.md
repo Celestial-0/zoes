@@ -11,7 +11,7 @@ Watch and drive many coding agents (Claude Code, Codex, Cursor CLI, Grok Build, 
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-<img src="docs/hero.png" alt="Zoes on macOS: projects, worktrees and sessions in the sidebar, an agent chat, and the pull request panel" width="2880">
+<img src="docs/hero.gif" alt="Zoes on macOS: projects and running sessions in the sidebar, and the composer for starting a new one" width="1920">
 
 ## Features
 
