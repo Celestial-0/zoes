@@ -65,9 +65,10 @@ func TestAHostAddIgnoresOtherHosts(t *testing.T) {
 	}
 }
 
-func TestAnAliasAlreadyAddedIsFoundByItsTarget(t *testing.T) {
+func TestAnAliasAlreadyAddedIsFoundByItsWholeTarget(t *testing.T) {
 	hosts := []proto.Host{
 		{ID: "a", Target: proto.HostTarget{Kind: "address", Addr: "box"}},
+		{ID: "r", Target: proto.HostTarget{Kind: "alias", Name: "box", User: "root"}},
 		{ID: "b", Target: proto.HostTarget{Kind: "alias", Name: "box"}},
 	}
 	if h, ok := aliasHost(hosts, "box"); !ok || h.ID != "b" {

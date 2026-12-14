@@ -113,7 +113,7 @@ func aliasHostOrAdd(c *client, alias, name string) (proto.Host, error) {
 
 func aliasHost(hosts []proto.Host, alias string) (proto.Host, bool) {
 	for _, h := range hosts {
-		if h.Target.Kind == "alias" && h.Target.Name == alias {
+		if h.Target == (proto.HostTarget{Kind: "alias", Name: alias}) {
 			return h, true
 		}
 	}

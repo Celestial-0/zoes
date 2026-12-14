@@ -285,4 +285,10 @@ func TestAnInstallFromTheMenuLeavesBoatJsonSoTheMachineCanSleep(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "boat.json again", func() bool { _, err := os.Stat(filepath.Join(r.remote, "boat.json")); return err == nil })
+	// The install goes on writing to the temp dirs after boat.json; their cleanup would race it.
+	eventually(t, "the install to end", func() bool {
+		r.m.mu.Lock()
+		defer r.m.mu.Unlock()
+		return !r.m.installs[e.ID]
+	})
 }
