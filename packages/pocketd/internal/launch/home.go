@@ -131,17 +131,28 @@ func (l *Launcher) LiveHome(b botstore.Bot) bool {
 	return b.Terminal != "" && l.d != nil && l.d.Terminals != nil && l.d.Terminals.Get(b.Terminal) != nil
 }
 
-// Renew drops bot id's Home chat and starts the one that follows it at once, through group; the caller closes the old
-// one. It holds the bot's open lock, so no open in between finds the old chat.
-func (l *Launcher) Renew(id, group string, start func(proto.LaunchSpec) Result) (HomeChat, error) {
-	defer lockHome(id)()
-	if err := l.Bots.Store.SetBotTerminal(id, ""); err != nil {
+// Renew starts the Home chat that follows the one was, the bot as the caller read it, has; the caller closes that old
+// one. A Home chat opened since then is already the one that follows, and an old one whose successor fails to start
+// stays the bot's Home. It holds the bot's open lock, so no open in between finds the old chat.
+func (l *Launcher) Renew(was botstore.Bot, group string, start func(proto.LaunchSpec) Result) (HomeChat, error) {
+	defer lockHome(was.ID)()
+	b, err := l.Bots.Store.Bot(was.ID)
+	if err != nil {
 		return HomeChat{}, err
 	}
-	if err := l.Bots.Store.SetRemoteHome(id, ""); err != nil {
+	if b.RunsOn != was.RunsOn || b.Terminal != was.Terminal || b.RemoteHome != was.RemoteHome {
+		return l.home(b.ID, group, start)
+	}
+	if err := l.Bots.Store.SetHome(b.ID, b.RunsOn, "", ""); err != nil {
 		return HomeChat{}, err
 	}
-	return l.home(id, group, start)
+	home, err := l.home(b.ID, group, start)
+	if err != nil {
+		if err := l.Bots.Store.SetHome(b.ID, b.RunsOn, b.Terminal, b.RemoteHome); err != nil && !errors.Is(err, botstore.ErrUnknown) {
+			log.Printf("bots: keeping %s's Home chat: %v", b.ID, err)
+		}
+	}
+	return home, err
 }
 
 // BotFolder is where bot b's home chat runs: always its own folder state/bots/<id>, with no checkout of a repo, so a

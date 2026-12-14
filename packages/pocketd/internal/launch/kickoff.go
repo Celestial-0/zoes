@@ -29,7 +29,7 @@ func (l *Launcher) Kickoff(id, group string, start func(proto.LaunchSpec) Result
 	if !b.FirstRun || b.RunsOn != "" {
 		return errNoKickoff
 	}
-	home, err := l.Renew(id, group, start)
+	home, err := l.Renew(b, group, start)
 	if err != nil {
 		return err
 	}

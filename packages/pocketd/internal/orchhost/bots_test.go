@@ -233,6 +233,67 @@ func TestEndingAHomeChatWaitsForItsTurnThenOpensTheNext(t *testing.T) {
 	}
 }
 
+// hostHome is a linked host on which each bot's Home chat is the one named.
+type hostHome string
+
+func (h hostHome) Open(botstore.Bot, string) (string, error) { return string(h), nil }
+func (hostHome) Live(string) bool                            { return true }
+func (hostHome) Close(string)                                {}
+
+// movedBot is QA, moved to linked host box-a while its Home chat home-1 runs here, with what closes a chat here.
+func movedBot(t *testing.T, next hostHome) (*botsFixture, <-chan string) {
+	t.Helper()
+	f := newBotsFixture(t)
+	l := launch.New(nil, nil, nil, nil)
+	l.Bots, l.Remote = launch.Bots{Store: f.h.Bots}, next
+	f.h.Launcher = l
+	f.h.Registry.Add("home-1", "/r", "claude", nil).SetTerminal("t-home1")
+	if err := f.h.Bots.SetBotTerminal(f.qa.ID, "t-home1"); err != nil {
+		t.Fatal(err)
+	}
+	host := "box-a"
+	if _, err := f.h.Bots.UpdateBot(f.qa.ID, botstore.BotPatch{RunsOn: &host}); err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan string, 1)
+	f.h.CloseTerminal = func(id string) { closed <- id }
+	return f, closed
+}
+
+// A bot opened on its new computer before its old chat ended keeps that Home chat: moving starts no other.
+func TestAMovedBotKeepsTheHomeChatItAlreadyOpenedThere(t *testing.T) {
+	f, closed := movedBot(t, "box-a/third")
+	if err := f.h.Bots.SetHome(f.qa.ID, "box-a", "", "box-a/new"); err != nil {
+		t.Fatal(err)
+	}
+	f.h.MoveHome(f.qa.ID, "home-1")
+	select {
+	case id := <-closed:
+		if id != "t-home1" {
+			t.Fatalf("closed %q", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the chat on the old computer stayed open")
+	}
+	if b, _ := f.h.Bots.Bot(f.qa.ID); b.RemoteHome != "box-a/new" {
+		t.Fatalf("the bot's Home chat is %q, want the one already open there", b.RemoteHome)
+	}
+}
+
+// A bot moved back before its old chat ended has that chat as its Home again, so it isn't closed.
+func TestABotMovedBackKeepsItsOldHomeChatOpen(t *testing.T) {
+	f, closed := movedBot(t, "home-1")
+	f.h.MoveHome(f.qa.ID, "home-1")
+	select {
+	case id := <-closed:
+		t.Fatalf("closed %q, the bot's Home", id)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if b, _ := f.h.Bots.Bot(f.qa.ID); b.RemoteHome != "home-1" {
+		t.Fatalf("the bot's Home chat is %q", b.RemoteHome)
+	}
+}
+
 // A hand-off through the engine opens the target bot's Home chat and sends it the turn, whose timeline item names
 // the bot that handed it over.
 func TestAHandOffOpensTheTargetsHomeAndItsItemNamesTheSender(t *testing.T) {

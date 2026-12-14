@@ -75,7 +75,9 @@ func (h *Host) MoveHome(botID, old string) {
 	if h.Bots == nil || h.Launcher == nil {
 		return
 	}
-	go h.renewHome(context.Background(), botID, old, nil)
+	go h.renewHome(context.Background(), botID, old, nil, func() (launch.HomeChat, error) {
+		return h.Launcher.Home(botID, "", h.homeStarter("home:"+botID))
+	})
 }
 
 // endHome is EndHome, with the harness switch the next Home chat opens saying (nil for none).
@@ -101,7 +103,9 @@ func (h *Host) endHome(ctx context.Context, botID string, sw *proto.HarnessSwitc
 		if hosts.Tagged(old) && !h.waitRemoteTurn(ctx, botID, old) {
 			return
 		}
-		h.renewHome(ctx, botID, old, sw)
+		h.renewHome(ctx, botID, old, sw, func() (launch.HomeChat, error) {
+			return h.Launcher.Renew(b, "", h.homeStarter("home:"+botID))
+		})
 	}()
 	return nil
 }
@@ -126,9 +130,9 @@ func (h *Host) waitRemoteTurn(ctx context.Context, botID, old string) bool {
 }
 
 // renewHome waits out old's turn, opens the bot's next Home chat with sw's notice, moves old's queue there and closes old.
-func (h *Host) renewHome(ctx context.Context, botID, old string, sw *proto.HarnessSwitch) {
+func (h *Host) renewHome(ctx context.Context, botID, old string, sw *proto.HarnessSwitch, next func() (launch.HomeChat, error)) {
 	h.waitIdle(ctx, old)
-	home, err := h.Launcher.Renew(botID, "", h.homeStarter("home:"+botID))
+	home, err := next()
 	if err != nil {
 		log.Printf("orchhost: new Home chat of %s: %v", botID, err)
 		return
@@ -138,7 +142,7 @@ func (h *Host) renewHome(ctx context.Context, botID, old string, sw *proto.Harne
 			log.Printf("orchhost: noting the switch of %s: %v", botID, err)
 		}
 	}
-	if old == "" {
+	if old == "" || old == home.AgentID {
 		return
 	}
 	for h.engine != nil && home.AgentID != "" {

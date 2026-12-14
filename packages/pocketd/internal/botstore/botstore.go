@@ -454,11 +454,6 @@ func (s *Store) SetBotTerminal(id, terminal string) error {
 	return s.change(func() error { return updateOne(s.db, `UPDATE bots SET terminal = ? WHERE id = ?`, terminal, id) })
 }
 
-// SetRemoteHome records bot id's Home chat on the host it runs on, "" for none.
-func (s *Store) SetRemoteHome(id, agent string) error {
-	return s.change(func() error { return updateOne(s.db, `UPDATE bots SET remote_home = ? WHERE id = ?`, agent, id) })
-}
-
 // SetHome records the Home chat bot id opened on runsOn ("" for this computer): its terminal here, or its session on
 // that host. ErrUnknown, changing nothing, once the bot runs elsewhere.
 func (s *Store) SetHome(id, runsOn, terminal, remote string) error {

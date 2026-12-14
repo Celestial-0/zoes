@@ -116,3 +116,46 @@ func TestAHomeChatThatOpensOnAComputerItsBotLeftIsDropped(t *testing.T) {
 		}
 	}
 }
+
+// A Home chat whose replacement fails to open stays its bot's Home: here, or on the host the bot runs on.
+func TestAHomeChatWhoseReplacementFailsStaysTheBotsHome(t *testing.T) {
+	for _, host := range []string{"", "box-a"} {
+		b, s := storeBots(t)
+		r := mustBot(t, s, botstore.Bot{Name: "QA", Access: "auto"})
+		terminal, remote := "t-old", ""
+		if host != "" {
+			moveTo(t, s, r.ID, host)
+			terminal, remote = "", "box-a/old"
+		}
+		if err := s.SetHome(r.ID, host, terminal, remote); err != nil {
+			t.Fatal(err)
+		}
+		l := &Launcher{Bots: b, Remote: &hostHomes{open: func(botstore.Bot) (string, error) { return "", errNoHosts }}}
+		_, err := l.Renew(botNow(t, s, r.ID), "", func(proto.LaunchSpec) Result { return Result{Err: fail("spawn_failed", "no terminal")} })
+		if err == nil {
+			t.Fatalf("on %q: the replacement opened", host)
+		}
+		if got := botNow(t, s, r.ID); got.Terminal != terminal || got.RemoteHome != remote {
+			t.Errorf("on %q: the bot's Home is now terminal %q, session %q; want %q, %q", host, got.Terminal, got.RemoteHome, terminal, remote)
+		}
+	}
+}
+
+// A Home chat opened since the caller last read the bot is the one that follows its old chat: no other opens.
+func TestRenewingKeepsAHomeChatOpenedMeanwhile(t *testing.T) {
+	b, s := storeBots(t)
+	r := mustBot(t, s, botstore.Bot{Name: "QA", Access: "auto"})
+	moveTo(t, s, r.ID, "box-a")
+	if err := s.SetHome(r.ID, "box-a", "", "box-a/old"); err != nil {
+		t.Fatal(err)
+	}
+	was := botNow(t, s, r.ID)
+	if err := s.SetHome(r.ID, "box-a", "", "box-a/new"); err != nil {
+		t.Fatal(err)
+	}
+	l := &Launcher{Bots: b, Remote: &hostHomes{open: func(botstore.Bot) (string, error) { return "box-a/third", nil }}}
+	home, err := l.Renew(was, "", nil)
+	if err != nil || home.AgentID != "box-a/new" || home.Started || botNow(t, s, r.ID).RemoteHome != "box-a/new" {
+		t.Fatalf("renewed to %+v, %v", home, err)
+	}
+}
