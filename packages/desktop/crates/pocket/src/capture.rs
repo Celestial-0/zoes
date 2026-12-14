@@ -35,12 +35,14 @@ type Step = fn(&mut Desktop, &mut Window, &mut Context<Desktop>);
 const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [the notes](https://example.com/notes):\n- [x] read `lexer.rs`\n- [ ] rewrite _tokenize_\n  1. keep ~~the old path~~\n  2. add tests\n> ship behind a flag\n```rust\nfn quiet() {}\n```";
 /// Short enough for its bubble to show whole.
 const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com/notes)\n- [x] read `lexer.rs`\n```rust\nfn quiet() {}\n```";
+/// A bot's summary as CodeRabbit writes it: SVG buttons and icons, folds, a table with `<br>`, and checkboxes behind HTML comments.
+const BOT_COMMENT: &str = "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<a href=\"https://app.coderabbit.ai/change-stack\"><picture><img src=\"https://storage.googleapis.com/x/explain-change.svg\" alt=\"Explain Change →\" height=\"32\"></picture></a>\n\nNo actionable comments were generated in the recent review.\n\n<details>\n<summary><strong>Walkthrough</strong></summary>\n<dl>\n<dd>\n<br>\n\n**Changes: Host onboarding**\n\n|Layer / File(s)|Summary|\n|:---|:---|\n|**Host connection fallback** <br> `packages/pocketd/internal/hosts/*`|pocketd detects SSH socket-forward refusals and retries using TCP forwarding.|\n|**CLI host add** <br> `packages/pocketd/cmd/pocketd/*`|The CLI adds `host add` with alias lookup and a three-minute timeout.|\n\n</dd>\n</dl>\n</details>\n\n**Change:** Feature · **Severity of issue fixed:** Medium\n<details>\n<summary><strong>Merge Risk:</strong> <strong><picture><img src=\"https://storage.googleapis.com/x/risk-16.svg\" width=\"16\" height=\"16\" alt=\"\"></picture> Minimal</strong> · up to <code>83919</code></summary>\n\n[View Merge Risk details in Change Stack](https://app.coderabbit.ai/change-stack)\n</details>\n<details>\n<summary><strong>Finishing Touches</strong></summary>\n<details open>\n<summary><strong>Generate unit tests</strong></summary>\n\n- [ ] <!-- {\"checkboxId\": \"6ba7b810\"} --> Commit to this branch\n- [ ] <!-- {\"checkboxId\": \"f47ac10b\"} --> Create a new PR\n</details>\n</details>";
 const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 475] = [
+const STEPS: [(&str, Step); 476] = [
     ("session", session),
     ("chat", chat_session),
     ("move-chat", |d, window, cx| {
@@ -1753,6 +1755,17 @@ const STEPS: [(&str, Step); 475] = [
         (long.id, long.author, long.at) = ("c2".into(), "hoang".into(), long.at + 60_000);
         long.body = (1..=16).map(|i| format!("Paragraph {i} of a long comment about the reveal timing.")).collect::<Vec<_>>().join("\n\n");
         pr.notes.push(long);
+        let now = Instant::now();
+        d.prs.start(&tree, now);
+        d.prs.apply(tree, now, Ok(Some(pr)), now);
+    }),
+    ("pr-bot", |d, _, cx| {
+        let Some((tree, pr)) = d.shown_pr(cx) else { return };
+        let mut pr = pr.clone();
+        let mut bot = pr.notes[0].clone();
+        (bot.id, bot.author, bot.at) = ("cr".into(), "coderabbitai".into(), bot.at + 60_000);
+        bot.body = BOT_COMMENT.into();
+        pr.notes.push(bot);
         let now = Instant::now();
         d.prs.start(&tree, now);
         d.prs.apply(tree, now, Ok(Some(pr)), now);

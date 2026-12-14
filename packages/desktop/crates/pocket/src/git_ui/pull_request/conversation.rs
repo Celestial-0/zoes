@@ -1,5 +1,5 @@
 use super::PrSide;
-use super::body::body_view;
+use super::body::{Toggle, blocks, body_view};
 use super::comments::Shown;
 use super::timeline::{Entry, timeline};
 use super::{CLIP, Length, opening, record_height};
@@ -72,13 +72,14 @@ fn measured(heights: &Rc<RefCell<HashMap<String, f32>>>, key: String, content: D
     content.relative().child(probe.absolute().inset_0())
 }
 
-/// The first line of what was said, as a folded card's hint of it.
-fn first_line(body: &str) -> &str {
-    body.lines().map(|l| l.trim_start_matches(['#', '>', '-', '*', ' ']).trim()).find(|l| !l.is_empty()).unwrap_or_default()
+/// The first line of what was said, as a folded card's hint of it; only the opening lines are read, since it runs on every frame.
+fn first_line(body: &str) -> String {
+    let opening = body.lines().take(40).collect::<Vec<_>>().join("\n");
+    blocks(&opening).iter().find_map(|b| b.text().filter(|t| !t.is_empty())).unwrap_or_default().to_string()
 }
 
 pub(super) fn gist(body: &str) -> Div {
-    div().flex_1().min_w_0().ml(px(2.)).truncate().text_color(TEXT_3).child(first_line(body).to_string())
+    div().flex_1().min_w_0().ml(px(2.)).truncate().text_color(TEXT_3).child(first_line(body))
 }
 
 fn did(r: Review) -> &'static str {
@@ -498,8 +499,26 @@ impl PrSide {
 
     /// What someone wrote, at the Conversation's smaller scale, clipped when long.
     pub(super) fn said_body(&self, key: &str, md: &str, cx: &mut Context<Self>) -> Div {
-        let body = body_view(key, md, &mut |g, p| self.pictures(g, p, cx)).text_size(px(13.)).line_height(px(19.5));
+        let folds = self.folds(cx);
+        let body = body_view(key, md, &mut |g, p| self.pictures(g, p, cx), &folds).text_size(px(13.)).line_height(px(19.5));
         self.clipped(key, CLIP, body, fade_into(None), cx)
+    }
+
+    /// Which `<details>` folds in a body show what they hold: those starting open unless flipped, the rest once flipped.
+    pub(super) fn folds(&self, cx: &Context<Self>) -> impl Fn(&str, bool) -> (bool, Toggle) + '_ {
+        let this = cx.entity().downgrade();
+        move |key, open| {
+            let shown = open != self.track.folded(key);
+            let (key, this) = (key.to_string(), this.clone());
+            let toggle: Toggle = Box::new(move |_, _, cx| {
+                this.update(cx, |p, cx| {
+                    p.track.toggle_folded(&key);
+                    cx.notify();
+                })
+                .ok();
+            });
+            (shown, toggle)
+        }
     }
 
     /// A one-line box until clicked, then the field with Cancel and Comment.
