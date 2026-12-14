@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.95
+
+- New session page fills its card, with no empty bar on top (#790): (9011fb059)
+- zoes host add returns without waiting for the install (#779): (51dd6d615)
+- README opens with a recording of the app instead of a still (#787): (b2a07a9c5)
+- Long PR comments fade out above Show more, over glass too (#786): (6006f747c)
+- A timed-out or cancelled command on a host ends what it started too (#784): (4f9187293)
+- Changes rows give the file name the hover buttons' room until hovered (#785): (4c0779d4d)
+- Images show in a chat running on another machine (#782): (355668d7a)
+- Sessions and worktrees on a lost machine can be deleted (#781): (9567a349f)
+- Sessions start on a machine that already has the repo or just signed in (#780): (04e903b8b)
+- A host's dev server opens in a browser tab here, through its pocketd (#771): (e543df1a6)
+- Ignored-file lists scroll in the Add to and Move dialogs, with only env files ticked (#778): (7232c5694)
+- Linux installs with one command and Windows with a setup .exe (#777): (67e0020e2)
+
 ## 0.1.94
 
 - pocketd runs the zoes command as pocketd zoes (#775): (a5d0e81fb)
