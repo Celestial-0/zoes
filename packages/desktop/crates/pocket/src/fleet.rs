@@ -435,6 +435,12 @@ fn install_output(code: i32, stdout: &[u8], stderr: &[u8]) -> Result<String, Str
     }
 }
 
+/// The host a `<scheme>://host/<id>` link names.
+pub(crate) fn host_link<'a>(url: &'a str, scheme: &str) -> Option<&'a str> {
+    let id = url.strip_prefix(scheme)?.strip_prefix("://host/")?.trim_end_matches('/');
+    (!id.is_empty() && !id.contains('/')).then_some(id)
+}
+
 /// How long a host just added stays lit on its row.
 pub(crate) const ADDED_FLASH: Duration = Duration::from_millis(1800);
 
@@ -470,12 +476,7 @@ impl Desktop {
                         } else {
                             self.fleet.onboard.reset();
                         }
-                        self.fleet.added = Some((id.clone(), Instant::now()));
-                        cx.spawn(async move |this, cx| {
-                            cx.background_executor().timer(ADDED_FLASH).await;
-                            this.update(cx, |_, cx| cx.notify()).ok();
-                        })
-                        .detach();
+                        self.flash_host(&id, cx);
                         // A password signs in first; until then ssh can't reach the host to install.
                         match password.is_empty() {
                             true => self.install_host(&id, false, cx),
@@ -630,6 +631,29 @@ impl Desktop {
     pub(crate) fn link_host(&mut self, hint: String, window: &mut Window, cx: &mut Context<Self>) {
         self.show_hosts(window, cx);
         self.open_add_host(Some(hint), window, cx);
+    }
+
+    /// Opens Settings › Machines on host `id`, lit as just added, as a `zoes://host/<id>` link asks.
+    /// An unknown id leaves the window as it is.
+    pub(crate) fn open_host(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.fleet.hosts.list.iter().any(|h| h.id == id) {
+            return;
+        }
+        self.show_hosts(window, cx);
+        self.settings.update(cx, |s, cx| {
+            s.monitor.watch.select(id);
+            cx.notify();
+        });
+        self.flash_host(id, cx);
+    }
+
+    fn flash_host(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.fleet.added = Some((id.into(), Instant::now()));
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(ADDED_FLASH).await;
+            this.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
     }
 
     pub(crate) fn show_hosts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -999,8 +1023,8 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        ADDED_FLASH, Failure, Hosts, Leave, Link, Links, Pending, Removing, Status, Tries, Turn, just_installed, lit_added, needs_update, on_status, removal,
-        sign_in_error,
+        ADDED_FLASH, Failure, Hosts, Leave, Link, Links, Pending, Removing, Status, Tries, Turn, host_link, just_installed, lit_added, needs_update, on_status,
+        removal, sign_in_error,
     };
     use agents::hosts::{Entry, Target};
     use hosts::remote::HostInfo;
@@ -1013,6 +1037,16 @@ mod tests {
         assert_eq!(lit_added(added.as_ref(), at + Duration::from_millis(100)), Some("devbox"));
         assert_eq!(lit_added(added.as_ref(), at + ADDED_FLASH), None);
         assert_eq!(lit_added(None, at), None);
+    }
+
+    #[test]
+    fn a_host_link_names_the_host_under_its_own_scheme_only() {
+        assert_eq!(host_link("zoes://host/h1", "zoes"), Some("h1"));
+        assert_eq!(host_link("zoes://host/h1/", "zoes"), Some("h1"));
+        assert_eq!(host_link("zoes-dev://host/h1", "zoes"), None);
+        assert_eq!(host_link("zoes://host/", "zoes"), None);
+        assert_eq!(host_link("zoes://host/h1/x", "zoes"), None);
+        assert_eq!(host_link("zoes://project/h1", "zoes"), None);
     }
 
     fn entry(id: &str, link: Link) -> Entry {

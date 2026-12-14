@@ -3,14 +3,17 @@ package hosts
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"pocketd/internal/atomicfile"
+	"pocketd/internal/config"
 )
 
-// Owner is the token a Windows host's pocketd mints for this Mac; its owner TCP port wants it on every connection.
+// Owner is the token a host's pocketd mints for this Mac; its owner TCP port wants it on every connection. Windows
+// hosts always have one, as do hosts whose ssh can't forward to a unix socket.
 type Owner struct {
 	Token string `json:"token"`
 	// Port is pocketd's owner TCP port on the host's loopback.
@@ -65,9 +68,18 @@ func pairCommand(homeDirName, name string) string {
 	return powershell("& (Join-Path $HOME " + shim + ") pair --json --name " + psQuote(name) + "; exit $LASTEXITCODE")
 }
 
-// pair has the host's pocketd mint a token for this machine, and keeps it beside the host's other files here.
-func (m *Manager) pair(ctx context.Context, h Host, dir string) (Owner, Failure) {
-	stdout, _, _, err := m.run(ctx, h, pairCommand(dir, m.name), nil)
+// unixPairCommand is pairCommand for a host whose ssh can't forward to pocketd's socket. It turns the owner port on
+// first when it's off; upgrade restarts pocketd in place, so its terminals and agents carry on.
+func unixPairCommand(homeDirName, name string) string {
+	pair := `"$p" pair --json --name ` + shellQuote(name)
+	script := fmt.Sprintf(`export POCKET_HOME="$HOME/%s"; p="$POCKET_HOME/bin/pocketd"; %s 2>/dev/null || { "$p" config set ownerListen 127.0.0.1:%d >/dev/null && "$p" upgrade >/dev/null && %s; }`,
+		homeDirName, pair, config.DefaultOwnerPort(), pair)
+	return "sh -c " + shellQuote(script)
+}
+
+// pair has the host's pocketd mint a token for this machine with command, and keeps it beside the host's other files here.
+func (m *Manager) pair(ctx context.Context, h Host, command string) (Owner, Failure) {
+	stdout, _, _, err := m.run(ctx, h, command, nil)
 	if err != nil {
 		return Owner{}, failureOf(err)
 	}

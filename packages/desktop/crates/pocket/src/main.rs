@@ -100,7 +100,12 @@ fn main() {
     }
     let hitch_log = home.join("logs/chat-scroll.log");
     let _ = crate::chat::composer::FOCUS_LOG.set(home.join("logs/focus.log")); // [DEBUG-focus]
-    gpui_kit::application().with_assets(theme::Assets).run(move |cx| {
+    let (open_urls, mut opened) = futures::channel::mpsc::unbounded::<Vec<String>>();
+    let app = gpui_kit::application().with_assets(theme::Assets);
+    app.on_open_urls(move |urls| {
+        let _ = open_urls.unbounded_send(urls);
+    });
+    app.run(move |cx| {
         gpui_kit::init(cx);
         if web::OFFSCREEN {
             browser::pump(cx);
@@ -200,6 +205,21 @@ fn main() {
                                 break;
                             }
                             cx.background_executor().timer(Duration::from_secs(1)).await;
+                        }
+                    })
+                    .detach();
+                    cx.spawn_in(window, async move |this, cx| {
+                        while let Some(urls) = opened.next().await {
+                            let scheme = if channel::is_release() { "zoes" } else { "zoes-dev" };
+                            let open = |d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>| {
+                                cx.activate(true);
+                                for id in urls.iter().filter_map(|url| fleet::host_link(url, scheme)) {
+                                    d.open_host(id, window, cx);
+                                }
+                            };
+                            if this.update_in(cx, open).is_err() {
+                                break;
+                            }
                         }
                     })
                     .detach();

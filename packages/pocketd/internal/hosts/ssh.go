@@ -146,6 +146,9 @@ func classify(stderr string) Failure {
 	return FailOther
 }
 
+// refusesSocketForward is ssh saying the server doesn't know unix socket forwarding, as instabox's gateway answers.
+func refusesSocketForward(stderr string) bool { return strings.Contains(stderr, "direct-streamlocal") }
+
 // probeCommand prints the host's $HOME, then whether pocketd's socket is in each of dirs; the forward needs an absolute path.
 func probeCommand(dirs []string) string {
 	command := `printf '%s\n' "$HOME"`

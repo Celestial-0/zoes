@@ -35,6 +35,7 @@ func anywhereUsage() string {
        zoes ticket read [--json] <id>
        zoes ticket update [--title <text>] [--provider <agent>] [--base <branch>] [--prompt <text|->] <id>
        zoes ticket delete <id>
+       zoes host add [--name <text>] [--json] <ssh-alias>
        zoes bots github-app --app-id <id> --key <private-key.pem> | --clear
 <agent> is ` + strings.Join(providers.IDs(), "|")
 }
@@ -101,6 +102,8 @@ func anywhere(args []string, stdout io.Writer) (int, error) {
 		return 0, ticketUpdateCmd(flags, rest)
 	case "ticket delete":
 		return 0, ticketDeleteCmd(flags, rest)
+	case "host add":
+		return 0, hostAddCmd(flags, rest, stdout)
 	case "bots github-app":
 		return 0, botsGitHubAppCmd(flags, rest, stdout)
 	}

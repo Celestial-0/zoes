@@ -427,3 +427,15 @@ func TestAHeartbeatStopsOnceItsPipeCloses(t *testing.T) {
 		t.Fatal("still beating into a closed pipe")
 	}
 }
+
+func TestAGatewayThatCantForwardToASocketIsToldApartFromPocketdNotRunning(t *testing.T) {
+	gateway := "channel 1: open failed: unknown channel type: channel type not supported: direct-streamlocal@openssh.com\n"
+	if !refusesSocketForward(gateway) {
+		t.Error("the gateway's refusal was missed")
+	}
+	for _, other := range []string{"", "channel 1: open failed: connect failed: No such file or directory\n", "Connection to devbox closed by remote host.\n"} {
+		if refusesSocketForward(other) {
+			t.Errorf("%q read as a refused socket forward", other)
+		}
+	}
+}
