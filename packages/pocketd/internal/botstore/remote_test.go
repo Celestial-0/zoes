@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -221,5 +222,27 @@ func TestAReshippedBotTakesTheTicketOptInItsOwnerNowHas(t *testing.T) {
 	}
 	if got, _ := host.s.Bot(b.ID); !got.Tickets {
 		t.Fatalf("host's copy = %+v, want tickets on", got)
+	}
+}
+
+func TestAFolderOverTheShipmentLimitIsRefusedWithoutReadingItWhole(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "Builder"})
+	big := filepath.Join(f.s.Dir(b.ID), "big.bin")
+	if err := os.WriteFile(big, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(big, 2*MaxShipment); err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := f.s.Ship(b.ID)
+	runtime.ReadMemStats(&after)
+	if err == nil {
+		t.Fatal("a folder over the limit was shipped")
+	}
+	if read := after.TotalAlloc - before.TotalAlloc; read > MaxShipment {
+		t.Fatalf("refusing the shipment allocated %d MB", read>>20)
 	}
 }

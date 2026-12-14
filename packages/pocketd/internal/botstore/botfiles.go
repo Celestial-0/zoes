@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -26,6 +27,8 @@ var (
 	ErrLinked = errors.New("is a symlink, which pocketd never follows in a bot's folder")
 	// errNotRegular refuses a read of something other than a regular file.
 	errNotRegular = errors.New("isn't a regular file")
+	// errTooLarge refuses a read of a file over the limit it was given.
+	errTooLarge = errors.New("is too large")
 )
 
 // BotFile is a file of a bot's folder as a client sees it. Path uses slashes; Revision is Content's sha256 in hex,
@@ -153,7 +156,11 @@ func unlinked(root *os.Root, name string) error {
 
 // readPlain reads name inside dir when it is a regular file reached through no symlink: ErrLinked for a link,
 // errNotRegular for anything else that isn't a regular file, fs.ErrNotExist for a file not there.
-func readPlain(dir, name string) ([]byte, error) {
+func readPlain(dir, name string) ([]byte, error) { return readPlainUpTo(dir, name, -1) }
+
+// readPlainUpTo is readPlain for a file of at most limit bytes (any size when limit is negative); a bigger one is
+// errTooLarge, found without reading it whole.
+func readPlainUpTo(dir, name string, limit int64) ([]byte, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
@@ -169,7 +176,22 @@ func readPlain(dir, name string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s %w", filepath.ToSlash(name), errNotRegular)
 	}
-	return root.ReadFile(name)
+	if limit < 0 {
+		return root.ReadFile(name)
+	}
+	if info.Size() > limit {
+		return nil, errTooLarge
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	body, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err == nil && int64(len(body)) > limit {
+		return nil, errTooLarge
+	}
+	return body, err
 }
 
 // replaceFile writes name inside dir (0600, its missing folders 0700) by one rename, so a reader never sees half of

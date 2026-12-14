@@ -61,13 +61,14 @@ func folderFiles(dir string) (map[string][]byte, error) {
 		if err != nil {
 			return err
 		}
-		body, err := readPlain(dir, rel)
+		body, err := readPlainUpTo(dir, rel, int64(MaxShipment-total))
+		if errors.Is(err, errTooLarge) {
+			return fmt.Errorf("the bot's folder holds more than %d MB", MaxShipment>>20)
+		}
 		if err != nil {
 			return err
 		}
-		if total += len(body); total > MaxShipment {
-			return fmt.Errorf("the bot's folder holds more than %d MB", MaxShipment>>20)
-		}
+		total += len(body)
 		files[filepath.ToSlash(rel)] = body
 		return nil
 	})
