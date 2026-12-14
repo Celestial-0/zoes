@@ -30,8 +30,7 @@ type remoteBots struct {
 	from    string // this computer's host id
 
 	mu sync.Mutex
-	// sent is what each bot's folder held as its host last had it, path -> revision; failed why its last open failed.
-	sent   map[string]map[string]string
+	// failed is why each bot's last open failed. The files each host last had of a bot are the store's Shipped.
 	failed map[string]string
 	busy   map[string]bool
 }
@@ -75,7 +74,9 @@ func (r *remoteBots) Open(b botstore.Bot, group string) (string, error) {
 	if err != nil {
 		r.failed[b.ID] = r.why(b.RunsOn, err)
 	} else {
-		r.sent[b.ID] = botstore.Revisions(sh.Files)
+		if err := r.bots.SetShipped(b.ID, botstore.Revisions(sh.Files)); err != nil {
+			log.Printf("bots: keeping what %s sent %s: %v", b.RunsOn, b.ID, err)
+		}
 		delete(r.failed, b.ID)
 	}
 	why := r.failed[b.ID]
@@ -223,16 +224,18 @@ func (r *remoteBots) pull(b botstore.Bot) {
 		log.Printf("bots: taking back %s from %s: %v", b.ID, b.RunsOn, err)
 		return
 	}
-	r.mu.Lock()
-	sent := r.sent[b.ID]
-	r.mu.Unlock()
+	sent, err := r.bots.Shipped(b.ID)
+	if err != nil {
+		log.Printf("bots: taking back %s from %s: %v", b.ID, b.RunsOn, err)
+		return
+	}
 	if _, err := r.bots.TakeBack(b.ID, sent, sh); err != nil {
 		log.Printf("bots: taking back %s from %s: %v", b.ID, b.RunsOn, err)
 		return
 	}
-	r.mu.Lock()
-	r.sent[b.ID] = botstore.Revisions(sh.Files)
-	r.mu.Unlock()
+	if err := r.bots.SetShipped(b.ID, botstore.Revisions(sh.Files)); err != nil {
+		log.Printf("bots: keeping what %s sent %s: %v", b.RunsOn, b.ID, err)
+	}
 }
 
 // watch tells the bot list each time a host's link goes up or down, until ctx ends, so each of its bots shows

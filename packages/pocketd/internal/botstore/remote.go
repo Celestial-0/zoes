@@ -3,6 +3,7 @@ package botstore
 import (
 	"cmp"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -268,6 +269,25 @@ func (s *Store) keepFacts(id string, fs []Fact) error {
 		}
 		return true, nil
 	})
+}
+
+// SetShipped records revs (Revisions of the files a host last held) as bot id's baseline for TakeBack.
+func (s *Store) SetShipped(id string, revs map[string]string) error {
+	raw, err := json.Marshal(revs)
+	if err != nil {
+		return err
+	}
+	return updateOne(s.db, `UPDATE bots SET shipped = ? WHERE id = ?`, string(raw), id)
+}
+
+// Shipped is the baseline SetShipped kept for bot id; none when it was never shipped.
+func (s *Store) Shipped(id string) (map[string]string, error) {
+	var raw string
+	if err := s.db.QueryRow(`SELECT shipped FROM bots WHERE id = ?`, id).Scan(&raw); err != nil {
+		return nil, err
+	}
+	var revs map[string]string
+	return revs, json.Unmarshal([]byte(raw), &revs)
 }
 
 // Revisions are the revisions of files, by path.

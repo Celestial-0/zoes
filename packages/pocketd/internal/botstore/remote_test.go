@@ -2,8 +2,10 @@ package botstore
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"testing"
@@ -321,5 +323,21 @@ func TestAShipmentTheHostRefusesLeavesTheCopyItHasAsItWas(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(host.s.Dir(b.ID), ".*.tmp-*")); len(left) != 0 {
 		t.Fatalf("staged files left: %v", left)
+	}
+}
+
+func TestWhatAHostLastHeldIsKeptAcrossARestart(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "Builder"})
+	revs := map[string]string{"SOUL.md": Revision([]byte("soul of Builder"))}
+	if err := f.s.SetShipped(b.ID, revs); err != nil {
+		t.Fatal(err)
+	}
+	reopened := Open(f.db, f.state, os.RemoveAll)
+	if got, err := reopened.Shipped(b.ID); err != nil || !reflect.DeepEqual(got, revs) {
+		t.Fatalf("shipped = %v, %v", got, err)
+	}
+	if err := f.s.SetShipped("bot_gone", revs); !errors.Is(err, ErrUnknown) {
+		t.Fatalf("a bot that is gone: %v", err)
 	}
 }

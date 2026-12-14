@@ -307,7 +307,7 @@ func serve(sock, handed string) error {
 	// Bots set to run on a linked host run there; the connector secrets another computer lends its bots here stay in memory.
 	lent := &secrets.Lent{Base: secretStore}
 	remote := &remoteBots{bots: botStore, secrets: secretStore, reg: reg, chats: o.store, from: hostID,
-		sent: map[string]map[string]string{}, failed: map[string]string{}, busy: map[string]bool{}}
+		failed: map[string]string{}, busy: map[string]bool{}}
 	asleep := o.engine.Asleep
 	o.engine.Asleep = func(session string) bool { return asleep(session) || remote.Waiting(session) }
 	userHome, _ := os.UserHomeDir()
