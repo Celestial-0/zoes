@@ -2317,7 +2317,7 @@ let MEMORY_LOG: (MemoryEntry & Partial<Tidy>)[] = [
   { id: "mch_3", factId: "mem_4", change: "kept", actor: "owner", text: MEMORY[2].text, at: now - 6 * 1440 * MIN + 8 * MIN, before: { ...MEMORY[2], state: "new" } },
   { id: "mch_2", factId: "mem_4", change: "added", actor: "bot", text: MEMORY[2].text, at: now - 6 * 1440 * MIN },
 ];
-let memoryRev = 6;
+let memoryRev = 7;
 const memorySnapshot = (id = "") => {
   const latest = new Set<string>();
   const history = MEMORY_LOG.map(({ before: _, ...e }) => {
@@ -2434,7 +2434,7 @@ Bun.serve({
           botLists(ws);
           if (process.env.FIXTURE_BOTS) u4Lists(ws);
           if (BOT_PROTO) ws.send(JSON.stringify({ type: "permission.request", request: { requestId: "question-scout", agentId: "scout-home", toolName: "AskUserQuestion", detail: { kind: "other", name: "AskUserQuestion", input: { questions: [{ question: "The fix changes title regen for everyone. Ship it behind the `title_regen` flag first, or to everyone?", header: "Ship", options: [{ label: "Behind a flag", description: "" }, { label: "To everyone", description: "" }], multiSelect: false }] } } } }));
-          else ws.send(JSON.stringify({ type: "draft.list", drafts: [] }));
+          else if (!process.env.FIXTURE_BOTS) ws.send(JSON.stringify({ type: "draft.list", drafts: [] }));
         }
         if (boardMode === "loading") setTimeout(() => ws.send(boardSnapshot()), 8000);
         else ws.send(boardSnapshot());
