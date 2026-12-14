@@ -434,6 +434,8 @@ impl<B: Backend> Worker<B> {
             self.replan(root);
         }
         let refused = self.apply();
+        // A folder watched again may have changed between its old watch and its new one.
+        self.shared.changed.store(true, Ordering::Release);
         if !refused.is_empty() {
             let lost: Vec<Root> = self.roots.iter().filter(|(_, w)| w.folders.keys().any(|f| refused.contains(f))).map(|(r, _)| r.clone()).collect();
             self.covered(|c| lost.iter().for_each(|r| _ = c.remove(r)));
