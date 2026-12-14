@@ -933,3 +933,58 @@ func TestScheduleTaskSavesTheTimeZoneItIsGivenAndAnEditWithoutOneKeepsIt(t *test
 		t.Fatalf("an interval kept the zone: %+v", autos)
 	}
 }
+
+// pausing is storeSchedules whose owner turns an automation off right after a session read it.
+type pausing struct{ storeSchedules }
+
+func (s pausing) Get(id string) (proto.Automation, bool) {
+	a, ok := s.storeSchedules.Get(id)
+	s.s.Enable(id, false, "", time.Now())
+	return a, ok
+}
+
+func TestAnEditReadBeforeTheOwnerPausedAScheduleLeavesItPaused(t *testing.T) {
+	repo := filepath.Join(filepath.VolumeName(os.TempDir()), "/repo")
+	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Insert(tx, registry.State{Projects: []proto.RegistryProject{{ID: "p1", Path: repo}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := registry.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := automation.Open(db, reg.Load)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := proto.AgentSummary{ID: "parent", TerminalID: "t", Provider: "claude", Access: "edits", Status: "working", Cwd: repo, Worktree: "repo", Tree: repo}
+	k := NewToolkit(&host{parent: parent, sched: pausing{storeSchedules{store}}})
+	for _, c := range []struct {
+		bot, change string
+		on          bool
+	}{
+		{"", `"name":"Renamed"`, false},
+		{"bot_pm", `"name":"Renamed"`, false},
+		{"bot_pm", `"enabled":true`, false},
+		{"", `"enabled":true`, true},
+	} {
+		a, err := store.Save(proto.Automation{Name: "Nightly", Prompt: "Run the tests", Provider: "claude", Folder: repo, Access: "edits",
+			Schedule: proto.Schedule{Kind: "interval", EveryMin: 60}, Enabled: true, EnabledBy: botstore.Owner, EnabledAt: 1, BotID: c.bot}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, _ := k.Call(context.Background(), Grant{Terminal: "t"}, "schedule_task", json.RawMessage(`{"id":"`+a.ID+`",`+c.change+`}`)); out["isError"] == true {
+			t.Fatalf("%s: %v", c.change, out)
+		}
+		if got, _ := store.Automation(a.ID); got.Enabled != c.on || (got.NextRunAt != 0) != c.on {
+			t.Errorf("bot %q, %s: enabled %v, next run %d, want enabled %v", c.bot, c.change, got.Enabled, got.NextRunAt, c.on)
+		}
+	}
+}

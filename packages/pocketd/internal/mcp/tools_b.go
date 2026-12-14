@@ -463,7 +463,7 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 	case a.BotID != "" && !wasOn:
 		// Nor does any session turn on a schedule that runs as a bot.
 		a.Enabled = false
-	case a.Enabled && !wasOn:
+	case a.Enabled && (!wasOn || p.Enabled != nil && a.BotID == ""):
 		// A session's own schedule is turned on for the person whose session it is: the owner, today.
 		a.EnabledBy, a.EnabledAt = botstore.Owner, time.Now().UnixMilli()
 	}

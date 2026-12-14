@@ -402,7 +402,8 @@ func nextRunAt(a proto.Automation, now time.Time) int64 {
 }
 
 // Save adds a, or replaces the automation with a's ID, and schedules its next
-// run from now. An empty ID gets a new one.
+// run from now. An empty ID gets a new one. One turned off stays off unless a
+// has a new EnabledAt.
 func (s *Store) Save(a proto.Automation, now time.Time) (proto.Automation, error) {
 	a.Name = strings.TrimSpace(a.Name)
 	if !a.Valid() {
@@ -429,6 +430,10 @@ func (s *Store) Save(a proto.Automation, now time.Time) (proto.Automation, error
 		case i < 0:
 			return ErrUnknown
 		default:
+			// Turning it on stamps EnabledAt: an edit that doesn't was read before it was turned off.
+			if was := f.Automations[i]; a.Enabled && !was.Enabled && a.EnabledAt == was.EnabledAt {
+				a.Enabled, a.NextRunAt = false, 0
+			}
 			f.Automations[i] = a
 		}
 		return nil
