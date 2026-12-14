@@ -168,6 +168,20 @@ func TestTheRulesPlaceAHomeChatInTheBotsOwnFolderAndSendCodeWorkToAWorker(t *tes
 	}
 }
 
+// With no checkout there is no current branch, so a pull request is named by number and repository, and a harness
+// with no hook is not told a hook denies what its sandbox and the owner's approvals hold back.
+func TestTheRulesNameThePullRequestAndSayWhatHoldsTheGuardOnCodex(t *testing.T) {
+	base, err := os.ReadFile(filepath.Join("rules", "base.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"`gh pr view <number> --repo <owner>/<repo>`", "`gh pr diff <number> --repo <owner>/<repo>`", "On Codex"} {
+		if !strings.Contains(string(base), want) {
+			t.Errorf("rules/base.md lacks %q", want)
+		}
+	}
+}
+
 // The whole preamble of a bot, with tickets off and on. UPDATE_GOLDEN=1 rewrites the goldens.
 func TestThePreambleSendsCodeWorkToAWorkerUnlessTicketsAreOn(t *testing.T) {
 	for name, on := range map[string]bool{"tickets-off": false, "tickets-on": true} {
