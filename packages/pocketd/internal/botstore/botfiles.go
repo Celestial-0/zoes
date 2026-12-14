@@ -188,7 +188,8 @@ type stagedFile struct{ dir, name, tmp string }
 
 // stageFile writes body beside name inside dir (0600, its missing folders 0700) under a temporary name. It also
 // gives the one path to remove if the change is dropped: the first folder on name's way it made, else the
-// temporary file. It refuses (ErrLinked) a name that is, or lies under, a symlink a run left in dir.
+// temporary file. It refuses (ErrLinked) a name that is, or lies under, a symlink a run left in dir, and a name
+// that is something other than a regular file, which a rename could not replace.
 func stageFile(dir, name string, body []byte) (stagedFile, string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -197,6 +198,9 @@ func stageFile(dir, name string, body []byte) (stagedFile, string, error) {
 	defer root.Close()
 	if err := unlinked(root, name); err != nil {
 		return stagedFile{}, "", err
+	}
+	if info, err := root.Lstat(name); err == nil && !info.Mode().IsRegular() {
+		return stagedFile{}, "", fmt.Errorf("%s %w", filepath.ToSlash(name), errNotRegular)
 	}
 	tmp := filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+".tmp-"+NewID("", 5))
 	drop := filepath.Join(dir, tmp)

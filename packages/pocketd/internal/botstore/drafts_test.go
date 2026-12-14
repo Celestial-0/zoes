@@ -80,6 +80,36 @@ func TestProposeStoresASkillDraftAndRefusesAKindThatIsNone(t *testing.T) {
 	}
 }
 
+// A folder where the skill's SKILL.md goes can't be replaced by the file, so the accept fails whole: the draft stays
+// open and approves nothing, and once the folder is gone a retry makes the skill.
+func TestASkillDraftWhoseFileIsBlockedByAFolderStaysOpen(t *testing.T) {
+	f := newStore(t)
+	lead := f.bot(t, Bot{Name: "Lead"})
+	d, err := f.s.Propose(lead.ID, DraftSkill, json.RawMessage(`{"name":"review","body":"Read the diff."}`), "why", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked := filepath.Join(SkillsDir(f.state, lead.ID), "review", "SKILL.md")
+	if err := os.MkdirAll(blocked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.AcceptDraft(d.ID, nil, 2); err == nil {
+		t.Fatal("the accept succeeded over a folder")
+	}
+	if ds, _ := f.s.Drafts(3); ds[0].Status != DraftOpen {
+		t.Fatalf("draft = %+v, want open", ds[0])
+	}
+	if approved, _ := f.s.ApprovedSkills(lead.ID); len(approved) != 0 {
+		t.Fatalf("approved = %+v", approved)
+	}
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.AcceptDraft(d.ID, nil, 4); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+}
+
 // A dismissed draft is closed: dismissing it again is refused as gone.
 func TestADismissedDraftIsClosedAndCannotBeDismissedAgain(t *testing.T) {
 	f := newStore(t)
