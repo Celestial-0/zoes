@@ -419,6 +419,8 @@ impl<B: Backend> Worker<B> {
                 // removal is read, it looks unchanged, but its watch went with the old one.
                 if !WHOLE_TREES && is_dir && !moved && w.folders.contains_key(path) && *path != w.layout.tree {
                     rewatch.insert(path.clone());
+                    // Its new folders went unseen too.
+                    replan.insert(root.clone());
                 }
             }
         }
@@ -427,7 +429,7 @@ impl<B: Backend> Worker<B> {
                 self.backend.unwatch(dir);
             }
         }
-        if replan.is_empty() && rewatch.is_empty() {
+        if replan.is_empty() {
             return;
         }
         for root in &replan {
