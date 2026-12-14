@@ -21,6 +21,7 @@ var link = regexp.MustCompile("https?://")
 // Markdown.
 func linksIn(text string) []string {
 	var out []string
+	seen := map[string]bool{}
 	for {
 		at := link.FindStringIndex(text)
 		if at == nil {
@@ -30,7 +31,8 @@ func linksIn(text string) []string {
 		l := text[:linkEnd(text)]
 		text = text[len(l):]
 		l = strings.TrimRight(l, ".,;:!?'*_")
-		if _, rest, _ := strings.Cut(l, "://"); rest != "" && !slices.Contains(out, l) {
+		if _, rest, _ := strings.Cut(l, "://"); rest != "" && !seen[l] {
+			seen[l] = true
 			out = append(out, l)
 		}
 	}

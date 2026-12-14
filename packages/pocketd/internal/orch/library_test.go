@@ -31,6 +31,13 @@ func TestFindingLinksTakesTimeInStepWithTheText(t *testing.T) {
 			t.Fatalf("%d links", len(got))
 		}
 	}
+	var apart strings.Builder
+	for i := range 40000 {
+		fmt.Fprintf(&apart, "https://x.dev/%d ", i)
+	}
+	if got := linksIn(apart.String()); len(got) != 40000 {
+		t.Fatalf("%d links", len(got))
+	}
 	if took := time.Since(start); took > time.Second {
 		t.Fatalf("took %v", took)
 	}
