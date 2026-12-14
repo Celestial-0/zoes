@@ -73,6 +73,7 @@ func TestAConnectorNeverPutsASecretWhereItWouldShow(t *testing.T) {
 		"a secret in args":        {"x", json.RawMessage(`{"command":"npx","args":["--token={{secret:T}}"]}`)},
 		"a secret in the url":     {"x", json.RawMessage(`{"type":"http","url":"https://a/?k={{secret:T}}"}`)},
 		"a secret in command":     {"x", json.RawMessage(`{"command":"{{secret:T}}"}`)},
+		"a secret sent over http": {"x", json.RawMessage(`{"type":"http","url":"http://mcp.example.com/mcp","headers":{"Authorization":"Bearer {{secret:T}}"}}`)},
 		"a marker with no key":    {"x", json.RawMessage(`{"command":"npx","env":{"A":"{{secret:}}"}}`)},
 		"env that is not text":    {"x", json.RawMessage(`{"command":"npx","env":{"A":1}}`)},
 		"headers that are a list": {"x", json.RawMessage(`{"type":"http","url":"https://a","headers":["A"]}`)},
@@ -92,6 +93,19 @@ func TestAConnectorNeverPutsASecretWhereItWouldShow(t *testing.T) {
 	}
 	if got := SecretKeys(json.RawMessage(search)); !reflect.DeepEqual(got, []string{"KEY"}) {
 		t.Errorf("SecretKeys = %v, want [KEY]", got)
+	}
+}
+
+func TestAConnectorOnThisComputerMaySendASecretOverHTTP(t *testing.T) {
+	for _, url := range []string{"http://localhost:8080/mcp", "http://127.0.0.1/mcp", "http://[::1]:9/mcp"} {
+		c := Connector{"x", json.RawMessage(`{"type":"http","url":"` + url + `","headers":{"Authorization":"Bearer {{secret:T}}"}}`)}
+		if err := CheckConnector(c); err != nil {
+			t.Errorf("%s: %v", url, err)
+		}
+	}
+	plain := Connector{"x", json.RawMessage(`{"type":"http","url":"http://mcp.example.com/mcp"}`)}
+	if err := CheckConnector(plain); err != nil {
+		t.Errorf("an http server with no secret: %v", err)
 	}
 }
 

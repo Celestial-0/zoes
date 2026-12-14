@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -97,6 +99,11 @@ func CheckConnector(c Connector) error {
 	default:
 		return fmt.Errorf("%s: a connector's type is stdio, http or sse", c.Name)
 	}
+	if e.Type != "" && e.Type != "stdio" && hasSecret(e.Headers) {
+		if u, err := url.Parse(e.URL); err != nil || u.Scheme != "https" && !isLoopback(u.Hostname()) {
+			return fmt.Errorf("%s: a secret in headers is sent only to an https url, or one on this computer", c.Name)
+		}
+	}
 	shows := append([]string{e.Command, e.URL}, e.Args...)
 	for _, s := range shows {
 		if strings.Contains(s, "{{secret:") {
@@ -111,6 +118,23 @@ func CheckConnector(c Connector) error {
 		}
 	}
 	return nil
+}
+
+func hasSecret(m map[string]string) bool {
+	for _, v := range m {
+		if secretMarker.MatchString(v) {
+			return true
+		}
+	}
+	return false
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.IsLoopback()
 }
 
 // Connectors are botID's servers in their order.
