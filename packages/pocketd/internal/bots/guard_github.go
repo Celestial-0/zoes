@@ -1419,15 +1419,22 @@ var ghReviewValued = []string{"-b", "--body", "-F", "--body-file", "-R", "--repo
 // gh's command or subcommand, and in gh pr review or gh api any word but a quoted flag value (an approving flag,
 // a method, a field, an endpoint). An unquoted expansion may be several words, so it is never a value.
 func ownLoginGHWords(args []word) string {
-	var pos []int
-	for i := 0; i < len(args); i++ {
-		switch a := args[i]; {
-		case a.ok && (a.s == "-R" || a.s == "--repo"):
-			i++
-		case a.ok && strings.HasPrefix(a.s, "-"):
-		default:
-			pos = append(pos, i)
+	positionals := func(valued []string) (pos []int) {
+		for i := 0; i < len(args); i++ {
+			switch a := args[i]; {
+			case a.ok && (a.s == "-R" || a.s == "--repo" || slices.Contains(valued, a.s)):
+				i++
+			case a.ok && strings.HasPrefix(a.s, "-"):
+			default:
+				pos = append(pos, i)
+			}
 		}
+		return pos
+	}
+	pos := positionals(nil)
+	if len(pos) > 0 && args[pos[0]].ok && args[pos[0]].s == "api" {
+		// A flag's value isn't gh api's endpoint, whatever it looks like.
+		pos = positionals(apiValued)
 	}
 	at := func(n int) word {
 		if n < len(pos) {

@@ -215,6 +215,8 @@ func TestAnOwnLoginBotStillPushesBranchesAndWorksOnPullRequestsAndIssues(t *test
 		"gh pr review 1 -r -b 'needs a test'",
 		"gh issue create -t bug -b x",
 		"gh api repos/o/r/pulls",
+		`gh api --jq "$FILTER" repos/o/r/pulls/12`,
+		`gh api repos/o/r/pulls/12 --jq "$FILTER"`,
 		"gh api -X POST repos/o/r/issues/1/comments -f body=hi",
 		"gh api repos/o/r/pulls -f title=t -f head=feature -f base=main",
 		"gh api -X PATCH repos/o/r/git/refs/heads/feature -f sha=abc -F force=true",
