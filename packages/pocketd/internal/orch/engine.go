@@ -112,21 +112,35 @@ func (e *Engine) Replay(cmd Command) (r Receipt, err error) {
 	return r, err
 }
 
+// Receipt is Replay for a command that can't be built again, as when what it refers to is gone.
+func (e *Engine) Receipt(id string) (r Receipt, err error) {
+	err = e.store.Tx(func(tx *Tx) error {
+		_, r, err = receiptOf(tx, id)
+		return err
+	})
+	return r, err
+}
+
 func replay(tx *Tx, cmd Command) (Receipt, error) {
-	var hash, result string
-	err := tx.QueryRow(`SELECT spec_hash, result FROM receipts WHERE command_id = ?`, cmd.ID).Scan(&hash, &result)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Receipt{}, nil
-	}
-	if err != nil {
-		return Receipt{}, err
-	}
-	if hash != specHash(cmd) {
+	hash, r, err := receiptOf(tx, cmd.ID)
+	if err == nil && r.Replay && hash != specHash(cmd) {
 		return Receipt{}, refuse(CodeInvalid, "This request id was already used with a different request")
 	}
-	r := Receipt{Result: json.RawMessage(result), Replay: true}
-	r.Effects, err = effectsOf(tx, cmd.ID)
 	return r, err
+}
+
+func receiptOf(tx *Tx, id string) (hash string, r Receipt, err error) {
+	var result string
+	err = tx.QueryRow(`SELECT spec_hash, result FROM receipts WHERE command_id = ?`, id).Scan(&hash, &result)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", Receipt{}, nil
+	}
+	if err != nil {
+		return "", Receipt{}, err
+	}
+	r = Receipt{Result: json.RawMessage(result), Replay: true}
+	r.Effects, err = effectsOf(tx, id)
+	return hash, r, err
 }
 
 // Dispatch commits cmd once. The same ID again returns the first receipt; the

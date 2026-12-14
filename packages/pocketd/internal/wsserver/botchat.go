@@ -69,9 +69,7 @@ func (s *Server) mark(m proto.ClientMessage) error {
 	if m.Type == "bot.react" {
 		err = s.Bots.ToggleReaction(m.BotID, mark)
 	} else {
-		if err = s.Orch.Store().PinItem(m.AgentID, it, m.Pinned); err == nil {
-			err = s.Bots.SetMark(m.BotID, mark, m.Pinned)
-		}
+		err = s.pin(m, mark, it)
 	}
 	if err != nil {
 		return err
@@ -88,6 +86,21 @@ func (s *Server) mark(m proto.ClientMessage) error {
 	})
 	// The mark's own change may have woken the feeds before marked was set.
 	s.Bots.Touch()
+	return nil
+}
+
+// pin keeps the Library and the mark agreeing when the mark can't be written: they are in different databases.
+func (s *Server) pin(m proto.ClientMessage, mark botstore.Mark, it proto.Item) error {
+	was, err := s.Bots.Marked(m.BotID, mark)
+	if err != nil {
+		return err
+	}
+	if err := s.Orch.Store().PinItem(m.AgentID, it, m.Pinned); err != nil {
+		return err
+	}
+	if err := s.Bots.SetMark(m.BotID, mark, m.Pinned); err != nil {
+		return errors.Join(err, s.Orch.Store().PinItem(m.AgentID, it, was))
+	}
 	return nil
 }
 

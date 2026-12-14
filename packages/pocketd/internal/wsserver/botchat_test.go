@@ -223,3 +223,42 @@ func TestABotAtWorkCountsItsTurnsAndSaysWhatItWaitsFor(t *testing.T) {
 		}
 	}
 }
+
+func TestAPinWhoseMarkCantBeWrittenLeavesTheLibraryAsItWas(t *testing.T) {
+	h, _, b := chatting(t)
+	if _, err := h.db.Exec(`CREATE TRIGGER no_marks BEFORE INSERT ON bot_marks BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.ask("p", map[string]any{"type": "bot.pin", "botId": b.ID, "agentId": "h1", "itemId": "i2", "pinned": true}); r["type"] != "error" {
+		t.Fatalf("pin = %v", r)
+	}
+	if r := h.ask("l", map[string]any{"type": "bot.library", "botId": b.ID, "filter": "all", "order": "newest"}); len(r["entries"].([]any)) != 1 {
+		t.Fatalf("library = %v", r)
+	}
+}
+
+func TestAReplySentAgainIsAcceptedAgainOnceWhatItQuotesIsGone(t *testing.T) {
+	h, s, b := chatting(t)
+	s.Agents.Add("live", "/r", "claude", &fakeDriver{})
+	if err := s.Orch.Store().MarkHome("live", b.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+	reply := func(id string) map[string]any {
+		return h.ask(id, map[string]any{"type": "agent.prompt", "agentId": "live", "text": "why", "replyTo": map[string]any{"agentId": "h1", "itemId": "i2"}})
+	}
+	if r := reply("r1"); r["type"] != "ack" {
+		t.Fatalf("first = %v", r)
+	}
+	if err := s.Orch.Store().Tx(func(tx *orch.Tx) error {
+		_, err := tx.Exec(`DELETE FROM items WHERE item_id = 'i2'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := reply("r2"); r["type"] != "error" {
+		t.Fatalf("a new one = %v", r)
+	}
+	if r := reply("r1"); r["type"] != "ack" {
+		t.Fatalf("again = %v", r)
+	}
+}

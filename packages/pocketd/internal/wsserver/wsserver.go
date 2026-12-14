@@ -769,6 +769,9 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		}
 		note, err := c.s.promptNote(m)
 		if err != nil {
+			if c.sentBefore(m) {
+				return nil
+			}
 			return err
 		}
 		m.Refs = note.Refs()

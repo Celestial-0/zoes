@@ -179,6 +179,20 @@ func (c *conn) prompted(m proto.ClientMessage) (bool, error) {
 	return true, nil
 }
 
+// sentBefore answers prompt m as the first time when it was accepted then, though what it quotes may be gone since.
+func (c *conn) sentBefore(m proto.ClientMessage) bool {
+	if c.s.Orch == nil || m.ID == "" || !slices.Contains(c.caps, proto.CapDelivery) {
+		return false
+	}
+	r, err := c.s.Orch.Receipt(c.promptCommand(m).ID)
+	if err != nil || !r.Replay {
+		return false
+	}
+	c.send(proto.NewAck(m.ID))
+	go c.delivery(c.s.Orch, m, r)
+	return true
+}
+
 func (c *conn) promptCommand(m proto.ClientMessage) orch.Command {
 	return orch.NewCommand("prompt:"+c.clientID+":"+m.ID, orch.CmdMessageSend, m.AgentID, promptPayload(m))
 }

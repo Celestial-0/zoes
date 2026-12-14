@@ -1,6 +1,7 @@
 package wsserver
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -110,6 +111,7 @@ func TestABotFromAOneMemberTemplateTakesItsMembersSoulSkillsAndSettings(t *testi
 
 // botsHost is an owner connection that speaks bots.v2 to a server with a bot store and one listed project.
 type botsHost struct {
+	db      *sql.DB
 	t       *testing.T
 	store   *botstore.Store
 	state   string
@@ -133,6 +135,7 @@ func newBotsHost(t *testing.T, opts ...func(*Server)) *botsHost {
 		if err := reg.AddProject(h.project, nil); err != nil {
 			t.Fatal(err)
 		}
+		h.db = db
 		h.store = botstore.Open(db, h.state, func(path string) error {
 			h.mu.Lock()
 			h.trashed = append(h.trashed, path)
@@ -141,7 +144,7 @@ func newBotsHost(t *testing.T, opts ...func(*Server)) *botsHost {
 		})
 		s.Bots, s.Registry = h.store, reg
 	}}, opts...)...)
-	helloWith(h.p, proto.CapBotsV2)
+	helloWith(h.p, proto.CapBotsV2, proto.CapDelivery)
 	return h
 }
 
