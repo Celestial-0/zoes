@@ -232,7 +232,7 @@ func TestAClientWhoseConnectionDropsRedialsAndMissesNothing(t *testing.T) {
 			t.Fatal("the client never came back")
 		}
 	}
-	got := readUntil(t, c, "two go")
+	got := strings.TrimPrefix(readUntil(t, c, "two go"), string(c.Tail))
 	if strings.Contains(got, "one") {
 		t.Fatalf("output replayed twice: %q", got)
 	}

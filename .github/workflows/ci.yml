@@ -33,7 +33,7 @@ jobs:
         run: |
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty')
           touched() { grep -qE "^(scripts/build-ghostty\.sh|\.github/workflows/ci\.yml)$|$1" <<< "$files" && echo true || echo false; }
-          echo "go=$(touched '^packages/pocketd/')" >> "$GITHUB_OUTPUT"
+          echo "go=$(touched '^(packages/pocketd/|scripts/go-test-shard\.sh$)')" >> "$GITHUB_OUTPUT"
           echo "pushrelay=$(touched '^(packages/pushrelay/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-push\.yml)$)')" >> "$GITHUB_OUTPUT"
           # The protocol and iOS tests decode every golden frame pocketd writes.
           echo "protocol=$(touched '^((packages/protocol|packages/pocketd/internal/proto/testdata)/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$)')" >> "$GITHUB_OUTPUT"
@@ -83,15 +83,52 @@ jobs:
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
       - name: Test
-        working-directory: packages/pocketd
-        run: go test -timeout 20m ./...
+        run: scripts/go-test-shard.sh unit
 
-  # Same runner as the Linux release in release-desktop.yml.
+  # The e2e tests take ~13m on a macOS runner and can't be split: macOS runners are too few to give
+  # parts a job each, and too small to run them at once. So they get their own job, outside the required go.
+  go-e2e:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: packages/pocketd/go.mod
+          cache-dependency-path: packages/pocketd/go.sum
+
+      # internal/vt links libghostty through cgo.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ghostty
+        with:
+          path: third_party/ghostty
+          key: ghostty-${{ hashFiles('scripts/build-ghostty.sh') }}
+
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        if: steps.ghostty.outputs.cache-hit != 'true'
+        with:
+          version: 0.17.0
+
+      - name: Ghostty
+        run: scripts/build-ghostty.sh
+
+      - name: Test
+        working-directory: packages/pocketd
+        run: go test -timeout 20m ./e2e/
+
+  # Same runner as the Linux release in release-desktop.yml. Linux runners are plenty, so the test parts get a job each.
   go-linux:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [unit, 0, 1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -115,16 +152,17 @@ jobs:
         run: scripts/build-ghostty.sh linux-amd64
 
       - name: Vet
+        if: matrix.shard == 'unit'
         working-directory: packages/pocketd
         run: go vet ./...
 
       - name: Staticcheck
+        if: matrix.shard == 'unit'
         working-directory: packages/pocketd
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
       - name: Test
-        working-directory: packages/pocketd
-        run: go test -timeout 20m ./...
+        run: scripts/go-test-shard.sh ${{ matrix.shard }} 3
 
   pushrelay:
     needs: changes
