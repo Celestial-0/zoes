@@ -33,6 +33,9 @@ func (s *Store) Ship(id string) (Shipment, error) {
 	if err != nil {
 		return Shipment{}, err
 	}
+	if _, _, err := s.Memory(id); err != nil {
+		return Shipment{}, err
+	}
 	files, err := folderFiles(s.Dir(id))
 	if err != nil {
 		return Shipment{}, err

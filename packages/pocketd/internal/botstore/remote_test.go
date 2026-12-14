@@ -275,3 +275,21 @@ func TestTakingBackManyFactsRewritesMemoryOnceAndKeepsEachNewOne(t *testing.T) {
 		t.Fatalf("memory was changed %d times, want once", heard)
 	}
 }
+
+func TestShippingABotWhoseNotesPredateItsFactsKeepsTheNotesOnTheHost(t *testing.T) {
+	mac, host := newStore(t), newStore(t)
+	b := mac.bot(t, Bot{Name: "Builder"})
+	if err := os.WriteFile(filepath.Join(mac.s.Dir(b.ID), "MEMORY.md"), []byte("- Node 16 is current\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sh, err := mac.s.Ship(b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.s.Receive(sh, "mac", ""); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := os.ReadFile(filepath.Join(host.s.Dir(b.ID), "MEMORY.md")); string(body) != "- Node 16 is current\n" {
+		t.Fatalf("MEMORY.md on the host = %q", body)
+	}
+}
