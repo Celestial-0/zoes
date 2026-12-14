@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.94
+
+- pocketd runs the zoes command as pocketd zoes (#775): (a5d0e81fb)
+
 ## 0.1.93
 
 - Hosts behind instabox's SSH gateway link, and can be added from the CLI (#765): (31bf1652)
