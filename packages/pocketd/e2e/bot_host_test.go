@@ -102,6 +102,22 @@ func TestABotOnALinkedHostAnswersFromItAndItsMemoryComesBack(t *testing.T) {
 	})
 }
 
+// A hand-off to a bot on a linked host is answered: the turn it starts there settles the sender's task with its reply.
+func TestAHandOffToABotOnALinkedHostIsAnswered(t *testing.T) {
+	mac, _ := linkedHost(t)
+	phone := mac.Owner(proto.CapBotsV2, proto.CapOrchestrator)
+	_, lead := startBot(phone, mac, "Lead")
+	builder := createBot(phone, mac, "Builder")
+	moveBot(phone, builder, "devbox", func(b proto.BotInfo) bool { return b.HomeAgentID != "" })
+
+	phone.Prompt(lead, `mcp delegate_task {"task":"greet the lead","title":"Greet","bot":"Builder"}`)
+	mac.eventually("the hand-off's answer", func() bool {
+		return slices.ContainsFunc(delegationsOf(phone, lead), func(d proto.Delegation) bool {
+			return d.Title == "Greet" && d.Status == "completed" && strings.Contains(d.Summary, "greet the lead")
+		})
+	})
+}
+
 // A bot whose host goes away mid-turn says so, keeps its folder here, holds what is sent to it, and runs here once its owner
 // moves it back.
 func TestABotWhoseHostIsGoneFailsVisiblyAndRunsHereInstead(t *testing.T) {

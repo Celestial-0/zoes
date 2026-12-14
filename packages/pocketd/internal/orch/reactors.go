@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"strings"
 	"time"
 
 	"pocketd/internal/agent"
@@ -200,6 +201,9 @@ func (e *Engine) settleHandoffs(c TurnChange) bool {
 		}
 		return false
 	}
+	if strings.Contains(c.Session, "/") {
+		return e.settleHandoffsThere(c)
+	}
 	ids := handoffTasks(e.store.db, c.Session, c.Turn)
 	if len(ids) == 0 {
 		return false
@@ -211,20 +215,9 @@ func (e *Engine) settleHandoffs(c TurnChange) bool {
 			ts = append(ts, t...)
 		}
 	}
-	settle := func(summary string, t Delegation) {
-		p := TaskPayload{TaskID: t.TaskID, Status: TaskCompleted, Summary: summary}
-		switch {
-		case c.Stopped:
-			p.Status, p.Summary, p.Stopped = TaskCancelled, "Stopped by the user", true
-		case c.Failed:
-			p.Status, p.Error = TaskFailed, c.Error
-		}
-		// No turn is named: the Home chat's next turn, queued or not, is its owner's or another hand-off's.
-		e.dispatch(NewCommand("", CmdDelegateSettle, t.ParentID, p))
-	}
 	if c.Stopped || c.Failed {
 		for _, t := range ts {
-			settle(e.store.reply(c.Session, c.Turn), t)
+			e.settleHandoff(c, t, e.store.reply(c.Session, c.Turn))
 		}
 		return true
 	}
@@ -235,7 +228,49 @@ func (e *Engine) settleHandoffs(c TurnChange) bool {
 		e.awaitTurnEnd(c.Session, c.Turn)
 		reply := e.store.reply(c.Session, c.Turn)
 		for _, t := range ts {
-			settle(reply, t)
+			e.settleHandoff(c, t, reply)
+		}
+	}()
+	return true
+}
+
+// settleHandoff settles t with the turn of its Home chat, now ended, that was for it.
+func (e *Engine) settleHandoff(c TurnChange, t Delegation, reply string) {
+	p := TaskPayload{TaskID: t.TaskID, Status: TaskCompleted, Summary: reply}
+	switch {
+	case c.Stopped:
+		p.Status, p.Summary, p.Stopped = TaskCancelled, "Stopped by the user", true
+	case c.Failed:
+		p.Status, p.Error = TaskFailed, c.Error
+	}
+	// No turn is named: the Home chat's next turn, queued or not, is its owner's or another hand-off's.
+	e.dispatch(NewCommand("", CmdDelegateSettle, t.ParentID, p))
+}
+
+// answeredThere is the reply to the hand-off of a task in a linked host's Home chat: what its turn there said last. A
+// host takes a prompt without saying which turn it starts, so the turn is the one whose message names the task
+// (HandoffText). No row until that turn's result is in.
+const answeredThere = `WITH asked AS (SELECT MAX(seq) AS seq FROM items WHERE session_id = ?1 AND kind = 'user' AND parent_tool = '' AND instr(text, '(task ' || ?2 || '):') > 0),
+	ended AS (SELECT MIN(i.seq) AS seq FROM items i, asked WHERE i.session_id = ?1 AND i.kind = 'result' AND i.parent_tool = '' AND i.seq > asked.seq)
+	SELECT COALESCE((SELECT text FROM items WHERE session_id = ?1 AND kind = 'assistant' AND parent_tool = '' AND seq > asked.seq AND seq < ended.seq ORDER BY seq DESC LIMIT 1), '')
+	FROM asked, ended WHERE ended.seq IS NOT NULL`
+
+// settleHandoffsThere is settleHandoffs for a turn of a Home chat on a linked host: it settles each hand-off answered
+// there by now.
+func (e *Engine) settleHandoffsThere(c TurnChange) bool {
+	ts, err := e.store.Delegations(`child_id = ? AND isolation = '`+IsolationHome+`' AND status IN ('starting', 'working')`, c.Session)
+	if err != nil || len(ts) == 0 {
+		return false
+	}
+	e.running.Add(1)
+	go func() {
+		defer e.running.Done()
+		e.awaitTurnEnd(c.Session, c.Turn)
+		for _, t := range ts {
+			var reply string
+			if e.store.db.QueryRow(answeredThere, c.Session, t.TaskID).Scan(&reply) == nil {
+				e.settleHandoff(c, t, reply)
+			}
 		}
 	}()
 	return true

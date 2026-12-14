@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"pocketd/internal/botstore"
 	"pocketd/internal/proto"
@@ -532,6 +533,50 @@ func TestAHandOffIsSettledWithItsOwnReplyWhenTheNextTurnIsAlreadyOn(t *testing.T
 	}
 	waitFor(t, func() bool { ts := tasks(); return len(ts) == 1 && ts[0].Terminal() })
 	if got := tasks()[0]; got.Status != TaskCompleted || got.Summary != "Login form passes" {
+		t.Fatalf("settled %s with %q", got.Status, got.Summary)
+	}
+}
+
+// A Home chat on a linked host takes a hand-off as a prompt that says no more than that it arrived: the task settles by
+// the turn there whose message it is, with that turn's reply, and not by its owner's turns around it.
+func TestAHandOffToAHomeOnALinkedHostIsSettledByItsTurnThere(t *testing.T) {
+	const home = "devbox/home-qa"
+	e, s, f, k := homeEngine(t)
+	putSession(t, s, Session{ID: home, Agent: "claude", Access: "full", Status: "done", Project: "/r", Cwd: "/r"})
+	f.result = func(e Effect) (map[string]any, error) {
+		if e.Kind == EffHandoff {
+			return map[string]any{"childId": home}, nil
+		}
+		return nil, nil
+	}
+	if _, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the login form", Bot: "QA"})); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(turnStarts(f, home)) == 1 })
+	var seq int64
+	runs := func(prompt, reply string) {
+		k.Summary(proto.AgentSummary{ID: home, Provider: "claude", Status: "working"})
+		for _, it := range []proto.Item{{Kind: "user", Text: prompt}, {Kind: "assistant", Text: reply}, {Kind: "result", OK: true}} {
+			seq++
+			it.ID, it.Seq = fmt.Sprint("i", seq), seq
+			k.Item(home, 1, it)
+		}
+		k.Summary(proto.AgentSummary{ID: home, Provider: "claude", Status: "done"})
+		k.Flush()
+	}
+	task := func() Delegation {
+		ts, _ := s.Delegations(`child_id = ?`, home)
+		return ts[0]
+	}
+	runs("What's next?", "Owner, here is your answer")
+	time.Sleep(150 * time.Millisecond)
+	if got := task(); got.Status != TaskWorking {
+		t.Fatalf("the owner's turn settled the hand-off: %+v", got)
+	}
+	runs(turnStarts(f, home)[0].Text, "Login form passes")
+	runs("Thanks", "You're welcome")
+	waitFor(t, func() bool { return task().Terminal() })
+	if got := task(); got.Status != TaskCompleted || got.Summary != "Login form passes" {
 		t.Fatalf("settled %s with %q", got.Status, got.Summary)
 	}
 }
