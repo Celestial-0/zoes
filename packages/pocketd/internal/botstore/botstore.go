@@ -459,6 +459,14 @@ func (s *Store) SetRemoteHome(id, agent string) error {
 	return s.change(func() error { return updateOne(s.db, `UPDATE bots SET remote_home = ? WHERE id = ?`, agent, id) })
 }
 
+// SetHome records the Home chat bot id opened on runsOn ("" for this computer): its terminal here, or its session on
+// that host. ErrUnknown, changing nothing, once the bot runs elsewhere.
+func (s *Store) SetHome(id, runsOn, terminal, remote string) error {
+	return s.change(func() error {
+		return updateOne(s.db, `UPDATE bots SET terminal = ?, remote_home = ? WHERE id = ? AND runs_on = ?`, terminal, remote, id, runsOn)
+	})
+}
+
 // updateOne runs an UPDATE meant for one row; ErrUnknown when it found none.
 func updateOne(q querier, query string, args ...any) error {
 	res, err := q.Exec(query, args...)

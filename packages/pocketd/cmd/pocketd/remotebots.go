@@ -109,6 +109,18 @@ func (r *remoteBots) Live(agent string) bool {
 	return err == nil && s != nil && s.ClosedAt == 0 && s.Status != "closed"
 }
 
+// Close is launch.RemoteHomes. A host that can't be reached keeps the chat.
+func (r *remoteBots) Close(agent string) {
+	host, theirs := hosts.Untag(agent)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := r.hosts.Send(ctx, host, map[string]any{"type": "agent.close", "agentId": theirs}); err != nil {
+			log.Printf("bots: closing %s: %v", agent, err)
+		}
+	}()
+}
+
 // why is what a bot on host shows when opening it there failed: its host can't be reached, or the host's refusal.
 func (r *remoteBots) why(host string, err error) string {
 	if errors.Is(err, errShipmentTooBig) {

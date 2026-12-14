@@ -26,6 +26,8 @@ type RemoteHomes interface {
 	// Live says the Home chat agent opened on a host hasn't closed. A host that went offline keeps it live: its work
 	// waits there for the host.
 	Live(agent string) bool
+	// Close closes chat agent on its host, without waiting for it.
+	Close(agent string)
 }
 
 var errNoHosts = errors.New("Linked hosts are off on this computer")
@@ -51,7 +53,7 @@ func (l *Launcher) home(id, group string, start func(proto.LaunchSpec) Result) (
 		return HomeChat{}, err
 	}
 	if b.RunsOn != "" {
-		return l.remoteHome(b, group)
+		return l.remoteHome(b, group, start)
 	}
 	if l.LiveHome(b) {
 		a, _ := l.agentIn(b.Terminal)
@@ -73,7 +75,11 @@ func (l *Launcher) home(id, group string, start func(proto.LaunchSpec) Result) (
 		}
 		return HomeChat{}, r.Err
 	}
-	if err := l.Bots.Store.SetBotTerminal(b.ID, r.TerminalID); err != nil {
+	if err := l.Bots.Store.SetHome(b.ID, "", r.TerminalID, ""); errors.Is(err, botstore.ErrUnknown) {
+		// Its owner moved the bot meanwhile.
+		l.closeTerminal(r.TerminalID)
+		return l.home(id, group, start)
+	} else if err != nil {
 		return HomeChat{}, err
 	}
 	if kicks {
@@ -85,7 +91,7 @@ func (l *Launcher) home(id, group string, start func(proto.LaunchSpec) Result) (
 }
 
 // remoteHome is home for bot b on the host it runs on.
-func (l *Launcher) remoteHome(b botstore.Bot, group string) (HomeChat, error) {
+func (l *Launcher) remoteHome(b botstore.Bot, group string, start func(proto.LaunchSpec) Result) (HomeChat, error) {
 	if l.Remote == nil {
 		return HomeChat{}, errNoHosts
 	}
@@ -96,13 +102,25 @@ func (l *Launcher) remoteHome(b botstore.Bot, group string) (HomeChat, error) {
 	if err != nil {
 		return HomeChat{}, err
 	}
-	if err := l.Bots.Store.SetRemoteHome(b.ID, agent); err != nil {
+	if err := l.Bots.Store.SetHome(b.ID, b.RunsOn, "", agent); errors.Is(err, botstore.ErrUnknown) {
+		l.Remote.Close(agent)
+		return l.home(b.ID, group, start)
+	} else if err != nil {
 		return HomeChat{}, err
 	}
 	if homed := l.Bots.Store.Homed; homed != nil {
 		homed(b.ID, agent)
 	}
 	return HomeChat{AgentID: agent, Started: true}, nil
+}
+
+func (l *Launcher) closeTerminal(id string) {
+	if l.d == nil || id == "" {
+		return
+	}
+	if t := l.d.Terminals.Get(id); t != nil {
+		t.Close()
+	}
 }
 
 // LiveHome says bot b's Home chat is running: here, or on the host it runs on.

@@ -33,10 +33,8 @@ func (l *Launcher) Kickoff(id, group string, start func(proto.LaunchSpec) Result
 	if err != nil {
 		return err
 	}
-	if b.Terminal != "" && b.Terminal != home.TerminalID && l.d != nil {
-		if t := l.d.Terminals.Get(b.Terminal); t != nil {
-			t.Close()
-		}
+	if b.Terminal != home.TerminalID {
+		l.closeTerminal(b.Terminal)
 	}
 	return nil
 }
