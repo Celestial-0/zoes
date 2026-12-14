@@ -136,7 +136,10 @@ impl Desktop {
 
     /// The New session form, framed as a session's panes are.
     pub(crate) fn new_session_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let bar = self.bar_frame(cx);
+        let mut bar = self.bar_frame(cx);
+        if self.store.appearance.background.is_some() {
+            bar.toggle = bar.toggle.map(|t| t.bg(crate::field::veil()));
+        }
         let side = self.side_panel_view(None, window, cx);
         let form = self.new_form.clone().into_any_element();
         self.panels.update(cx, |p, _| p.page(bar, None, side, form))

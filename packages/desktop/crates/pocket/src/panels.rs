@@ -332,10 +332,11 @@ impl Panels {
             .on_drop(cx.listener(|this, _: &tab_menu::DragRow, _, cx| this.drop_row(cx)))
     }
 
-    /// The New session form, framed as the panes are, under a row holding the head.
+    /// The New session form, framed as the panes are, its head floating over it without the side panel's toggle.
     pub(crate) fn page(&mut self, bar: BarFrame, fill: Option<Hsla>, side: Option<AnyElement>, body: AnyElement) -> Div {
-        let head::Head { lead, trail } = self.head(bar);
-        let card = div().size_full().flex().flex_col().child(head_row(Some(lead), Some(trail))).child(div().flex_1().min_h_0().flex().child(body));
+        let head::Head { lead, .. } = self.head(bar);
+        let top = head_row(Some(lead), None).absolute().top_0().left_0().right_0();
+        let card = div().relative().size_full().flex().child(body).child(top);
         shell(fill, [card.into_any_element()], side)
     }
 
