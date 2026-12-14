@@ -446,7 +446,7 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload, bot *bots.Bot) (map[s
 // it. "dev" and no name start a worker. Any session may hand work to any bot but itself or a paused one; a worker
 // hands nothing on.
 func (h *Host) Hop(session, name string) orch.Hop {
-	worker := name == "" || name == "dev"
+	worker := name == "" || name == "dev" && !h.hasBot(name)
 	var hop orch.Hop
 	var run *botstore.Run
 	if h.Bots != nil {
@@ -500,6 +500,14 @@ func (h *Host) Hop(session, name string) orch.Hop {
 		}
 	}
 	return hop
+}
+
+func (h *Host) hasBot(name string) bool {
+	if h.Bots == nil {
+		return false
+	}
+	_, err := h.Bots.FindAny(name)
+	return err == nil
 }
 
 // HopRefused raises Needs you on the chain's root, naming the hop the chain check refused (orch.Engine.Refused).

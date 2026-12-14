@@ -94,6 +94,20 @@ func TestABotNameResolvesToAnyBotOnTheHost(t *testing.T) {
 	}
 }
 
+// "dev", the old worker role, still names a bot that has that name.
+func TestABotNamedDevIsFoundBeforeTheOldWorkerRole(t *testing.T) {
+	f := newBotsFixture(t)
+	dev, err := f.h.Bots.CreateBot(botstore.Bot{Name: "Dev"}, nil, nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, from := range []string{"agent-pm", "solo"} {
+		if hop := f.h.Hop(from, "dev"); hop.Err != nil || hop.Target != dev.ID {
+			t.Errorf("%s naming dev: %+v", from, hop)
+		}
+	}
+}
+
 // Each refusal carries bot names and the chain root, and HopRefused raises it there for the owner.
 func TestARefusedHopNamesTheBotsAndIsRaisedOnTheRoot(t *testing.T) {
 	f := newBotsFixture(t)
