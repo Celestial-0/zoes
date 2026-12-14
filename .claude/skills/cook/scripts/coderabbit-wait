@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Usage: coderabbit-wait <pr> [timeout-seconds, default 1200]
+# Waits until CodeRabbit has reviewed the PR's current head commit.
+# Prints REVIEWED <review-id> (it left findings), CLEAN (no actionable comments),
+# RATE_LIMITED <comment-url>, or TIMEOUT. Exit 2 when gh fails.
+set -u
+pr=$1 timeout=${2:-1200}
+repo=$(gh repo view --json nameWithOwner -q .nameWithOwner) || exit 2
+head=$(gh pr view "$pr" --json headRefOid -q .headRefOid) || exit 2
+bot='coderabbitai[bot]'
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+deadline=$(( $(date +%s) + timeout ))
+# gh prints a "use gh event listen" hint on stderr for every call; failures still show in the exit code.
+# --paginate prints one array per page, hence jq -s 'add'.
+while [ "$(date +%s)" -lt "$deadline" ]; do
+  reviews=$(gh api "repos/$repo/pulls/$pr/reviews?per_page=100" --paginate 2>/dev/null) || exit 2
+  review=$(jq -rs --arg bot "$bot" --arg head "$head" \
+    '[add[] | select(.user.login == $bot and .commit_id == $head)] | last | .id // empty' <<<"$reviews")
+  [ -n "$review" ] && { echo "REVIEWED $review"; exit 0; }
+
+  comments=$(gh api "repos/$repo/issues/$pr/comments?per_page=100" --paginate 2>/dev/null) || exit 2
+  limited=$(jq -rs --arg bot "$bot" --arg t "$started" '[add[] | select(.user.login == $bot and .updated_at > $t
+    and (.body | test("rate limit"; "i")))] | last | .html_url // empty' <<<"$comments")
+  [ -n "$limited" ] && { echo "RATE_LIMITED $limited"; exit 0; }
+  # A clean review leaves no review object; the walkthrough comment then names the head ("between <base> and <head>.").
+  clean=$(jq -rs --arg bot "$bot" --arg head "$head" '[add[] | select(.user.login == $bot) | .body
+    | select(contains("and " + $head + "."))
+    | select(test("no actionable comments were generated"; "i"))
+    | select(test("review in progress|currently processing"; "i") | not)] | length' <<<"$comments")
+  [ "$clean" -gt 0 ] && { echo CLEAN; exit 0; }
+  sleep 30
+done
+echo TIMEOUT

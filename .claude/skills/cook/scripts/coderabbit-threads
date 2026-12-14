@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Usage: coderabbit-threads <pr>
+# Prints one JSON object per unresolved review thread CodeRabbit started:
+# {id, path, line, outdated, url, body}. id is what resolveReviewThread takes.
+set -eu
+pr=$1
+owner=$(gh repo view --json owner -q .owner.login)
+name=$(gh repo view --json name -q .name)
+gh api graphql --paginate -F owner="$owner" -F name="$name" -F pr="$pr" -f query='
+query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $pr) {
+      reviewThreads(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id isResolved isOutdated path line
+          comments(first: 1) { nodes { author { login } url body } }
+        }
+      }
+    }
+  }
+}' --jq '.data.repository.pullRequest.reviewThreads.nodes[]
+  | select(.isResolved | not)
+  | .comments.nodes[0] as $c
+  | select($c.author.login == "coderabbitai")
+  | {id, path, line, outdated: .isOutdated, url: $c.url, body: $c.body}'
