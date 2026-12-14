@@ -7,10 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"pocketd/internal/agent"
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
 	"pocketd/internal/config"
@@ -462,4 +465,94 @@ func TestABotOrGroupFolderHoldingAClaudeFolderHasItMovedToTheTrashBeforeEveryRun
 		t.Fatal(f)
 	}
 	cleared("a resume with nothing to move", 4)
+}
+
+// firstPrompt is the driver of a bot's chat: it records the pid its run was bound to as the first prompt came.
+type firstPrompt struct {
+	agent.Driver
+	bound func() int
+	pids  chan int
+}
+
+func (d firstPrompt) Prompt(string) error { d.pids <- d.bound(); return nil }
+
+// launchedBot creates a bot's chat with a first prompt in a new worktree whose setup is setup. pipe is the shell
+// script that stands for `pocketd pipe`, given claude's argv; the chat attaches as soon as setup is over, before the
+// claude pipe starts. It gives the create's result and the pid the run was bound to when the prompt came.
+func launchedBot(t *testing.T, setup, pipe string) (*Launcher, Result, <-chan int) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("pocketd pipe is a shell script here")
+	}
+	t.Setenv("SHELL", "/bin/sh")
+	l, sp := newWorktree(t, setup)
+	t.Cleanup(func() { l.d.Terminals.CloseAll(0) })
+	b, s := storeBots(t)
+	l.Bots = b
+	dir := t.TempDir()
+	done := filepath.Join(dir, "setup-done")
+	l.d.Exe = filepath.Join(dir, "pocketd")
+	script := "#!/bin/bash\ncase \"$*\" in\n'hook exit setup 0') touch '" + done + "' ;;\npipe*) shift; " + pipe + " ;;\nesac\n"
+	if err := os.WriteFile(l.d.Exe, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bot := &bots.Bot{ID: mustBot(t, s, botstore.Bot{Name: "QA", Access: "auto"}).ID}
+	sp.Access, sp.Chat, sp.Bot, sp.Prompt = "auto", true, bot, "Test the login"
+	pids := make(chan int, 1)
+	bound := func() int {
+		run, err := s.Run(bot.Run)
+		if err != nil {
+			t.Error(err)
+		}
+		return run.ClaudePID
+	}
+	r := l.Create(Who{Owner: true, Key: "owner"}, "r1", sp, quiet, func(c Creating) {
+		go func() {
+			for c.Setup {
+				if _, err := os.Stat(done); err == nil {
+					l.Exited(c.Terminal, "setup", 0)
+					break
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			a := l.d.Agents.Add("a1", c.Cwd, "claude", firstPrompt{bound: bound, pids: pids})
+			a.SetTerminal(c.Terminal)
+			a.SetAttached(true)
+		}()
+	})
+	return l, r, pids
+}
+
+// aClaude runs on as a claude with the argv pipe was given.
+const aClaude = `exec -a claude /bin/sh -c 'sleep 30; :' "$@"`
+
+// A bot's chat is sent its first prompt only once its run is bound to its claude: the guard denies an unbound run's
+// tool calls. The time to find that claude starts once setup is over.
+func TestABotsFirstPromptWaitsForItsClaudeHoweverLongSetupTakes(t *testing.T) {
+	defer func(w time.Duration) { bindWait = w }(bindWait)
+	bindWait = 2 * time.Second
+	for _, setup := range []string{"", "sleep 2.5"} {
+		_, r, pids := launchedBot(t, setup, "sleep 0.4; "+aClaude)
+		if r.Err != nil {
+			t.Fatalf("setup %q: %+v", setup, r.Err)
+		}
+		if pid := <-pids; pid == 0 {
+			t.Errorf("setup %q: the first prompt came while the run was bound to no claude", setup)
+		}
+	}
+}
+
+// A bot's chat whose claude pocketd can't find fails its launch, sends nothing and leaves no terminal.
+func TestABotsChatWithNoClaudeToBindFailsItsLaunch(t *testing.T) {
+	defer func(w time.Duration) { bindWait = w }(bindWait)
+	bindWait = 300 * time.Millisecond
+	l, r, pids := launchedBot(t, "", "sleep 30")
+	if r.Err == nil || r.Err.Code != "spawn_failed" || len(pids) != 0 {
+		t.Fatalf("got %+v, %d prompts sent", r.Err, len(pids))
+	}
+	for deadline := time.Now().Add(5 * time.Second); l.d.Terminals.Get(r.TerminalID) != nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the terminal stayed open")
+		}
+	}
 }

@@ -292,14 +292,14 @@ func writeAtomic(path, text string) error {
 }
 
 // bindWait is how long pocketd looks for a run's claude after it spawned or restored it.
-const bindWait = 30 * time.Second
+var bindWait = 30 * time.Second
 
 // bindProcess binds run to the claude its session started in t, its pid and start time, once it appears. Until
-// then the guard denies every tool call of the run; after bindWait the run stays unbound, and so denied.
-func (l *Launcher) bindProcess(runID string, t *terminal.Terminal) {
+// then the guard denies every tool call of the run; after bindWait, an error, the run stays unbound, and so denied.
+func (l *Launcher) bindProcess(runID string, t *terminal.Terminal) error {
 	run, err := l.Bots.Store.Run(runID)
 	if err != nil {
-		return
+		return err
 	}
 	for deadline := time.Now().Add(bindWait); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		pid, ok := claudeIn(procsIn(t.Pid()), run.SessionID)
@@ -310,12 +310,14 @@ func (l *Launcher) bindProcess(runID string, t *terminal.Terminal) {
 		if err != nil {
 			continue
 		}
-		if err := l.Bots.Store.BindProcess(runID, pid, started); err != nil {
+		err = l.Bots.Store.BindProcess(runID, pid, started)
+		if err != nil {
 			log.Printf("bots: run %s: %v", runID, err)
 		}
-		return
+		return err
 	}
 	log.Printf("bots: run %s: no claude on session %s after %s; its tool calls stay denied", runID, run.SessionID, bindWait)
+	return fmt.Errorf("pocketd found no claude on session %s after %s", run.SessionID, bindWait)
 }
 
 // bindResumed binds a restored run once the daemon has spawned its Terminal and its agent attached; its process

@@ -274,12 +274,29 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	if err != nil {
 		return Result{Err: &Failure{Code: "spawn_failed", Message: "Couldn't start a terminal", Detail: err.Error()}}
 	}
-	if s.Bot != nil && botAdapters[s.Provider].presetSession() {
-		go l.bindProcess(s.Bot.Run, t)
+	// The time to find the claude starts with it: setup may take minutes.
+	bound := make(chan error, 1)
+	bind := sync.OnceFunc(func() { go func() { bound <- l.bindProcess(s.Bot.Run, t) }() })
+	binds := s.Bot != nil && botAdapters[s.Provider].presetSession()
+	if binds && setup == "" {
+		bind()
 	}
 	creating(Creating{Terminal: id, Cwd: cwd, Setup: setup != ""})
-	r := l.wait(t, id, exits, clis[s.Provider].attaches(s), progress)
+	r := l.wait(t, id, exits, clis[s.Provider].attaches(s), func(step, note string) {
+		if binds && step == proto.StepAgent {
+			bind()
+		}
+		progress(step, note)
+	})
 	r.Cwd = cwd
+	// The guard denies an unbound run's calls, so its chat is sent nothing before. A chat that failed to open runs no claude.
+	if a, err := l.d.Agents.Get(r.AgentID); binds && Chat(s) && r.Err == nil && err == nil && !a.Summary().Failed {
+		bind()
+		if err := <-bound; err != nil {
+			r.Err = &Failure{Code: "spawn_failed", Message: "Couldn't tell the bot's claude apart, so it could use no tools", Detail: err.Error()}
+			l.closeTerminal(id)
+		}
+	}
 	if s.Bot != nil && r.Err == nil {
 		if err := l.Bots.Store.Bind(s.Bot.Run, id, r.AgentID); err != nil {
 			log.Printf("bots: run %s: %v", s.Bot.Run, err)
