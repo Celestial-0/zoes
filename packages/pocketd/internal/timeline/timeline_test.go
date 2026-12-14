@@ -828,3 +828,14 @@ func TestAStopWhosePromptNeverShowedIsNotPinnedOnTheNextTurnsFailure(t *testing.
 		t.Fatalf("stopped %+v", it.Stopped)
 	}
 }
+
+func TestAStopBetweenATurnsStartAndItsPromptShowingStillSaysWho(t *testing.T) {
+	tl := New()
+	tl.Apply(Event{Kind: "user", Text: "first"}, 1)
+	tl.Apply(Event{Kind: "result", OK: true}, 2)
+	tl.StoppedBy(proto.StoppedByOwner, false)
+	tl.Apply(Event{Kind: "user", Text: "second"}, 3)
+	if it, _ := tl.Apply(Event{Kind: "result", Error: "interrupted"}, 4); it.Stopped == nil || it.Stopped.By != proto.StoppedByOwner {
+		t.Fatalf("stopped %+v", it.Stopped)
+	}
+}

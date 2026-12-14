@@ -399,7 +399,18 @@ func (t *Timeline) ExpectNote(text string, n Note) {
 func (t *Timeline) StoppedBy(by string, early bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.stopper, t.early = by, early
+	// An agent says it is working before its transcript shows the prompt.
+	t.stopper, t.early = by, early || t.promptUnseen()
+}
+
+// promptUnseen says the newest turn in the timeline has ended, so the one under way has shown no prompt.
+func (t *Timeline) promptUnseen() bool {
+	for i := len(t.items) - 1; i >= 0; i-- {
+		if it := t.items[i]; it.ParentToolUseID == "" && (it.Kind == "user" || it.Kind == "result") {
+			return it.Kind == "result"
+		}
+	}
+	return true
 }
 
 func (t *Timeline) takeStopper() *proto.Stopped {
