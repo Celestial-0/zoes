@@ -134,7 +134,7 @@ func (s *Server) createBot(m proto.ClientMessage) (botstore.Bot, error) {
 	case auto.ID != "":
 		m.Job = cmp.Or(m.Job, auto.Prompt)
 		project, err = s.automationProject(auto.Folder)
-	case len(m.Projects) > 0:
+	case m.Projects != nil:
 		projects, err = s.projectIDs(m.Projects)
 	default:
 		project, err = s.projectID(m.Project)

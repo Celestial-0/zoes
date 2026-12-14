@@ -205,6 +205,16 @@ func TestBotCreateInAProjectKeepsTheProjectsId(t *testing.T) {
 	}
 }
 
+func TestBotCreateWithAnEmptyProjectsListIgnoresTheLegacyProject(t *testing.T) {
+	h := newBotsHost(t)
+	if m := h.ask("c1", map[string]any{"type": "bot.create", "name": "Loose", "project": "/not/listed", "projects": []string{}}); m["type"] != "ack" {
+		t.Fatalf("reply = %v", m)
+	}
+	if b := h.bot("Loose"); b.Project != "" || len(b.Projects) != 0 {
+		t.Fatalf("bot = %+v", b)
+	}
+}
+
 func TestBotCreateWithATakenNameOrAnUnknownProjectIsRefusedWithItsCode(t *testing.T) {
 	h := newBotsHost(t)
 	h.ask("c1", map[string]any{"type": "bot.create", "name": "Scout"})
