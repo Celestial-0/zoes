@@ -36,7 +36,7 @@ pub enum Place {
     Top,
 }
 
-#[derive(Debug, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(from = "Saved")]
 pub struct Workspace {
     /// The shown top tab's panes.
@@ -210,6 +210,22 @@ impl Workspace {
         if let Some(d) = self.preview.as_mut() {
             retarget(d);
         }
+    }
+
+    /// These panels for a session moved from worktree `from` to `to`: its chat's tab, terminal `old`'s, shows `term`,
+    /// files point under `to`, and the other terminals, left behind, go.
+    pub fn moved_session(&self, old: &str, term: &str, from: &str, to: &str) -> Workspace {
+        let mut w = self.clone();
+        w.retain_all(|t| !matches!(t, Tab::Term(id) if id != old));
+        let mut swap = |t: &mut Tab| {
+            if let Tab::Term(id) = t {
+                *id = term.to_string();
+            }
+        };
+        w.tree.each_tab_mut(&mut swap);
+        w.others.iter_mut().for_each(|t| t.each_tab_mut(&mut swap));
+        w.move_files(from, to);
+        w
     }
 
     /// Drops the tabs of files at or under `path` but those `keep` holds on to, closing the panes they leave empty.
@@ -400,6 +416,14 @@ mod tests {
 
     fn shown(w: &Workspace) -> Option<&Tab> {
         w.tree.focused().active()
+    }
+
+    #[test]
+    fn a_moved_session_keeps_its_panes_with_its_new_chat_and_files_under_the_new_worktree() {
+        let mut w = with(&["chat", "shell"]);
+        w.tree.split(0, Edge::Right, Tab::Doc(file("/old/src/a.rs"))).unwrap();
+        let moved = w.moved_session("chat", "chat2", "/old", "/new");
+        assert_eq!(tabs(&moved), vec![vec![term("chat2")], vec![Tab::Doc(file("/new/src/a.rs"))]]);
     }
 
     #[test]

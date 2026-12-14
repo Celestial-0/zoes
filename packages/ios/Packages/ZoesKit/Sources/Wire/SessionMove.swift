@@ -37,6 +37,10 @@ public struct SessionMoveStart: Codable, Hashable, Sendable {
     public var agentId: String
     public var machineId: String
     public var now: Bool
+    public var files: [String]?
+    public var worktree: String?
+    public var into: String?
+    public var copy: Bool?
 }
 public struct SessionMoveID: Codable, Hashable, Sendable { public var requestId: String }
 public struct SessionMoveDelete: Codable, Hashable, Sendable {

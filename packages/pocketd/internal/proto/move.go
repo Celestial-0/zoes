@@ -2,6 +2,11 @@ package proto
 
 const CapSessionMove = "session-move.v1"
 
+// CapSessionMoveOptions gates the files, worktree and into of session.move.
+const CapSessionMoveOptions = "session-move-options.v1"
+
+const maxMoveFiles = 1000
+
 type MoveHeld struct {
 	ID   string `json:"id"`
 	Text string `json:"text"`
@@ -55,7 +60,9 @@ func NewSessionMoveUpdate(m SessionMove) SessionMoveUpdate {
 
 var moveVerbs = map[string]verbDecoder{
 	"session.move": func(f fields, m *ClientMessage) bool {
-		return f.text("requestId", &m.RequestID) && ValidLocalID(m.RequestID) && len(m.RequestID) <= 64 && f.text("agentId", &m.AgentID) && f.get("machineId", &m.HostID) && f.get("now", &m.StartNow)
+		return f.text("requestId", &m.RequestID) && ValidLocalID(m.RequestID) && len(m.RequestID) <= 64 && f.text("agentId", &m.AgentID) && f.get("machineId", &m.HostID) && f.get("now", &m.StartNow) &&
+			f.optionalList("files", &m.MoveFiles) && len(m.MoveFiles) <= maxMoveFiles &&
+			f.optionalString("worktree", &m.MoveWorktree) && f.optionalString("into", &m.MoveInto) && f.optionalBool("copy", &m.MoveCopy)
 	},
 	"session.move.list":   func(f fields, m *ClientMessage) bool { return true },
 	"session.move.now":    moveID,

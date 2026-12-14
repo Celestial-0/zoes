@@ -17,7 +17,7 @@ type Cloned struct {
 	Pushes bool
 }
 
-func CloneProject(src *Host, from string, dst *Host, origin, into, branch, id string) (Cloned, error) {
+func CloneProject(src *Host, from string, dst *Host, origin, into, branch, id string, send bool) (Cloned, error) {
 	out := Cloned{Path: into}
 	if err := validOrigin(origin); err != nil {
 		return out, err
@@ -29,7 +29,7 @@ func CloneProject(src *Host, from string, dst *Host, origin, into, branch, id st
 		return out, err
 	}
 	url := httpsURL(origin)
-	if url != "" {
+	if url != "" && !send {
 		r, err := dst.op(ops.Msg{Op: "exec", Cwd: path.Dir(into), Env: []string{"GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes"}, Argv: []string{"git", "clone", "-q", url, into}, TimeoutMs: 600000})
 		if err == nil && r.Code == 0 {
 			if current, _ := dst.git(into, nil, "symbolic-ref", "-q", "--short", "HEAD"); current == branch {
@@ -96,11 +96,12 @@ func CloneProject(src *Host, from string, dst *Host, origin, into, branch, id st
 
 type Copied struct{ Copied, Skipped []string }
 
-func CopyFiles(src *Host, project string, dst *Host, tree string) (Copied, error) {
-	out := Copied{}
+// DefaultFiles are the files of project a move carries when it isn't told which: its .env* files, then the lines of
+// its .worktreeinclude, as written.
+func DefaultFiles(src *Host, project string) ([]string, error) {
 	es, err := src.list(project)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
 	var set []string
 	for _, e := range es {
@@ -117,11 +118,27 @@ func CopyFiles(src *Host, project string, dst *Host, tree string) (Copied, error
 			}
 		}
 	}
+	return set, nil
+}
+
+func CopyFiles(src *Host, project string, dst *Host, tree string) (Copied, error) {
+	set, err := DefaultFiles(src, project)
+	if err != nil {
+		return Copied{}, err
+	}
+	return CopyChosen(src, project, dst, tree, set)
+}
+
+// CopyChosen copies the files of set, relative to project, into the same places in tree.
+func CopyChosen(src *Host, project string, dst *Host, tree string, set []string) (Copied, error) {
+	out := Copied{}
+	var err error
 	seen := map[string]bool{}
 	for _, rel := range set {
 		normalized, ok := cleanRelative(rel)
 		if ok {
 			rel = normalized
+			ok = !slices.Contains(strings.Split(rel, "/"), ".git")
 		}
 		if seen[rel] {
 			continue

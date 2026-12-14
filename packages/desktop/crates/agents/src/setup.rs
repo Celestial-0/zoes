@@ -5,6 +5,12 @@ use crate::Event;
 use serde::Deserialize;
 
 pub const SETUP_CAP: &str = "project-setup.v1";
+/// `project.setup.check`: whether a machine can read a repository, asked before setting it up.
+pub const SETUP_CHECK_CAP: &str = "project-setup-check.v1";
+/// `project.setup`'s `files`: ignored files staged on the machine, copied into the checkout.
+pub const SETUP_FILES_CAP: &str = "project-setup-files.v1";
+/// `project.ignored.list`: the ignored files a checkout could bring along.
+pub const IGNORED_CAP: &str = "project-ignored.v1";
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -62,13 +68,35 @@ pub enum Setup {
     Cancelled {
         request: String,
     },
+    /// The answer to `project.setup.check`: `Err` says why the machine can't read the repository.
+    Checked {
+        request: String,
+        access: Result<(), Kind>,
+        reason: String,
+    },
+    /// The answer to `project.ignored.list`, `request` being its id: paths relative to the checkout, with sizes.
+    Ignored {
+        request: String,
+        files: Vec<(String, u64)>,
+    },
 }
 
 impl Setup {
     pub fn request_mut(&mut self) -> &mut String {
-        let (Setup::Step { request, .. } | Setup::Done { request, .. } | Setup::Failed { request, .. } | Setup::Cancelled { request }) = self;
+        let (Setup::Step { request, .. }
+        | Setup::Done { request, .. }
+        | Setup::Failed { request, .. }
+        | Setup::Cancelled { request }
+        | Setup::Checked { request, .. }
+        | Setup::Ignored { request, .. }) = self;
         request
     }
+}
+
+#[derive(Deserialize, Default)]
+struct IgnoredFile {
+    path: String,
+    size: u64,
 }
 
 #[derive(Deserialize, Default)]
@@ -82,10 +110,13 @@ struct Frame {
     path: String,
     kind: Option<Kind>,
     reason: String,
+    id: String,
+    access: String,
+    files: Vec<IgnoredFile>,
 }
 
 pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
-    if !kind.starts_with("project.setup.") {
+    if !kind.starts_with("project.setup.") && kind != "project.ignored" {
         return None;
     }
     let f: Frame = serde_json::from_str(raw).ok()?;
@@ -95,6 +126,16 @@ pub(super) fn decode(kind: &str, raw: &str) -> Option<Event> {
         "project.setup.done" => Setup::Done { request, project_id: f.project_id, path: f.path },
         "project.setup.failed" => Setup::Failed { request, step: f.step, kind: f.kind.unwrap_or(Kind::Other), reason: f.reason },
         "project.setup.cancelled" => Setup::Cancelled { request },
+        "project.setup.checked" => Setup::Checked {
+            request,
+            access: match f.access.as_str() {
+                "ok" => Ok(()),
+                "no-access" => Err(Kind::NoAccess),
+                _ => Err(Kind::Other),
+            },
+            reason: f.reason,
+        },
+        "project.ignored" => Setup::Ignored { request: f.id, files: f.files.into_iter().map(|f| (f.path, f.size)).collect() },
         _ => return None,
     }))
 }
@@ -151,8 +192,21 @@ mod tests {
     }
 
     #[test]
+    fn a_check_answers_whether_the_machine_reads_the_repository_and_a_list_its_ignored_files() {
+        let ok = setup("project.setup.checked", r#"{"type":"project.setup.checked","requestId":"c1","access":"ok","reason":""}"#);
+        assert_eq!(ok, Setup::Checked { request: "c1".into(), access: Ok(()), reason: String::new() });
+        let denied =
+            setup("project.setup.checked", r#"{"type":"project.setup.checked","requestId":"c1","access":"no-access","reason":"Repository not found."}"#);
+        assert_eq!(denied, Setup::Checked { request: "c1".into(), access: Err(Kind::NoAccess), reason: "Repository not found.".into() });
+        let files = setup("project.ignored", r#"{"type":"project.ignored","id":"i1","files":[{"path":".env","size":12}]}"#);
+        assert_eq!(files, Setup::Ignored { request: "i1".into(), files: vec![(".env".into(), 12)] });
+    }
+
+    #[test]
     fn the_hello_asks_for_the_cap_pocketd_answers_only_with() {
-        assert!(crate::caps::CAPS.contains(&SETUP_CAP));
+        for cap in [SETUP_CAP, SETUP_CHECK_CAP, SETUP_FILES_CAP, IGNORED_CAP, crate::moves::MOVE_OPTIONS_CAP] {
+            assert!(crate::caps::CAPS.contains(&cap), "{cap}");
+        }
     }
 }
 
@@ -174,6 +228,10 @@ pub struct Preparation {
     pub branch: String,
     pub request: String,
     pub copy: bool,
+    /// Ignored files to bring along, relative to the project on this Mac.
+    pub files: Vec<String>,
+    /// The checkout on this Mac `files` are read from, when the desktop copies them itself once the setup is done.
+    pub files_from: Option<String>,
     pub upload: usize,
     pub phase: Phase,
     pub steps: Vec<(Step, State, Option<u64>)>,
@@ -183,6 +241,7 @@ impl Preparation {
     pub fn apply(&mut self, event: &Setup) -> bool {
         let request = match event {
             Setup::Step { request, .. } | Setup::Done { request, .. } | Setup::Failed { request, .. } | Setup::Cancelled { request } => request,
+            Setup::Checked { .. } | Setup::Ignored { .. } => return false,
         };
         if *request != self.request || self.phase != Phase::Running {
             return false;
@@ -204,6 +263,7 @@ impl Preparation {
                 };
             }
             Setup::Cancelled { .. } => self.phase = Phase::Failed("Setup cancelled".into()),
+            Setup::Checked { .. } | Setup::Ignored { .. } => return false,
         }
         true
     }
@@ -222,6 +282,8 @@ mod preparation_tests {
             branch: "main".into(),
             request: "vps/r1".into(),
             copy: false,
+            files: Vec::new(),
+            files_from: None,
             upload: 0,
             phase: Phase::Running,
             steps: vec![(Step::Connect, State::Now, None), (Step::Clone, State::Waiting, None), (Step::Checkout, State::Waiting, None)],

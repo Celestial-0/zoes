@@ -1,0 +1,735 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Repo to another machine · start + move · prototype</title>
+<style>
+/* Tokens: packages/desktop/crates/theme/src/theme.rs (Graphite) */
+:root{
+  --text:#111113;--text-body:#3f3f46;--text-2:#6f6f78;--text-3:#8b8b94;--text-4:#a1a1aa;--text-5:#b4b4bc;--text-6:#d4d4d8;--on-text:#fff;
+  --window:#f4f4f5;--page:#f7f7f7;--surface:#fff;--composer:#fff;--popover:#fff;--side:#fafafbb3;--highlight:#fffffff2;--shadow:#00000024;
+  --fill-1:#11111308;--fill-2:#1111130b;--fill-3:#1111130e;--fill-4:#11111311;--hairline:#11111312;--separator:#11111317;--separator-strong:#1111131f;
+  --success:#2b9a66;--success-text:#18794e;--failed:#cd2b31;--failed-text:#cd2b31;--waiting:#ad5700;--waiting-text:#ad5700;--bubble:#f1f1f2;
+  --scrim:#0000004d;--host:#3b82f6;--claude:#d97757;
+  --spring:linear(0,.194 10%,.48 20%,.697 30%,.833 40%,.911 50%,.954 60%,.977 70%,.988 80%,.994 90%,1);
+}
+:root[data-theme=dark]{
+  --text:#ebebeb;--text-body:#bcbcbc;--text-2:#a1a1a1;--text-3:#818181;--text-4:#6c6c6c;--text-5:#616161;--text-6:#414141;--on-text:#171717;
+  --window:#121212;--page:#121212;--surface:#141414;--composer:#1f1f1f;--popover:#232323;--side:#0e0e0e;--highlight:#ffffff0f;--shadow:#0000000a;
+  --fill-1:#ebebeb0d;--fill-2:#ebebeb14;--fill-3:#ebebeb1a;--fill-4:#ebebeb1f;--hairline:#ebebeb12;--separator:#ebebeb14;--separator-strong:#ebebeb24;
+  --success:#30a46c;--success-text:#3dd68c;--failed:#e5484d;--failed-text:#ff9592;--waiting:#ffb224;--waiting-text:#ffca16;--bubble:#2c2c30;
+  --scrim:#00000080;--host:#5b9cf6;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-font-smoothing:antialiased;color:var(--text);background:#0a0a0a;font-size:13px;display:flex;flex-direction:column;overflow:hidden}
+:root:not([data-theme=dark]) body{background:#e4e4e7}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+input{font:inherit;color:inherit}
+.mono{font-family:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+svg.i{flex:none;display:block}
+
+/* ---------- review bar (not part of the app) ---------- */
+.review{flex:none;display:flex;align-items:center;gap:14px;padding:10px 16px;color:#a1a1a1;font-size:12px;flex-wrap:wrap}
+:root:not([data-theme=dark]) .review{color:#52525b}
+.review .grp{display:flex;align-items:center;gap:4px}
+.review .lbl{margin-right:4px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;font-size:10.5px;opacity:.7}
+.rb{height:26px;padding:0 10px;border-radius:7px;background:#ffffff0d;color:inherit;white-space:nowrap}
+.rb:hover{background:#ffffff1a}
+.rb.on{background:#ffffff26;color:#fff}
+:root:not([data-theme=dark]) .rb{background:#0000000a}
+:root:not([data-theme=dark]) .rb.on{background:#00000017;color:#111}
+.tog{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
+.tog input{accent-color:#888}
+.notes{margin-left:auto}
+
+/* ---------- window ---------- */
+.win{flex:1;min-height:0;margin:0 16px 16px;border-radius:12px;overflow:hidden;display:flex;background:var(--window);box-shadow:0 0 0 .5px var(--separator-strong),0 30px 80px #00000059;position:relative}
+.side{width:244px;flex:none;background:var(--side);border-right:.5px solid var(--separator);padding:0 10px;display:flex;flex-direction:column}
+.lights{height:40px;display:flex;align-items:center;gap:8px;padding-left:6px}
+.lights i{width:12px;height:12px;border-radius:6px;background:var(--fill-4)}
+.sh{margin:12px 6px 4px;font-size:11.5px;font-weight:600;letter-spacing:.04em;color:var(--text-3)}
+.row{height:28px;padding:0 6px;display:flex;align-items:center;gap:7px;border-radius:8px;color:var(--text-2);white-space:nowrap;cursor:default}
+.row:hover{background:var(--fill-2)}
+.row.on{background:var(--fill-4);color:var(--text)}
+.row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.row.proj{color:var(--text);font-weight:500}
+.row.sess{padding-left:28px}
+.tile{width:18px;height:18px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:5px;font-size:11px;background:var(--fill-3)}
+.row .meta{font-size:11.5px;color:var(--text-4);display:flex;align-items:center;gap:4px}
+.row .meta.moving{color:var(--text-3)}
+
+.main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--page);position:relative}
+.bar{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px 0 16px;color:var(--text-3)}
+.bar b{color:var(--text);font-weight:600}
+.bar .sp{flex:1}
+.mchip{height:24px;padding:0 8px;display:flex;align-items:center;gap:6px;border-radius:7px;background:var(--fill-2);color:var(--text-2);font-size:12px;font-weight:500}
+.ib{width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--text-3);position:relative;transition:transform 100ms ease-out}
+.ib:hover,.ib[data-open]{background:var(--fill-2);color:var(--text-2)}
+.ib:active{transform:scale(.94)}
+.body{flex:1;min-height:0;position:relative;display:flex;justify-content:center;overflow:hidden}
+.dots{background-image:radial-gradient(var(--text-6) .9px,transparent 1px);background-size:14px 14px;background-position:7px 7px}
+
+/* ---------- start page ---------- */
+.content{width:600px;margin-top:16vh;display:flex;flex-direction:column;align-items:center}
+h1{font-size:24px;line-height:28px;font-weight:600;letter-spacing:-.01em}
+.frame{width:100%;margin-top:22px;background:var(--composer);border-radius:18px;box-shadow:0 0 0 1px var(--separator-strong),0 8px 24px #0000001a}
+.ptext textarea{display:block;width:100%;border:0;outline:0;resize:none;background:none;font:inherit;font-size:15px;line-height:22px;color:var(--text);padding:18px 20px 0;height:72px}
+.ptext textarea::placeholder{color:var(--text-4)}
+.ptext textarea:disabled{cursor:default}
+.pbar{display:flex;align-items:center;gap:4px;padding:6px 10px 10px 14px}
+.pill{height:30px;display:flex;align-items:center;gap:6px;padding:0 7px;border-radius:9px;font-size:13px;color:var(--text-2)}
+.pill b{font-weight:500;color:var(--text)}
+.pill .warn{color:var(--waiting-text);font-weight:500}
+.pbar .sp{flex:1}
+.send{width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;background:var(--text);color:var(--on-text);transition:background .2s,color .2s,transform 100ms ease-out}
+.send:active{transform:scale(.92)}
+.send.off{background:var(--fill-4);color:var(--text-4);cursor:default}
+.send.off:active{transform:none}
+.chips{width:100%;margin-top:10px;display:flex;align-items:center;gap:2px}
+.chip{height:32px;padding:0 9px 0 10px;display:flex;align-items:center;gap:8px;border-radius:9px;background:var(--fill-2);white-space:nowrap;font-weight:500;font-size:13.5px;transition:transform 100ms ease-out}
+.chip:hover{background:var(--fill-3)}
+.chip:active{transform:scale(.97)}
+.chip .cv{color:var(--text-4)}
+.chip .ok{width:0;overflow:hidden;opacity:0;transition:width .45s var(--spring),opacity .3s}
+.chip.flash .ok{width:14px;opacity:1}
+.chips .dot{color:var(--text-5);padding:0 3px}
+
+/* notice: one line, grows from nothing (grid rows 0fr→1fr) */
+.slot{width:100%;display:grid;grid-template-rows:0fr;transition:grid-template-rows .45s var(--spring),margin .45s var(--spring);margin-top:0}
+.slot.on{grid-template-rows:1fr;margin-top:10px}
+.slot>div{min-height:0;overflow:hidden}
+.note{position:relative;min-height:44px;padding:8px 8px 8px 14px;border-radius:12px;background:var(--fill-1);display:flex;align-items:center;gap:10px;font-size:13px;color:var(--text-2);overflow:hidden}
+.note .tx{flex:1;min-width:0;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.note .tx b{color:var(--text);font-weight:500}
+.spinner{flex:none;width:15px;height:15px;border-radius:50%;border:1.75px solid var(--fill-4);border-top-color:var(--text-2);animation:spin .8s linear infinite}
+.spinner.sm{width:12px;height:12px;border-width:1.5px}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* buttons: ui::button */
+.btn{height:28px;padding:0 11px;display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:8px;font-size:12.5px;font-weight:500;white-space:nowrap;transition:transform 100ms ease-out,opacity .1s}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--text);color:var(--on-text);font-weight:600;box-shadow:inset 0 1px 0 #ffffff2e,0 4px 12px #0000002e}
+.btn.primary:active{opacity:.85}
+.btn.secondary{background:var(--fill-3);color:var(--text);box-shadow:inset 0 0 0 .5px var(--hairline)}
+.btn.secondary:hover{background:var(--fill-4)}
+.btn.ghost{color:var(--text-2)}
+.btn.ghost:hover{background:var(--fill-2);color:var(--text)}
+.btn.lg{height:32px;padding:0 14px;font-size:13px}
+.btn[disabled]{opacity:.4;pointer-events:none}
+
+/* ---------- chat ---------- */
+.chat{flex:1;min-height:0;display:flex;flex-direction:column;width:100%;max-width:760px}
+.transcript{flex:1;min-height:0;overflow:auto;padding:24px 28px 8px;display:flex;flex-direction:column;gap:16px;font-size:13.5px;line-height:21px;color:var(--text-body)}
+.bubble{align-self:flex-end;max-width:72%;padding:8px 13px;border-radius:14px;background:var(--bubble);color:var(--text)}
+.tool{display:flex;align-items:center;gap:8px;color:var(--text-3);font-size:12.5px}
+.tool .mono{color:var(--text-2);font-size:12px}
+.working{display:flex;align-items:center;gap:8px;color:var(--text-3);font-size:12.5px}
+.shimmer{background:linear-gradient(90deg,var(--text-3) 0%,var(--text) 50%,var(--text-3) 100%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shim 2s linear infinite}
+@keyframes shim{from{background-position:100% 0}to{background-position:-100% 0}}
+.divider{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--text-3);animation:rise .45s var(--spring)}
+.divider::before,.divider::after{content:"";flex:1;height:.5px;background:var(--separator)}
+.divider a{color:var(--text-2);text-decoration:underline;text-decoration-color:var(--separator-strong);text-underline-offset:2px;cursor:pointer}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+.dock{padding:0 20px 18px}
+.dock .slot{margin-top:0}
+.dock .slot.on{margin-top:0;margin-bottom:8px}
+.dock .frame{margin-top:0}
+.dock .ptext textarea{height:52px;padding-top:14px}
+
+/* menus: ui::pop */
+.pop{background:var(--popover);border-radius:12px;box-shadow:0 0 0 .5px var(--separator),inset 0 1px 0 var(--highlight),0 18px 50px #00000040,0 2px 6px #0000000f}
+.menu{position:absolute;top:36px;right:0;z-index:20;padding:5px;min-width:200px;display:flex;flex-direction:column;gap:1px;transform-origin:top right;animation:menuin .3s var(--spring)}
+@keyframes menuin{from{opacity:0;transform:scale(.96) translateY(-4px)}}
+.mi{height:30px;padding:0 10px;display:flex;align-items:center;gap:10px;border-radius:7px;font-size:13px;color:var(--text);white-space:nowrap}
+.mi:hover{background:var(--fill-2)}
+.mi svg{color:var(--text-2)}
+.md{height:.5px;margin:4px 8px;background:var(--separator)}
+
+/* ---------- dialog: ui::sheet, R_DIALOG 16 ---------- */
+.layer{position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.layer .scrim{position:absolute;inset:0;background:var(--scrim);opacity:0;transition:opacity .3s}
+.layer.on{pointer-events:auto}
+.layer.on .scrim{opacity:1}
+.dlg{position:relative;width:520px;max-height:calc(100% - 48px);display:flex;flex-direction:column;border-radius:16px;background:var(--popover);
+  box-shadow:0 0 0 .5px var(--separator-strong),inset 0 1px 0 var(--highlight),0 24px 70px #00000059,0 2px 6px #0000001a;
+  opacity:0;transform:scale(.9);transition:opacity .2s,transform .45s var(--spring)}
+:root[data-theme=dark] .dlg{background:#232323f2;backdrop-filter:blur(24px) saturate(160%)}
+.layer.on .dlg{opacity:1;transform:none}
+.layer.landing .dlg{opacity:0;transform:scale(.6);transition:opacity .25s .05s,transform .45s var(--spring)}
+.dh{padding:22px 24px 0;position:relative}
+.dh h2{font-size:17px;line-height:22px;font-weight:600;letter-spacing:-.01em}
+.dh p{margin-top:5px;color:var(--text-3);font-size:13px;line-height:19px}
+.dh .x{position:absolute;top:14px;right:14px}
+.db{padding:18px 24px 20px;overflow:auto;display:flex;flex-direction:column;gap:18px}
+.df{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:14px 20px 16px;border-top:.5px solid var(--separator)}
+.df .hint{margin-right:auto;font-size:11.5px;color:var(--text-4)}
+kbd{font:inherit;font-size:11px;padding:1px 5px;border-radius:4px;background:var(--fill-3);color:var(--text-3)}
+
+
+.field{display:flex;flex-direction:column;gap:7px}
+.field>label,.fl{font-size:12.5px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:8px}
+.fl .sp{flex:1}
+.fl .count{font-weight:400;color:var(--text-4);font-variant-numeric:tabular-nums}
+.fl a{font-weight:500;color:var(--text-2);cursor:pointer}
+.fl a:hover{color:var(--text)}
+.help{font-size:12px;line-height:17px;color:var(--text-3)}
+.help.warn{color:var(--waiting-text)}
+.help a{color:var(--text);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.inp{height:34px;padding:0 11px;border-radius:9px;background:var(--fill-2);box-shadow:inset 0 0 0 .5px var(--separator);border:0;outline:0;font-size:13px;width:100%;transition:box-shadow .15s}
+.inp:focus{box-shadow:inset 0 0 0 1px var(--text-4),0 0 0 3px var(--fill-3)}
+
+/* segmented: ui::segmented, sliding thumb */
+.seg{position:relative;display:flex;gap:2px;padding:3px;border-radius:12px;background:var(--fill-3)}
+.seg .thumb{position:absolute;top:3px;bottom:3px;border-radius:9px;background:var(--surface);box-shadow:0 1px 3px #0000001a,0 0 0 .5px #0000000d;transition:left .45s var(--spring),width .45s var(--spring)}
+:root[data-theme=dark] .seg .thumb{background:#ffffff1f}
+.seg button{position:relative;z-index:1;flex:1;height:30px;padding:0 12px;display:flex;align-items:center;justify-content:center;gap:7px;border-radius:9px;font-size:13px;font-weight:500;color:var(--text-2);white-space:nowrap;transition:color .2s}
+.seg button.on{color:var(--text);font-weight:600}
+.seg button .tag{font-size:10.5px;font-weight:600;padding:0 5px;border-radius:6px;background:var(--fill-4);color:var(--waiting-text);line-height:16px}
+.seg.sm{border-radius:10px;align-self:flex-start}
+.seg.sm button{height:24px;font-size:12px;flex:none}
+.seg.sm .thumb{border-radius:7px}
+
+/* list rows */
+.list{border-radius:10px;box-shadow:inset 0 0 0 .5px var(--separator);overflow:hidden}
+.lr{min-height:36px;padding:0 12px;display:flex;align-items:center;gap:10px;font-size:13px;cursor:pointer;transition:background .12s}
+.lr+.lr{border-top:.5px solid var(--separator)}
+.lr:hover{background:var(--fill-1)}
+.lr .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr .sz{font-size:12px;color:var(--text-4);font-variant-numeric:tabular-nums}
+.cb{width:15px;height:15px;flex:none;border-radius:4px;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 1px var(--separator-strong);background:var(--surface);transition:background .15s,box-shadow .15s}
+.cb svg{opacity:0;transform:scale(.6);transition:opacity .15s,transform .3s var(--spring)}
+.on>.cb{background:var(--text);box-shadow:none}
+.on>.cb svg{opacity:1;transform:none}
+
+/* machine pick rows */
+.mr{min-height:48px;padding:8px 12px;display:flex;align-items:center;gap:11px;cursor:pointer;transition:background .12s}
+.mr+.mr{border-top:.5px solid var(--separator)}
+.mr:hover{background:var(--fill-1)}
+.mr.on{background:var(--fill-2)}
+.mr.off{cursor:default;opacity:.45}
+.mr.off:hover{background:none}
+.mr .tx{flex:1;min-width:0}
+.mr .t{font-weight:500;font-size:13px;display:flex;align-items:center;gap:6px}
+.mr .s{margin-top:2px;font-size:11.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mr .s.ok{color:var(--text-2)}
+.radio{width:16px;height:16px;border-radius:8px;flex:none;box-shadow:inset 0 0 0 1px var(--separator-strong);display:flex;align-items:center;justify-content:center;transition:background .15s,box-shadow .15s}
+.radio i{width:6px;height:6px;border-radius:3px;background:var(--on-text);transform:scale(0);transition:transform .35s var(--spring)}
+.mr.on .radio{background:var(--text);box-shadow:none}
+.mr.on .radio i{transform:none}
+.sdot{width:6px;height:6px;border-radius:3px;background:var(--success);flex:none}
+.sdot.off{background:var(--text-5)}
+
+/* sections that appear/disappear inside the dialog */
+.reveal{display:grid;grid-template-rows:1fr;transition:grid-template-rows .45s var(--spring),opacity .25s}
+.reveal>div{min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:18px}
+.reveal.shut{grid-template-rows:0fr;opacity:0;margin-top:-18px}
+
+/* notes */
+.notesbox{position:absolute;top:56px;right:24px;z-index:60;width:380px;max-height:70vh;overflow:auto;padding:16px 18px;border-radius:12px;font-size:12.5px;line-height:19px;color:var(--text-body);transform-origin:top right;animation:menuin .3s var(--spring)}
+.notesbox h3{font-size:13px;margin:10px 0 4px;color:var(--text)}
+.notesbox h3:first-child{margin-top:0}
+.notesbox ul{padding-left:16px}
+.notesbox .new{color:var(--waiting-text);font-weight:600;font-size:11px}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important}
+  .dlg,.layer.landing .dlg{transform:none!important;transition:opacity .2s!important}
+  .slot,.reveal,.seg .thumb{transition-duration:.15s!important;transition-timing-function:ease!important}
+  .spinner{animation:spin 1.6s linear infinite!important}
+}
+@media (prefers-reduced-transparency:reduce){:root[data-theme=dark] .dlg{background:#232323;backdrop-filter:none}}
+</style>
+</head>
+<body>
+<div class="review">
+  <div class="grp"><span class="lbl">Flow</span>
+    <button class="rb" data-flow="start">1 · Start a session</button>
+    <button class="rb" data-flow="move">2 · Move a session</button>
+  </div>
+  <div class="grp"><span class="lbl">Jump</span><span id="jumps" style="display:flex;gap:4px"></span></div>
+  <div class="grp" style="gap:12px">
+    <label class="tog"><input type="checkbox" id="ghAccess" checked>Host has GitHub access</label>
+    <label class="tog"><input type="checkbox" id="failNext">Next run fails</label>
+  </div>
+  <div class="grp notes">
+    <button class="rb" id="themeBtn">Light</button>
+    <button class="rb" id="notesBtn">Notes</button>
+  </div>
+</div>
+
+<div class="win" id="win">
+  <aside class="side">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="sh">PROJECTS</div>
+    <div class="row proj"><span class="tile">🤖</span><span class="nm">zoes</span></div>
+    <div class="row sess" id="rowNew"><span class="nm">New session</span></div>
+    <div class="row sess" id="rowSess"><span class="nm">Hide ready note on host</span><span class="meta" id="rowMeta"></span></div>
+    <div class="row sess"><span class="nm">Machine pickers dim offline</span><span class="meta">2h</span></div>
+    <div class="row proj" style="margin-top:6px"><span class="tile">🌱</span><span class="nm">glow-garden</span></div>
+  </aside>
+  <main class="main" id="main"></main>
+  <div class="layer" id="layer"><div class="scrim" id="scrim"></div><div class="dlg" id="dlg" role="dialog" aria-modal="true"></div></div>
+</div>
+
+<script>
+/* ---------------- icons (lucide) ---------------- */
+const P={
+  server:'<rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/>',
+  laptop:'<path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/>',
+  cloud:'<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+  monitor:'<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  chev:'<path d="m6 9 6 6 6-6"/>',
+  check:'<path d="M20 6 9 17l-5-5"/>',
+  x:'<path d="M18 6 6 18M6 6l12 12"/>',
+  up:'<path d="m5 12 7-7 7 7M12 19V5"/>',
+  plus:'<path d="M5 12h14M12 5v14"/>',
+  branch:'<path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+  fork:'<circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9M12 12v3"/>',
+  pr:'<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7M6 9v12"/>',
+  shield:'<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  github:'<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-5-4"/>',
+  clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  alert:'<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>',
+  more:'<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  move:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+  term:'<path d="m4 17 6-6-6-6M12 19h8"/>',
+  copy:'<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  file:'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+};
+const ic=(n,s=14,c='currentColor',w=1.75)=>`<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${P[n]}</svg>`;
+const claude=(s=16)=>`<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" stroke="var(--claude)" stroke-width="2.4" stroke-linecap="round">${[0,22.5,45,67.5,90,112.5,135,157.5].map(a=>`<line x1="12" y1="12" x2="${12+9.5*Math.cos(a*Math.PI/180)}" y2="${12+9.5*Math.sin(a*Math.PI/180)}"/><line x1="12" y1="12" x2="${12-9.5*Math.cos(a*Math.PI/180)}" y2="${12-9.5*Math.sin(a*Math.PI/180)}"/>`).join('')}</svg>`;
+const $=s=>document.querySelector(s);
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------------- data ---------------- */
+const REPO='mingo023/zoes';
+const MACHINES={
+  linux:{name:'Linux',glyph:'server',online:true},
+  devbox:{name:'devbox',glyph:'cloud',online:true},
+  win:{name:'Windows PC',glyph:'monitor',online:false},
+};
+const IGNORED=[
+  {p:'.env.local',size:'412 B',on:true},
+  {p:'packages/pushrelay/.dev.vars',size:'1.1 KB',on:true},
+  {p:'.claude/settings.local.json',size:'2.3 KB',on:false},
+];
+const S={
+  flow:'start',
+  ghAccess:true, failNext:false, access:{},
+  start:{phase:'missing',method:'clone',picked:false,folder:'~/code/zoes',files:IGNORED.map(f=>f.on)},
+  move:{phase:'idle',dest:'linux',method:'clone',picked:false,folder:'~/code/zoes',worktree:'~/.zoes/worktrees/zoes/hide-ready-note',files:IGNORED.map(f=>f.on),menu:false,moved:false},
+  run:null,
+};
+// Linux already has zoes in the move flow (set up in flow 1); devbox doesn't.
+const hasRepo=id=>S.flow==='move'&&id==='linux';
+
+/* ---------------- review bar ---------------- */
+const JUMPS={
+  start:[['missing','Repo missing'],['dialog','Dialog'],['running','Cloning'],['failed','Failed'],['ready','Ready']],
+  move:[['idle','Chat'],['dialog','Dialog'],['running','Moving'],['failed','Failed'],['moved','Moved']],
+};
+function renderReview(){
+  document.querySelectorAll('[data-flow]').forEach(b=>b.classList.toggle('on',b.dataset.flow===S.flow));
+  const cur=S.flow==='start'?S.start.phase:S.move.moved&&S.move.phase==='idle'?'moved':S.move.phase;
+  const open=$('#layer').classList.contains('on');
+  $('#jumps').innerHTML=JUMPS[S.flow].map(([k,l])=>`<button class="rb ${(open?k==='dialog':k===cur)?'on':''}" data-jump="${k}">${l}</button>`).join('');
+}
+document.addEventListener('click',e=>{
+  const f=e.target.closest('[data-flow]'); if(f){stopRun();closeDialog(true);S.flow=f.dataset.flow;render();return}
+  const j=e.target.closest('[data-jump]'); if(j){jump(j.dataset.jump);return}
+});
+function jump(k){
+  stopRun();closeDialog(true);
+  const st=S.flow==='start'?S.start:S.move;
+  if(k==='dialog'){st.phase=S.flow==='start'?'missing':'idle';S.move.moved=false;render();openDialog(document.querySelector(S.flow==='start'?'#addBtn':'#moreBtn'));return}
+  if(S.flow==='move')S.move.moved=k==='moved';
+  if(k==='running'){st.phase=S.flow==='start'?'missing':'idle';render();startRun(true);return}
+  if(k==='failed'){st.phase='running';render();startRun(true,.55,true);return}
+  st.phase=k;render();
+}
+$('#ghAccess').onchange=e=>{S.ghAccess=e.target.checked;S.access={};S.start.picked=S.move.picked=false;S.start.method=S.move.method='clone';if($('#layer').classList.contains('on')){checkAccess();refreshDialog()}};
+$('#failNext').onchange=e=>S.failNext=e.target.checked;
+$('#themeBtn').onclick=()=>{const d=document.documentElement;const dark=d.dataset.theme==='dark';d.dataset.theme=dark?'light':'dark';$('#themeBtn').textContent=dark?'Dark':'Light'};
+$('#notesBtn').onclick=e=>{const n=$('#notes');if(n){n.remove();return}document.body.insertAdjacentHTML('beforeend',NOTES);e.stopPropagation()};
+document.addEventListener('pointerdown',e=>{const n=$('#notes');if(n&&!n.contains(e.target)&&e.target.id!=='notesBtn')n.remove()});
+
+/* ---------------- main views ---------------- */
+function render(){
+  $('#rowNew').classList.toggle('on',S.flow==='start');
+  $('#rowSess').classList.toggle('on',S.flow==='move');
+  $('#main').innerHTML=S.flow==='start'?startView():moveView();
+  bindMain();
+  paintNotice();
+  renderReview();
+  renderRowMeta();
+}
+
+function startView(){
+  const ready=S.start.phase==='ready';
+  return `
+  <div class="bar"><span class="sp"></span></div>
+  <div class="body dots"><div class="content">
+    <h1>What should we build next?</h1>
+    <div class="frame">
+      <div class="ptext"><textarea id="prompt" placeholder="Ask, build, / for commands, @ for files"></textarea></div>
+      <div class="pbar">
+        <div class="pill">${claude(17)}<b>Opus 5.5</b> High ${ic('chev',13,'var(--text-4)')}</div>
+        <div class="pill">${ic('shield',15)}<span class="warn">Full</span> ${ic('chev',13,'var(--text-4)')}</div>
+        <span class="sp"></span>
+        <button class="ib">${ic('pr',17)}</button><button class="ib">${ic('plus',18)}</button>
+        <button class="send ${ready?'':'off'}" id="send" title="${ready?'':'Starts once zoes is on Linux'}">${ic('up',17,'currentColor',2.2)}</button>
+      </div>
+    </div>
+    <div class="chips">
+      <button class="chip" id="hostChip">${ic('server',16,'var(--host)')}Linux<span class="ok">${ic('check',14,'var(--success)',2.4)}</span>${ic('chev',14,'var(--text-4)')}</button><span class="dot">·</span>
+      <button class="chip"><span style="font-size:15px">🤖</span>zoes${ic('chev',14,'var(--text-4)')}</button><span class="dot">·</span>
+      <button class="chip">${ic('fork',15,'var(--text-2)')}Worktree${ic('chev',14,'var(--text-4)')}</button>
+      <button class="chip">${ic('branch',15,'var(--text-2)')}<span class="mono">main</span>${ic('chev',14,'var(--text-4)')}</button>
+    </div>
+    <div class="slot" id="slot"><div id="notice"></div></div>
+  </div></div>`;
+}
+
+function moveView(){
+  const m=S.move, d=MACHINES[m.dest];
+  const locked=m.phase==='running';
+  const on=m.moved?d:{name:'This Mac',glyph:'laptop'};
+  const turn=!m.moved&&m.phase==='idle';
+  return `
+  <div class="bar"><b>Hide ready note on host</b>
+    <span class="mchip">${ic(on.glyph,13,on.glyph==='laptop'?'var(--text-2)':'var(--host)')}${on.name}</span>
+    <span class="sp"></span>
+    <div style="position:relative"><button class="ib" id="moreBtn" ${m.menu?'data-open':''}>${ic('more',17)}</button>${m.menu?menu():''}</div>
+  </div>
+  <div class="body"><div class="chat">
+    <div class="transcript" id="transcript">
+      <div class="bubble">nếu mà chọn host thì nó show "zoes is ready on Linux", không cần show đâu</div>
+      <div>The note comes from <span class="mono" style="font-size:12px">machine.rs</span>'s ready branch. I'll drop it unless the copy still can't push.</div>
+      <div class="tool">${ic('file',13)}Edited <span class="mono">new_session/machine.rs</span> <span style="color:var(--success-text)">+6</span> <span style="color:var(--failed-text)">−3</span></div>
+      <div class="tool">${ic('term',13)}Ran <span class="mono">cargo clippy -p pocket</span></div>
+      ${m.moved?`<div class="divider">Moved from This Mac · 14:02 · <a>Open old folder</a> <a>Delete it</a></div>
+        <div>Picked up on ${d.name}. Clippy is clean here too; want me to commit?</div>`:''}
+      ${turn?`<div class="working">${claude(13)}<span class="shimmer">Running cargo test --workspace…</span></div>`:''}
+    </div>
+    <div class="dock">
+      <div class="slot" id="slot"><div id="notice"></div></div>
+      <div class="frame">
+        <div class="ptext"><textarea id="prompt" ${locked?'disabled':''} placeholder="${locked?'Prompts wait until the move finishes':'Reply…'}"></textarea></div>
+        <div class="pbar">
+          <div class="pill">${claude(17)}<b>Opus 5.5</b> High ${ic('chev',13,'var(--text-4)')}</div>
+          <span class="sp"></span>
+          <button class="send ${locked?'off':''}">${ic('up',17,'currentColor',2.2)}</button>
+        </div>
+      </div>
+    </div>
+  </div></div>`;
+}
+function menu(){
+  return `<div class="menu pop" id="menu">
+    <button class="mi">${ic('copy',14)}Copy session ID</button>
+    <button class="mi">${ic('fork',14)}Open in new pane</button>
+    <div class="md"></div>
+    <button class="mi" id="moveItem">${ic('move',14)}Move to a host…</button>
+  </div>`;
+}
+function renderRowMeta(){
+  const m=S.move, el=$('#rowMeta'); if(!el)return;
+  if(S.flow!=='move'){el.className='meta';el.innerHTML='now';return}
+  if(m.phase==='running'){el.className='meta moving';el.innerHTML=`${ic('move',11)}${MACHINES[m.dest].name}`}
+  else if(m.moved){el.className='meta';el.innerHTML=`${ic(MACHINES[m.dest].glyph,11,'var(--host)')}`}
+  else{el.className='meta';el.innerHTML='now'}
+}
+function bindMain(){
+  const more=$('#moreBtn');
+  if(more)more.onpointerdown=e=>{e.stopPropagation();S.move.menu=!S.move.menu;render()};
+  const mi=$('#moveItem');
+  if(mi)mi.onclick=()=>{S.move.menu=false;render();openDialog($('#moreBtn'))};
+}
+document.addEventListener('pointerdown',e=>{if(S.move.menu&&!e.target.closest('#menu')&&!e.target.closest('#moreBtn')){S.move.menu=false;render()}});
+
+/* ---------------- notice (the one line that replaces the step list) ---------------- */
+let noticeKind='';
+function noticeFor(){
+  if(S.flow==='start'){
+    const p=S.start.phase;
+    if(p==='missing')return{kind:'missing',html:`${ic('server',15,'var(--text-3)')}<div class="tx">zoes isn't on Linux yet.</div><button class="btn primary" id="addBtn">Add to Linux…</button>`};
+    if(p==='running')return{kind:'running',html:progressHTML()};
+    if(p==='failed')return{kind:'failed',html:failedHTML()};
+    return null;
+  }
+  const m=S.move, name=MACHINES[m.dest].name;
+  if(m.phase==='running')return{kind:'running',html:progressHTML()};
+  if(m.phase==='failed')return{kind:'failed',html:failedHTML()};
+  return null;
+}
+function progressHTML(){
+  return `<span class="spinner"></span><div class="tx"><span>${loadingLabel()}</span></div><button class="btn ghost" data-act="cancel">Cancel</button>`;
+}
+function loadingLabel(){
+  if(S.flow==='start')return S.start.method==='clone'?'Cloning <b>zoes</b> to Linux…':'Copying <b>zoes</b> to Linux…';
+  return `Moving to <b>${MACHINES[S.move.dest].name}</b>…`;
+}
+function failedHTML(){
+  const start=S.flow==='start', name=start?'Linux':MACHINES[S.move.dest].name;
+  const what=start?`Couldn't add zoes to ${name}`:`Couldn't move to ${name}`;
+  const why=start?(S.start.method==='clone'?'Permission denied (publickey).':'Lost the SSH connection while sending.'):`${name} ran out of disk space.`;
+  return `<span class="lead">${ic('alert',15,'currentColor')}</span><div class="tx"><b>${what}.</b><span class="why">${why}</span></div><button class="btn ghost" data-act="edit">${start?'Change…':'Cancel'}</button><button class="btn secondary" data-act="retry">Try again</button>`;
+}
+function paintNotice(){
+  const n=noticeFor(), slot=$('#slot'), box=$('#notice');
+  if(!slot)return;
+  if(!n){slot.classList.remove('on');noticeKind='';return}
+  box.innerHTML=`<div class="note ${n.kind}">${n.html}</div>`;
+  noticeKind=n.kind;
+  requestAnimationFrame(()=>slot.classList.add('on'));
+  box.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>act(b.dataset.act));
+  const add=$('#addBtn'); if(add)add.onclick=()=>openDialog(add);
+}
+// Keep the slot open while swapping content so the height doesn't collapse between states.
+function swapNotice(){
+  const slot=$('#slot'); const was=slot&&slot.classList.contains('on');
+  const n=noticeFor();
+  if(was&&n){const box=$('#notice');box.innerHTML=`<div class="note ${n.kind}">${n.html}</div>`;noticeKind=n.kind;box.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>act(b.dataset.act));const add=$('#addBtn');if(add)add.onclick=()=>openDialog(add);}
+  else paintNotice();
+  renderReview();renderRowMeta();
+}
+function act(a){
+  const st=S.flow==='start'?S.start:S.move;
+  if(a==='cancel'){stopRun();st.phase=S.flow==='start'?'missing':'idle';render();return}
+  if(a==='retry'){startRun(false);return}
+  if(a==='edit'){if(S.flow==='start'){stopRun();st.phase='missing';render();openDialog($('#addBtn'))}else{stopRun();st.phase='idle';render()}return}
+}
+
+/* ---------------- loading run ---------------- */
+let runTimer=0,waitTimer=0;
+function stopRun(){clearTimeout(runTimer);clearTimeout(waitTimer);S.run=null}
+function startRun(fresh,failAt,forceFail){
+  stopRun();
+  const st=S.flow==='start'?S.start:S.move;
+  const fail=forceFail||S.failNext;
+  if(S.failNext&&!forceFail){S.failNext=false;$('#failNext').checked=false}
+  st.phase='running';
+  S.run={};
+  swapNotice();
+  if(S.flow==='move')render();
+  runTimer=setTimeout(()=>{
+    if(!fail){finish();return}
+    S.run=null;st.phase='failed';swapNotice();if(S.flow==='move')render();
+  },fail?2600:(S.flow==='start'?5000:4200));
+}
+function finish(){
+  stopRun();
+  if(S.flow==='start'){
+    S.start.phase='ready';swapNotice();
+    const send=$('#send');if(send){send.classList.remove('off');send.title=''}
+    const chip=$('#hostChip');if(chip){chip.classList.add('flash');setTimeout(()=>chip.classList.remove('flash'),1800)}
+    $('#prompt')?.focus();
+  }else{
+    S.move.phase='idle';S.move.moved=true;render();
+    const t=$('#transcript');if(t)t.scrollTop=t.scrollHeight;
+  }
+  renderReview();
+}
+
+/* ---------------- dialog ---------------- */
+let trigger=null;
+function openDialog(from){
+  trigger=from;
+  const dlg=$('#dlg'),layer=$('#layer');
+  layer.classList.remove('landing');
+  checkAccess();
+  dlg.innerHTML=S.flow==='start'?startDialog():moveDialog();
+  bindDialog();
+  originFrom(from);
+  layer.classList.add('on');
+  renderReview();
+  setTimeout(()=>dlg.querySelector('.btn.primary')?.focus({preventScroll:true}),50);
+}
+// Grow out of (and shrink back into) the control that opened it.
+function originFrom(el){
+  const dlg=$('#dlg'); if(!el){dlg.style.transformOrigin='center';return}
+  const a=el.getBoundingClientRect(),b=dlg.getBoundingClientRect();
+  const cx=a.left+a.width/2-b.left, cy=a.top+a.height/2-b.top;
+  dlg.style.transformOrigin=`${cx}px ${cy}px`;
+}
+function closeDialog(instant){
+  const layer=$('#layer');
+  if(!layer.classList.contains('on'))return;
+  if(instant){layer.classList.remove('on','landing');renderReview();return}
+  originFrom(trigger&&document.body.contains(trigger)?trigger:null);
+  layer.classList.remove('on');
+  renderReview();
+}
+// Confirm: the dialog lands where its progress line will appear.
+function confirmDialog(){
+  const layer=$('#layer');
+  const st=S.flow==='start'?S.start:S.move;
+  st.phase='running';
+  if(S.flow==='move')render(); else swapNotice();
+  originFrom($('#slot'));
+  layer.classList.add('landing');layer.classList.remove('on');
+  setTimeout(()=>layer.classList.remove('landing'),500);
+  startRun(true);
+}
+document.addEventListener('keydown',e=>{
+  if(!$('#layer').classList.contains('on'))return;
+  if(e.key==='Escape'){e.preventDefault();closeDialog()}
+  if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();confirmDialog()}
+});
+$('#scrim').onclick=()=>closeDialog();
+
+function ignoredHTML(files){
+  const n=files.filter(Boolean).length;
+  return `<div class="field">
+    <div class="fl">Copy ignored files<span class="sp"></span><span class="count" id="fcount">${n} of ${files.length}</span><a id="fall">${n===files.length?'None':'All'}</a></div>
+    <div class="list">${IGNORED.map((f,i)=>`<div class="lr ${files[i]?'on':''}" data-file="${i}"><span class="cb">${ic('check',11,'var(--on-text)',3)}</span><span class="nm mono">${f.p}</span><span class="sz">${f.size}</span></div>`).join('')}</div>
+    <div class="help">Copied after the code lands. Folders git ignores whole, like <span class="mono">node_modules</span> and <span class="mono">target</span>, stay behind.</div>
+  </div>`;
+}
+// Shared by both dialogs: how the repo gets onto a machine that doesn't have it.
+function getItHTML(st,name,id){
+  const acc=S.access[id];
+  const lead=acc==='checking'?'<span class="spinner sm"></span>':ic('github',14);
+  return `<div class="field">
+    <label>Get it by</label>
+    <div class="seg" id="segMethod"><span class="thumb"></span>
+      <button data-method="clone" class="${st.method==='clone'?'on':''}">${lead}Cloning from GitHub${acc==='no'?'<span class="tag">No access</span>':''}</button>
+      <button data-method="copy" class="${st.method==='copy'?'on':''}">${ic('laptop',14)}Copying from this Mac</button>
+    </div>
+    ${st.method==='clone'
+      ?(acc==='checking'?`<div class="help">Checking that ${name} can read ${REPO} on GitHub…</div>`
+        :acc==='no'?`<div class="help warn">${name} can't read ${REPO} on GitHub. <a>Sign in on ${name}</a> or copy it from this Mac.</div>`
+        :`<div class="help">${name} clones it with its own GitHub access.</div>`)
+      :`<div class="help">Sent over SSH, no GitHub needed. ${acc==='no'?`${name} can't push until it signs in to GitHub.`:`${name} pushes with its own GitHub sign-in.`}</div>`}
+  </div>
+  <div class="field">
+    <label for="folder">Folder on ${name}</label>
+    <input class="inp mono" id="folder" value="${esc(st.folder)}" spellcheck="false">
+  </div>`;
+}
+// Asks the host to read the repo (git ls-remote over SSH): takes a second or more, so it runs while the dialog is up.
+function checkAccess(){
+  const id=S.flow==='start'?'linux':S.move.dest;
+  if(S.flow==='move'&&hasRepo(id))return;
+  if(S.access[id])return;
+  S.access[id]='checking';
+  const allowed=S.ghAccess;
+  setTimeout(()=>{
+    if(S.access[id]!=='checking')return;
+    S.access[id]=allowed?'ok':'no';
+    const st=S.flow==='start'?S.start:S.move;
+    if(!allowed&&!st.picked)st.method='copy';
+    refreshDialog();
+  },1800);
+}
+function startDialog(){
+  const st=S.start, clone=st.method==='clone';
+  const n=st.files.filter(Boolean).length;
+  return `
+  <div class="dh"><h2>Add zoes to Linux</h2><p>Put a copy of ${REPO} on Linux, with the local files git doesn't track, so the session can start there.</p>
+    <button class="ib x" id="dx">${ic('x',16)}</button></div>
+  <div class="db">
+    ${getItHTML(st,'Linux','linux')}
+    ${ignoredHTML(st.files)}
+  </div>
+  <div class="df"><span class="hint"><kbd>⌘</kbd> <kbd>↩</kbd></span><button class="btn secondary lg" id="dcancel">Cancel</button><button class="btn primary lg" id="dok" ${clone&&S.access.linux==='no'?'disabled':''}>${clone?'Clone to Linux':'Copy to Linux'}</button></div>`;
+}
+function moveDialog(){
+  const m=S.move, d=MACHINES[m.dest], has=hasRepo(m.dest), n=m.files.filter(Boolean).length;
+  const rows=Object.entries(MACHINES).map(([id,x])=>{
+    const sub=!x.online?'Offline':hasRepo(id)?`zoes is in <span class="mono">~/code/zoes</span>`:`No zoes yet, it'll be added first`;
+    return `<div class="mr ${m.dest===id?'on':''} ${x.online?'':'off'}" data-dest="${id}"><span class="radio"><i></i></span>${ic(x.glyph,16,x.online?'var(--host)':'var(--text-4)')}<div class="tx"><div class="t">${x.name}<span class="sdot ${x.online?'':'off'}"></span></div><div class="s ${hasRepo(id)?'ok':''}">${sub}</div></div></div>`;
+  }).join('');
+  const ok=!has&&m.method==='clone'&&S.access[m.dest]==='no';
+  return `
+  <div class="dh"><h2>Move to another machine</h2><p>Claude stops its current turn, then carries this conversation, 2 commits and 5 changed files over and picks up there. The folder here stays until you delete it.</p>
+    <button class="ib x" id="dx">${ic('x',16)}</button></div>
+  <div class="db">
+    <div class="field"><label>To</label><div class="list">${rows}</div></div>
+    <div class="reveal ${has?'':'shut'}" id="revHas"><div>
+      <div class="field"><label for="wt">New worktree on ${d.name}</label><input class="inp mono" id="wt" value="${esc(m.worktree)}" spellcheck="false"><div class="help">Branch <span class="mono">hide-ready-note</span>, from the zoes already in <span class="mono">~/code/zoes</span>.</div></div>
+    </div></div>
+    <div class="reveal ${has?'shut':''}" id="revAdd"><div>${getItHTML(m,d.name,m.dest)}</div></div>
+    ${ignoredHTML(m.files)}
+  </div>
+  <div class="df"><span class="hint"><kbd>⌘</kbd> <kbd>↩</kbd></span><button class="btn secondary lg" id="dcancel">Cancel</button><button class="btn primary lg" id="dok" ${ok?'disabled':''}>Move to ${d.name}</button></div>`;
+}
+function placeThumbs(instant){
+  document.querySelectorAll('#dlg .seg').forEach(seg=>{
+    const on=seg.querySelector('button.on'),t=seg.querySelector('.thumb');if(!on||!t)return;
+    if(instant)t.style.transition='none';
+    t.style.left=on.offsetLeft+'px';t.style.width=on.offsetWidth+'px';
+    if(instant){t.offsetWidth;t.style.transition=''}
+  });
+}
+function refreshDialog(){
+  if(!$('#layer').classList.contains('on'))return;
+  const scroll=$('#dlg .db')?.scrollTop;
+  $('#dlg').innerHTML=S.flow==='start'?startDialog():moveDialog();
+  bindDialog(true);
+  if(scroll)$('#dlg .db').scrollTop=scroll;
+}
+function bindDialog(){
+  const st=S.flow==='start'?S.start:S.move;
+  requestAnimationFrame(()=>placeThumbs(true));
+  $('#dx').onclick=()=>closeDialog();
+  $('#dcancel').onclick=()=>closeDialog();
+  $('#dok').onclick=confirmDialog;
+  // Segments move their thumb first, then the content under them updates.
+  document.querySelectorAll('#dlg [data-method]').forEach(b=>b.onclick=()=>{st.method=b.dataset.method;st.picked=true;slide(b,refreshDialog)});
+  document.querySelectorAll('#dlg [data-dest]').forEach(r=>r.onclick=()=>{
+    if(r.classList.contains('off'))return;
+    const id=r.dataset.dest;if(id===S.move.dest)return;
+    S.move.dest=id;S.move.picked=false;S.move.method='clone';checkAccess();
+    document.querySelectorAll('#dlg [data-dest]').forEach(x=>x.classList.toggle('on',x===r));
+    const has=hasRepo(id);
+    $('#revHas').classList.toggle('shut',!has);$('#revAdd').classList.toggle('shut',has);
+    setTimeout(refreshDialog,460);
+  });
+  document.querySelectorAll('#dlg [data-file]').forEach(r=>r.onclick=()=>{
+    const i=+r.dataset.file;st.files[i]=!st.files[i];r.classList.toggle('on',st.files[i]);updateCount(st)});
+  const all=$('#fall');if(all)all.onclick=()=>{const v=st.files.some(f=>!f);st.files=st.files.map(()=>v);document.querySelectorAll('#dlg [data-file]').forEach((r,i)=>r.classList.toggle('on',st.files[i]));updateCount(st)};
+  const folder=$('#folder');if(folder)folder.oninput=e=>{st.folder=e.target.value};
+  const wt=$('#wt');if(wt)wt.oninput=e=>{S.move.worktree=e.target.value};
+}
+function slide(b,then){
+  const seg=b.closest('.seg');seg.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+  placeThumbs();
+  if(then)setTimeout(then,220);
+}
+function updateCount(st){
+  const n=st.files.filter(Boolean).length;
+  $('#fcount').textContent=`${n} of ${st.files.length}`;$('#fall').textContent=n===st.files.length?'None':'All';
+}
+
+/* ---------------- notes ---------------- */
+const NOTES=`<div class="notesbox pop" id="notes">
+<h3>Start a session, repo missing</h3>
+<ul>
+<li>"Set up on Linux" giờ mở dialog <b>Add zoes to Linux</b> thay vì chạy ngay: chọn clone hay copy từ Mac, folder, file ignored.</li>
+<li>Bấm confirm: dialog thu về đúng chỗ dòng notice, thành <b>một dòng loading</b>: spinner + "Cloning zoes to Linux…" + Cancel. Không checklist, không progress.</li>
+<li>Xong thì dòng biến mất, chip Linux loé dấu check, nút gửi bật. Không có "is ready on Linux".</li>
+<li>Lỗi: vẫn là một dòng, có <i>Change…</i> (mở lại dialog giữ lựa chọn) và <i>Try again</i>.</li>
+</ul>
+<h3>Move a session</h3>
+<ul>
+<li>"Move to a host…" mở cùng kiểu dialog: chọn máy, file ignored. Confirm là dừng turn của Claude rồi move luôn, không có chờ hết turn.</li>
+<li>Máy đã có repo: chỉ hỏi path worktree mới. Máy chưa có: hiện đúng phần <i>Get it by / Folder</i> của flow 1.</li>
+<li>Đang move: bỏ sheet 3 bước. Một dòng loading "Moving to Linux…" nằm trên composer, chat vẫn đọc được, composer khoá.</li>
+<li>Lỗi: inline cùng chỗ, không mở modal riêng (đổi so với #752).</li>
+</ul>
+<h3>Backend chưa có <span class="new">NEW</span></h3>
+<ul>
+<li>Check quyền GitHub khi mở dialog (ls-remote trên host, ~1–3s): ô Clone có spinner "Checking…", không chặn nút. Không quyền → badge No access, tự chuyển Copy nếu bạn chưa tự chọn. Bỏ SSH/HTTPS: pocketd tự thử SSH rồi HTTPS.</li>
+<li>Copy ignored files (pocketd chỉ bundle tracked + uncommitted).</li>
+<li>Chọn folder: đang hardcode <span class="mono">~/code/&lt;name&gt;</span>.</li>
+<li>Move sang máy chưa có repo trong cùng một lần.</li>
+</ul>
+</div>`;
+
+render();
+window.addEventListener('resize',()=>placeThumbs(true));
+</script>
+</body>
+</html>

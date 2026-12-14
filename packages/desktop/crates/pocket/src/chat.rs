@@ -407,6 +407,7 @@ impl Desktop {
             }),
             turns: self.agents.checkpoints.of(id).to_vec(),
             rewinds: self.agents.rewinds(id) && !self.agents.observe_only(),
+            moved: self.moved_mark(id, cx),
         }
     }
 
@@ -418,6 +419,7 @@ impl Desktop {
                 self.chat_link(agent, link, &cwd, *press, window, cx);
             }
             Command(command) => self.chat_command(agent, command.clone(), cx),
+            MoveAction(request, action) => self.move_action(request, action, window, cx),
             TakeBack(text) => self.chat_take_back(agent, text, window, cx),
             Pick(call) => self.chat_pick_agent(agent, call, window, cx),
             OpenSession(id) => self.delegated_open(id, window, cx),

@@ -128,3 +128,15 @@ func TestMoveVerbsRequireBothAnOwnerAndTheCapability(t *testing.T) {
 		})
 	}
 }
+
+func TestAMoveWithOptionsNeedsTheOptionsCap(t *testing.T) {
+	_, _, p := local(t, peer.OwnerOf(1), withMoves(t))
+	helloWith(p, proto.CapSessionMove)
+	p.recv()
+	for _, extra := range []string{`"files":[]`, `"worktree":"/w/t"`, `"into":"/c/a"`} {
+		p.send(`{"type":"session.move","id":"m1","requestId":"move-1","agentId":"a1","machineId":"vps","now":false,` + extra + `}`)
+		if m := p.recv(); m["type"] != "error" || m["message"] != "Malformed message" {
+			t.Errorf("%s: %v", extra, m)
+		}
+	}
+}

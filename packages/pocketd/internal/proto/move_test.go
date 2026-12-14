@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -53,6 +54,30 @@ func TestMoveRequestIDsCannotTraverse(t *testing.T) {
 		raw, _ := json.Marshal(map[string]any{"type": "session.move", "id": "1", "requestId": id, "agentId": "a1", "machineId": "vps", "now": false})
 		if _, err := DecodeClient(raw); err == nil {
 			t.Fatal(string(raw))
+		}
+	}
+}
+
+func TestAMoveDecodesItsOptionsAndTellsNoneFromEmpty(t *testing.T) {
+	m, err := DecodeClient([]byte(`{"type":"session.move","id":"1","requestId":"move-1","agentId":"a1","machineId":"vps","now":true}`))
+	if err != nil || m.MoveFiles != nil || m.MoveWorktree != "" || m.MoveInto != "" {
+		t.Errorf("%+v, %v", m, err)
+	}
+	m, err = DecodeClient([]byte(`{"type":"session.move","id":"1","requestId":"move-1","agentId":"a1","machineId":"vps","now":true,"files":[]}`))
+	if err != nil || m.MoveFiles == nil || len(m.MoveFiles) != 0 {
+		t.Errorf("%#v, %v", m.MoveFiles, err)
+	}
+	m, err = DecodeClient([]byte(`{"type":"session.move","id":"1","requestId":"move-1","agentId":"a1","machineId":"vps","now":true,"files":[".env","config/dev.json"],"worktree":"/home/me/wt","into":"/home/me/code/app","copy":true}`))
+	if err != nil || strings.Join(m.MoveFiles, ",") != ".env,config/dev.json" || m.MoveWorktree != "/home/me/wt" || m.MoveInto != "/home/me/code/app" || !m.MoveCopy {
+		t.Errorf("%+v, %v", m, err)
+	}
+}
+
+func TestAMoveWithMalformedOptionsIsRefused(t *testing.T) {
+	for _, extra := range []string{`"files":null`, `"files":"a"`, `"files":[1]`, `"files":[null]`, `"worktree":1`, `"into":null`, `"copy":"yes"`} {
+		raw := `{"type":"session.move","id":"1","requestId":"move-1","agentId":"a1","machineId":"vps","now":false,` + extra + `}`
+		if _, err := DecodeClient([]byte(raw)); err != ErrMalformed {
+			t.Errorf("%s: got %v", raw, err)
 		}
 	}
 }

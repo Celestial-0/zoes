@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"pocketd/internal/launch"
+	"pocketd/internal/move"
 	"pocketd/internal/orch"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
@@ -31,7 +32,10 @@ func (c *conn) moveVerb(m proto.ClientMessage) error {
 		c.send(c.s.Moves.List())
 		return nil
 	case "session.move":
-		err = c.s.Moves.Start(c.ctx, m.RequestID, m.AgentID, m.HostID, c.ownerID(), c.ownerID(), m.StartNow)
+		if (m.MoveFiles != nil || m.MoveWorktree != "" || m.MoveInto != "" || m.MoveCopy) && !slices.Contains(c.caps, proto.CapSessionMoveOptions) {
+			return proto.ErrMalformed
+		}
+		err = c.s.Moves.StartWith(c.ctx, m.RequestID, m.AgentID, m.HostID, c.ownerID(), c.ownerID(), m.StartNow, move.Options{Files: m.MoveFiles, Worktree: m.MoveWorktree, Into: m.MoveInto, Copy: m.MoveCopy})
 	case "session.move.delete":
 		err = c.s.Moves.Delete(c.ctx, m.RequestID, m.Force)
 	default:

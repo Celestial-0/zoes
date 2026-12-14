@@ -10,7 +10,16 @@ impl Desktop {
         f.preparations.iter().find(|p| p.project == id && p.machine == f.machine)
     }
 
+    /// Sets the draft's project up again as last time, or by copying it from this Mac when `copy`.
     pub(crate) fn setup_project(&mut self, copy: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let last = self.draft_preparation(cx).map(|p| (p.path.clone(), p.files.clone()));
+        let (path, files) = last.map_or((None, Vec::new()), |(path, files)| (Some(path), files));
+        self.setup_with(copy.then_some(true), path, files, window, cx);
+    }
+
+    /// Sets the draft's project up on its machine: `copy` says how, `None` as last time for this machine; `path` is
+    /// the folder there, `None` for `~/code/<name>`.
+    pub(crate) fn setup_with(&mut self, copy: Option<bool>, path: Option<String>, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         let f = self.new_form.read(cx);
         let Some(source) = f.project().map(str::to_string) else { return };
         let project = self.aside.merges.id_of(&source).to_string();
@@ -31,12 +40,12 @@ impl Desktop {
         let origin = self.store.origins.get(&source).or_else(|| self.aside.merges.checkouts(&source).iter().find_map(|c| self.store.origins.get(c))).cloned();
         let Some(origin) = origin else { return };
         let name = origin.trim_end_matches('/').trim_end_matches(".git").rsplit(['/', ':']).next().unwrap_or("repository");
-        let path = format!("~/code/{name}");
+        let path = path.filter(|p| !p.trim().is_empty()).unwrap_or_else(|| format!("~/code/{name}"));
         let request = agents::request_id();
         let tagged = if machine.is_empty() { request.clone() } else { hosts::session::tag(&machine, &request) };
         let branch = f.draft.base_branch();
         let direct = self.fleet.cloud.reads.contains_key(&machine);
-        let copy = !direct && (copy || self.store.project_copies.get(&project).is_some_and(|m| m.contains(&machine)));
+        let copy = !direct && copy.unwrap_or_else(|| self.store.project_copies.get(&project).is_some_and(|m| m.contains(&machine)));
         let preparation = Preparation {
             project: project.clone(),
             machine: machine.clone(),
@@ -45,6 +54,8 @@ impl Desktop {
             branch: branch.clone(),
             request: tagged.clone(),
             copy,
+            files: files.clone(),
+            files_from: None,
             upload: 0,
             phase: Phase::Running,
             steps: if copy {
@@ -64,17 +75,42 @@ impl Desktop {
         if !self.agents.setup_hosts.contains(&machine) {
             return self.setup_copy_failed(&tagged, "Update Zoes on this machine to set up a project".into(), cx);
         }
+        let local = project::start::checkout(self.aside.merges.checkouts(&source), None)
+            .or_else(|| hosts::split(&source).0.is_none().then_some(source.as_str()))
+            .map(str::to_string);
+        let stages = self.agents.machine_can(&machine, agents::setup::SETUP_FILES_CAP);
+        if !stages && !files.is_empty() && !machine.is_empty() {
+            self.new_form.update(cx, |f, _| {
+                if let Some(p) = f.preparations.iter_mut().find(|p| p.request == tagged) {
+                    p.files_from = local.clone();
+                }
+            });
+        }
+        let staged = local.clone().filter(|_| stages && !files.is_empty() && !machine.is_empty()).map(|local| (local, files));
         if copy {
             self.store.project_copies.entry(project).or_default().insert(machine.clone());
             self.save_soon(cx);
-            let local = project::start::checkout(self.aside.merges.checkouts(&source), None)
-                .or_else(|| hosts::split(&source).0.is_none().then_some(source.as_str()))
-                .map(str::to_string);
             let Some(local) = local else {
                 return self.setup_copy_failed(&tagged, "This Mac doesn't have this repository".into(), cx);
             };
-            self.copy_setup(local, machine, tagged, cx);
-        } else if !self.outbox.project_setup(&machine, &request, &origin, &path, &branch, None) {
+            self.copy_setup(local, machine, tagged, staged.map(|s| s.1).unwrap_or_default(), cx);
+        } else if let Some((local, files)) = staged {
+            let target = hosts::remote::connected(&machine);
+            let id = request.clone();
+            let stage = cx.background_executor().spawn(async move {
+                let target = target.ok_or_else(|| "The machine disconnected".to_string())?;
+                stage_files(&target, &local, &files, &id)
+            });
+            cx.spawn(async move |this, cx| {
+                let staged = stage.await;
+                _ = this.update(cx, |d, cx| match staged {
+                    Ok(dir) if d.outbox.project_setup(&machine, &request, &origin, &path, &branch, None, Some(&dir)) => {}
+                    Ok(_) => d.setup_copy_failed(&tagged, "The machine disconnected".into(), cx),
+                    Err(reason) => d.setup_copy_failed(&tagged, reason, cx),
+                });
+            })
+            .detach();
+        } else if !self.outbox.project_setup(&machine, &request, &origin, &path, &branch, None, None) {
             self.setup_copy_failed(&tagged, "The machine disconnected".into(), cx);
         }
         cx.notify();
@@ -93,8 +129,9 @@ impl Desktop {
         }
     }
 
-    fn copy_setup(&mut self, local: String, machine: String, request: String, cx: &mut Context<Self>) {
+    fn copy_setup(&mut self, local: String, machine: String, request: String, files: Vec<String>, cx: &mut Context<Self>) {
         let id = hosts::session::untag(&request).1.to_string();
+        let checkout = local.clone();
         let make = cx.background_executor().spawn(async move {
             let source = handoff::Local { home: crate::modals::form::home(), shared: crate::modals::form::shared(), var: |n| std::env::var(n).ok() };
             handoff::pack::history(&source, &local, &id)
@@ -131,11 +168,12 @@ impl Desktop {
                     _ = target.remove(&file, false);
                     return Err(error);
                 }
-                Ok::<_, String>(file)
+                let staged = if files.is_empty() { None } else { Some(stage_files(&target, &checkout, &files, &id)?) };
+                Ok::<_, String>((file, staged))
             });
             let sent = send.await;
             _ = this.update(cx, |d, cx| match sent {
-                Ok(file) => {
+                Ok((file, staged)) => {
                     let p = d.new_form.update(cx, |f, cx| {
                         let p = f.preparations.iter_mut().find(|p| p.request == request && p.phase == Phase::Running)?;
                         p.upload = 2;
@@ -145,7 +183,7 @@ impl Desktop {
                     });
                     if let Some(p) = p {
                         let id = hosts::session::untag(&p.request).1;
-                        if !d.outbox.project_setup(&p.machine, id, &p.origin, &p.path, &p.branch, Some(&file)) {
+                        if !d.outbox.project_setup(&p.machine, id, &p.origin, &p.path, &p.branch, Some(&file), staged.as_deref()) {
                             d.setup_copy_failed(&request, "The machine disconnected".into(), cx);
                         }
                     }
@@ -157,6 +195,21 @@ impl Desktop {
     }
 
     pub(crate) fn on_project_setup(&mut self, event: Setup, window: &mut Window, cx: &mut Context<Self>) {
+        match &event {
+            Setup::Checked { request, access, .. } => {
+                if !self.handoff.read(cx).add_to.clone().update(cx, |a, cx| a.answered(request, *access, cx)) {
+                    self.handoff.update(cx, |h, cx| h.answered(request, *access, cx));
+                }
+                return;
+            }
+            Setup::Ignored { request, files } => {
+                if !self.handoff.read(cx).add_to.clone().update(cx, |a, cx| a.listed(request, files, cx)) {
+                    self.handoff.update(cx, |h, cx| h.listed(request, files, cx));
+                }
+                return;
+            }
+            _ => {}
+        }
         let finished = self.new_form.update(cx, |f, cx| {
             let p = f.preparations.iter_mut().find_map(|p| p.apply(&event).then_some(p))?;
             let done = (p.phase != Phase::Running).then(|| p.clone());
@@ -165,6 +218,19 @@ impl Desktop {
         });
         if let Some(p) = &finished {
             self.clear_setup_bundle(p, cx);
+        }
+        if let Some(p) = &finished
+            && let (Phase::Ready(path), Some(from)) = (&p.phase, &p.files_from)
+            && !p.files.is_empty()
+        {
+            let (target, from, files, path) = (hosts::remote::connected(&p.machine), from.clone(), p.files.clone(), hosts::split(path).1.to_string());
+            cx.background_executor()
+                .spawn(async move {
+                    if let Some(target) = target {
+                        copy_files(&target, &from, &files, &path);
+                    }
+                })
+                .detach();
         }
         if let Some(p) = finished
             && let Phase::Ready(path) = &p.phase
@@ -243,6 +309,16 @@ impl Desktop {
             });
         })
         .detach();
+    }
+
+    pub(crate) fn cancel_setup(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self.draft_preparation(cx).cloned() else { return };
+        self.outbox.project_setup_cancel(&p.machine, hosts::session::untag(&p.request).1);
+        self.new_form.update(cx, |f, cx| {
+            f.preparations.retain(|v| v.request != p.request);
+            cx.notify();
+        });
+        self.clear_setup_bundle(&p, cx);
     }
 
     pub(crate) fn cancel_setup_github(&mut self, cx: &mut Context<Self>) {
@@ -341,5 +417,34 @@ impl Desktop {
         let provider = self.new_form_pick(cx).provider;
         let key = crate::fleet::onboard::sign_in_key(host.clone(), &provider, self.accounts.list(&host));
         self.sign_in_account(key, window, cx);
+    }
+}
+
+/// Writes `files` from the checkout at `local` into `{shared}/handoff/{id}.files` on the machine, for its setup to copy
+/// into the new checkout. A file gone from the checkout since it was listed is skipped.
+fn stage_files(target: &hosts::remote::Client, local: &str, files: &[String], id: &str) -> Result<String, String> {
+    let dir = format!("{}/handoff/{id}.files", target.shared_dir().map_err(|e| e.to_string())?);
+    for rel in files {
+        let data = match std::fs::read(std::path::Path::new(local).join(rel)) {
+            Ok(data) => data,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("{rel}: {e}")),
+        };
+        let file = format!("{dir}/{rel}");
+        target.mkdir(file.rsplit_once('/').map_or(dir.as_str(), |(parent, _)| parent), true).map_err(|e| e.to_string())?;
+        handoff::prepare::write_in_pieces(target, &file, &data, 4 << 20)?;
+    }
+    Ok(dir)
+}
+
+/// Copies `files` from the checkout at `from` into `into` on a machine whose pocketd can't take them staged. Best effort:
+/// the project is set up either way, and a file that fails is only missing there.
+fn copy_files(target: &hosts::remote::Client, from: &str, files: &[String], into: &str) {
+    for rel in files {
+        let Ok(data) = std::fs::read(std::path::Path::new(from).join(rel)) else { continue };
+        let file = format!("{into}/{rel}");
+        if target.mkdir(file.rsplit_once('/').map_or(into, |(parent, _)| parent), true).is_ok() {
+            _ = handoff::prepare::write_in_pieces(target, &file, &data, 4 << 20);
+        }
     }
 }

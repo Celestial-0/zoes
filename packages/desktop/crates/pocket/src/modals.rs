@@ -1,9 +1,11 @@
 pub(crate) mod add_project;
+pub(crate) mod add_to_machine;
 pub(crate) mod boat;
 pub(crate) mod clone_project;
 pub(crate) mod confirm;
 pub(crate) mod form;
 pub(crate) mod host_finder;
+pub(crate) mod ignored_files;
 pub(crate) mod more;
 pub(crate) mod new_session;
 pub(crate) mod pair_phone;
@@ -18,7 +20,7 @@ pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
     match o {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
         Overlay::Boat => agents.boat_offered(),
-        Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff => true,
+        Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo => true,
     }
 }
 
@@ -26,7 +28,7 @@ pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
 pub(crate) fn dims(o: Overlay) -> bool {
     match o {
         Overlay::Palette | Overlay::More => false,
-        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat => true,
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat | Overlay::AddTo => true,
     }
 }
 
@@ -36,7 +38,7 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         // Opened from a shortcut many times a day; motion would only slow it.
         Overlay::Palette => return None,
         Overlay::More => (150, -4.),
-        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat => (200, 8.),
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat | Overlay::AddTo => (200, 8.),
     };
     Some((ms, if reduce_motion { 0. } else { rise }))
 }
@@ -54,7 +56,7 @@ impl Desktop {
             Overlay::Clone => self.reset_clone_form(window, cx),
             Overlay::PairPhone => self.begin_pairing(window, cx),
             Overlay::Boat => self.focus_boat(window, cx),
-            Overlay::More | Overlay::Confirm | Overlay::Handoff => {}
+            Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo => {}
         }
         cx.notify();
     }
@@ -94,6 +96,7 @@ impl Desktop {
             Overlay::PairPhone => self.pair_view(),
             Overlay::Handoff => self.handoff_view(cx),
             Overlay::Boat => self.boat_view(cx),
+            Overlay::AddTo => self.add_to_view(cx),
         };
         let entrance = entrance(o, cx.reduce_motion() || self.capturing);
         let backdrop = if dims(o) { ui::scrim("backdrop") } else { div().id("backdrop").absolute().inset_0().occlude() }

@@ -640,9 +640,6 @@ fn head_row(lead: Option<Div>, trail: Option<AnyElement>) -> Div {
         .children(trail)
 }
 
-/// The card's gap from the window's top edge, where the traffic lights sit beside its first strip.
-const CARD_TOP: f32 = 4.;
-
 /// The main area's frame: a bordered card holding `card`, with `beside` to its right. A wash fills the card; else the window's background shows round it.
 fn shell(fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElement>, beside: impl IntoIterator<Item = AnyElement>) -> Div {
     div().relative().flex_1().min_h_0().flex().flex_col().when(fill.is_none(), |d| d.bg(nav_fill())).child(
@@ -650,10 +647,7 @@ fn shell(fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElement>, beside:
             .relative()
             .flex_1()
             .min_h_0()
-            .mt(px(CARD_TOP))
-            .ml(px(8.))
-            .mr(px(8.))
-            .mb(px(8.))
+            .m(px(8.))
             .flex()
             .child(
                 div()

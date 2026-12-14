@@ -156,6 +156,15 @@ type ClientMessage struct {
 	// unpack. Path and Branch are theirs too.
 	Origin string
 	Bundle string
+	// StageDir is project.setup's and project.unbundle's optional folder of files to copy into the new checkout.
+	StageDir string
+
+	// session.move's options. MoveFiles is nil when absent and empty when none are to be copied.
+	MoveFiles    []string
+	MoveWorktree string
+	MoveInto     string
+	// MoveCopy sends a project the destination lacks from here instead of cloning it there.
+	MoveCopy bool
 }
 
 // McpActions are what agent.mcp may do to a server before it lists them.

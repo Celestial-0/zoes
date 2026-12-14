@@ -140,6 +140,8 @@ type Server struct {
 	// Setup serves the project-setup.v1 verbs; nil serves none.
 	Setup *projectsetup.Manager
 	Moves *move.Manager
+	// Ignored lists a project's ignored files for project-ignored.v1; nil serves none.
+	Ignored func(tree string) ([]proto.IgnoredFile, error)
 
 	// Sim serves sim.v1 and its page under sim.Prefix, on SimPort's loopback listener; nil serves neither.
 	Sim     *sim.Service
@@ -805,8 +807,10 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.teamVerb(m)
 	case "project.add", "project.remove", "project.set", "worktree.track", "settings.shared":
 		return c.registryVerb(m)
-	case "project.setup", "project.unbundle", "project.setup.cancel":
+	case "project.setup", "project.unbundle", "project.setup.cancel", "project.setup.check":
 		return c.setupVerb(m)
+	case "project.ignored.list":
+		return c.ignoredVerb(m)
 	case "terminal.list", "terminal.attach", "terminal.detach", "terminal.input", "terminal.resize", "terminal.create", "terminal.close":
 		return c.terminalVerb(m)
 	case "ports.list", "port.stop":

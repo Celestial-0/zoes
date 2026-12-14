@@ -36,17 +36,17 @@ func TestBoatCopiesOnlyItsCopySetAndNeverOverwritesOrFollowsEscapingLinks(t *tes
 func TestARefusedBoatCloneUsesTheWholeBranchHistory(t *testing.T) {
 	src, from, dst, _ := repos(t)
 	into := dst.Home + "/code/fresh"
-	cloned, err := CloneProject(src, from, dst, "/missing/origin.git", into, "feat", "s1")
+	cloned, err := CloneProject(src, from, dst, "/missing/origin.git", into, "feat", "s1", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cloned.Pushes || git(t, into, "rev-list", "--count", "refs/heads/feat") != "2" || git(t, into, "rev-parse", "--abbrev-ref", "HEAD") != "HEAD" {
 		t.Fatal(cloned)
 	}
-	if _, err = CloneProject(src, from, dst, "/missing/origin.git", into, "feat", "s2"); err != nil {
+	if _, err = CloneProject(src, from, dst, "/missing/origin.git", into, "feat", "s2", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = CloneProject(src, from, dst, "/another/origin.git", into, "feat", "s3"); err == nil {
+	if _, err = CloneProject(src, from, dst, "/another/origin.git", into, "feat", "s3", false); err == nil {
 		t.Fatal("overwrote another project")
 	}
 }
@@ -73,7 +73,7 @@ func TestABoatWithoutAnOriginStillGetsTheWholeHistory(t *testing.T) {
 	src, from, dst, _ := repos(t)
 	git(t, from, "remote", "remove", "origin")
 	into := dst.Home + "/fresh"
-	cloned, err := CloneProject(src, from, dst, "", into, "feat", "noorigin")
+	cloned, err := CloneProject(src, from, dst, "", into, "feat", "noorigin", false)
 	if err != nil || cloned.Pushes {
 		t.Fatal(cloned, err)
 	}

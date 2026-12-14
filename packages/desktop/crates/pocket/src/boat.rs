@@ -305,9 +305,9 @@ impl Desktop {
     }
 
     /// Moves session `agent` to Boat machine `host`: now when it is up, else once it is, waking it if it sleeps.
-    pub(crate) fn move_to_boat(&mut self, agent: &str, host: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn move_to_boat(&mut self, agent: &str, host: &str, _: &mut Window, cx: &mut Context<Self>) {
         if self.fleet.hosts.links.online(host) {
-            return self.open_handoff(agent, Some(host.to_string()), window, cx);
+            return self.begin_move(agent, host, true, None, cx);
         }
         self.wake_if_asleep(host);
         self.fleet.boat.moving = Some(Moving { agent: agent.to_string(), host: Some(host.to_string()) });
@@ -315,10 +315,10 @@ impl Desktop {
     }
 
     /// Opens the handoff of the session waiting for Boat machine `host`, which just came up.
-    pub(crate) fn boat_online(&mut self, host: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn boat_online(&mut self, host: &str, _: &mut Window, cx: &mut Context<Self>) {
         let waiting = self.fleet.boat.moving.as_ref().is_some_and(|m| m.host.as_deref() == Some(host));
         if let Some(m) = self.fleet.boat.moving.take().filter(|_| waiting) {
-            self.open_handoff(&m.agent, Some(host.to_string()), window, cx);
+            self.begin_move(&m.agent, host, true, None, cx);
         }
     }
 

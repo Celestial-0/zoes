@@ -65,6 +65,8 @@ var Needs = map[string]Scope{
 	"ws:project.setup":           Own,
 	"ws:project.unbundle":        Own,
 	"ws:project.setup.cancel":    Own,
+	"ws:project.setup.check":     Own,
+	"ws:project.ignored.list":    Own,
 	"ws:worktree.track":          Own,
 	"ws:settings.shared":         Own,
 	"ws:automation.save":         Own,

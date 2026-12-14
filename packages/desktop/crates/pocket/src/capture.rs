@@ -2591,8 +2591,11 @@ impl Capture {
         desktop.update(cx, |d, _| d.capturing = true);
         cx.spawn(async move |cx| {
             settle(cx, window, &desktop, 1500).await;
-            for (name, steps) in &self.screens {
-                for step in std::iter::once(reset as Step).chain(steps.iter().copied()) {
+            // CAPTURE_KEEP=1 resets only before the first screen, so later ones photograph one journey as it goes on.
+            let keep = std::env::var_os("CAPTURE_KEEP").is_some();
+            for (i, (name, steps)) in self.screens.iter().enumerate() {
+                let first = (!keep || i == 0).then_some(reset as Step);
+                for step in first.into_iter().chain(steps.iter().copied()) {
                     cx.update_window(window, |_, window, cx| desktop.update(cx, |d, cx| step(d, window, cx))).ok();
                     settle(cx, window, &desktop, 300).await;
                 }

@@ -52,11 +52,15 @@ type job struct {
 	Placed                                    *Placed
 	Carried, Started, Fingerprint, Checkpoint string
 	TargetBranch                              string
-	Attempt                                   int
-	Now, Interrupted                          bool
-	Guarded                                   bool
-	Prepared, ConversationDone                bool
-	Messages                                  []held
+	// Files, Worktree and Into are what the move was asked for; Files is nil when it wasn't asked which.
+	Files                      *[]string
+	Worktree, Into             string
+	Copy                       bool
+	Attempt                    int
+	Now, Interrupted           bool
+	Guarded                    bool
+	Prepared, ConversationDone bool
+	Messages                   []held
 }
 type Manager struct {
 	mu      sync.Mutex
@@ -171,7 +175,35 @@ func (m *Manager) saveLocked(j *job) error {
 	}
 	return err
 }
+
+// Options are what a move may be told: Files are the paths, relative to the project, to copy over, nil for the
+// default ones; Worktree is where on the destination the new worktree goes; Into is where to clone a project the
+// destination lacks, and Copy sends it from here rather than cloning it. The empty ones take the defaults.
+type Options struct {
+	Files          []string
+	Worktree, Into string
+	Copy           bool
+}
+
+func (o Options) valid() error {
+	if o.Worktree != "" && !ValidPath(o.Worktree) || o.Into != "" && !ValidPath(o.Into) {
+		return errors.New("invalid path")
+	}
+	for _, f := range o.Files {
+		if _, ok := cleanRelative(f); !ok {
+			return errors.New("invalid file path")
+		}
+	}
+	return nil
+}
+
 func (m *Manager) Start(ctx context.Context, id, agent, machine, who, allowed string, now bool, ceiling ...string) error {
+	return m.StartWith(ctx, id, agent, machine, who, allowed, now, Options{}, ceiling...)
+}
+func (m *Manager) StartWith(ctx context.Context, id, agent, machine, who, allowed string, now bool, opts Options, ceiling ...string) error {
+	if err := opts.valid(); err != nil {
+		return err
+	}
 	if !safeID(id) || len(id) > 64 {
 		return errors.New("invalid move id")
 	}
@@ -219,7 +251,10 @@ func (m *Manager) Start(ctx context.Context, id, agent, machine, who, allowed st
 			return errors.New("This session is already moving")
 		}
 	}
-	j := &job{View: proto.SessionMove{RequestID: id, AgentID: agent, MachineID: machine, MachineName: name, SourceMachine: source.Machine, SourceName: source.Name, SourcePath: source.Summary.Cwd, Provider: source.Summary.Provider, State: "waiting", Step: "packing", SummaryOnly: source.Summary.Provider != "claude" && source.Summary.Provider != "codex", CanDelete: source.Summary.Cwd != source.Project, Held: []proto.MoveHeld{}, AskedBy: who, AllowedBy: allowed}, Source: source, Now: now, Checkpoint: "packing"}
+	j := &job{View: proto.SessionMove{RequestID: id, AgentID: agent, MachineID: machine, MachineName: name, SourceMachine: source.Machine, SourceName: source.Name, SourcePath: source.Summary.Cwd, Provider: source.Summary.Provider, State: "waiting", Step: "packing", SummaryOnly: source.Summary.Provider != "claude" && source.Summary.Provider != "codex", CanDelete: source.Summary.Cwd != source.Project, Held: []proto.MoveHeld{}, AskedBy: who, AllowedBy: allowed}, Source: source, Now: now, Checkpoint: "packing", Worktree: opts.Worktree, Into: opts.Into, Copy: opts.Copy}
+	if opts.Files != nil {
+		j.Files = &opts.Files
+	}
 	if err = m.saveLocked(j); err != nil {
 		return err
 	}
@@ -446,7 +481,7 @@ func (m *Manager) advance(ctx context.Context, j *job) error {
 		probe := Check(dst, projects, Wanted{Origin: origin, Repo: baseName(j.Source.Project), Branch: branch, Agent: j.View.Provider}, func(oid string) bool { return Holds(src, j.Source.Summary.Cwd, oid) })
 		targetBranch := branch
 		if len(probe.Problems) == 1 && probe.Problems[0].Kind == "branch" {
-			stage := dst.Shared + "/worktrees/" + baseName(probe.Project) + "/move-" + id
+			stage := worktreeFor(j, dst, probe.Project)
 			dir, err := dst.git(stage, nil, "rev-parse", "--absolute-git-dir")
 			if err == nil {
 				marker, err := dst.read(dir + "/zoes-move")
@@ -469,13 +504,19 @@ func (m *Manager) advance(ctx context.Context, j *job) error {
 				targetBranch = branch + "-" + id
 			}
 		}
-		if !probe.ReadyFor(m.runtime.Boat(j.View.MachineID)) {
+		// A move told where to put a project the destination lacks clones (or copies) it there, as a move to a Boat machine does.
+		asked := j.Into != "" || j.Copy
+		if !probe.ReadyFor(m.runtime.Boat(j.View.MachineID)) && !(asked && len(probe.Problems) == 1 && probe.Problems[0].Kind == "project") {
 			return probe.Problems[0]
 		}
 		if probe.Project == "" {
 			for _, p := range probe.Problems {
 				if p.Kind == "project" {
-					clone, err := CloneProject(src, j.Source.Project, dst, origin, p.Into, branch, id)
+					into := p.Into
+					if j.Into != "" {
+						into = j.Into
+					}
+					clone, err := CloneProject(src, j.Source.Project, dst, origin, into, branch, id, j.Copy)
 					if err != nil {
 						return err
 					}
@@ -520,6 +561,14 @@ func (m *Manager) advance(ctx context.Context, j *job) error {
 	}
 	return errors.New("unknown move state")
 }
+
+// worktreeFor is where the move's worktree goes on dst, for a project there.
+func worktreeFor(j *job, dst *Host, project string) string {
+	if j.Worktree != "" {
+		return j.Worktree
+	}
+	return dst.Shared + "/worktrees/" + baseName(project) + "/move-" + j.View.RequestID
+}
 func baseName(p string) string {
 	p = strings.TrimRight(strings.ReplaceAll(p, `\`, "/"), "/")
 	return p[strings.LastIndex(p, "/")+1:]
@@ -532,7 +581,7 @@ func (m *Manager) openThere(ctx context.Context, j *job) error {
 		return err
 	}
 	if j.Placed.Path == "" {
-		file := dst.Shared + "/worktrees/" + baseName(j.Placed.Project) + "/move-" + id
+		file := worktreeFor(j, dst, j.Placed.Project)
 		if !exists(dst, j.Bundle) {
 			if _, err = Send(dst, *j.Pack, id); err != nil {
 				return err
@@ -547,16 +596,24 @@ func (m *Manager) openThere(ctx context.Context, j *job) error {
 		}
 		j = m.snapshot(id)
 	}
-	if m.runtime.Boat(j.View.MachineID) && !j.Prepared {
+	boat := m.runtime.Boat(j.View.MachineID)
+	if (boat || j.Files != nil) && !j.Prepared {
 		src, err := m.runtime.Host(ctx, j.Source.Machine)
 		if err != nil {
 			return err
 		}
-		if _, err = CopyFiles(src, j.Source.Project, dst, j.Placed.Path); err != nil {
+		if j.Files != nil {
+			_, err = CopyChosen(src, j.Source.Project, dst, j.Placed.Path, *j.Files)
+		} else {
+			_, err = CopyFiles(src, j.Source.Project, dst, j.Placed.Path)
+		}
+		if err != nil {
 			return err
 		}
-		if _, err = Setup(dst, j.Placed.Project, j.Placed.Path); err != nil {
-			return err
+		if boat {
+			if _, err = Setup(dst, j.Placed.Project, j.Placed.Path); err != nil {
+				return err
+			}
 		}
 		if err = m.update(id, func(j *job) { j.Prepared = true }); err != nil {
 			return err

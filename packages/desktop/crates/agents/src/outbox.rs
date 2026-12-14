@@ -34,8 +34,28 @@ impl From<Sender<Value>> for Outbox {
 }
 
 impl Outbox {
-    pub fn move_session(&self, request: &str, agent: &str, machine: &str, now: bool) {
-        self.send(json!({"type":"session.move","id":format!("{MOVE}{request}"),"requestId":request,"agentId":agent,"machineId":machine,"now":now}));
+    pub fn move_session(&self, request: &str, agent: &str, machine: &str, now: bool, options: Option<&crate::moves::MoveOptions>) {
+        let mut message = json!({"type":"session.move","id":format!("{MOVE}{request}"),"requestId":request,"agentId":agent,"machineId":machine,"now":now});
+        if let Some(o) = options {
+            if let Some(files) = &o.files {
+                message["files"] = json!(files);
+            }
+            if let Some(worktree) = &o.worktree {
+                message["worktree"] = worktree.as_str().into();
+            }
+            if let Some(into) = &o.into {
+                message["into"] = into.as_str().into();
+            }
+            if o.copy {
+                message["copy"] = true.into();
+            }
+        }
+        self.send(message);
+    }
+
+    /// Asks for the ignored files the checkout at `path` could bring along; the answer is `project.ignored` with `id`.
+    pub fn project_ignored(&self, id: &str, path: &str) {
+        self.send(json!({"type": "project.ignored.list", "id": id, "path": path}));
     }
     pub fn move_action(&self, request: &str, action: &str, force: bool) {
         let mut msg = json!({"type":format!("session.move.{action}"),"id":format!("{MOVE}{request}:{action}"),"requestId":request});
@@ -293,13 +313,26 @@ impl Outbox {
         self.send(json!({"type": "project.remove", "id": registry_id(), "path": path}));
     }
 
-    pub fn project_setup(&self, request: &str, origin: &str, path: &str, branch: &str, bundle: Option<&str>) {
+    /// `files` is a folder on that machine holding ignored files to copy into the checkout once it's made.
+    pub fn project_setup(&self, request: &str, origin: &str, path: &str, branch: &str, bundle: Option<&str>, files: Option<&str>) {
         let mut message = json!({"type": "project.setup", "id": request, "requestId": request, "origin": origin, "path": path, "branch": branch});
         if let Some(bundle) = bundle {
             message["type"] = "project.unbundle".into();
             message["bundle"] = bundle.into();
         }
+        if let Some(files) = files {
+            message["files"] = files.into();
+        }
         self.send(message);
+    }
+
+    pub fn project_setup_cancel(&self, request: &str) {
+        self.send(json!({"type": "project.setup.cancel", "id": format!("{request}:cancel"), "requestId": request}));
+    }
+
+    /// Asks the machine whether it can read `origin`; it answers with `project.setup.checked`.
+    pub fn project_setup_check(&self, request: &str, origin: &str) {
+        self.send(json!({"type": "project.setup.check", "id": request, "requestId": request, "origin": origin}));
     }
 
     pub fn project_set(&self, path: &str, repo: &Value) {
@@ -744,7 +777,7 @@ mod tests {
         let (tx, rx) = channel();
         let out = Outbox::from(tx);
         for bundle in [None, Some("/tmp/app.bundle")] {
-            out.project_setup("r1", "git@github.com:me/app.git", "~/code/app", "main", bundle);
+            out.project_setup("r1", "git@github.com:me/app.git", "~/code/app", "main", bundle, None);
             let frame = rx.recv().unwrap();
             assert!(frame["id"].as_str().is_some_and(|id| !id.is_empty()));
             assert_eq!(frame["requestId"], "r1");

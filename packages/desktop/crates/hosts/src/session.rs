@@ -487,6 +487,10 @@ impl Outboxes {
         self.to(host).map(|out| send(&out, path)).is_some()
     }
 
+    pub fn project_ignored(&self, key: &str, id: &str) -> bool {
+        self.by_path(key, |o, path| o.project_ignored(id, path))
+    }
+
     pub fn project_add(&self, key: &str, repo: Option<&Value>) -> bool {
         self.by_path(key, |o, path| o.project_add(path, repo))
     }
@@ -495,10 +499,23 @@ impl Outboxes {
         self.by_path(key, |o, path| o.project_remove(path))
     }
 
-    pub fn project_setup(&self, machine: &str, request: &str, origin: &str, path: &str, branch: &str, bundle: Option<&str>) -> bool {
+    #[expect(clippy::too_many_arguments, reason = "the machine it goes to, then the fields of one project.setup message")]
+    pub fn project_setup(&self, machine: &str, request: &str, origin: &str, path: &str, branch: &str, bundle: Option<&str>, files: Option<&str>) -> bool {
         let host = Some(machine).filter(|m| !m.is_empty());
         let Some(out) = self.to(host) else { return false };
-        out.project_setup(request, origin, path, branch, bundle);
+        out.project_setup(request, origin, path, branch, bundle, files);
+        true
+    }
+
+    pub fn project_setup_cancel(&self, machine: &str, request: &str) -> bool {
+        let Some(out) = self.to(Some(machine).filter(|m| !m.is_empty())) else { return false };
+        out.project_setup_cancel(request);
+        true
+    }
+
+    pub fn project_setup_check(&self, machine: &str, request: &str, origin: &str) -> bool {
+        let Some(out) = self.to(Some(machine).filter(|m| !m.is_empty())) else { return false };
+        out.project_setup_check(request, origin);
         true
     }
 

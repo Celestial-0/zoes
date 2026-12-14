@@ -47,6 +47,8 @@
 // FIXTURE_BOAT=off|on speaks boat.v1 with the Boat account disconnected or connected, and lists cloud-1, a Boat machine asleep.
 // boat.signin answers a URL and signs in a moment later; boat.create and host.wake come online after a moment through waking.
 // FIXTURE_BOAT_DELETE=fail refuses host.remove of a Boat machine, as Boat does while it can't delete the sandbox.
+// FIXTURE_MOVE_RUN=1 carries a session.move to devbox through packing, sending and opening to moved, as pocketd does: while it
+// opens, devbox lists the worktree /home/dev/.zoes/worktrees/app-android/move-<id>, and once moved starts "moved" there.
 // FIXTURE_MOVE_REFUSE=<reason> refuses every session.move with that reason, as pocketd does when it can't find the session.
 // FIXTURE_HOST_STATUS_FAILS=n refuses devbox's first n status asks, as a pocketd still starting does.
 // This Mac and devbox answer `stats` with readings a second apart however fast they're asked: devbox runs hot (CPU near 90%, memory
@@ -1047,13 +1049,26 @@ const hostGit = ([, , dir, ...args]: string[]) => {
   const run = args.join(" ");
   const at = Math.floor(now / 1000);
   const login = process.env.FIXTURE_HOST_GH && dir.startsWith("/home/dev/code/app-ios") ? `worktree ${HOST_LOGIN}\nHEAD ${"1".repeat(40)}\nbranch refs/heads/fix/login\n\n` : "";
-  if (ONE_SIDEBAR && run.startsWith("worktree list") && dir.startsWith("/home/dev/code/app-android")) return `worktree /home/dev/code/app-android\nHEAD ${"0".repeat(40)}\nbranch refs/heads/main\n\nworktree /home/dev/code/app-android-search\nHEAD ${"1".repeat(40)}\nbranch refs/heads/${process.env.FIXTURE_MOVE === "moved" ? "refactor/fold" : "search-all"}\n\n`;
+  if (ONE_SIDEBAR && run.startsWith("worktree list") && dir.startsWith("/home/dev/code/app-android")) return `worktree /home/dev/code/app-android\nHEAD ${"0".repeat(40)}\nbranch refs/heads/main\n\nworktree /home/dev/code/app-android-search\nHEAD ${"1".repeat(40)}\nbranch refs/heads/${process.env.FIXTURE_MOVE === "moved" ? "refactor/fold" : "search-all"}\n\n${stageTree()}`;
   if (run.startsWith("worktree list")) return `worktree ${dir === HOST_LOGIN ? "/home/dev/code/app-ios" : dir}\nHEAD ${"0".repeat(40)}\nbranch refs/heads/main\n\n${login}`;
   if (run === "rev-parse --abbrev-ref HEAD") return dir === HOST_LOGIN ? "fix/login\n" : "main\n";
   if (run.startsWith("for-each-ref") && run.endsWith(" refs/heads")) return run.includes("committerdate:unix") ? `${at} main\n${at - 86_400} develop\n` : "main\ndevelop\n";
   return "";
 };
 let prViews = 0;
+// The worktree a running move stages on devbox, listed while it opens; and devbox's agent websockets, to tell them.
+let moveStage: string | null = null;
+const devboxSockets = new Set<Ws>();
+// Starts devbox's "moved" in the worktree a move placed it in, as pocketd opens the moved session, and tells devbox's connections.
+let movedTo: (path: string) => void = () => {};
+// pocketd leaves its marker in the git folder of each worktree it makes.
+const markMade = (tree: string) => {
+  const dir = `/home/dev/code/app-android/.git/worktrees/${tree.split("/").pop()}`;
+  HOST_FILES[`${tree}/.git`] = `gitdir: ${dir}\n`;
+  HOST_FILES[`${dir}/anywhere`] = "";
+};
+const stageTree = () => (moveStage ? `worktree ${moveStage}\nHEAD ${"2".repeat(40)}\nbranch refs/heads/refactor/fold\n\n` : "");
+const stageEntry = () => (moveStage ? [{ path: moveStage, branch: "refactor/fold", isMain: false }] : []);
 const hostGhAs = (login: string, cwd: string, args: string[]) => {
   const hidden = { code: 1, stderr: "GraphQL: Could not resolve to a Repository with the name 'acme/app-ios'. (repository)\n" };
   const run = args.join(" ");
@@ -1259,6 +1274,12 @@ if (process.env.FIXTURE_HOST_AGENTS) {
   const log = process.env.FIXTURE_LOG?.replace(/\.jsonl$/, "-devbox-ws.jsonl");
   const agents: typeof summaries = ONE_SIDEBAR ? [{ ...summaries[0], id: "search", terminalId: "search", cwd: "/home/dev/code/app-android-search", title: process.env.FIXTURE_MOVE === "moved" ? summaries[0].title : "Search sessions on every machine", status: "idle", chatOnly: true }] : [];
   let locals: { id: string; project: string; name: string }[] = [];
+  movedTo = (path) => {
+    agents.push({ ...summaries[0], id: "moved", terminalId: "moved", cwd: path, status: "idle", chatOnly: true });
+    hostTerms.push({ id: "moved", cmd: "claude", args: [], cwd: path, local: "" });
+    hostConns.forEach((c) => c.write(JSON.stringify({ ev: "terminals", items: hostTerms }) + "\n"));
+    devboxSockets.forEach((d) => d.send(JSON.stringify({ type: "agent.list", agents })));
+  };
   Bun.serve({
     port: port + 1,
     fetch: (req, server) => (server.upgrade(req) ? undefined : new Response("devbox")),
@@ -1267,6 +1288,7 @@ if (process.env.FIXTURE_HOST_AGENTS) {
         const f = JSON.parse(raw.toString());
         if (log) appendFileSync(log, raw + "\n");
         if (f.type === "hello") {
+          devboxSockets.add(ws as unknown as Ws);
           ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(ONE_SIDEBAR ? ["project-setup.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
           ws.send(JSON.stringify({ type: "agent.list", agents }));
           if (ONE_SIDEBAR) ws.send(JSON.stringify({ type: "agent.providers", providers: ["claude", "codex", "pi"].map(id => ({ id, available: true })) }));
@@ -1274,7 +1296,7 @@ if (process.env.FIXTURE_HOST_AGENTS) {
           if (process.env.FIXTURE_REGISTRY) ws.send(JSON.stringify({ type: "registry.list", projects: [], tracked: [], settings: registrySettings }));
           // Without worktrees.v1: devbox lists its worktrees but can't delete them.
           const listed = hostProjects.filter((p) => p.startsWith("//devbox/")).map((p) => p.slice("//devbox".length));
-          const login = (path: string) => ONE_SIDEBAR && path === "/home/dev/code/app-android" ? [{ path: "/home/dev/code/app-android-search", branch: process.env.FIXTURE_MOVE === "moved" ? "refactor/fold" : "search-all", isMain: false }] : (process.env.FIXTURE_HOST_GH && path === "/home/dev/code/app-ios" ? [{ path: HOST_LOGIN, branch: "fix/login", isMain: false }] : []);
+          const login = (path: string) => ONE_SIDEBAR && path === "/home/dev/code/app-android" ? [{ path: "/home/dev/code/app-android-search", branch: process.env.FIXTURE_MOVE === "moved" ? "refactor/fold" : "search-all", isMain: false }, ...stageEntry()] : (process.env.FIXTURE_HOST_GH && path === "/home/dev/code/app-ios" ? [{ path: HOST_LOGIN, branch: "fix/login", isMain: false }] : []);
           ws.send(JSON.stringify({ type: "project.list", projects: listed.map((path) => ({ path, worktrees: [{ path, branch: "main", isMain: true }, ...login(path)] })) }));
         }
         if (ONE_SIDEBAR && (f.type === "project.setup" || f.type === "project.unbundle")) {
@@ -1300,9 +1322,10 @@ if (process.env.FIXTURE_HOST_AGENTS) {
           }, 150);
         }
         if (f.type.startsWith("project.")) ws.send(JSON.stringify({ type: "ack", id: f.id }));
-        if (process.env.FIXTURE_MOVE === "moved" && f.type === "agent.timeline" && f.agentId === "search") {
-          const items = stamp("search", firstChat).filter(i => f.beforeSeq == null || i.seq < f.beforeSeq);
-          ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: "search", ...paged(items, f.limit) }));
+        const timed = process.env.FIXTURE_MOVE_RUN ? "moved" : "search";
+        if ((process.env.FIXTURE_MOVE === "moved" || process.env.FIXTURE_MOVE_RUN) && f.type === "agent.timeline" && f.agentId === timed) {
+          const items = stamp(timed, firstChat).filter(i => f.beforeSeq == null || i.seq < f.beforeSeq);
+          ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: timed, ...paged(items, f.limit) }));
         }
         if (process.env.FIXTURE_HOST_LOCALS && f.type.startsWith("local.")) {
           if (f.type === "local.create") locals.push({ id: f.localId, project: f.project, name: f.name });
@@ -1826,6 +1849,18 @@ if (MOVE && MOVE !== "picker" && MOVE !== "choice") {
   moveStates.set("move-fixture", {requestId:"move-fixture",agentId:MOVE === "from-host" ? "devbox/old-parser" : a.id,machineId:MOVE === "from-host" ? "" : "devbox",machineName:MOVE === "from-host" ? "this Mac" : "vps",sourceMachine:MOVE === "from-host" ? "devbox" : "",sourceName:MOVE === "from-host" ? "vps" : "this Mac",sourcePath:MOVE === "from-host" ? "/home/dev/code/app-android-old" : a.cwd,provider:"claude",state,step:state === "failed" ? "sending" : state === "moved" ? "opening" : state === "waiting" ? "packing" : "sending",commits:3,files:4,bytes:217088,newAgentId:state === "moved" ? (MOVE === "from-host" ? a.id : "devbox/search") : undefined,newPath:state === "moved" ? (MOVE === "from-host" ? a.cwd : "/home/dev/code/app-android-search") : undefined,reason:state === "failed" ? "The connection to vps closed." : undefined,movedAt:state === "moved" ? new Date().setHours(14,32,0,0) : undefined,summaryOnly:false,canDelete:MOVE !== "from-host",oldDeleted:false,needsConfirm:false,held:state === "waiting" ? [{id:"held-fixture",text:"Run the tests before you continue."}] : [],askedBy:"owner:fixture",allowedBy:"owner:fixture"});
   if (state === "waiting") a.status="working";
 }
+// Steps a move through to moved, a phase every FIXTURE_MOVE_RUN_MS (default 900ms), listing devbox's staging worktree while it opens.
+function runMove(ws:Ws,m:any) {
+  const step=Number(process.env.FIXTURE_MOVE_RUN_MS ?? 900);
+  const lists=()=>devboxSockets.forEach(d=>d.send(JSON.stringify({type:"project.list",projects:[{path:"/home/dev/code/app-android",worktrees:[{path:"/home/dev/code/app-android",branch:"main",isMain:true},{path:"/home/dev/code/app-android-search",branch:"search-all",isMain:false},...stageEntry()]}]})));
+  const phases:[string,()=>void][]=[
+    ["packing",()=>{m.state="packing";m.step="packing";}],
+    ["sending",()=>{m.state="sending";m.step="sending";}],
+    ["opening",()=>{m.state="opening";m.step="opening";moveStage=`/home/dev/.zoes/worktrees/app-android/move-${m.requestId}`;markMade(moveStage);lists();}],
+    ["moved",()=>{m.state="moved";m.step="opening";m.newAgentId="devbox/moved";m.newPath=moveStage;m.movedAt=Date.now();movedTo(moveStage!);lists();}],
+  ];
+  phases.forEach(([,go],i)=>setTimeout(()=>{go();moveUpdate(ws,m);},step*(i+1)));
+}
 const moveList = () => JSON.stringify({type:"session.move.list",moves:[...moveStates.values()].filter(m=>m.state!=="cancelled")});
 const moveUpdate = (ws:Ws,m:any) => ws.send(JSON.stringify({type:"session.move.update",move:m}));
 function moveVerb(ws:Ws,f:any) {
@@ -1846,7 +1881,9 @@ function moveVerb(ws:Ws,f:any) {
   else if (f.type === "session.move.now" && m.state === "waiting" || f.type === "session.move.retry" && m.state === "failed") {m.state="packing";m.step="packing";m.reason=undefined;}
   else if (f.type === "session.move.delete" && m.state === "moved" && m.canDelete && typeof f.force === "boolean") {m.oldDeleted=true;}
   else {fail("Invalid move transition");return true;}
-  ws.send(JSON.stringify({type:"ack",id:f.id}));moveUpdate(ws,m);return true;
+  ws.send(JSON.stringify({type:"ack",id:f.id}));moveUpdate(ws,m);
+  if (process.env.FIXTURE_MOVE_RUN && f.type === "session.move" && f.now) runMove(ws,m);
+  return true;
 }
 
 
