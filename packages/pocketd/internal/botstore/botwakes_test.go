@@ -1,6 +1,7 @@
 package botstore
 
 import (
+	"os"
 	"reflect"
 	"testing"
 )
@@ -74,5 +75,27 @@ func TestDeletingABotDropsTheRulesThatTookItsHandOffs(t *testing.T) {
 	name := "CI Watch 2"
 	if _, err := f.s.UpdateBot(ci.ID, BotPatch{Name: &name}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestADeleteThatCantDropTheRulesKeepsTheBotAndItsFolder(t *testing.T) {
+	f := newStore(t)
+	dep := f.bot(t, Bot{Name: "Dep Review", Access: "edits"})
+	ci := f.bot(t, Bot{Name: "CI Watch", Access: "edits"})
+	rules := []BotWake{{From: dep.ID, About: "tests", AnswerWithinHours: 24, Enabled: true}}
+	if _, err := f.s.UpdateBot(ci.ID, BotPatch{BotWakes: &rules}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`CREATE TRIGGER refuse_rules BEFORE UPDATE OF bot_wakes ON bots BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.DeleteBot(dep.ID); err == nil {
+		t.Fatal("the delete succeeded")
+	}
+	if _, err := f.s.Bot(dep.ID); err != nil {
+		t.Fatalf("a refused delete left no bot: %v", err)
+	}
+	if _, err := os.Stat(BotDir(f.state, dep.ID)); err != nil {
+		t.Fatalf("a refused delete left no folder: %v", err)
 	}
 }

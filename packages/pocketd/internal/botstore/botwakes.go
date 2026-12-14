@@ -86,9 +86,9 @@ func (s *Store) TakersFrom(from string) ([]Taker, error) {
 	return out, nil
 }
 
-// dropRulesFrom removes the rules that take hand-offs from bot id, which is gone.
-func (s *Store) dropRulesFrom(id string) error {
-	all, err := s.Bots()
+// dropRulesFrom removes the rules that take hand-offs from bot id, which is going.
+func dropRulesFrom(q querier, id string) error {
+	all, err := bots(q, `WHERE b.host = '' ORDER BY b.position`)
 	if err != nil {
 		return err
 	}
@@ -97,7 +97,7 @@ func (s *Store) dropRulesFrom(id string) error {
 		if len(kept) == len(b.BotWakes) {
 			continue
 		}
-		if _, err := s.db.Exec(`UPDATE bots SET bot_wakes = ? WHERE id = ?`, jsonBotWakes(kept), b.ID); err != nil {
+		if _, err := q.Exec(`UPDATE bots SET bot_wakes = ? WHERE id = ?`, jsonBotWakes(kept), b.ID); err != nil {
 			return err
 		}
 	}

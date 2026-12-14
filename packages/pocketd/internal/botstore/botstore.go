@@ -479,17 +479,22 @@ func (s *Store) DeleteBot(id string) error {
 		if _, err := s.Bot(id); err != nil {
 			return err
 		}
-		if err := s.trashDir(BotDir(s.state, id)); err != nil {
-			return err
-		}
-		if _, err := s.db.Exec(`DELETE FROM bots WHERE id = ?`, id); err != nil {
+		if err := s.inTx(func(tx *sql.Tx) error {
+			if err := dropRulesFrom(tx, id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`DELETE FROM bots WHERE id = ?`, id); err != nil {
+				return err
+			}
+			return s.trashDir(BotDir(s.state, id))
+		}); err != nil {
 			return err
 		}
 		if s.Dropped != nil {
 			s.Dropped(id)
 		}
 		os.RemoveAll(s.sentDir(id))
-		return s.dropRulesFrom(id)
+		return nil
 	})
 }
 
