@@ -19,6 +19,9 @@ import (
 // homePoll is how often an ending Home chat is looked at until its turn is over.
 const homePoll = 100 * time.Millisecond
 
+// homeHeard is how long a Home chat's queue waits for the chat that follows it to be heard of.
+const homeHeard = 3 * time.Second
+
 // handoff finds the Home chat a hand-off goes to, opening one when the bot has none live. It sends nothing:
 // delegation.started sends the hand-off's turn, which waits in the queue while the Home is in a turn.
 func (h *Host) handoff(e orch.Effect) (map[string]any, error) {
@@ -146,12 +149,13 @@ func (h *Host) renewHome(ctx context.Context, botID, old string, sw *proto.Harne
 		return
 	}
 	for h.engine != nil && home.AgentID != "" {
-		_, err := h.engine.Dispatch(orch.NewCommand("", orch.CmdHomeMove, old, orch.TaskPayload{ChildID: home.AgentID}))
-		if err == nil || orch.AsFailure(err).Code != orch.CodeConflict {
-			if err != nil {
-				log.Printf("orchhost: moving the queue of %s: %v", old, err)
-			}
+		err := h.moveQueue(old, home.AgentID)
+		if err == nil {
 			break
+		}
+		if orch.AsFailure(err).Code != orch.CodeConflict {
+			log.Printf("orchhost: %s stays open with its queue, which %s can't take: %v", old, home.AgentID, err)
+			return
 		}
 		// A queued message is on its way to the old chat: let its turn run, then move the rest.
 		time.Sleep(homePoll)
@@ -174,6 +178,17 @@ func (h *Host) renewHome(ctx context.Context, botID, old string, sw *proto.Harne
 	}
 	if h.CloseTerminal != nil {
 		h.CloseTerminal(a.Summary().TerminalID)
+	}
+}
+
+// moveQueue moves what the Home chat old has queued to the one that follows it, next. One just opened on a host may
+// take a moment to be heard of here.
+func (h *Host) moveQueue(old, next string) error {
+	for deadline := time.Now().Add(homeHeard); ; time.Sleep(homePoll) {
+		_, err := h.engine.Dispatch(orch.NewCommand("", orch.CmdHomeMove, old, orch.TaskPayload{ChildID: next}))
+		if err == nil || orch.AsFailure(err).Code != orch.CodeNotFound || time.Now().After(deadline) {
+			return err
+		}
 	}
 }
 
@@ -269,16 +284,17 @@ func (h *Host) Release(botID string) {
 		if err != nil || len(queued) == 0 {
 			continue
 		}
-		cmd := orch.Command{Kind: orch.CmdQueueRelease, Session: c.ID}
-		if !h.open(c.ID) {
-			home, err := h.Launcher.Home(botID, "", h.homeStarter("home:"+botID))
-			if err != nil || home.AgentID == "" {
-				log.Printf("orchhost: waking %s: no Home chat for what %s held: %v", botID, c.ID, err)
+		if h.open(c.ID) {
+			_, err = h.engine.Dispatch(orch.Command{Kind: orch.CmdQueueRelease, Session: c.ID})
+		} else {
+			home, openErr := h.Launcher.Home(botID, "", h.homeStarter("home:"+botID))
+			if openErr != nil || home.AgentID == "" {
+				log.Printf("orchhost: waking %s: no Home chat for what %s held: %v", botID, c.ID, openErr)
 				continue
 			}
-			cmd = orch.NewCommand("", orch.CmdHomeMove, c.ID, orch.TaskPayload{ChildID: home.AgentID})
+			err = h.moveQueue(c.ID, home.AgentID)
 		}
-		if _, err := h.engine.Dispatch(cmd); err != nil {
+		if err != nil {
 			log.Printf("orchhost: waking %s: %v", botID, err)
 		}
 	}

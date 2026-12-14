@@ -596,6 +596,65 @@ func TestAnEndedHomeChatMovesItsQueuedHandOffsToTheNextHome(t *testing.T) {
 	})
 }
 
+// A Home chat that can't hand on what it has queued, as the one that follows it closed already, keeps it all.
+func TestAHomeChatKeepsItsQueueWhenTheNextHomeHasClosed(t *testing.T) {
+	e, s, f, k := homeEngine(t)
+	putSession(t, s, Session{ID: "home-qa2", Agent: "claude", Access: "full", Status: "closed", Project: "/r", Cwd: "/r"})
+	k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: "working"})
+	k.Flush()
+	if _, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the login form", Bot: "QA"})); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		q, _ := s.Queue("home-qa", true)
+		return len(q) == 1
+	})
+	for _, to := range []string{"home-qa2", "home-unheard-of"} {
+		if _, err := e.Dispatch(NewCommand("", CmdHomeMove, "home-qa", TaskPayload{ChildID: to})); err == nil {
+			t.Fatalf("the queue moved to %s", to)
+		}
+	}
+	if q, _ := s.Queue("home-qa", true); len(q) != 1 || q[0].State != EntryPending {
+		t.Fatalf("queue = %+v, want the hand-off still pending", q)
+	}
+	turn(k, "home-qa", 1, "Owner, here is your answer")
+	waitFor(t, func() bool { return len(turnStarts(f, "home-qa")) == 1 })
+	turn(k, "home-qa", 2, "Login form passes")
+	waitFor(t, func() bool {
+		ts, _ := s.Delegations(`child_id = 'home-qa'`)
+		return len(ts) == 1 && ts[0].Status == TaskCompleted
+	})
+}
+
+// What a Home chat hands on lands behind what the next one has queued already, in its own order; one whose bot is
+// paused holds it.
+func TestAMovedQueueLandsBehindWhatTheNextHomeHasQueued(t *testing.T) {
+	for _, asleep := range []bool{false, true} {
+		e, s, _, k := homeEngine(t)
+		putSession(t, s, Session{ID: "home-qa2", Agent: "claude", Access: "full", Status: "working", Project: "/r", Cwd: "/r"})
+		k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: "working"})
+		k.Flush()
+		for _, m := range [][2]string{{"home-qa2", "first"}, {"home-qa", "second"}, {"home-qa", "third"}} {
+			if _, err := e.Dispatch(NewCommand("", CmdMessageSend, m[0], SendPayload{Text: m[1], Mode: "queue"})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e.Asleep = func(string) bool { return asleep }
+		if _, err := e.Dispatch(NewCommand("", CmdHomeMove, "home-qa", TaskPayload{ChildID: "home-qa2"})); err != nil {
+			t.Fatal(err)
+		}
+		// Nothing is left to wait for: the move and the landing are one write.
+		q, _ := s.Queue("home-qa2", true)
+		var got []string
+		for _, x := range q {
+			got = append(got, x.Text)
+		}
+		if !slices.Equal(got, []string{"first", "second", "third"}) || pausedEntry(q[1]) != asleep || pausedEntry(q[2]) != asleep {
+			t.Errorf("asleep %v: the next Home's queue = %+v", asleep, q)
+		}
+	}
+}
+
 // A queued message that a Home chat's end moved to the next Home is found again there, as an entry of the next Home,
 // whether that chat was busy or idle.
 func TestAMovedQueueEntryIsFoundAgainWhereItWent(t *testing.T) {

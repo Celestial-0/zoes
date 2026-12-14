@@ -233,6 +233,55 @@ func TestEndingAHomeChatWaitsForItsTurnThenOpensTheNext(t *testing.T) {
 	}
 }
 
+// An ending Home chat whose queue the next one can't take, having closed at once, stays open to answer it.
+func TestAnEndedHomeChatStaysOpenWhileItsQueueHasNowhereToGo(t *testing.T) {
+	f := newBotsFixture(t)
+	l := launch.New(nil, nil, nil, nil)
+	l.Bots = launch.Bots{Store: f.h.Bots}
+	f.h.Launcher = l
+	if err := f.h.Bots.SetBotTerminal(f.qa.ID, "t-home1"); err != nil {
+		t.Fatal(err)
+	}
+	f.h.Registry.Add("home-1", "/r", "claude", nil).SetTerminal("t-home1")
+	store, err := orch.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	e := orch.NewEngine(store, f.h)
+	t.Cleanup(e.Close)
+	f.h.SetEngine(e)
+	e.Live = func(id string) (orch.Session, bool) {
+		status := "working"
+		if id == "home-2" {
+			status = "closed"
+		}
+		return orch.Session{ID: id, Agent: "claude", Access: "full", Status: status, Project: "/r", Cwd: "/r"}, true
+	}
+	if _, err := e.Dispatch(orch.NewCommand("", orch.CmdMessageSend, "home-1", orch.SendPayload{Text: "Test the login", Mode: "queue"})); err != nil {
+		t.Fatal(err)
+	}
+	opened, closed := make(chan bool, 1), make(chan string, 1)
+	f.h.homeBusy = func(string) bool { return false }
+	f.h.startHome = func(proto.LaunchSpec) launch.Result {
+		opened <- true
+		return launch.Result{AgentID: "home-2", TerminalID: "t-home2"}
+	}
+	f.h.CloseTerminal = func(id string) { closed <- id }
+	if err := f.h.EndHome(context.Background(), f.qa.ID); err != nil {
+		t.Fatal(err)
+	}
+	<-opened
+	select {
+	case id := <-closed:
+		t.Fatalf("closed %q with a message still queued", id)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if q, _ := store.Queue("home-1", true); len(q) != 1 || q[0].State != orch.EntryPending {
+		t.Fatalf("queue = %+v, want the message still pending", q)
+	}
+}
+
 // hostHome is a linked host on which each bot's Home chat is the one named.
 type hostHome string
 

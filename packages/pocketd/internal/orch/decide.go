@@ -49,6 +49,11 @@ type State struct {
 	HandedDepth int
 	// Handed are the hand-offs delivered to or queued in the session, a Home chat (home.move).
 	Handed []Delegation
+	// Next is the Home chat that follows the session, NextQueue what it has queued and NextAsleep whether its bot is
+	// paused (home.move).
+	Next       *Session
+	NextQueue  []QueueEntry
+	NextAsleep bool
 	// Asleep says the session is a Home chat of a paused bot: it takes no turn.
 	Asleep bool
 	// Hop is the bot store's verdict on a delegate command's hand-off; zero for a session that is no bot.
@@ -78,8 +83,6 @@ type (
 		Mode   string   `json:"mode,omitempty"` // auto, queue, steer, restart
 		Origin string   `json:"origin,omitempty"`
 		Refs   []string `json:"refs,omitempty"`
-		// Entry names the queue entry the send makes when it queues, so a caller can find it again; empty derives it from the command.
-		Entry string `json:"entry,omitempty"`
 	}
 	EntryPayload struct {
 		EntryID string `json:"entryId"`
@@ -479,7 +482,7 @@ func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 	}
 	var d Decision
 	if st.Asleep {
-		e := QueueEntry{ID: p.entryID(ids), Session: st.Session.ID, Text: p.Text, Origin: origin, Ord: nextOrd(st.Queue), State: EntryHeld, Refs: append(slices.Clone(p.Refs), RefPaused), CreatedAt: st.Now}
+		e := QueueEntry{ID: ids.next("q"), Session: st.Session.ID, Text: p.Text, Origin: origin, Ord: nextOrd(st.Queue), State: EntryHeld, Refs: append(slices.Clone(p.Refs), RefPaused), CreatedAt: st.Now}
 		d.Queue = []QueueEntry{e}
 		d.Events = []Event{{st.Session.ID, "queue.added", e}}
 		d.Result = map[string]any{"queued": true, "entryId": e.ID}
@@ -507,7 +510,7 @@ func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 		queueIt = busy
 	}
 	if queueIt {
-		e := QueueEntry{ID: p.entryID(ids), Session: st.Session.ID, Text: p.Text, Origin: origin, Ord: nextOrd(st.Queue), State: EntryPending, Refs: p.Refs, CreatedAt: st.Now}
+		e := QueueEntry{ID: ids.next("q"), Session: st.Session.ID, Text: p.Text, Origin: origin, Ord: nextOrd(st.Queue), State: EntryPending, Refs: p.Refs, CreatedAt: st.Now}
 		d.Queue = append(d.Queue, e)
 		d.Events = append(d.Events, Event{st.Session.ID, "queue.added", e})
 		if !st.Session.Busy() {
@@ -527,13 +530,6 @@ func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 	d.Events = append(d.Events, Event{st.Session.ID, "message.sent", map[string]string{"origin": origin}})
 	d.Result = map[string]any{"queued": false}
 	return d, nil
-}
-
-func (p SendPayload) entryID(ids *idSeq) string {
-	if p.Entry != "" {
-		return p.Entry
-	}
-	return ids.next("q")
 }
 
 func pendingAhead(q []QueueEntry) bool {
@@ -1133,8 +1129,9 @@ func handedOff(t Delegation, p TaskPayload) (Decision, error) {
 }
 
 // moveHome moves what a Home chat that ends after its turn still has queued to the Home that follows it (to): each
-// pending message is withdrawn and sent there, and a queued hand-off's task now answers from there. It refuses while a
-// message is on its way to the chat, so the caller tries again once that one has landed.
+// pending message is withdrawn and queued there in one write, and a queued hand-off's task now answers from there. It
+// refuses while a message is on its way to the chat, so the caller tries again once that one has landed, and when to
+// can't take them: then they stay.
 func moveHome(st State, to string) (Decision, error) {
 	if to == "" {
 		return Decision{}, refuse(CodeInvalid, "home.move needs the Home chat that follows")
@@ -1143,19 +1140,34 @@ func moveHome(st State, to string) (Decision, error) {
 		return Decision{}, refuse(CodeConflict, "A queued message is on its way to this chat")
 	}
 	var d Decision
+	ord := nextOrd(st.NextQueue)
 	for _, e := range st.Queue {
 		if e.State != EntryPending && !pausedEntry(e) {
 			continue
 		}
+		switch {
+		case st.Next == nil:
+			return Decision{}, refuse(CodeNotFound, "Unknown session")
+		case st.Next.ClosedAt > 0 || st.Next.Status == "closed":
+			return Decision{}, refuse(CodeUnavailable, "The Home chat that follows is closed")
+		}
+		moved := QueueEntry{ID: e.ID + "@" + to, Session: to, Text: e.Text, Origin: e.Origin, Ord: ord, State: EntryPending, Refs: unpaused(e.Refs), CreatedAt: st.Now}
+		if st.NextAsleep {
+			moved.State, moved.Refs = EntryHeld, append(moved.Refs, RefPaused)
+		}
+		ord++
 		e.State = EntryCancelled
-		d.Queue = append(d.Queue, e)
+		d.Queue = append(d.Queue, e, moved)
+		d.Events = append(d.Events, Event{to, "queue.added", moved})
 		for _, t := range st.Handed {
 			if slices.Contains(e.Refs, t.TaskID) {
 				t.ChildID = to
 				d.Delegations = append(d.Delegations, t)
 			}
 		}
-		d.Follow = append(d.Follow, NewCommand(e.ID+"@"+to, CmdMessageSend, to, SendPayload{Text: e.Text, Mode: "queue", Origin: e.Origin, Refs: unpaused(e.Refs), Entry: e.ID + "@" + to}))
+	}
+	if len(d.Queue) > 0 {
+		d.Follow = []Command{{Kind: CmdQueueDrain, Session: to}}
 	}
 	return d, nil
 }

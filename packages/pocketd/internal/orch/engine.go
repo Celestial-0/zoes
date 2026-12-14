@@ -490,6 +490,13 @@ func (e *Engine) load(tx *Tx, cmd Command) (State, error) {
 		if st.Handed, err = loadDelegations(tx, `child_id = ? AND isolation = '`+IsolationHome+`' AND status IN ('starting', 'working')`, cmd.Session); err != nil {
 			return st, err
 		}
+		if st.Next, err = e.session(tx, p.ChildID); err != nil {
+			return st, err
+		}
+		if st.NextQueue, err = loadQueue(tx, p.ChildID, true); err != nil {
+			return st, err
+		}
+		st.NextAsleep = e.Asleep != nil && e.Asleep(p.ChildID)
 	}
 	if st.Children, err = loadDelegations(tx, `parent_id = ? ORDER BY created_at, task_id`, cmd.Session); err != nil {
 		return st, err
