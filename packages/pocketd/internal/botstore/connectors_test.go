@@ -95,6 +95,16 @@ func TestAConnectorNeverPutsASecretWhereItWouldShow(t *testing.T) {
 	}
 }
 
+func TestSecretKeysFindAMarkerWrittenWithJSONEscapes(t *testing.T) {
+	config := json.RawMessage(`{"command":"npx","env":{"TOKEN":"\u007b\u007bsecret:TOKEN}}"}}`)
+	if err := CheckConnector(Connector{"x", config}); err != nil {
+		t.Fatal(err)
+	}
+	if got := SecretKeys(config); !reflect.DeepEqual(got, []string{"TOKEN"}) {
+		t.Fatalf("SecretKeys = %v, want [TOKEN]", got)
+	}
+}
+
 func TestRenderingFillsEachSecretAndLeavesOutAConnectorMissingOne(t *testing.T) {
 	secrets := map[string]string{SecretItem("bot_a", "linear", "TOKEN"): "lin_123"}
 	lookup := func(item string) (string, error) {

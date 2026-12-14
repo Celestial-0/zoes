@@ -39,9 +39,17 @@ func SecretItem(botID, connector, key string) string {
 // SecretKeys are the secret keys config names, sorted, each once.
 func SecretKeys(config json.RawMessage) []string {
 	var keys []string
-	for _, m := range secretMarker.FindAllStringSubmatch(string(config), -1) {
-		if !slices.Contains(keys, m[1]) {
-			keys = append(keys, m[1])
+	var e entry
+	if json.Unmarshal(config, &e) != nil {
+		return nil
+	}
+	for _, m := range []map[string]string{e.Env, e.Headers} {
+		for _, v := range m {
+			for _, found := range secretMarker.FindAllStringSubmatch(v, -1) {
+				if !slices.Contains(keys, found[1]) {
+					keys = append(keys, found[1])
+				}
+			}
 		}
 	}
 	slices.Sort(keys)
