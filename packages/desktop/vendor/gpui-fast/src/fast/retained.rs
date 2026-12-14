@@ -154,6 +154,7 @@ pub(crate) struct RetainedContext {
     pub(crate) content_mask: ContentMask<Pixels>,
     pub(crate) text_style: TextStyle,
     pub(crate) opacity: f32,
+    pub(crate) fade: Option<crate::ElementFade>,
 }
 
 /// What it takes to lay a view out as it was laid out last frame without
@@ -632,6 +633,7 @@ impl Window {
         !crate::fast::layers::paint::inside_layer(self)
             && context.bounds == bounds
             && context.opacity == self.element_opacity
+            && context.fade == self.element_fade
             && context.content_mask == self.content_mask()
             && context.text_style == self.text_style()
             && context.composition_surface == crate::fast::composition::input_surface(self)
@@ -834,7 +836,8 @@ impl Window {
         let source = record.paint_range.clone();
         let hovers = record.hover_dependencies.clone();
         let id = record.id.clone();
-        let opacity_changed = record.context.opacity.to_bits() != self.element_opacity.to_bits();
+        let opacity_changed =
+            record.context.opacity.to_bits() != self.element_opacity.to_bits() || record.context.fade != self.element_fade;
 
         let start = self.paint_index();
         self.reuse_paint(source.clone());
@@ -912,6 +915,7 @@ impl Window {
                     content_mask: ContentMask::default(),
                     text_style: TextStyle::default(),
                     opacity: 1.,
+                    fade: None,
                 }),
                 dependencies: RenderDependencies::default(),
                 own_dependencies: RenderDependencies::default(),
@@ -982,6 +986,7 @@ impl Window {
             content_mask: self.content_mask(),
             text_style: self.text_style(),
             opacity: self.element_opacity,
+            fade: self.element_fade,
         };
         let end = self.prepaint_index();
         let retained = &mut self.next_frame.retained;
@@ -1068,10 +1073,11 @@ impl Window {
         // Prepaint can only predict the opacity paint applies (an ancestor's
         // hover style depends on this frame's hit test): keep what was painted,
         // so a reuse under another opacity is noticed by `reuse_retained_paint`.
-        let opacity = self.element_opacity;
+        let (opacity, fade) = (self.element_opacity, self.element_fade);
         let record = &mut self.next_frame.retained.records[index];
-        if record.context.opacity.to_bits() != opacity.to_bits() {
-            Rc::make_mut(&mut record.context).opacity = opacity;
+        if record.context.opacity.to_bits() != opacity.to_bits() || record.context.fade != fade {
+            let context = Rc::make_mut(&mut record.context);
+            (context.opacity, context.fade) = (opacity, fade);
         }
         record.hover_dependencies = hovers;
         record.own_hovers = own.into();

@@ -1274,6 +1274,7 @@ pub struct Window {
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
+    pub(crate) element_fade: Option<ElementFade>,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     /// The [`TextInputConfiguration`] most recently forwarded to the platform
@@ -2459,6 +2460,7 @@ impl Window {
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
+            element_fade: None,
             requested_autoscroll: None,
             last_text_input_configuration: None,
             focused_text_input: None,
@@ -2537,6 +2539,13 @@ impl Window {
 pub struct DispatchEventResult {
     pub propagate: bool,
     pub default_prevented: bool,
+}
+
+/// The band, in window coordinates, over which content fades from its opacity to nothing, top to bottom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ElementFade {
+    pub(crate) top: Pixels,
+    pub(crate) bottom: Pixels,
 }
 
 /// Indicates which region of the window is visible. Content falling outside of this mask will not be
@@ -3649,7 +3658,7 @@ impl Window {
             color: style
                 .color
                 .unwrap_or_default()
-                .opacity(self.element_opacity()),
+                .opacity(self.opacity_at(origin.y)),
             thickness: self.snap_stroke(style.thickness),
             wavy: style.wavy.into(),
         }
@@ -4653,6 +4662,29 @@ impl Window {
         result
     }
 
+    pub(crate) fn with_element_fade<R>(
+        &mut self,
+        fade: Option<ElementFade>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let Some(fade) = fade else {
+            return f(self);
+        };
+        let previous = self.element_fade.replace(fade);
+        let result = f(self);
+        self.element_fade = previous;
+        result
+    }
+
+    #[inline]
+    pub(crate) fn opacity_at(&self, y: Pixels) -> f32 {
+        let opacity = self.element_opacity();
+        match self.element_fade {
+            Some(fade) if y > fade.top => opacity * ((fade.bottom - y) / (fade.bottom - fade.top)).clamp(0., 1.),
+            _ => opacity,
+        }
+    }
+
     /// Perform prepaint on child elements in a "retryable" manner, so that any side effects
     /// of prepaints can be discarded before prepainting again. This is used to support autoscroll
     /// where we need to prepaint children to detect the autoscroll bounds, then adjust the
@@ -4993,7 +5025,7 @@ impl Window {
 
         let scale_factor = self.scale_factor();
         let content_mask = self.snapped_content_mask();
-        let opacity = self.element_opacity();
+        let opacity = self.opacity_at(bounds.center().y);
         let element_bounds = self.cover_bounds(bounds);
         let element_corner_radii = corner_radii.scale(scale_factor);
         for shadow in shadows {
@@ -5029,7 +5061,7 @@ impl Window {
 
         let scale_factor = self.scale_factor();
         let content_mask = self.snapped_content_mask();
-        let opacity = self.element_opacity();
+        let opacity = self.opacity_at(bounds.center().y);
         let element_bounds = self.cover_bounds(bounds);
         let element_corner_radii = corner_radii.scale(scale_factor);
         for shadow in shadows {
@@ -5113,7 +5145,7 @@ impl Window {
             content_mask: self.snapped_content_mask(),
             corner_radii: corner_radii.scale(scale),
             blur_radius: blur_radius.scale(scale),
-            opacity: self.element_opacity(),
+            opacity: self.opacity_at(bounds.center().y),
         };
         self.next_frame.scene.insert_backdrop(backdrop);
     }
@@ -5130,7 +5162,7 @@ impl Window {
     pub fn paint_quad(&mut self, quad: PaintQuad) {
         self.invalidator.debug_assert_paint();
 
-        let opacity = self.element_opacity();
+        let opacity = self.opacity_at(quad.bounds.center().y);
         let snapped_bounds = self.snap_bounds(quad.bounds);
         let snapped_border_widths = self.snap_border_widths(quad.border_widths);
         let quad = Quad {
@@ -5203,7 +5235,7 @@ impl Window {
 
         let scale_factor = self.scale_factor();
         let content_mask = self.content_mask();
-        let opacity = self.element_opacity();
+        let opacity = self.opacity_at(path.bounds.center().y);
         path.content_mask = content_mask;
         let color: Background = color.into();
         path.color = color.opacity(opacity);
@@ -5245,7 +5277,7 @@ impl Window {
             origin: origin.map(|c| ScaledPixels(round_to_device_pixel(c.0, scale_factor))),
             size: size(self.snap_stroke(width), self.snap_stroke(height)),
         };
-        let opacity = self.element_opacity();
+        let opacity = self.opacity_at(origin.y);
 
         self.next_frame.scene.insert_primitive(Underline {
             order: 0,
@@ -5276,7 +5308,7 @@ impl Window {
     ) -> Result<()> {
         self.invalidator.debug_assert_paint();
 
-        let element_opacity = self.element_opacity();
+        let element_opacity = self.opacity_at(origin.y);
         let scale_factor = self.scale_factor();
         let glyph_origin = origin.scale(scale_factor);
 
@@ -5399,7 +5431,7 @@ impl Window {
                 size: tile.bounds.size.map(Into::into),
             };
             let content_mask = self.snapped_content_mask();
-            let opacity = self.element_opacity();
+            let opacity = self.opacity_at(origin.y);
 
             self.next_frame.scene.insert_primitive(PolychromeSprite {
                 order: 0,
@@ -5429,7 +5461,7 @@ impl Window {
     ) -> Result<()> {
         self.invalidator.debug_assert_paint();
 
-        let element_opacity = self.element_opacity();
+        let element_opacity = self.opacity_at(bounds.center().y);
         let bounds = self.snap_bounds(bounds);
 
         let params = RenderSvgParams {
@@ -5584,7 +5616,7 @@ impl Window {
         let corner_radii = corner_radii
             .clamp_radii_for_quad_size(visible_bounds.size)
             .scale(self.scale_factor());
-        let opacity = self.element_opacity();
+        let opacity = self.opacity_at(bounds.center().y);
 
         self.next_frame.scene.insert_primitive(PolychromeSprite {
             order: 0,

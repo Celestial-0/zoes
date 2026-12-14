@@ -748,6 +748,13 @@ pub trait Styled: Sized {
         self
     }
 
+    /// Fades this element's content out over a band `height` tall at its bottom, painted alpha falling to nothing.
+    /// Steps per primitive (a glyph, a quad), so text fades line by line. A nested `fade_bottom` replaces this one.
+    fn fade_bottom(mut self, height: impl Into<crate::Pixels>) -> Self {
+        self.style().fade_bottom = Some(height.into());
+        self
+    }
+
     /// Blurs what is behind this element by `radius`, like CSS `backdrop-filter: blur()`.
     fn backdrop_blur(mut self, radius: impl Into<crate::Pixels>) -> Self {
         self.style().backdrop_blur = Some(radius.into());

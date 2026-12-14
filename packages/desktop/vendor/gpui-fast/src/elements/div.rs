@@ -2475,7 +2475,9 @@ impl Interactivity {
                             let scroll_offset =
                                 self.clamp_scroll_position(bounds, &style, window, cx);
                             let result = window.with_element_opacity(style.opacity, |window| {
-                                f(&style, scroll_offset, hitbox, window, cx)
+                                window.with_element_fade(style.element_fade(bounds), |window| {
+                                    f(&style, scroll_offset, hitbox, window, cx)
+                                })
                             });
                             (result, element_state)
                         },
@@ -2623,7 +2625,8 @@ impl Interactivity {
                     tab_group = self.tab_index;
                 }
 
-                window.with_element_opacity(style.opacity, |window| {
+                let fade = style.element_fade(bounds);
+                window.with_element_opacity(style.opacity, |window| window.with_element_fade(fade, |window| {
                     style.paint(bounds, window, cx, |window: &mut Window, cx: &mut App| {
                         window.with_text_style(style.text_style().cloned(), |window| {
                             window.with_content_mask(
@@ -2713,7 +2716,7 @@ impl Interactivity {
                             );
                         });
                     });
-                });
+                }));
 
                 ((), element_state)
             },

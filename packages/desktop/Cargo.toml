@@ -137,6 +137,7 @@ zstd = "0.13"
 # It pins gpui-fast-macros to =0.1.13, which nothing else holds.
 # It also paints a texture the app made for the renderer (`Window::paint_texture`, a `PaintSurface` off Apple), for the in-app browser's frames; upstream has no equivalent.
 # It also draws a scroll layer holding a surface into the frame, since a tile would keep the surface's old pixels.
+# It also adds `Styled::fade_bottom`, which fades each glyph and quad in a band at an element's bottom by its height there, so clipped text fades out over glass, which no overlay colour matches; upstream has no equivalent.
 gpui-fast = { path = "vendor/gpui-fast" }
 # gpui-fast-macos 0.1.13 giving prompts the app icon explicitly, since macOS 26 sheet alerts drop the default one; drop once upstream does.
 # It also asks for the Badge permission, without which macOS hides the Dock badge; upstream has no equivalent.

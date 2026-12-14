@@ -52,11 +52,7 @@ pub(super) fn who(id: impl Into<ElementId>, author: &str, what: String, hidden: 
         .children(hidden)
 }
 
-/// None in dark: the panel is clear over the window's glass, which no solid colour matches.
-pub(super) fn fade_into(over: Option<Token>) -> Option<Hsla> {
-    let panel = Hsla::from(WINDOW).blend(SIDE.into());
-    (!is_dark()).then(|| over.map_or(panel, |o| panel.blend(o.into())))
-}
+const FADE_HEIGHT: f32 = 72.;
 
 /// A height is known only once painted, so a change asks for another frame to draw from it.
 fn measured(heights: &Rc<RefCell<HashMap<String, f32>>>, key: String, content: Div) -> Div {
@@ -247,7 +243,7 @@ impl PrSide {
     }
 
     /// `body` cut to `clip` tall under a fade, with Show more; it grows to its full height as it opens.
-    pub(super) fn clipped(&self, key: &str, clip: f32, body: Div, fade: Option<Hsla>, cx: &mut Context<Self>) -> Div {
+    pub(super) fn clipped(&self, key: &str, clip: f32, body: Div, cx: &mut Context<Self>) -> Div {
         let track = &self.track;
         let (length, whole) = (track.length(key, clip), track.whole(key));
         let shown = div().child(measured(&track.heights, key.to_string(), body)).with_spring(
@@ -258,17 +254,10 @@ impl PrSide {
                 _ if t.0 >= 1. => d,
                 // Unmeasured clips too, so a long body never shows whole for a frame.
                 Length::Unmeasured => d.max_h(px(clip)).overflow_hidden(),
-                Length::Long(_) if t.0 <= 0. => {
-                    let fade = fade.map(|bg| {
-                        div().absolute().bottom_0().left_0().right_0().h(px(48.)).bg(linear_gradient(
-                            180.,
-                            linear_color_stop(bg.opacity(0.), 0.),
-                            linear_color_stop(bg, 1.),
-                        ))
-                    });
-                    d.relative().max_h(px(clip)).overflow_hidden().children(fade)
+                Length::Long(full) => {
+                    let open = t.0.max(0.);
+                    d.h(px(clip + (full - clip) * open)).overflow_hidden().fade_bottom(px(FADE_HEIGHT * (1. - open)))
                 }
-                Length::Long(full) => d.h(px(clip + (full - clip) * t.0)).overflow_hidden(),
             },
         );
         let key = key.to_string();
@@ -501,7 +490,7 @@ impl PrSide {
     pub(super) fn said_body(&self, key: &str, md: &str, cx: &mut Context<Self>) -> Div {
         let folds = self.folds(cx);
         let body = body_view(key, md, &mut |g, p| self.pictures(g, p, cx), &folds).text_size(px(13.)).line_height(px(19.5));
-        self.clipped(key, CLIP, body, fade_into(None), cx)
+        self.clipped(key, CLIP, body, cx)
     }
 
     /// Which `<details>` folds in a body show what they hold: those starting open unless flipped, the rest once flipped.

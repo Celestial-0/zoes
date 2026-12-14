@@ -302,6 +302,9 @@ pub struct Style {
     /// The opacity of this element
     pub opacity: Option<f32>,
 
+    /// How tall a band at the bottom of this element its content fades out over, like a CSS mask ramp.
+    pub fade_bottom: Option<Pixels>,
+
     /// How far what is behind this element blurs, like CSS `backdrop-filter: blur()`.
     /// Only the Metal renderer blurs; others draw the background alone.
     pub backdrop_blur: Option<Pixels>,
@@ -638,6 +641,11 @@ impl Style {
         }
     }
 
+    pub(crate) fn element_fade(&self, bounds: Bounds<Pixels>) -> Option<crate::ElementFade> {
+        let height = self.fade_bottom?.min(bounds.size.height);
+        (height > Pixels::ZERO).then(|| crate::ElementFade { top: bounds.bottom() - height, bottom: bounds.bottom() })
+    }
+
     /// Get the content mask for this element style, based on the given bounds.
     /// If the element does not hide its overflow, this will return `None`.
     pub fn overflow_mask(
@@ -818,6 +826,7 @@ impl Default for Style {
             text: TextStyleRefinement::default(),
             mouse_cursor: None,
             opacity: None,
+            fade_bottom: None,
             backdrop_blur: None,
             grid_rows: None,
             grid_cols: None,

@@ -164,7 +164,7 @@ impl Window {
     ) -> Result<()> {
         self.invalidator.debug_assert_paint();
 
-        let element_opacity = self.element_opacity();
+        let element_opacity = self.opacity_at(origin.y);
         let scale_factor = self.scale_factor();
         let glyph_origin = origin.scale(scale_factor);
 
