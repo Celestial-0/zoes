@@ -23,6 +23,7 @@ export const FsClient = [
     tree: Tree,
     path: Schema.NonEmptyString,
     max: Schema.optional(Schema.Int.pipe(Schema.positive())),
+    agentId: Schema.optional(Schema.NonEmptyString),
   }),
   Schema.Struct({
     type: Schema.Literal("fs.search"),

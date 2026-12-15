@@ -121,9 +121,10 @@ public final class FilesStore: HostStore {
         }
     }
 
-    /// The bytes of an image in the tree, as a markdown file there shows it; nil for anything else.
-    public func image(tree: String, path: String) async -> Data? {
-        guard case .fsRead(let read)? = try? await request(.fsRead(.init(tree: tree, path: path))), read.kind == .image else { return nil }
+    /// The bytes of an image in the tree, as a markdown file there shows it; nil for anything else. With `agentId`, `path`
+    /// is absolute: an image that session's reply embeds, wherever it lies.
+    public func image(tree: String, path: String, agentId: String? = nil) async -> Data? {
+        guard case .fsRead(let read)? = try? await request(.fsRead(.init(tree: tree, path: path, agentId: agentId))), read.kind == .image else { return nil }
         return read.data
     }
 

@@ -17,7 +17,7 @@ var fsVerbs = map[string]verbDecoder{
 		return f.text("tree", &m.Tree) && f.get("dir", &m.Dir)
 	},
 	"fs.read": func(f fields, m *ClientMessage) bool {
-		return f.text("tree", &m.Tree) && f.text("path", &m.Path) && f.optionalInt("max", &m.Max, 1, maxCount)
+		return f.text("tree", &m.Tree) && f.text("path", &m.Path) && f.optionalInt("max", &m.Max, 1, maxCount) && f.optionalString("agentId", &m.AgentID)
 	},
 	"fs.search": func(f fields, m *ClientMessage) bool {
 		return f.text("tree", &m.Tree) && f.get("query", &m.Query) && f.limit(m, FsSearchLimit)

@@ -167,7 +167,7 @@ func (s *Server) call(ctx context.Context, g Grant, direct bool, req rpcRequest)
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": true}},
 			"serverInfo":      map[string]any{"name": "zoes", "version": s.Version},
-			"instructions":    "Zoes's orchestrator: delegate work to other agent sessions, then read their results. Call orchestrator_capabilities first; tool_search loads the other tools.",
+			"instructions":    "Zoes's orchestrator: delegate work to other agent sessions, then read their results. Call orchestrator_capabilities first; tool_search loads the other tools. The chat draws images. Whenever you make, take or find an image the user should see (a screenshot, a picture you drew, a chart), show it: put ![alt](/absolute/path.png) in your final reply as its own paragraph, with a blank line before and after; wrap a path with spaces in angle brackets, ![alt](</my shot.png>). Naming the path or linking it doesn't show it.",
 		}
 	case "ping":
 		res.Result = map[string]any{}

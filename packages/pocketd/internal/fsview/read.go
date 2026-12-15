@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -66,6 +67,15 @@ func Read(full, rel string, max int) proto.FsRead {
 		r.Mime = "image/svg+xml"
 	}
 	return r
+}
+
+// ReadImage is the preview of the image at the absolute path full, wherever it is; the caller has checked a session's
+// reply embeds it. Any other file is outside_tree.
+func ReadImage(full string) (proto.FsRead, error) {
+	if _, image := imageMime(full); !image || !filepath.IsAbs(full) {
+		return proto.FsRead{}, errOutsideTree
+	}
+	return Read(full, full, 0), nil
 }
 
 // decode is text unless the first 8 KiB hold a NUL or the bytes aren't UTF-8

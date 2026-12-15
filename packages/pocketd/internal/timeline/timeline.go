@@ -3,6 +3,8 @@ package timeline
 
 import (
 	"encoding/json"
+	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -797,6 +799,28 @@ func (t *Timeline) Before(beforeSeq int64, limit int, subagents bool) (items []p
 	}
 	items = earlier[len(earlier)-min(len(earlier), max(0, limit)):]
 	return append([]proto.Item(nil), items...), len(items) < len(earlier)
+}
+
+// imageDest is the destination of a Markdown image, ![alt](dest) or ![alt](<dest>).
+var imageDest = regexp.MustCompile(`!\[[^\]]*\]\((?:<([^>]+)>|((?:[^()\s]|\([^()\s]*\))+))`)
+
+// EmbedsImage says whether the agent's reply embeds the image at path, as ![alt](path) or ![alt](<path>).
+func (t *Timeline) EmbedsImage(path string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return EmbedsImage(t.items, path)
+}
+
+func EmbedsImage(items []proto.Item, path string) bool {
+	return slices.ContainsFunc(items, func(it proto.Item) bool {
+		return it.Kind == "assistant" && slices.ContainsFunc(imageDest.FindAllStringSubmatch(it.Text, -1), func(m []string) bool {
+			dest := m[1] + m[2]
+			if decoded, err := url.PathUnescape(dest); err == nil {
+				dest = decoded
+			}
+			return dest == path
+		})
+	})
 }
 
 func clamp(out string) string {

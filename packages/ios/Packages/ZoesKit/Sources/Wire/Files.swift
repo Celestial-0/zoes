@@ -102,10 +102,12 @@ extension ClientMessage {
         public var tree: String
         public var path: String
         public var max: Int?
-        public init(tree: String, path: String, max: Int? = nil) {
+        public var agentId: String?
+        public init(tree: String, path: String, max: Int? = nil, agentId: String? = nil) {
             self.tree = tree
             self.path = path
             self.max = max
+            self.agentId = agentId
         }
     }
 
