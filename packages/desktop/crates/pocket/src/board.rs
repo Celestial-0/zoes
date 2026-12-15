@@ -1,4 +1,5 @@
 mod activity;
+pub(crate) use activity::DraftFile;
 mod bulk_bar;
 mod card;
 mod card_menu;

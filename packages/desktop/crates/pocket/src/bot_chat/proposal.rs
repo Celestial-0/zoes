@@ -13,6 +13,56 @@ pub(crate) enum ProposalAction {
     Accept(String),
     Dismiss(String),
     OpenBot(String),
+    /// Opens the bot's settings.
+    Settings(String),
+}
+
+/// A bot a proposal made, as its card shows it.
+pub(crate) struct Made {
+    pub id: String,
+    pub name: String,
+    pub look: ui::Look,
+    pub job: String,
+}
+
+/// The card for the bot a proposal made: its face, its job line, Made, then Open and Settings.
+pub(crate) fn made(id: &str, m: &Made, cx: &mut Context<Desktop>) -> Div {
+    let head = div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(ui::mascot(m.look, 28., ui::Mood::Idle))
+        .child(div().flex_none().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(m.name.clone()))
+        .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(TEXT_2).child(m.job.clone()))
+        .child(
+            div()
+                .h(px(20.))
+                .px(px(8.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(3.))
+                .rounded(px(10.))
+                .bg(SUCCESS_BG)
+                .text_size(px(11.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(SUCCESS_TEXT)
+                .child(icon("check", 11., SUCCESS_TEXT))
+                .child("Made"),
+        );
+    let foot = div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .child(
+            ui::button(SharedString::from(format!("{id}-open")), Variant::Secondary, None, format!("Open {}", m.name))
+                .on_click(cx.listener(emit(ProposalAction::OpenBot(m.id.clone())))),
+        )
+        .child(
+            ui::button(SharedString::from(format!("{id}-settings")), Variant::Ghost, None, "Settings")
+                .on_click(cx.listener(emit(ProposalAction::Settings(m.id.clone())))),
+        );
+    div().child(ui::card(SharedString::from(format!("{id}-made"))).flex().flex_col().gap(px(10.)).child(head).child(foot))
 }
 
 /// Where the draft behind a card stands.
@@ -143,6 +193,10 @@ impl Desktop {
             ProposalAction::Accept(draft) => _ = self.outbox.local.draft_accept(draft, Value::Null),
             ProposalAction::Dismiss(draft) => _ = self.outbox.local.draft_dismiss(draft),
             ProposalAction::OpenBot(bot) => self.open_bot(bot, window, cx),
+            ProposalAction::Settings(bot) => {
+                self.open_bot(bot, window, cx);
+                self.change_tab(crate::bots::tab::Tab::Settings, cx);
+            }
         }
     }
 }

@@ -2141,6 +2141,108 @@ if (BOT_PROTO) {
   auto("pa2", "End-of-day summary", "bot_zoe", { kind: "days", days: [1, 2, 3, 4, 5], time: "18:00" });
   auto("pa3", "Weekly dependency sweep", "bot_sprout", { kind: "days", days: [1], time: "09:00" });
 }
+// FIXTURE_BOT_P5=1 (with FIXTURE_BOT_PROTO): Zoe's chat holds phase 5's messages: older days to fold, a long gap, runs that
+// hug, a long message, a reply with an image and a file, a hand-off out and its report, a brief in, stopped turns, a
+// turn that died and a bot it made. Reactions and pins answer with bot.marks; replies and files echo as pocketd does.
+const BOT_P5 = BOT_PROTO && !!process.env.FIXTURE_BOT_P5;
+const P5_MARKS = new Map<string, { agentId: string; itemId: string; reactions: string[]; pinned: boolean }>();
+const P5_FILES = new Map<string, { name: string; data: string }>();
+// A 160×100 PNG in two blues, for an image the owner sent before the run.
+const P5_PNG = "iVBORw0KGgoAAAANSUhEUgAAAKAAAABkCAIAAACO1KzYAAAA9UlEQVR42u3RAQ0AIAgAMBrZhRo2MKm0oQYb397gce5f5WWtEoIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwfM0lemUYYr0ZTsAAAAASUVORK5CYII=";
+if (BOT_P5) {
+  const t = (daysAgo: number, h: number, m: number) => Date.now() - ((9 * 60 + 42 - h * 60 - m) * 60_000 + daysAgo * 86_400_000);
+  const long = Array.from({ length: 20 }, (_, i) => `- ${i < 3 ? "FAIL" : "PASS"} step ${i + 1}`).join("\n");
+  P5_FILES.set("f_chart", { name: "chart.png", data: P5_PNG });
+  P5_FILES.set("f_csv", { name: "export.csv", data: Buffer.from("plan,discount\nyearly,0.2\nmonthly,0.1\n").toString("base64") });
+  DRAFT_LIST = [{ id: "drf_quill", kind: "bot", proposerBotId: "bot_zoe", status: "accepted", why: "Changelogs keep slipping.", bot: { name: "Quill", soul: "Drafts the changelog.", skills: [], connectors: [] }, result: { botIds: ["bot_quill"] }, createdAt: t(0, 9, 0) }];
+  PROTO_TIMELINES.set("zoe-home", (([
+    { id: "d1", ts: t(3, 9, 0), kind: "assistant", text: "Monday: 2 new Sentry issues, both duplicates." },
+    { id: "d2", ts: t(3, 9, 0), kind: "result", ok: true, durationMs: 2_000 },
+    { id: "d3", ts: t(2, 9, 0), kind: "assistant", text: "Tuesday: nothing new." },
+    { id: "d4", ts: t(2, 9, 0), kind: "result", ok: true, durationMs: 2_000 },
+    { id: "y1", ts: t(1, 9, 0), kind: "assistant", text: "Morning sweep started." },
+    { id: "y2", ts: t(1, 9, 0), kind: "result", ok: true, durationMs: 2_000 },
+    { id: "y3", ts: t(1, 18, 40), kind: "assistant", text: "Sweep done, #812 is green." },
+    { id: "y4", ts: t(1, 18, 40), kind: "result", ok: true, durationMs: 2_000 },
+    { id: "r1", ts: t(0, 9, 0), kind: "user", text: "How did last night go?" },
+    { id: "r2", ts: t(0, 9, 0), kind: "assistant", text: "I looked at last night's three failures." },
+    { id: "r3", ts: t(0, 9, 1), kind: "assistant", text: "Two were the same timeout in `checkout.spec.ts`; the third is a real bug in the coupon code." },
+    { id: "r4", ts: t(0, 9, 1), kind: "result", ok: true, durationMs: 2_000 },
+    { id: "r5", ts: t(0, 9, 2), kind: "user", text: "Nice, ship it today?" },
+    { id: "r6", ts: t(0, 9, 2), kind: "result", ok: true, durationMs: 1_000 },
+    { id: "r7", ts: t(0, 9, 3), kind: "user", text: "and check it's up to date with main" },
+    { id: "r8", ts: t(0, 9, 3), kind: "assistant", text: `Full log, in case it helps:\n\n${long}` },
+    { id: "r9", ts: t(0, 9, 3), kind: "result", ok: true, durationMs: 2_000 },
+    { id: "q1", ts: t(0, 9, 10), kind: "user", text: "Where is the coupon bug?" },
+    { id: "q2", ts: t(0, 9, 10), kind: "assistant", text: "The coupon bug is in `applyDiscount()`: it rounds before subtracting." },
+    { id: "q3", ts: t(0, 9, 10), kind: "result", ok: true, durationMs: 2_000 },
+    { id: "q4", ts: t(0, 9, 12), kind: "user", text: "Does it hit the yearly plan too?", replyTo: { agentId: "zoe-home", itemId: "q2", snippet: "The coupon bug is in applyDiscount(): it rounds before subtracting." }, files: [{ fileId: "f_chart", name: "chart.png", kind: "image", width: 160, height: 100 }, { fileId: "f_csv", name: "export.csv", kind: "file" }] },
+    { id: "q5", ts: t(0, 9, 12), kind: "assistant", text: "Yes. Specs is better at reviews, so I passed the fix on." },
+    { id: "h1", ts: t(0, 9, 13), kind: "handoff", taskId: "hand1", to: "bot_specs", brief: "Review #809 before it merges. Focus on whether the cart mock hides real network bugs.", state: "working", startedAt: Date.now() - 4 * 60_000 },
+    { id: "q6", ts: t(0, 9, 13), kind: "result", ok: true, durationMs: 2_000 },
+    { id: "h2", ts: t(0, 9, 20), kind: "report", via: { kind: "report", from: "bot_specs", taskId: "hand1" }, text: "Reviewed #809: two nits, otherwise good to merge." },
+    { id: "h3", ts: t(0, 9, 21), kind: "user", origin: "handoff", from: "Scout", via: { kind: "handoff", from: "bot_scout", taskId: "hand2", brief: "Write the incident note for last night's checkout timeouts." }, text: "Write the incident note for last night's checkout timeouts." },
+    { id: "h4", ts: t(0, 9, 21), kind: "assistant", text: "Looking at the" },
+    { id: "h5", ts: t(0, 9, 21), kind: "result", ok: false, durationMs: 1_000, stopped: { by: "owner" } },
+    { id: "s1", ts: t(0, 9, 25), kind: "user", text: "Try the nightly digest again" },
+    { id: "s2", ts: t(0, 9, 25), kind: "assistant", text: "Starting the digest" },
+    { id: "s3", ts: t(0, 9, 25), kind: "result", ok: false, durationMs: 1_000, stopped: { by: "bot_scout" } },
+    { id: "f1", ts: t(0, 9, 30), kind: "user", text: "Make me a bot for the changelog" },
+    { id: "f2", ts: t(0, 9, 30), kind: "tool", call: { toolUseId: "tu-f2", name: "mcp__anywhere__propose_bot", detail: { kind: "other", input: {} }, status: "ok", output: '{"draftId":"drf_quill"}', durationMs: 40 } },
+    { id: "f3", ts: t(0, 9, 30), kind: "assistant", text: "Done. Quill will draft the changelog from merged PRs." },
+    { id: "f4", ts: t(0, 9, 31), kind: "result", ok: true, durationMs: 2_000 },
+    { id: "f5", ts: t(0, 9, 38), kind: "user", text: "And the weekly summary?" },
+    { id: "f6", ts: t(0, 9, 38), kind: "result", ok: false, durationMs: 1_000, error: "Claude hit its usage limit. It resets at 3:00 PM." },
+  ] as Record<string, unknown>[]).map((it, i) => ({ seq: i + 1, ...it })) as unknown as Item[]));
+  seqs.set("zoe-home", PROTO_TIMELINES.get("zoe-home")!.length);
+  P5_MARKS.set("zoe-home/r3", { agentId: "zoe-home", itemId: "r3", reactions: ["🎉"], pinned: false });
+}
+const p5Marks = () => JSON.stringify({ type: "bot.marks", botId: "bot_zoe", marks: [...P5_MARKS.values()] });
+const p5Verb = (ws: { send(s: string): unknown }, f: any): boolean => {
+  if (!BOT_P5) return false;
+  if ((f.type === "bot.open" || f.type === "bot.timeline") && f.botId === "bot_zoe") {
+    ws.send(p5Marks());
+    if (f.type === "bot.timeline") ws.send(JSON.stringify({ type: "bot.timeline", id: f.id, botId: f.botId, chats: [], hasOlder: false }));
+    else ws.send(JSON.stringify({ type: "ack", id: f.id }));
+    return true;
+  }
+  if (f.type === "bot.react" || f.type === "bot.pin") {
+    const key = `${f.agentId}/${f.itemId}`;
+    const m = P5_MARKS.get(key) ?? { agentId: f.agentId, itemId: f.itemId, reactions: [], pinned: false };
+    if (f.type === "bot.pin") m.pinned = f.pinned;
+    else m.reactions = m.reactions.includes(f.emoji) ? m.reactions.filter((e) => e !== f.emoji) : [...m.reactions, f.emoji];
+    P5_MARKS.set(key, m);
+    ws.send(JSON.stringify({ type: "ack", id: f.id }));
+    ws.send(p5Marks());
+    return true;
+  }
+  if (f.type === "bot.attachment.put") {
+    const had = f.index === 0 ? "" : (P5_FILES.get(f.fileId)?.data ?? "");
+    P5_FILES.set(f.fileId, { name: f.name, data: Buffer.concat([Buffer.from(had, "base64"), Buffer.from(f.data, "base64")]).toString("base64") });
+    ws.send(JSON.stringify(f.last ? { type: "bot.attachment.done", id: f.id, botId: f.botId, fileId: f.fileId } : { type: "ack", id: f.id }));
+    return true;
+  }
+  if (f.type === "bot.attachment" && P5_FILES.has(f.fileId)) {
+    const file = P5_FILES.get(f.fileId)!;
+    ws.send(JSON.stringify({ type: "bot.attachment", id: f.id, botId: f.botId, fileId: f.fileId, name: file.name, data: file.data }));
+    return true;
+  }
+  if (f.type === "bot.worker.stop") return ws.send(JSON.stringify({ type: "ack", id: f.id })), true;
+  return false;
+};
+// What pocketd echoes for the owner's message to a bot: its reply's snippet and its files, beside the text.
+const p5Prompt = (ws: Ws, f: any): boolean => {
+  if (!BOT_P5 || (!f.replyTo && !f.files?.length)) return false;
+  const said = PROTO_TIMELINES.get(f.replyTo?.agentId ?? "")?.find((i) => (i as { id: string }).id === f.replyTo?.itemId) as { text?: string } | undefined;
+  const replyTo = f.replyTo && { ...f.replyTo, snippet: (said?.text ?? "").replace(/`/g, "").slice(0, 80) };
+  const files = (f.files ?? []).map((id: string) => {
+    const name = P5_FILES.get(id)?.name ?? id;
+    return { fileId: id, name, kind: /\.(png|jpe?g|gif|webp)$/i.test(name) ? "image" : "file" };
+  });
+  item(ws, f.agentId, { id: `u-${Date.now()}-${++userSeq}`, kind: "user", text: f.text, ...(replyTo ? { replyTo } : {}), ...(files.length ? { files } : {}) } as unknown as Item);
+  setTimeout(() => reply(ws, f.agentId, "Got it.", 4), 1500);
+  return true;
+};
 // U3: the gallery's templates ("Crew" and "SEO watcher", saved by the owner), and the first-run bots of FIXTURE_FIRST_RUN.
 const BOT_TEMPLATES = [
   { id: "tpl_abcdefghijklmnop", name: "Crew", source: "user", connectors: [], automations: 0,
@@ -2471,6 +2573,7 @@ Bun.serve({
       if (process.env.FIXTURE_BOAT && (f.type.startsWith("boat.") || f.type === "host.wake" || f.type === "host.sleep")) boatVerb(ws, f);
       else if (f.type.startsWith("host.")) hostVerb(ws, f);
       if (f.type.startsWith("board.")) boardVerb(ws, f);
+      if (p5Verb(ws, f)) return;
       if (BOTS_V2 && !botFile(ws, f) && !botSkillVerb(ws, f) && !botMemoryVerb(ws, f) && !botActivityVerb(ws, f) && !((BOT_P4 || process.env.FIXTURE_BOT_HOST) && botChatVerb(ws, f)) && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
       if (process.env.FIXTURE_REGISTRY && registryVerb(f)) {
         ws.send(JSON.stringify({ type: "ack", id: f.id }));
@@ -2578,6 +2681,7 @@ Bun.serve({
           if (!failure && !replay) prompted(ws, f);
         }, Number(process.env.FIXTURE_DELIVERED_MS) || 0);
       }
+      else if (f.type === "agent.prompt" && p5Prompt(ws, f)) {}
       else if (f.type === "agent.prompt") prompted(ws, f);
       if (f.type === "queue.list") publish(ws, f.agentId, { type: "queue.list", id: f.id });
       if (process.env.FIXTURE_REFUSE_QUEUE && /^queue\.(edit|cancel|reorder|send_now)$/.test(f.type)) return ws.send(JSON.stringify({ type: "error", id: f.id, message: "That queued message was sent or removed" }));

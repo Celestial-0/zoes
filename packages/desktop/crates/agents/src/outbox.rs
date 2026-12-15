@@ -120,6 +120,23 @@ impl Outbox {
         id
     }
 
+    /// Prompts a bot's home chat with what the owner's message replies to, as `(agent, item)`, and the files sent with it.
+    pub fn prompt_bot(&self, agent_id: &str, text: &str, queue: bool, reply_to: Option<(&str, &str)>, files: &[String]) -> String {
+        let id = prompt_id();
+        let mut m = json!({"type": "agent.prompt", "id": id, "agentId": agent_id, "text": text});
+        if queue {
+            m["queue"] = json!(true);
+        }
+        if let Some((agent, item)) = reply_to {
+            m["replyTo"] = json!({"agentId": agent, "itemId": item});
+        }
+        if !files.is_empty() {
+            m["files"] = json!(files);
+        }
+        self.send(m);
+        id
+    }
+
     pub fn queue_list(&self, agent_id: &str) {
         self.send(json!({"type": "queue.list", "id": format!("{QUEUE}{agent_id}"), "agentId": agent_id}));
     }
@@ -807,6 +824,16 @@ mod tests {
             }),
             without_id(golden!("client/agent_prompt.json"))
         );
+    }
+
+    #[test]
+    fn a_prompt_to_a_bot_carries_what_it_replies_to_and_its_files_as_the_golden_does() {
+        let files = ["f4k2".to_string()];
+        assert_eq!(
+            sent_but_id(|o| _ = o.prompt_bot("a1", "Why that one?", false, Some(("a0", "i4")), &files)),
+            without_id(golden!("client/agent_prompt_bot.json"))
+        );
+        assert_eq!(sent_but_id(|o| _ = o.prompt_bot("a1", "hi", false, None, &[])), without_id(golden!("client/agent_prompt.json")));
     }
 
     #[test]

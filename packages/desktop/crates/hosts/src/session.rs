@@ -243,6 +243,7 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::BotFile { .. }
         | Event::BotTimeline { .. }
         | Event::BotAttachment { .. }
+        | Event::BotMarks { .. }
         | Event::BotDone(_)
         | Event::BotsStopped { .. }
         | Event::BotError(_)
@@ -418,6 +419,13 @@ impl Outboxes {
     pub fn prompt_queued(&self, agent_id: &str, text: &str) -> Option<String> {
         let (out, theirs) = self.prompts_to(agent_id);
         out.map(|out| out.prompt_queued(theirs, text))
+    }
+
+    /// The request id a refusal names, once sent. A reply to a chat on the same host names it as that host does.
+    pub fn prompt_bot(&self, agent_id: &str, text: &str, queue: bool, reply_to: Option<(&str, &str)>, files: &[String]) -> Option<String> {
+        let (out, theirs) = self.prompts_to(agent_id);
+        let reply_to = reply_to.map(|(agent, item)| (if theirs == agent_id { agent } else { untag(agent).1 }, item));
+        out.map(|out| out.prompt_bot(theirs, text, queue, reply_to, files))
     }
 
     pub fn queue_list(&self, agent_id: &str) {

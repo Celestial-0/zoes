@@ -45,6 +45,8 @@ pub(crate) struct BotScreens {
     pub(crate) wake_editor: Entity<crate::modals::wake_editor::WakeEditor>,
     pub(crate) wake_menu: Option<wakes::Wake>,
     opened: HashSet<String>,
+    /// Bots with a live home chat asked for their marks on this connection; pocketd sends them only on `bot.open`.
+    marked: HashSet<String>,
     /// The home chat that last took the keys, so a bot newly shown hands them to its own chat once.
     focused: Option<String>,
     /// A create pocketd acked: the bot's name and the folder to move it into once it is listed.
@@ -114,6 +116,7 @@ impl BotScreens {
             wake_editor,
             wake_menu: None,
             opened: HashSet::new(),
+            marked: HashSet::new(),
             focused: None,
             awaited: None,
             folder_for: None,
@@ -234,6 +237,9 @@ impl Desktop {
         if status::wants_open(&bot, &self.bot_screens.opened) {
             self.bot_screens.opened.insert(bot.id.clone());
             self.outbox.local.bot_open(&bot.id);
+        } else if !bot.paused && !bot.first_run && bot.host_error.is_empty() && self.live_chat(&bot).is_some() && self.bot_screens.marked.insert(bot.id.clone())
+        {
+            self.outbox.local.bot_open(&bot.id);
         }
         if bot.terminal_id.is_empty() || self.bot_screens.focused.as_deref() == Some(bot.terminal_id.as_str()) {
             return;
@@ -295,6 +301,8 @@ impl Desktop {
     pub(crate) fn bots_reconnected(&mut self) {
         self.bot_screens.memory_for = None;
         self.bot_screens.activity_for = None;
+        self.bot_screens.marked.clear();
+        self.bot_screens.chat.images.loaded.retain(|_, l| !matches!(l, crate::lightbox::Loaded::Waiting));
         self.reset_bot_history();
         self.ask_memory();
         self.ask_activity();

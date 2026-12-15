@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 
 /// How many items a `bot.timeline` page asks for.
 const PAGE: u32 = 200;
+/// The most of a file one `bot.attachment.put` carries, as pocketd's `AttachChunk`.
+const ATTACH_CHUNK: usize = 512 << 10;
 
 impl Outbox {
     /// Sends `m` of type `kind` under a new bot request id, which it returns.
@@ -166,6 +168,44 @@ impl Outbox {
         self.bot_verb("bot.attachment", json!({"botId": bot_id, "fileId": file_id}))
     }
 
+    /// Adds the owner's `emoji` to item `item` of home chat `agent`, or takes it off; pocketd answers with `bot.marks`.
+    pub fn bot_react(&self, bot_id: &str, agent: &str, item: &str, emoji: &str) -> String {
+        self.bot_verb("bot.react", json!({"botId": bot_id, "agentId": agent, "itemId": item, "emoji": emoji}))
+    }
+
+    /// Pins item `item` of home chat `agent` to the bot's Library, or takes the pin off.
+    pub fn bot_pin(&self, bot_id: &str, agent: &str, item: &str, pinned: bool) -> String {
+        self.bot_verb("bot.pin", json!({"botId": bot_id, "agentId": agent, "itemId": item, "pinned": pinned}))
+    }
+
+    /// Sends file `name` for the owner's next message to the bot, under `file_id`, in chunks pocketd puts back together;
+    /// returns the last chunk's request id, which `bot.attachment.done` answers.
+    pub fn bot_attachment_put(&self, bot_id: &str, file_id: &str, name: &str, data: &[u8]) -> String {
+        use base64::Engine as _;
+        let mut chunks = data.chunks(ATTACH_CHUNK).peekable();
+        let mut index = 0;
+        loop {
+            let chunk = chunks.next().unwrap_or_default();
+            let last = chunks.peek().is_none();
+            let data = base64::engine::general_purpose::STANDARD.encode(chunk);
+            let id = self.bot_verb("bot.attachment.put", json!({"botId": bot_id, "fileId": file_id, "name": name, "index": index, "data": data, "last": last}));
+            if last {
+                return id;
+            }
+            index += 1;
+        }
+    }
+
+    /// A new id for a file the owner attaches, as `bot.attachment.put` takes it.
+    pub fn bot_file_id() -> String {
+        crate::ids::bot_file_id()
+    }
+
+    /// Stops one of the bot's workers, or withdraws a hand-off, by its task id.
+    pub fn bot_worker_stop(&self, bot_id: &str, task_id: &str) -> String {
+        self.bot_verb("bot.worker.stop", json!({"botId": bot_id, "taskId": task_id}))
+    }
+
     /// Hands a To do or Queued ticket to the bot: it reads the ticket in its home chat, adds what it knows and starts it.
     pub fn bot_ticket_hand(&self, bot_id: &str, ticket_id: &str) -> String {
         self.bot_verb("bot.ticket.hand", json!({"botId": bot_id, "ticketId": ticket_id}))
@@ -251,6 +291,10 @@ mod tests {
             "bot_timeline" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_timeline.json"),
             "bot_timeline_before" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_timeline_before.json"),
             "bot_read" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_read.json"),
+            "bot_react" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_react.json"),
+            "bot_pin" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_pin.json"),
+            "bot_attachment_put" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_attachment_put.json"),
+            "bot_worker_stop" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_worker_stop.json"),
             _ => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_attachment.json"),
         };
         let mut v: Value = serde_json::from_str(raw).unwrap();
@@ -270,6 +314,26 @@ mod tests {
         assert_eq!(newest, client("bot_timeline"));
         assert_eq!(sent(|o| o.bot_read("bot-1", "a1", 12)), client("bot_read"));
         assert_eq!(sent(|o| o.bot_attachment("bot-1", "F4K2")), client("bot_attachment"));
+    }
+
+    #[test]
+    fn reactions_pins_files_and_worker_stops_send_what_the_goldens_do() {
+        assert_eq!(sent(|o| o.bot_react("bot-1", "a1", "i3", "🎉")), client("bot_react"));
+        assert_eq!(sent(|o| o.bot_pin("bot-1", "a1", "i3", true)), client("bot_pin"));
+        assert_eq!(sent(|o| o.bot_worker_stop("bot-1", "task1")), client("bot_worker_stop"));
+        let png = [0x89, 0x50, 0x4e, 0x47];
+        assert_eq!(sent(|o| o.bot_attachment_put("bot-1", "f4k2", "chart.png", &png)), client("bot_attachment_put"));
+    }
+
+    #[test]
+    fn a_file_over_one_chunk_goes_in_parts_and_only_the_last_says_so() {
+        let (tx, rx) = channel();
+        _ = Outbox(tx).bot_attachment_put("bot-1", "f1", "big.bin", &vec![7u8; (512 << 10) + 1]);
+        let frames: Vec<Value> = rx.try_iter().collect();
+        let parts: Vec<(Value, Value)> = frames.iter().map(|f| (f["index"].clone(), f["last"].clone())).collect();
+        assert_eq!(parts, [(json!(0), json!(false)), (json!(1), json!(true))]);
+        let empty = sent(|o| o.bot_attachment_put("bot-1", "f2", "empty.txt", &[]));
+        assert_eq!((empty["index"].clone(), empty["data"].clone(), empty["last"].clone()), (json!(0), json!(""), json!(true)));
     }
 
     #[test]

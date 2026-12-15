@@ -3,6 +3,7 @@
 //! for what happened) over a pill composer with suggestion chips. Hover a message for its time and React, Reply, Quote,
 //! Pin and More; right-click it for the same.
 
+mod attach;
 mod cards;
 mod composer;
 pub(crate) mod logic;
@@ -11,14 +12,16 @@ pub(crate) mod proposal;
 mod text;
 
 use crate::desktop::Desktop;
-use agents::bots::BotInfo;
+use crate::lightbox::Gallery as _;
 use agents::bots::thread::{self, Entry, Kind};
+use agents::bots::{BotInfo, Mark};
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::*;
 use logic::Row;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use theme::*;
 
@@ -57,16 +60,28 @@ pub(crate) struct BotChat {
     /// The composer's height at its last paint: the list runs under it, so its last row leaves this much room.
     pub(crate) composer_h: Rc<Cell<f32>>,
     rows: Rc<Vec<Row>>,
-    /// The agent, revision and delegations the rows were made from.
-    made: Option<(String, u64, usize, Option<String>, usize)>,
+    /// The agent, revision, delegations, divider, unsent count and unfolding the rows were made from.
+    made: Option<(String, u64, usize, Option<String>, usize, bool)>,
     entries: Rc<Vec<Entry>>,
     /// What the owner sent, with how many entries there were then, until pocketd echoes it.
     sent: Vec<(String, usize)>,
     pub(crate) reply: Option<Reply>,
-    /// The owner's reactions by message id. pocketd keeps none yet, so they last as long as the app.
-    pub(crate) reactions: HashMap<String, Vec<String>>,
-    /// Pinned messages by bot id; kept here only, as reactions are.
-    pub(crate) pins: HashMap<String, Vec<Pin>>,
+    /// The owner's reactions and pins by message id, made from the bot's `bot.marks` and the live chat they were for.
+    marks: Rc<HashMap<String, Mark>>,
+    marks_from: Option<(Arc<[Mark]>, Option<String>)>,
+    /// Each joined item's entry, so a mark on it shows on the message it was joined into.
+    joined_into: HashMap<String, String>,
+    /// The older days show, not folded behind one row.
+    unfold: bool,
+    /// When the bot side's newest message was sent the last time the chat was at its end, for the "N new messages" pill.
+    seen: i64,
+    /// A message to jump to once the rows that hold it are made.
+    jump: Option<String>,
+    /// The long messages shown whole, and the hand-off lines opened to their brief, by id.
+    pub(crate) open: HashSet<String>,
+    /// What the owner attached to the next message.
+    attached: Vec<crate::board::DraftFile>,
+    pub(crate) images: attach::Images,
     copied: Option<(String, Instant)>,
     pub(crate) menu: Option<Menu>,
     /// The `@` or `/` popover's highlighted row.
@@ -108,8 +123,15 @@ impl BotChat {
             entries: Rc::new(Vec::new()),
             sent: Vec::new(),
             reply: None,
-            reactions: HashMap::new(),
-            pins: HashMap::new(),
+            marks: Rc::default(),
+            marks_from: None,
+            joined_into: HashMap::new(),
+            unfold: false,
+            seen: 0,
+            jump: None,
+            open: HashSet::new(),
+            attached: Vec::new(),
+            images: attach::Images::default(),
             copied: None,
             menu: None,
             pick: 0,
@@ -152,42 +174,89 @@ impl BotChat {
         self.lit.as_ref().is_some_and(|(l, at)| l == id && at.elapsed() < LIT_FOR)
     }
 
-    pub(crate) fn react(&mut self, id: &str, emoji: &str) {
-        let list = self.reactions.entry(id.to_string()).or_default();
-        if let Some(i) = list.iter().position(|e| e == emoji) {
-            list.remove(i);
-        } else {
-            list.push(emoji.to_string());
+    pub(crate) fn reactions(&self, id: &str) -> &[String] {
+        self.marks.get(id).map_or(&[], |m| m.reactions.as_slice())
+    }
+
+    pub(crate) fn pinned(&self, id: &str) -> bool {
+        self.marks.get(id).is_some_and(|m| m.pinned)
+    }
+
+    /// The shown bot's pinned messages, oldest first, as the Library lists them.
+    pub(crate) fn pins(&self, bot: &str, live: Option<&str>) -> Vec<Pin> {
+        if self.marks_from.as_ref().map(|(_, l)| l.as_deref()) != Some(live) {
+            return Vec::new();
         }
-        self.menu = None;
+        self.entries
+            .iter()
+            .filter(|e| self.pinned(&e.id))
+            .map(|e| match &e.kind {
+                Kind::Owner { text, .. } => Pin { id: e.id.clone(), text: logic::excerpt(text, 80), who: "You".into() },
+                Kind::Bot { text, .. } => Pin { id: e.id.clone(), text: logic::excerpt(text, 80), who: bot.to_string() },
+                _ => Pin { id: e.id.clone(), text: String::new(), who: bot.to_string() },
+            })
+            .collect()
     }
 
-    pub(crate) fn pinned(&self, bot: &str, id: &str) -> bool {
-        self.pins.get(bot).is_some_and(|p| p.iter().any(|p| p.id == id))
-    }
-
-    pub(crate) fn toggle_pin(&mut self, bot: &str, pin: Pin) {
-        let list = self.pins.entry(bot.to_string()).or_default();
-        match list.iter().position(|p| p.id == pin.id) {
-            Some(i) => _ = list.remove(i),
-            None => {
-                list.push(pin);
-                self.library = true;
+    /// Rebuilds the marks by message id when the bot's `bot.marks` or its live chat changed.
+    fn set_marks(&mut self, marks: Option<&Vec<Mark>>, live: Option<&str>) {
+        let marks: Arc<[Mark]> = marks.map_or_else(|| Arc::from([]), |m| m.as_slice().into());
+        let from = (marks, live.map(str::to_string));
+        if self.marks_from.as_ref() == Some(&from) {
+            return;
+        }
+        let mut marks: HashMap<String, Mark> = HashMap::new();
+        for m in from.0.iter() {
+            let id = crate::bots::history::unread_item(live, &m.agent_id, &m.item_id);
+            let id = self.joined_into.get(&id).cloned().unwrap_or(id);
+            match marks.get_mut(&id) {
+                Some(had) => {
+                    had.reactions.extend(m.reactions.iter().cloned());
+                    had.pinned |= m.pinned;
+                }
+                None => {
+                    marks.insert(id, m.clone());
+                }
             }
         }
-        self.menu = None;
+        self.marks = Rc::new(marks);
+        self.marks_from = Some(from);
     }
 
-    /// A newly shown bot starts with no reply, menu or highlight from the last one.
+    /// A newly shown bot starts with no reply, menu, highlight or unfolded days from the last one.
     pub(crate) fn leave(&mut self) {
-        (self.reply, self.menu, self.lit, self.paged_at) = (None, None, None, None);
+        (self.reply, self.menu, self.lit, self.paged_at, self.jump) = (None, None, None, None, None);
+        (self.unfold, self.seen) = (false, 0);
         self.sent.clear();
+        self.attached.clear();
+    }
+
+    /// The "N new messages" pill's count: what the bot said since the chat was last at its end, which it is again now.
+    fn unseen(&mut self) -> usize {
+        // `is_scrolled_to_end` knows nothing while any row is unmeasured, which a long chat always has; the offset does.
+        let at_end = self.list.max_offset_for_scrollbar().y + self.list.scroll_px_offset_for_scrollbar().y < px(2.);
+        if at_end {
+            self.seen = logic::newest(&self.rows);
+        }
+        logic::news(&self.rows, self.seen)
+    }
+
+    fn light(&mut self, id: &str, cx: &mut Context<Desktop>) -> bool {
+        let Some(ix) = self.rows.iter().position(|r| r.key() == id) else { return false };
+        self.list.scroll_to_reveal_item(ix);
+        self.lit = Some((id.to_string(), Instant::now()));
+        cx.spawn(async |this, cx| {
+            cx.background_executor().timer(LIT_FOR).await;
+            this.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
+        true
     }
 }
 
 impl Desktop {
     /// The entries of `bot`'s chat, refolded when its timeline, history or workers moved.
-    fn bot_chat_rows(&mut self, bot: &BotInfo, agent: Option<&str>) {
+    fn bot_chat_rows(&mut self, bot: &BotInfo, agent: Option<&str>, cx: &mut Context<Self>) {
         let merged = agent.and_then(|a| self.bot_chat_items(a));
         let revision = match (&merged, agent) {
             (Some((r, _)), _) => *r,
@@ -197,8 +266,11 @@ impl Desktop {
         let delegations = agent.map_or(&[][..], |a| self.agents.delegations.of(a));
         let shape = delegations.iter().map(|d| d.created_at as usize).sum::<usize>() + delegations.len();
         let divider = self.bot_divider(&bot.id);
-        let key = (agent.unwrap_or_default().to_string(), revision, shape, divider.clone(), self.bot_screens.chat.sent.len());
-        if self.bot_screens.chat.made.as_ref() == Some(&key) {
+        let live = self.live_chat(bot);
+        self.bot_screens.chat.set_marks(self.agents.bots.marks.get(&bot.id), live.as_deref());
+        let chat = &self.bot_screens.chat;
+        let key = (agent.unwrap_or_default().to_string(), revision, shape, divider.clone(), chat.sent.len(), chat.unfold);
+        if chat.made.as_ref() == Some(&key) {
             return;
         }
         let items = match &merged {
@@ -213,14 +285,25 @@ impl Desktop {
                 }
             }
         }
+        let joined_into: HashMap<String, String> = entries.iter().flat_map(|e| e.joined.iter().map(|j| (j.clone(), e.id.clone()))).collect();
         let chat = &mut self.bot_screens.chat;
-        chat.sent.retain(|(t, from)| !entries.iter().skip(*from).any(|e| matches!(&e.kind, Kind::Owner { text } if text.trim() == t.trim())));
-        let key = (key.0, key.1, key.2, key.3, chat.sent.len());
+        if chat.joined_into != joined_into {
+            chat.joined_into = joined_into;
+            chat.marks_from = None;
+            chat.set_marks(self.agents.bots.marks.get(&bot.id), live.as_deref());
+        }
+        chat.sent.retain(|(t, from)| !entries.iter().skip(*from).any(|e| matches!(&e.kind, Kind::Owner { text, .. } if text.trim() == t.trim())));
+        let key = (key.0, key.1, key.2, key.3, chat.sent.len(), key.5);
         let sending = logic::unsent(&chat.sent, &entries);
-        let rows = logic::rows(&entries, &sending, divider.as_deref(), crate::util::now_ms());
+        let rows = logic::rows(&entries, &sending, divider.as_deref(), crate::util::now_ms(), chat.unfold);
         chat.entries = Rc::new(entries);
         chat.set_rows(rows);
         chat.made = Some(key);
+        if let Some(id) = chat.jump.take()
+            && !chat.light(&id, cx)
+        {
+            chat.jump = Some(id);
+        }
     }
 
     /// The chat of `bot` under the floating title: its rows in the centred column, then the composer.
@@ -228,18 +311,19 @@ impl Desktop {
         let agent = self.live_chat(bot);
         self.ask_bot_history();
         self.mark_bot_read();
-        self.bot_chat_rows(bot, agent.as_deref());
+        self.bot_chat_rows(bot, agent.as_deref(), cx);
         self.page_older_at_top(agent.as_deref());
         let chat = &self.bot_screens.chat;
         let pane = chat.pane.clone();
-        let rows = list(chat.list.clone(), cx.processor(|this: &mut Desktop, ix: usize, window, cx| this.bot_chat_row(ix, window, cx)))
+        let rows = list(chat.list.clone(), cx.processor(|this: &mut Desktop, ix: usize, _, cx| this.bot_chat_row(ix, cx)))
             .with_sizing_behavior(ListSizingBehavior::Auto)
             .flex_grow(1.)
             .size_full();
         let empty = chat.rows.is_empty();
         let body = if empty { self.bot_chat_empty(bot, cx).into_any_element() } else { rows.into_any_element() };
         let menu = self.bot_chat_menu(bot, cx);
-        let composer = self.bot_composer(bot, agent.as_deref(), window, cx);
+        let unseen = self.bot_screens.chat.unseen();
+        let composer = self.bot_composer(bot, agent.as_deref(), unseen, window, cx);
         div()
             .relative()
             .flex_1()
@@ -254,7 +338,11 @@ impl Desktop {
             })
             .child(div().flex_1().min_h_0().mb(px(composer::BOTTOM + composer::TUCK)).overflow_hidden().flex().flex_col().child(body))
             .child(div().absolute().bottom_0().left_0().right_0().child(composer))
+            .child(crate::chat::composer::drop_zone(
+                cx.listener(|this, paths: &ExternalPaths, _, cx| this.bot_attach(paths.paths().iter().cloned().map(crate::board::DraftFile::Path), cx)),
+            ))
             .children(menu)
+            .children(self.lightbox_view(window, cx))
     }
 
     fn bot_chat_empty(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
@@ -273,12 +361,12 @@ impl Desktop {
             .children(self.bot_chips(bot, cx))
     }
 
-    /// Pages in what came before once the list's first row shows.
+    /// Pages in what came before once the list's first row shows, unless older days are folded there.
     fn page_older_at_top(&mut self, agent: Option<&str>) {
         let chat = &mut self.bot_screens.chat;
         let top = chat.list.logical_scroll_top();
         let n = chat.rows.len();
-        if n == 0 || top.item_ix != 0 || top.offset_in_item > px(1.) || chat.paged_at == Some(n) {
+        if n == 0 || matches!(chat.rows.first(), Some(Row::Earlier(_))) || top.item_ix != 0 || top.offset_in_item > px(1.) || chat.paged_at == Some(n) {
             return;
         }
         chat.paged_at = Some(n);
@@ -287,27 +375,46 @@ impl Desktop {
         }
     }
 
-    /// Sends the composer's text, or `said` (a suggestion chip), to the shown bot's live chat.
+    /// Sends the composer's text and files, or `said` (a suggestion chip), to the shown bot's live chat. A reply names
+    /// what it answers; a quote puts it above the text.
     pub(crate) fn bot_send(&mut self, said: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(bot) = self.shown_bot() else { return };
         let Some(agent) = self.live_chat(&bot) else { return };
+        let chip = said.is_some();
         let typed = said.unwrap_or_else(|| self.bot_screens.chat.input.read(cx).value().to_string());
-        if typed.trim().is_empty() {
+        let files = !chip && !self.bot_screens.chat.attached.is_empty();
+        if typed.trim().is_empty() && !files {
             return;
         }
+        let reply = self.bot_screens.chat.reply.take();
+        let (text, to) = match &reply {
+            Some(r) if r.quote => (logic::with_quote(typed.trim(), Some(&r.text)), None),
+            Some(r) => (typed.trim().to_string(), crate::bots::history::item_of(Some(&agent), &r.id)),
+            None => (typed.trim().to_string(), None),
+        };
         let chat = &mut self.bot_screens.chat;
-        let reply = chat.reply.take();
-        let text = logic::with_quote(typed.trim(), reply.as_ref().map(|r| r.text.as_str()));
         chat.sent.push((text.clone(), chat.entries.len()));
         chat.made = None;
         chat.input.update(cx, |s, cx| s.set_value("", window, cx));
         chat.list.scroll_to_end();
-        let busy = self.agents.get(&agent).is_some_and(|a| a.status == "working");
-        if busy && self.agents.holds_queue(&agent) {
-            self.outbox.prompt_queued(&agent, &text);
+        let queue = self.agents.get(&agent).is_some_and(|a| a.status == "working") && self.agents.holds_queue(&agent);
+        if files {
+            self.bot_send_files(agent, text, queue, to, window, cx);
         } else {
-            self.outbox.prompt(&agent, &text);
+            self.outbox.prompt_bot(&agent, &text, queue, to.as_ref().map(|(a, i)| (a.as_str(), i.as_str())), &[]);
         }
+        cx.notify();
+    }
+
+    /// Sends a message again as it was first sent, its files already with pocketd, leaving the composer as it is.
+    pub(crate) fn bot_resend(&mut self, text: &str, to: Option<&(String, String)>, files: &[String], cx: &mut Context<Self>) {
+        let Some(agent) = self.shown_bot().and_then(|b| self.live_chat(&b)) else { return };
+        let chat = &mut self.bot_screens.chat;
+        chat.sent.push((text.to_string(), chat.entries.len()));
+        chat.made = None;
+        chat.list.scroll_to_end();
+        let queue = self.agents.get(&agent).is_some_and(|a| a.status == "working") && self.agents.holds_queue(&agent);
+        self.outbox.prompt_bot(&agent, text, queue, to.map(|(a, i)| (a.as_str(), i.as_str())), files);
         cx.notify();
     }
 
@@ -318,17 +425,12 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Scrolls to message `id` and lights it.
+    /// Scrolls to message `id` and lights it; one in a folded day unfolds them first, and one not loaded yet does nothing.
     pub(crate) fn bot_jump(&mut self, id: &str, cx: &mut Context<Self>) {
         let chat = &mut self.bot_screens.chat;
-        if let Some(ix) = chat.rows.iter().position(|r| r.key() == id) {
-            chat.list.scroll_to_reveal_item(ix);
-            chat.lit = Some((id.to_string(), Instant::now()));
-            cx.spawn(async |this, cx| {
-                cx.background_executor().timer(LIT_FOR).await;
-                this.update(cx, |_, cx| cx.notify()).ok();
-            })
-            .detach();
+        if !chat.light(id, cx) && chat.entries.iter().any(|e| e.id == id) {
+            chat.unfold = true;
+            chat.jump = Some(id.to_string());
         }
         if self.bot_screens.tab != crate::bots::tab::Tab::Chat {
             self.change_tab(crate::bots::tab::Tab::Chat, cx);

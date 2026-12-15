@@ -1,7 +1,7 @@
 //! The bot chat over plain data: its rows with day lines and the "New messages" line, how times and sizes read, what
 //! a message quotes, the suggestions over the composer, and its text split into prose and code.
 
-use agents::bots::thread::{Entry, Kind};
+use agents::bots::thread::{Entry, Kind, Via};
 use chrono::{Local, TimeZone};
 
 /// The chat column's width in a pane `pane` wide: 80% of it, but the whole pane up to 640 so a narrow one isn't squeezed.
@@ -12,21 +12,86 @@ pub(crate) fn column_width(pane: f32) -> f32 {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Row {
     Day(String),
+    /// A quiet label over a message after a long gap: "Yesterday 6:40 PM".
+    Time(String),
+    /// This many older days, folded behind one button.
+    Earlier(usize),
     NewMessages,
-    Entry(Entry),
+    Entry(Entry, Run),
     /// A message the owner sent that pocketd hasn't echoed yet.
-    Sending(String),
+    Sending(String, Run),
+}
+
+/// Where a message sits in a run from one side: after one from the same side, and before one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Run {
+    pub join: bool,
+    pub lead: bool,
 }
 
 impl Row {
     pub(crate) fn key(&self) -> String {
         match self {
             Row::Day(d) => format!("day-{d}"),
+            Row::Time(t) => format!("time-{t}"),
+            Row::Earlier(_) => "earlier".into(),
             Row::NewMessages => "new-messages".into(),
-            Row::Entry(e) => e.id.clone(),
-            Row::Sending(t) => format!("sending-{t}"),
+            Row::Entry(e, _) => e.id.clone(),
+            Row::Sending(t, _) => format!("sending-{t}"),
         }
     }
+}
+
+/// Messages further apart than this get a time label over the later one.
+const TIME_GAP_MS: i64 = 60 * 60 * 1000;
+/// Messages from one side closer than this hug.
+const HUG_MS: i64 = 5 * 60 * 1000;
+/// How many of the latest days show before the rest fold.
+const KEEP_DAYS: usize = 2;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    Owner,
+    Bot,
+}
+
+/// Which side a message speaks from; a report from another bot, a card or a line hugs nothing.
+fn side(kind: &Kind) -> Option<Side> {
+    match kind {
+        Kind::Owner { .. } => Some(Side::Owner),
+        Kind::Bot { via: Some(Via::Report(_)), .. } => None,
+        Kind::Bot { .. } => Some(Side::Bot),
+        _ => None,
+    }
+}
+
+/// Whether reactions sit on the bubble's left corner: the owner's bubble is on the right, so its badges hang off its left.
+pub(crate) fn badges_left(kind: &Kind) -> bool {
+    matches!(kind, Kind::Owner { .. })
+}
+
+/// "6:40 PM".
+fn clock_12(ms: i64) -> String {
+    local(ms).map(|t| t.format("%-I:%M %p").to_string()).unwrap_or_default()
+}
+
+/// The bot side's messages the rows hold, newest first.
+fn said(rows: &[Row]) -> impl Iterator<Item = &Entry> {
+    rows.iter().rev().filter_map(|r| match r {
+        Row::Entry(e, _) if !matches!(e.kind, Kind::Owner { .. }) && shows(e) => Some(e),
+        _ => None,
+    })
+}
+
+/// How many messages the bot side sent after `after` (Unix ms): what the "N new messages" pill counts. Older history
+/// paged or unfolded in never counts.
+pub(crate) fn news(rows: &[Row], after: i64) -> usize {
+    said(rows).filter(|e| e.at > after).count()
+}
+
+/// When the bot side's newest message was sent, 0 if it said nothing.
+pub(crate) fn newest(rows: &[Row]) -> i64 {
+    said(rows).map(|e| e.at).max().unwrap_or(0)
 }
 
 fn local(ms: i64) -> Option<chrono::DateTime<Local>> {
@@ -56,6 +121,22 @@ pub(crate) fn duration(ms: i64) -> String {
     format!("{}m {:02}s", s / 60, s % 60)
 }
 
+/// "4m", "2h", "3d": how long ago `from` (ms) was at `now`.
+pub(crate) fn since(from: i64, now: i64) -> String {
+    let s = ((now - from) / 1000).max(0);
+    match s {
+        s if s < 60 => format!("{s}s"),
+        s if s < 3600 => format!("{}m", s / 60),
+        s if s < 86_400 => format!("{}h", s / 3600),
+        s => format!("{}d", s / 86_400),
+    }
+}
+
+/// Whether a message is long enough to fold behind Show more.
+pub(crate) fn long(text: &str) -> bool {
+    text.lines().count() > 14 || text.chars().count() > 1400
+}
+
 pub(crate) fn size(bytes: u64) -> String {
     match bytes {
         b if b < 1024 => format!("{b} B"),
@@ -68,36 +149,79 @@ fn shows(e: &Entry) -> bool {
     !matches!(e.kind, Kind::Workers { .. } | Kind::NewChat)
 }
 
-/// The entries as rows: a day line where the day changes, the owner's unsent messages last, and the "New messages"
-/// line over the first entry at or after `unread` (an item id).
-pub(crate) fn rows(entries: &[Entry], sending: &[String], unread: Option<&str>, now: i64) -> Vec<Row> {
+/// The entries as rows: a day line where the day changes, a time label after a long gap, the owner's unsent messages
+/// last, and the "New messages" line over the first entry at or after `unread` (an item id). All but the latest
+/// `KEEP_DAYS` days, and the days from the first unread on, fold behind one row until `unfold`.
+pub(crate) fn rows(entries: &[Entry], sending: &[String], unread: Option<&str>, now: i64, unfold: bool) -> Vec<Row> {
     let mut out = Vec::with_capacity(entries.len() + 8);
     let mut last_day = String::new();
     let unread_seq = unread.and_then(|id| entries.iter().find(|e| e.id == id || e.id.starts_with(&format!("{id}-"))).map(|e| e.seq));
+    let mut days: Vec<String> = Vec::new();
+    for e in entries.iter().filter(|e| shows(e)) {
+        let d = day(e.at, now);
+        if !d.is_empty() && days.last() != Some(&d) {
+            days.push(d);
+        }
+    }
+    let first_unread = unread_seq.and_then(|s| entries.iter().find(|e| e.seq >= s && shows(e))).map(|e| day(e.at, now));
+    let keep_from = days.len().saturating_sub(KEEP_DAYS).min(first_unread.and_then(|d| days.iter().position(|x| *x == d)).unwrap_or(usize::MAX));
+    let folded = if unfold { 0 } else { keep_from };
+    if folded > 0 {
+        out.push(Row::Earlier(folded));
+    }
     let mut divided = false;
+    let mut shown_days = 0;
+    let mut prev: Option<i64> = None;
     for e in entries {
         let d = day(e.at, now);
-        if shows(e) && !d.is_empty() && d != last_day {
+        let new_day = shows(e) && !d.is_empty() && d != last_day;
+        if new_day {
+            shown_days += 1;
+        }
+        if shown_days <= folded {
+            if new_day {
+                last_day = d;
+            }
+            continue;
+        }
+        if new_day {
             // A chat's first day reads only once there is more than one.
-            if !last_day.is_empty() || entries.iter().any(|x| day(x.at, now) != d) {
+            if !last_day.is_empty() || days.len() > 1 {
                 out.push(Row::Day(d.clone()));
             }
             last_day = d;
+        } else if shows(e) && prev.is_some_and(|at| e.at - at >= TIME_GAP_MS) {
+            out.push(Row::Time(format!("{d} {}", clock_12(e.at))));
         }
         if !divided && unread_seq.is_some_and(|s| e.seq >= s) && !matches!(e.kind, Kind::Owner { .. }) {
             out.push(Row::NewMessages);
             divided = true;
         }
-        out.push(Row::Entry(e.clone()));
+        let me = side(&e.kind);
+        let join = me.is_some() && matches!(out.last(), Some(Row::Entry(p, _)) if side(&p.kind) == me && e.at - p.at <= HUG_MS);
+        if join && let Some(Row::Entry(_, run)) = out.last_mut() {
+            run.lead = true;
+        }
+        if shows(e) {
+            prev = Some(e.at);
+        }
+        out.push(Row::Entry(e.clone(), Run { join, lead: false }));
     }
-    out.extend(sending.iter().map(|t| Row::Sending(t.clone())));
+    for t in sending {
+        let join = matches!(out.last(), Some(Row::Entry(e, _)) if matches!(e.kind, Kind::Owner { .. })) || matches!(out.last(), Some(Row::Sending(..)));
+        match out.last_mut() {
+            Some(Row::Entry(_, run) | Row::Sending(_, run)) if join => run.lead = true,
+            _ => {}
+        }
+        out.push(Row::Sending(t.clone(), Run { join, lead: false }));
+    }
     out
 }
 
 /// The owner's messages pocketd hasn't echoed yet: each sent text with no owner entry of that text since it was sent.
 pub(crate) fn unsent(sent: &[(String, usize)], entries: &[Entry]) -> Vec<String> {
     sent.iter()
-        .filter(|(text, from)| !entries.iter().skip(*from).any(|e| matches!(&e.kind, Kind::Owner { text: t } if t.trim() == text.trim())))
+        .filter(|(text, from)| !entries.iter().skip(*from).any(|e| matches!(&e.kind, Kind::Owner { text: t, .. } if t.trim() == text.trim())))
         .map(|(t, _)| t.clone())
         .collect()
 }
@@ -252,7 +376,108 @@ pub(crate) fn picked(text: &str, pick: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Part, column_width, empty_line, linked, parts, picked, trigger};
+    use super::{Part, Row, Run, badges_left, column_width, empty_line, linked, newest, news, parts, picked, rows, trigger};
+    use agents::bots::thread::{Entry, Kind, Via};
+    use chrono::{Local, TimeZone};
+
+    const MIN: i64 = 60 * 1000;
+
+    fn at(day: u32, h: u32, m: u32) -> i64 {
+        Local.with_ymd_and_hms(2026, 12, day, h, m, 0).unwrap().timestamp_millis()
+    }
+
+    fn owner(id: &str, at: i64) -> Entry {
+        Entry { id: id.into(), seq: at, at, kind: Kind::Owner { text: id.into(), reply: None, files: vec![] }, joined: vec![] }
+    }
+
+    fn bot(id: &str, at: i64) -> Entry {
+        Entry { id: id.into(), seq: at, at, kind: Kind::Bot { text: id.into(), via: None, live: false, stopped: false }, joined: vec![] }
+    }
+
+    fn runs(rows: &[Row]) -> Vec<(String, bool, bool)> {
+        rows.iter().filter_map(|r| if let Row::Entry(e, Run { join, lead }) = r { Some((e.id.clone(), *join, *lead)) } else { None }).collect()
+    }
+
+    #[test]
+    fn back_to_back_messages_from_one_side_hug_and_a_card_or_the_other_side_breaks_the_run() {
+        let t = at(15, 9, 0);
+        let workers = Entry { id: "w".into(), seq: t + 3 * MIN, at: t + 3 * MIN, kind: Kind::Workers { tasks: vec![] }, joined: vec![] };
+        let report = Entry { kind: Kind::Bot { text: "r".into(), via: Some(Via::Report("b2".into())), live: false, stopped: false }, ..bot("r", t + 5 * MIN) };
+        let e = [
+            bot("b1", t),
+            bot("b2", t + MIN),
+            owner("o1", t + 2 * MIN),
+            workers,
+            bot("b3", t + 4 * MIN),
+            report,
+            bot("b4", t + 6 * MIN),
+            bot("b5", t + 20 * MIN),
+        ];
+        let r = rows(&e, &[], None, t, false);
+        let want = [
+            ("b1", false, true),
+            ("b2", true, false),
+            ("o1", false, false),
+            ("w", false, false),
+            ("b3", false, false),
+            ("r", false, false),
+            ("b4", false, false),
+            ("b5", false, false),
+        ];
+        assert_eq!(runs(&r), want.map(|(i, j, l)| (i.to_string(), j, l)), "b5 comes too long after b4 to hug it");
+        let r = rows(&[owner("o", t)], &["Sending".into()], None, t, false);
+        assert!(matches!((&r[0], &r[1]), (Row::Entry(_, Run { lead: true, .. }), Row::Sending(_, Run { join: true, .. }))));
+    }
+
+    #[test]
+    fn a_long_gap_in_one_day_gets_a_time_label_and_a_new_day_only_its_day_line() {
+        let r = rows(&[bot("a", at(15, 9, 0)), bot("b", at(15, 9, 59)), bot("c", at(15, 18, 40)), bot("d", at(16, 7, 0))], &[], None, at(16, 8, 0), false);
+        let labels: Vec<&Row> = r.iter().filter(|r| !matches!(r, Row::Entry(..))).collect();
+        assert_eq!(labels, [&Row::Day("Yesterday".into()), &Row::Time("Yesterday 6:40 PM".into()), &Row::Day("Today".into())]);
+    }
+
+    #[test]
+    fn older_days_fold_behind_one_row_unless_unread_or_unfolded() {
+        let e = [bot("mon", at(14, 9, 0)), bot("tue", at(15, 9, 0)), bot("wed", at(16, 9, 0)), bot("thu", at(17, 9, 0))];
+        let now = at(17, 10, 0);
+        let r = rows(&e, &[], None, now, false);
+        assert_eq!(r[0], Row::Earlier(2));
+        assert_eq!(runs(&r).iter().map(|(i, ..)| i.as_str()).collect::<Vec<_>>(), ["wed", "thu"]);
+        let r = rows(&e, &[], Some("tue"), now, false);
+        assert_eq!(r[0], Row::Earlier(1), "the day of the first unread stays out");
+        assert!(r.contains(&Row::NewMessages));
+        let r = rows(&e, &[], None, now, true);
+        assert_eq!(runs(&r).len(), 4);
+        assert!(!r.iter().any(|r| matches!(r, Row::Earlier(_))));
+        assert!(!rows(&e[2..], &[], None, now, false).iter().any(|r| matches!(r, Row::Earlier(_))), "two days fold nothing");
+    }
+
+    #[test]
+    fn a_message_folds_past_fourteen_lines_or_1400_characters() {
+        assert!(!super::long(&"line\n".repeat(14)));
+        assert!(super::long(&"line\n".repeat(15)));
+        assert!(super::long(&"x".repeat(1401)));
+    }
+
+    #[test]
+    fn a_hand_off_says_how_long_ago_it_started_in_its_largest_unit() {
+        assert_eq!((super::since(0, 59_000), super::since(0, 4 * 60_000), super::since(0, 2 * 3_600_000)), ("59s".into(), "4m".into(), "2h".into()));
+    }
+
+    #[test]
+    fn badges_hang_off_the_owners_bubble_on_the_left_and_the_bots_on_the_right() {
+        assert!(badges_left(&owner("o", 0).kind));
+        assert!(!badges_left(&bot("b", 0).kind));
+    }
+
+    #[test]
+    fn the_new_messages_pill_counts_only_what_the_bot_side_said() {
+        let t = at(15, 9, 0);
+        let shown = rows(&[bot("a", t), owner("o", t + 1), bot("b", t + 2)], &["x".into()], None, t + 2, false);
+        assert_eq!(news(&shown, 0), 2);
+        assert_eq!(news(&shown, t), 1, "what was already seen, or older history revealed, doesn't count");
+        assert_eq!(newest(&shown), t + 2);
+    }
 
     #[test]
     fn the_chat_column_takes_four_fifths_of_a_wide_pane_and_all_of_a_narrow_one() {

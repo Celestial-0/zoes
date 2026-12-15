@@ -49,6 +49,59 @@ pub struct Item {
     pub size: u64,
     /// A notice's: it stands for a new bot's hidden kickoff turn.
     pub created: bool,
+    /// The owner's item in a bot's chat: the message it replies to.
+    pub reply_to: Option<ReplyTo>,
+    /// The owner's item in a bot's chat: the files sent with it, read with `bot.attachment`.
+    pub files: Vec<ItemFile>,
+    /// A result's: who stopped the turn it ends.
+    pub stopped: Option<Stopped>,
+    /// The bot another bot's chat sent this item from: a hand-off's brief or a report.
+    pub via: Option<ItemVia>,
+    /// A handoff's: the bot it went to, what it was told, and how it goes.
+    pub to: String,
+    pub brief: String,
+    pub state: String,
+    pub started_at: i64,
+    /// A handoff's delegation.
+    pub task_id: String,
+}
+
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ReplyTo {
+    pub agent_id: String,
+    pub item_id: String,
+    pub snippet: String,
+}
+
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ItemFile {
+    pub file_id: String,
+    pub name: String,
+    /// "image" or "file".
+    pub kind: String,
+    /// An image's size, 0 when its format didn't say.
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Stopped {
+    /// "owner", or the id of the bot that stopped it.
+    pub by: String,
+}
+
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ItemVia {
+    /// "handoff" or "report".
+    pub kind: String,
+    /// The bot's id.
+    pub from: String,
+    pub task_id: String,
+    pub brief: String,
 }
 
 /// A pull request a delivered worker opened.

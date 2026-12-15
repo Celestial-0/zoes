@@ -50,6 +50,18 @@ fn prefixed(agent: &str, id: &str) -> String {
     format!("{agent}:{id}")
 }
 
+/// The home chat and item pocketd names message `id` of the merged chat by: an earlier chat's item is `agent:item`,
+/// the live chat's is bare. None for a row made of no one item, as a hand-off's workers or a break.
+pub(crate) fn item_of(live: Option<&str>, id: &str) -> Option<(String, String)> {
+    if id.starts_with("break:") || id.starts_with("workers-") || id.starts_with("sending-") {
+        return None;
+    }
+    match id.split_once(':') {
+        Some((agent, item)) => Some((agent.to_string(), item.to_string())),
+        None => live.map(|l| (l.to_string(), id.to_string())),
+    }
+}
+
 /// The item id the "New messages" line goes over: as the merged chat names item `item` of home chat `agent`.
 pub(crate) fn unread_item(live: Option<&str>, agent: &str, item: &str) -> String {
     if live == Some(agent) { item.to_string() } else { prefixed(agent, item) }
@@ -252,7 +264,7 @@ pub(crate) fn free_path(dir: &std::path::Path, name: &str, taken: impl Fn(&std::
 
 #[cfg(test)]
 mod tests {
-    use super::{cursor, free_path, merged, read_point, unread_item};
+    use super::{cursor, free_path, item_of, merged, read_point, unread_item};
     use agents::Item;
     use agents::bots::{BotChat, History};
 
@@ -262,6 +274,19 @@ mod tests {
 
     fn chat(agent: &str, items: Vec<Item>) -> BotChat {
         BotChat { agent_id: agent.into(), started_at: 7, items }
+    }
+
+    #[test]
+    fn a_message_is_named_back_as_pocketd_names_it_and_marks_find_it_again() {
+        let pair = |a: &str, i: &str| Some((a.to_string(), i.to_string()));
+        assert_eq!(item_of(Some("live"), "i4"), pair("live", "i4"));
+        assert_eq!(item_of(Some("live"), "a0:i4"), pair("a0", "i4"));
+        assert_eq!(item_of(Some("live"), "devbox/a0:i4"), pair("devbox/a0", "i4"));
+        assert_eq!(item_of(None, "i4"), None);
+        assert_eq!(item_of(Some("live"), "workers-t1"), None);
+        for (agent, item) in [("live", "i4"), ("a0", "i4")] {
+            assert_eq!(item_of(Some("live"), &unread_item(Some("live"), agent, item)), pair(agent, item));
+        }
     }
 
     #[test]

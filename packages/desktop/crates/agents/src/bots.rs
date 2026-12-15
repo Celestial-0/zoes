@@ -439,6 +439,16 @@ pub struct BotPatch {
     pub pinned: Option<bool>,
 }
 
+/// The owner's reactions on item `item_id` of home chat `agent_id`, and whether it is pinned to the Library.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Mark {
+    pub agent_id: String,
+    pub item_id: String,
+    pub reactions: Vec<String>,
+    pub pinned: bool,
+}
+
 /// Everything bots.v2 keeps on this Mac's pocketd, each list as last sent whole.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct Roster {
@@ -455,6 +465,8 @@ pub struct Roster {
     pub files: HashMap<(String, String), BotFile>,
     /// Each bot's earlier home chats asked for, by bot id.
     pub history: HashMap<String, History>,
+    /// The owner's reactions and pins in each bot's chat, by bot id, as its last `bot.marks` said.
+    pub marks: HashMap<String, Vec<Mark>>,
     /// Whether a `bot.list` came yet, so no bots can tell empty from not loaded.
     pub listed: bool,
 }
@@ -496,6 +508,7 @@ struct Frame {
     turns: u32,
     workers: u32,
     queued: u32,
+    marks: Vec<Mark>,
 }
 
 /// The event a bots.v2 frame of type `kind` makes, or none when it is no bots.v2 frame.
@@ -512,6 +525,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
             | "bot.timeline"
             | "bot.attachment"
             | "bots.stopped"
+            | "bot.marks"
             | "ack"
             | "error"
     ) {
@@ -532,6 +546,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
             let data = base64::engine::general_purpose::STANDARD.decode(f.data.as_bytes()).ok()?;
             Some(Event::BotAttachment { bot: f.bot_id, file_id: f.file_id, name: f.name, data })
         }
+        "bot.marks" => Some(Event::BotMarks { bot: f.bot_id, marks: f.marks }),
         "bots.stopped" => Some(Event::BotsStopped { request: f.id, turns: f.turns, workers: f.workers, queued: f.queued }),
         "ack" if f.id.starts_with(BOT) => Some(Event::BotDone(f.id)),
         "error" if f.id.starts_with(BOT) || CODES.contains(&f.code.as_str()) => {
@@ -736,6 +751,39 @@ mod tests {
         assert_eq!((chats[1].agent_id.as_str(), chats[1].started_at, chats[1].items[0].text.as_str()), ("a2", 5, "hello"));
         let Some(Event::BotTimeline { chats, has_older, .. }) = decoded(golden_text!("server/bot_timeline_empty.json")) else { panic!("no page") };
         assert!(chats.is_empty() && !has_older);
+    }
+
+    #[test]
+    fn bot_marks_carry_each_items_reactions_and_pin() {
+        let Some(Event::BotMarks { bot, marks }) = decoded(golden_text!("server/bot_marks.json")) else { panic!("no marks") };
+        assert_eq!(bot, "bot-1");
+        let m = Mark { agent_id: "a1".into(), item_id: "i3".into(), reactions: vec!["👍".into(), "🎉".into()], pinned: false };
+        assert_eq!(marks[0], m);
+        assert!(marks[1].pinned && marks[1].reactions.is_empty());
+        let Some(Event::BotMarks { marks, .. }) = decoded(golden_text!("server/bot_marks_empty.json")) else { panic!("no marks") };
+        assert!(marks.is_empty());
+    }
+
+    #[test]
+    fn a_timelines_items_carry_their_reply_files_stop_hand_off_and_report() {
+        let Some(Event::BotTimeline { chats, .. }) = decoded(golden_text!("server/bot_timeline_reply.json")) else { panic!("no page") };
+        let reply = chats[0].items[0].reply_to.clone().unwrap();
+        assert_eq!((reply.agent_id.as_str(), reply.item_id.as_str(), reply.snippet.as_str()), ("a1", "i4", "I'd drop the old sitemap"));
+        let Some(Event::BotTimeline { chats, .. }) = decoded(golden_text!("server/bot_timeline_files.json")) else { panic!("no page") };
+        let files = &chats[0].items[0].files;
+        assert_eq!((files[0].kind.as_str(), files[0].width, files[0].height), ("image", 640, 400));
+        assert_eq!((files[1].name.as_str(), files[1].kind.as_str(), files[1].width), ("export.csv", "file", 0));
+        assert_eq!(chats[0].items[1].stopped.as_ref().map(|s| s.by.as_str()), Some("owner"));
+        let Some(Event::BotTimeline { chats, .. }) = decoded(golden_text!("server/bot_timeline_work.json")) else { panic!("no page") };
+        let hand = &chats[0].items[2];
+        assert_eq!(
+            (hand.to.as_str(), hand.brief.as_str(), hand.state.as_str(), hand.started_at, hand.task_id.as_str()),
+            ("bot-2", "Review PR 809", "done", 8, "task2")
+        );
+        let report = chats[0].items[3].via.clone().unwrap();
+        assert_eq!((report.kind.as_str(), report.from.as_str()), ("report", "bot-2"));
+        let brief = chats[0].items[4].via.clone().unwrap();
+        assert_eq!((brief.kind.as_str(), brief.brief.as_str()), ("handoff", "Check the sitemap"));
     }
 
     #[test]

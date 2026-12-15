@@ -264,6 +264,11 @@ pub enum Event {
         name: String,
         data: Vec<u8>,
     },
+    /// The owner's reactions and pins in bot `bot`'s chat, all of them.
+    BotMarks {
+        bot: String,
+        marks: Vec<crate::bots::Mark>,
+    },
     /// pocketd did the bot request with this id.
     BotDone(String),
     /// What the `bot.stop` or `bots.stop` sent as `request` stopped: turns and workers, and queued workers cancelled.

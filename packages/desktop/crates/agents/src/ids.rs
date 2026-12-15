@@ -81,6 +81,10 @@ pub(super) fn bot_request_id() -> String {
     format!("{BOT}{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
+pub(super) fn bot_file_id() -> String {
+    format!("f{}-{}", *PROMPT_PREFIX, NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 pub(super) fn board_id() -> String {
     format!("{BOARD}{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }

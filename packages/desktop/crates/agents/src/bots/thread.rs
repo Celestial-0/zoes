@@ -2,9 +2,9 @@
 //! what they delivered, a question, a file, a connector or automation it asks for, a bot it proposes), and the lines
 //! that say what happened. Tool calls, thinking and todos stay out of it.
 
-use crate::Item;
 use crate::bots::PrRef;
 use crate::delegations::Delegation;
+use crate::{Item, ItemFile};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -16,12 +16,16 @@ pub struct Entry {
     /// Unix ms.
     pub at: i64,
     pub kind: Kind,
+    /// The items joined into it after its own, whose marks show on it.
+    pub joined: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Owner {
         text: String,
+        reply: Option<Quote>,
+        files: Vec<ItemFile>,
     },
     Bot {
         text: String,
@@ -29,6 +33,26 @@ pub enum Kind {
         via: Option<Via>,
         /// Still streaming.
         live: bool,
+        /// Its turn was stopped.
+        stopped: bool,
+    },
+    /// Bot `bot` (an id) stopped this chat's turn.
+    StoppedBy {
+        bot: String,
+    },
+    /// This bot handed work to bot `to` (an id), told `brief`; `state` is working, done, failed or stopped.
+    HandOff {
+        task_id: String,
+        to: String,
+        brief: String,
+        state: String,
+        started_at: i64,
+    },
+    /// Work another bot handed this one: `from` is its name, `bot` its id when pocketd said it.
+    Brief {
+        from: String,
+        bot: Option<String>,
+        brief: String,
     },
     /// A line saying what happened, `icon` before it; `text` may hold `**bold**`.
     Act {
@@ -81,12 +105,23 @@ pub enum Kind {
     },
 }
 
+/// The message an owner's message replies to: its entry's id, which may not be loaded, and a line of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Quote {
+    pub id: String,
+    pub snippet: String,
+    /// The chat and item it replies to as pocketd names them, which `id` may have been joined away from.
+    pub to: (String, String),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Via {
     /// An automation woke it: the first line of the wake's prompt.
     Wake(String),
     /// Another bot handed the work over.
     HandOff(String),
+    /// Another bot reports back on work handed to it: its id.
+    Report(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,8 +163,11 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
     let mut tools: HashMap<String, usize> = HashMap::new();
     let (mut via, mut prompt, mut busy, mut open) = (None::<Via>, String::new(), false, false);
     let mut joinable = false;
+    // Which entry each item shows in, so a reply finds the message it answers even when joined into one before it.
+    let mut shown_in: HashMap<String, String> = HashMap::new();
+    let mut turn = 0;
     for item in items.iter().filter(|i| i.parent_tool_use_id.as_deref().is_none_or(str::is_empty)) {
-        let entry = |kind: Kind| Entry { id: item.id.clone(), seq: item.seq, at: item.ts, kind };
+        let entry = |kind: Kind| Entry { id: item.id.clone(), seq: item.seq, at: item.ts, kind, joined: Vec::new() };
         let before = out.len();
         match item.kind.as_str() {
             "chat_break" => {
@@ -140,26 +178,51 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
                 (busy, open) = (false, true);
                 prompt = item.text.clone();
                 via = None;
+                turn = out.len();
                 if item.is_handoff() {
                     let from = if item.from.is_empty() { "A bot".to_string() } else { item.from.clone() };
-                    out.push(entry(Kind::Act { icon: "corner-down-right", text: format!("**{from}** handed this over: {}", first_line(&item.text)) }));
-                    via = Some(Via::HandOff(from));
+                    match item.via.as_ref().filter(|v| v.kind == "handoff") {
+                        // The brief card says who handed it over, so the reply needs no line saying so.
+                        Some(v) => out.push(entry(Kind::Brief { from, bot: Some(v.from.clone()), brief: v.brief.clone() })),
+                        // A hand-off to a bot on a linked host comes with no via.
+                        None => {
+                            out.push(entry(Kind::Act { icon: "corner-down-right", text: format!("**{from}** handed this over: {}", first_line(&item.text)) }));
+                            via = Some(Via::HandOff(from));
+                        }
+                    }
                 } else if item.origin == "wake" {
                     via = Some(Via::Wake(first_line(&item.text)));
                 } else if item.origin.is_empty() {
-                    out.push(entry(Kind::Owner { text: item.text.clone() }));
+                    let reply = item.reply_to.as_ref().map(|r| {
+                        let earlier = format!("{}:{}", r.agent_id, r.item_id);
+                        let id = shown_in.get(&earlier).or_else(|| shown_in.get(&r.item_id)).cloned().unwrap_or(earlier);
+                        Quote { id, snippet: r.snippet.clone(), to: (r.agent_id.clone(), r.item_id.clone()) }
+                    });
+                    out.push(entry(Kind::Owner { text: item.text.clone(), reply, files: item.files.clone() }));
                 }
             }
+            "report" if !item.text.trim().is_empty() => {
+                let from = item.via.as_ref().map(|v| v.from.clone()).unwrap_or_default();
+                out.push(entry(Kind::Bot { text: item.text.trim().to_string(), via: Some(Via::Report(from)), live: false, stopped: false }));
+            }
+            "handoff" => out.push(entry(Kind::HandOff {
+                task_id: item.task_id.clone(),
+                to: item.to.clone(),
+                brief: item.brief.clone(),
+                state: item.state.clone(),
+                started_at: item.started_at,
+            })),
             "assistant" if item.text.trim().is_empty() || quiet(&prompt, &item.text) => {}
             "assistant" => {
                 if joinable
-                    && let Some(Entry { kind: Kind::Bot { text, .. }, at, .. }) = out.last_mut()
+                    && let Some(Entry { kind: Kind::Bot { text, .. }, at, joined, .. }) = out.last_mut()
                     && item.ts - *at <= JOIN_WITHIN_MS
                 {
                     text.push_str("\n\n");
                     text.push_str(item.text.trim());
+                    joined.push(item.id.clone());
                 } else {
-                    out.push(entry(Kind::Bot { text: item.text.trim().to_string(), via: via.take(), live: false }));
+                    out.push(entry(Kind::Bot { text: item.text.trim().to_string(), via: via.take(), live: false, stopped: false }));
                 }
             }
             "tool" => {
@@ -213,6 +276,7 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
                             child_id: item.child_ids[i].clone(),
                             pr,
                         },
+                        joined: Vec::new(),
                     });
                 }
             }
@@ -223,7 +287,19 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
             "notice" if !item.error.is_empty() => out.push(entry(Kind::Failed { text: item.error.clone() })),
             "notice" if !item.text.trim().is_empty() => out.push(entry(Kind::Act { icon: "info", text: item.text.clone() })),
             "result" => {
-                if !item.ok && !item.error.is_empty() {
+                if let Some(stopped) = &item.stopped {
+                    let from = turn.min(out.len());
+                    match out[from..].iter_mut().rev().find_map(|e| match &mut e.kind {
+                        Kind::Bot { stopped, via, .. } if !matches!(via, Some(Via::Report(_))) => Some(stopped),
+                        _ => None,
+                    }) {
+                        Some(said) => *said = true,
+                        None => out.push(entry(Kind::Act { icon: "stop", text: "Stopped".into() })),
+                    }
+                    if stopped.by != "owner" && !stopped.by.is_empty() {
+                        out.push(entry(Kind::StoppedBy { bot: stopped.by.clone() }));
+                    }
+                } else if !item.ok && !item.error.is_empty() {
                     out.push(entry(Kind::Failed { text: item.error.clone() }));
                 } else if busy && item.duration_ms >= WORKED_FROM_MS {
                     out.push(entry(Kind::Worked { ms: item.duration_ms }));
@@ -232,9 +308,12 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
             }
             _ => {}
         }
+        if let Some(e) = out.get(before..).and_then(<[Entry]>::last).or_else(|| out.last().filter(|_| joinable && item.kind == "assistant")) {
+            shown_in.insert(item.id.clone(), e.id.clone());
+        }
         // Replies run together into one message until something else shows between them.
         joinable = match out.get(before..).and_then(<[Entry]>::last) {
-            Some(Entry { kind: Kind::Bot { .. }, .. }) => true,
+            Some(Entry { kind: Kind::Bot { via, .. }, .. }) => !matches!(via, Some(Via::Report(_))),
             Some(_) => false,
             None => joinable && item.kind != "user",
         };
@@ -263,6 +342,7 @@ fn place_workers(out: &mut Vec<Entry>, delegations: &[Delegation]) {
             seq,
             at: group[0].created_at,
             kind: Kind::Workers { tasks: group.iter().map(|d| d.task_id.clone()).collect() },
+            joined: Vec::new(),
         };
         out.insert(ix, entry);
     }
@@ -270,7 +350,7 @@ fn place_workers(out: &mut Vec<Entry>, delegations: &[Delegation]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Via, draft_id, fold};
+    use super::{Kind, Quote, Via, draft_id, fold};
     use crate::Item;
     use serde_json::json;
 
@@ -299,7 +379,10 @@ mod tests {
         );
         let kinds: Vec<&Kind> = t.iter().map(|e| &e.kind).collect();
         assert_eq!(kinds.len(), 2);
-        assert_eq!(kinds[0], &Kind::Bot { text: "Reading.\n\n3 new issues.".into(), via: Some(Via::Wake("Morning bug digest".into())), live: false });
+        assert_eq!(
+            kinds[0],
+            &Kind::Bot { text: "Reading.\n\n3 new issues.".into(), via: Some(Via::Wake("Morning bug digest".into())), live: false, stopped: false }
+        );
         assert_eq!(kinds[1], &Kind::Worked { ms: 20000 });
     }
 
@@ -308,5 +391,87 @@ mod tests {
         assert_eq!(draft_id(r#"{"draftId":"drf_ab12"}"#), Some("drf_ab12".into()));
         assert_eq!(draft_id("Proposed drf_zz9 for the owner."), Some("drf_zz9".into()));
         assert_eq!(draft_id("no draft here"), None);
+    }
+
+    #[test]
+    fn a_reply_points_at_the_message_its_item_was_joined_into() {
+        let t = fold(
+            &items(json!([
+                {"kind": "assistant", "id": "b1", "ts": 1000, "text": "Two failures."},
+                {"kind": "assistant", "id": "b2", "ts": 2000, "text": "Opened #809."},
+                {"kind": "result", "ok": true},
+                {"kind": "user", "id": "u1", "text": "Why?", "replyTo": {"agentId": "a1", "itemId": "b2", "snippet": "Opened #809."}},
+                {"kind": "user", "id": "u2", "text": "And?", "replyTo": {"agentId": "a0", "itemId": "x9", "snippet": "Gone"}},
+            ])),
+            &[],
+        );
+        let replies: Vec<Option<Quote>> = t.iter().filter_map(|e| if let Kind::Owner { reply, .. } = &e.kind { Some(reply.clone()) } else { None }).collect();
+        assert_eq!(t[0].joined, ["b2"], "a mark on the joined item still finds the message");
+        assert_eq!(replies[0], Some(Quote { id: "b1".into(), snippet: "Opened #809.".into(), to: ("a1".into(), "b2".into()) }));
+        assert_eq!(
+            replies[1],
+            Some(Quote { id: "a0:x9".into(), snippet: "Gone".into(), to: ("a0".into(), "x9".into()) }),
+            "one not loaded is named as the merged chat would name it"
+        );
+    }
+
+    #[test]
+    fn a_stopped_turn_marks_its_last_reply_and_a_bot_that_stopped_it_says_so() {
+        let t = fold(
+            &items(json!([
+                {"kind": "user", "text": "Look at the"},
+                {"kind": "assistant", "text": "Looking at the"},
+                {"kind": "result", "ok": false, "stopped": {"by": "bot-echo"}},
+                {"kind": "user", "text": "Again"},
+                {"kind": "result", "ok": false, "stopped": {"by": "owner"}},
+            ])),
+            &[],
+        );
+        let kinds: Vec<&Kind> = t.iter().map(|e| &e.kind).collect();
+        assert!(matches!(kinds[1], Kind::Bot { stopped: true, .. }));
+        assert_eq!(kinds[2], &Kind::StoppedBy { bot: "bot-echo".into() });
+        assert_eq!(kinds[4], &Kind::Act { icon: "stop", text: "Stopped".into() }, "a turn stopped before it said anything still says it stopped");
+        assert_eq!(kinds.len(), 5);
+    }
+
+    #[test]
+    fn hand_offs_show_as_a_line_a_brief_and_a_report_from_the_other_bot() {
+        let t = fold(
+            &items(json!([
+                {"kind": "handoff", "id": "h1", "taskId": "task2", "to": "bot-2", "brief": "Review PR 809", "state": "working", "startedAt": 8},
+                {"kind": "report", "text": "Looks good.", "via": {"kind": "report", "from": "bot-2", "taskId": "task2"}},
+                {"kind": "user", "origin": "handoff", "from": "Reviewer", "text": "Check the sitemap", "via": {"kind": "handoff", "from": "bot-3", "brief": "Check the sitemap"}},
+                {"kind": "user", "origin": "handoff", "from": "Far", "text": "From a host"},
+            ])),
+            &[],
+        );
+        let kinds: Vec<&Kind> = t.iter().map(|e| &e.kind).collect();
+        assert_eq!(
+            kinds[0],
+            &Kind::HandOff { task_id: "task2".into(), to: "bot-2".into(), brief: "Review PR 809".into(), state: "working".into(), started_at: 8 }
+        );
+        assert_eq!(kinds[1], &Kind::Bot { text: "Looks good.".into(), via: Some(Via::Report("bot-2".into())), live: false, stopped: false });
+        assert_eq!(kinds[2], &Kind::Brief { from: "Reviewer".into(), bot: Some("bot-3".into()), brief: "Check the sitemap".into() });
+        assert!(matches!(kinds[3], Kind::Act { text, .. } if text.starts_with("**Far** handed this over")), "a linked host's hand-off has no via");
+    }
+
+    #[test]
+    fn another_bots_report_neither_takes_in_the_next_reply_nor_takes_the_stop() {
+        let t = fold(
+            &items(json!([
+                {"kind": "user", "text": "Go"},
+                {"kind": "report", "ts": 1000, "text": "Looks good.", "via": {"kind": "report", "from": "bot-2"}},
+                {"kind": "assistant", "ts": 1500, "text": "Thanks, merging."},
+                {"kind": "user", "text": "Again"},
+                {"kind": "report", "ts": 3000, "text": "Done.", "via": {"kind": "report", "from": "bot-2"}},
+                {"kind": "result", "ok": false, "stopped": {"by": "owner"}},
+            ])),
+            &[],
+        );
+        let kinds: Vec<&Kind> = t.iter().map(|e| &e.kind).collect();
+        assert!(matches!(kinds[1], Kind::Bot { text, .. } if text == "Looks good."));
+        assert!(matches!(kinds[2], Kind::Bot { text, via: None, .. } if text == "Thanks, merging."));
+        assert!(matches!(kinds[4], Kind::Bot { stopped: false, .. }));
+        assert_eq!(kinds[5], &Kind::Act { icon: "stop", text: "Stopped".into() });
     }
 }

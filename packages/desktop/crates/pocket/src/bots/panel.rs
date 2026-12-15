@@ -257,7 +257,8 @@ impl Desktop {
     }
 
     fn bot_library(&mut self, bot: &BotInfo, cx: &mut Context<Self>) -> Vec<Div> {
-        let pins = self.bot_screens.chat.pins.get(&bot.id).cloned().unwrap_or_default();
+        let live = self.live_chat(bot);
+        let pins = self.bot_screens.chat.pins(&bot.name, live.as_deref());
         let pinned: Vec<AnyElement> = pins
             .into_iter()
             .enumerate()

@@ -1,8 +1,8 @@
-//! The bot chat's composer: the reply or quote it carries, and one pill holding +, the text and send
-//! (Stop while the bot works). Typing `@` or `/` opens a list of bots or commands to pick from.
+//! The bot chat's composer: the reply or quote it carries, the files attached, and one pill holding +, the text and
+//! send (Stop while the bot works). Typing `@` or `/` opens a list of bots or commands to pick from; a pill over it
+//! jumps down to what came in while the owner was scrolled up.
 
 use super::logic;
-use super::message::bolded;
 use super::{Menu, Reply};
 use crate::desktop::Desktop;
 use agents::bots::BotInfo;
@@ -32,6 +32,34 @@ fn round(id: &str, glyph: &str, bg: Token, fg: Token) -> Stateful<Div> {
         .bg(bg)
         .cursor_pointer()
         .child(icon(glyph, 16., fg))
+}
+
+/// "N new messages" over the composer while the owner is scrolled up; a click jumps to the end.
+fn new_pill(n: usize, cx: &mut Context<Desktop>) -> Div {
+    let label = if n == 1 { "1 new message".to_string() } else { format!("{n} new messages") };
+    div().absolute().top(px(-38.)).left_0().right_0().flex().justify_center().child(
+        div()
+            .id("bot-new-pill")
+            .h(px(30.))
+            .pl(px(10.))
+            .pr(px(12.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(px(15.))
+            .bg(rgb(0x0d9488))
+            .shadow(vec![ui::shadow(rgba(0x00000040), 6., 18.)])
+            .text_size(px(12.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(rgb(0xffffff))
+            .cursor_pointer()
+            .child(icon("arrow-down", 13., rgb(0xffffff)))
+            .child(label)
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.bot_screens.chat.list.scroll_to_end();
+                cx.notify();
+            })),
+    )
 }
 
 /// The room under the composer.
@@ -68,26 +96,28 @@ impl Desktop {
         })))
     }
 
-    pub(super) fn bot_composer(&mut self, bot: &BotInfo, agent: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        // Setting the placeholder notifies, so only when the bot shown changes, or every frame would redraw.
-        if self.bot_screens.chat.placeholder_for.as_deref() != Some(bot.name.as_str()) {
-            self.bot_screens.chat.placeholder_for = Some(bot.name.clone());
-            let placeholder = format!("Message {}", bot.name);
+    pub(super) fn bot_composer(&mut self, bot: &BotInfo, agent: Option<&str>, unseen: usize, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let placeholder = if self.bot_screens.chat.reply.is_some() { "Reply…".to_string() } else { format!("Message {}", bot.name) };
+        // Setting the placeholder notifies, so only when it changes, or every frame would redraw.
+        if self.bot_screens.chat.placeholder_for.as_deref() != Some(placeholder.as_str()) {
+            self.bot_screens.chat.placeholder_for = Some(placeholder.clone());
             self.bot_screens.chat.input.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
         }
         let chat = &self.bot_screens.chat;
         let typed = chat.input.read(cx).value().to_string();
         let busy = agent.and_then(|a| self.agents.get(a)).is_some_and(|a| a.status == "working");
-        let reply = chat.reply.clone().map(|r| self.bot_reply_bar(&r, cx));
+        let reply = chat.reply.clone().map(|r| self.bot_reply_line(&r, cx));
+        let attached = self.bot_attached(cx);
+        let pill_news = (unseen > 0).then(|| new_pill(unseen, cx));
         let plus = round("bot-plus", "plus", FILL_2, TEXT_2).hover(|d| d.bg(FILL_3)).on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
             let chat = &mut this.bot_screens.chat;
             chat.menu = if matches!(chat.menu, Some(Menu::Plus { .. })) { None } else { Some(Menu::Plus { at: e.position() }) };
             cx.notify();
         }));
-        let send = if busy && typed.trim().is_empty() {
+        let empty = typed.trim().is_empty() && chat.attached.is_empty();
+        let send = if busy && empty {
             round("bot-stop", "stop", PRIMARY, ON_PRIMARY).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.bot_stop(cx)))
         } else {
-            let empty = typed.trim().is_empty();
             round("bot-send", "arrow-up", if empty { FILL_3 } else { PRIMARY }, if empty { TEXT_4 } else { ON_PRIMARY })
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.bot_send(None, window, cx)))
         };
@@ -100,13 +130,12 @@ impl Desktop {
             .items_end()
             .gap(px(6.))
             .child(plus)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .my(px(5.))
-                    .child(Textarea::new(&self.bot_screens.chat.input).appearance(false).xsmall().text_size(px(15.)).line_height(px(22.))),
-            )
+            .child(div().flex_1().min_w_0().my(px(5.)).child(
+                Textarea::new(&self.bot_screens.chat.input).appearance(false).xsmall().text_size(px(15.)).line_height(px(22.)).on_paste({
+                    let this = cx.weak_entity();
+                    move |item, _, cx| this.update(cx, |d, cx| d.bot_pasted(item, cx)).unwrap_or(false)
+                }),
+            ))
             .child(send);
         let measured = self.bot_screens.chat.composer_h.clone();
         let popover = logic::trigger(&typed).and_then(|(c, word)| self.bot_pick_list(bot, c, &word, &typed, cx));
@@ -121,43 +150,62 @@ impl Desktop {
                     window.request_animation_frame();
                 }
             })
-            .child(div().relative().w_full().max_w(self.bot_column()).px(px(32.)).flex().flex_col().children(reply).child(pill).children(popover))
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .max_w(self.bot_column())
+                    .px(px(32.))
+                    .flex()
+                    .flex_col()
+                    .children(pill_news)
+                    .children(reply)
+                    .children(attached)
+                    .child(pill)
+                    .children(popover),
+            )
     }
 
-    fn bot_reply_bar(&self, r: &Reply, cx: &mut Context<Self>) -> Div {
-        let verb = if r.quote { "Quoting" } else { "Replying to" };
+    /// The light line over the composer: a speech bubble, the message in quotes on one line, and ✕.
+    fn bot_reply_line(&self, r: &Reply, cx: &mut Context<Self>) -> Div {
         let id = r.id.clone();
         div()
-            .mb(px(8.))
-            .h(px(36.))
-            .pl(px(14.))
-            .pr(px(6.))
-            .rounded(px(18.))
-            .bg(FILL_2)
+            .self_start()
+            .max_w_full()
+            .mb(px(6.))
+            .pl(px(10.))
+            .pr(px(4.))
+            .py(px(4.))
+            .rounded(px(16.))
+            .bg(COMPOSER_SURFACE)
+            .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(icon(if r.quote { "quote" } else { "reply" }, 13., TEXT_3))
+            .text_size(px(13.5))
+            .text_color(TEXT_2)
+            .child(icon(if r.quote { "quote" } else { "comment" }, 15., TEXT_3))
             .child(
                 div()
                     .id("bot-reply-jump")
-                    .flex_1()
                     .min_w_0()
-                    .overflow_hidden()
+                    .max_w(px(280.))
+                    .truncate()
                     .cursor_pointer()
-                    .child(bolded(&format!("{verb} **{}** · {}", r.who, r.text), 12.5, TEXT_3).flex_nowrap().truncate())
+                    .child(format!("“{}”", r.text))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_jump(&id, cx))),
             )
             .child(
                 div()
                     .id("bot-reply-close")
-                    .size(px(24.))
+                    .size(px(22.))
+                    .flex_none()
                     .rounded_full()
                     .flex()
                     .items_center()
                     .justify_center()
                     .hover(|d| d.bg(FILL_3))
-                    .child(icon("x", 12., TEXT_3))
+                    .child(icon("x", 13., TEXT_3))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.bot_screens.chat.reply = None;
                         cx.notify();

@@ -9,7 +9,7 @@ use agents::delegations::{Delegation, Phase};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
-use ui::Variant;
+use ui::{Look, Mood, Variant};
 
 fn shell() -> Div {
     div().w_full().px(px(14.)).py(px(12.)).flex().flex_col().gap(px(9.)).rounded(px(12.)).bg(CARD).shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
@@ -65,6 +65,29 @@ fn state_tag(phase: Phase) -> Div {
         .child(label)
 }
 
+/// A hand-off's state, read as a worker's.
+fn handoff_phase(state: &str) -> Phase {
+    match state {
+        "done" => Phase::Done,
+        "failed" => Phase::Failed,
+        "stopped" => Phase::Stopped,
+        _ => Phase::Working,
+    }
+}
+
+/// A card's "who" line: a bot's face and name, then what it did.
+fn from(look: Look, name: String, what: String) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(7.))
+        .text_size(px(12.))
+        .text_color(TEXT_2)
+        .child(ui::mascot(look, 18., Mood::Idle))
+        .child(div().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(name))
+        .child(div().min_w_0().truncate().child(what))
+}
+
 fn code_chip(text: String) -> Div {
     div().flex_none().px(px(5.)).rounded(px(4.)).bg(FILL_2).font_family(MONO).text_size(px(11.5)).text_color(TEXT_2).child(text)
 }
@@ -90,7 +113,11 @@ impl Desktop {
                 self.bot_delivered(&id, *outcome, title, question, task_id, child_id, pr.as_ref(), cx).into_any_element()
             }
             Kind::Question { question, options, open } => self.bot_question(bot, &id, question, options, *open, cx).into_any_element(),
-            Kind::Failed { text } => shell().child(head("warning", FAILED_TEXT, format!("{} stopped", bot.name))).child(body(text.clone())).into_any_element(),
+            Kind::Failed { text } => self.bot_failed(&id, text, cx).into_any_element(),
+            Kind::Brief { from: name, bot: by, brief } => {
+                let look = by.as_deref().and_then(|b| self.bot_face(b)).map_or_else(|| Look::decode(""), |(_, l)| l);
+                shell().child(from(look, name.clone(), format!("handed this to {}", bot.name))).child(body(brief.clone())).into_any_element()
+            }
             Kind::Connector { name, reason } => self.bot_connector(bot, &id, name, reason, cx).into_any_element(),
             Kind::File { bot_id, file_id, name, size } => self.bot_file(&id, bot_id, file_id, name, *size, cx).into_any_element(),
             Kind::Proposal { draft } => {
@@ -98,11 +125,118 @@ impl Desktop {
                 let bots: Vec<(String, String)> = self.agents.bots.bots.iter().map(|b| (b.id.clone(), b.name.clone())).collect();
                 let p = d.map(|d| proposal::proposal(d, &bots)).unwrap_or_default();
                 let shown = proposal::shown(d, crate::util::now_ms());
-                proposal::card(&id, draft, &p, &shown, cx).into_any_element()
+                let made = match &shown {
+                    proposal::Shown::Created { open: Some(b) } => self.agents.bots.bot(b).map(|b| proposal::Made {
+                        id: b.id.clone(),
+                        name: b.name.clone(),
+                        look: Look::decode(&b.avatar),
+                        job: b.job.clone(),
+                    }),
+                    _ => None,
+                };
+                match made {
+                    Some(m) => proposal::made(&id, &m, cx).into_any_element(),
+                    None => proposal::card(&id, draft, &p, &shown, cx).into_any_element(),
+                }
             }
             Kind::Automation { id: auto } => self.bot_automation(&id, auto, cx).into_any_element(),
             _ => div().into_any_element(),
         }
+    }
+
+    /// A turn that died: what went wrong, Try again with the owner's last message, and Switch harness.
+    fn bot_failed(&mut self, id: &str, text: &str, cx: &mut Context<Self>) -> Div {
+        let entries = self.bot_screens.chat.entries.clone();
+        let at = entries.iter().position(|e| e.id == id).unwrap_or(entries.len());
+        // Only a turn the owner opened can be tried again; a wake, hand-off or report after their message opened another.
+        let opened = |e: &&Entry| matches!(&e.kind, Kind::Owner { .. } | Kind::Brief { .. } | Kind::Bot { via: Some(_), .. });
+        let last = entries[..at].iter().rev().find(opened).and_then(|e| match &e.kind {
+            Kind::Owner { text, reply, files } => {
+                Some((text.clone(), reply.as_ref().map(|q| q.to.clone()), files.iter().map(|f| f.file_id.clone()).collect::<Vec<_>>()))
+            }
+            _ => None,
+        });
+        let again = last.map(|(text, reply, files)| {
+            small(format!("{id}-again"), Variant::Secondary, None, "Try again").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.bot_resend(&text, reply.as_ref(), &files, cx);
+            }))
+        });
+        let switch = small(format!("{id}-switch"), Variant::Ghost, None, "Switch harness").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            this.bot_screens.menu = true;
+            cx.notify();
+        }));
+        shell()
+            .child(head("state-failed", FAILED_TEXT, "The turn didn't finish".into()))
+            .child(body(text.to_string()))
+            .child(actions().children(again).child(switch))
+    }
+
+    /// "Handed to Specs · working · 4m", opening in place to the brief with Open and Stop.
+    #[expect(clippy::too_many_arguments, reason = "a hand-off's fields, each drawn once")]
+    pub(super) fn bot_handoff(
+        &mut self,
+        bot: &BotInfo,
+        id: &str,
+        task_id: &str,
+        to: &str,
+        brief: &str,
+        state: &str,
+        started_at: i64,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let open = self.bot_screens.chat.open.contains(id);
+        let (name, look) = self.bot_face(to).unwrap_or_else(|| ("a bot".into(), Look::decode("")));
+        let ago = super::logic::since(started_at, crate::util::now_ms());
+        let key = id.to_string();
+        let line = div()
+            .id(SharedString::from(format!("{id}-hand")))
+            .px(px(10.))
+            .py(px(4.))
+            .rounded(px(12.))
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .text_size(px(12.5))
+            .text_color(TEXT_3)
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_2))
+            .child(icon("arrow-right", 13., TEXT_4))
+            .child("Handed to")
+            .child(ui::mascot(look, 16., Mood::Idle))
+            .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT_BODY).child(name.clone()))
+            .child(format!("· {state} · {ago}"))
+            .child(icon(if open { "chevron-up" } else { "chevron-down" }, 12., TEXT_4))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                let open = &mut this.bot_screens.chat.open;
+                if !open.remove(&key) {
+                    open.insert(key.clone());
+                }
+                cx.notify();
+            }));
+        let card = open.then(|| {
+            let (target, bid, task) = (to.to_string(), bot.id.clone(), task_id.to_string());
+            let go = small(format!("{id}-open"), Variant::Secondary, None, format!("Open {name}"))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_bot(&target, window, cx)));
+            let stop = (state == "working").then(|| {
+                small(format!("{id}-stop"), Variant::Ghost, None, "Stop").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.outbox.local.bot_worker_stop(&bid, &task);
+                    cx.notify();
+                }))
+            });
+            shell()
+                .max_w(px(520.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(div().flex_1().min_w_0().child(from(look, name.clone(), format!("from {} · {ago}", bot.name))))
+                        .child(state_tag(handoff_phase(state))),
+                )
+                .child(body(brief.to_string()))
+                .child(actions().child(go).children(stop))
+        });
+        super::message::column(div().px(px(16.)).py(px(3.)).flex().flex_col().items_center().gap(px(8.)).child(line).children(card))
     }
 
     fn bot_workers(&mut self, bot: &BotInfo, tasks: &[String], cx: &mut Context<Self>) -> Div {
@@ -160,15 +294,30 @@ impl Desktop {
                 )
                 .child(div().mt(px(2.)).flex_none().font_family(MONO).text_size(px(11.5)).text_color(TEXT_3).child(elapsed(d.elapsed_ms(now))))
         });
+        let rows: Vec<_> = rows.collect();
+        let running: Vec<&Delegation> = list.iter().filter(|d| matches!(d.phase(), Phase::Starting | Phase::Working | Phase::Asking)).collect();
+        let note = running.first().map(|first| {
+            let (bid, tasks) = (bot.id.clone(), running.iter().map(|d| d.task_id.clone()).collect::<Vec<_>>());
+            let label = if running.len() == 1 { format!("Stop {}'s worker", bot.name) } else { format!("Stop {}'s workers", bot.name) };
+            let stop =
+                small(format!("workers-{}-stop", first.task_id), Variant::Ghost, None, label).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    for t in &tasks {
+                        this.outbox.local.bot_worker_stop(&bid, t);
+                    }
+                    cx.notify();
+                }));
+            let child = first.child_id.clone();
+            let log = small(format!("workers-{}-log", first.task_id), Variant::Ghost, None, "Open log")
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.delegated_open(&child, window, cx)));
+            actions().child(stop).child(log)
+        });
         div()
             .w_full()
             .flex()
             .flex_col()
-            .rounded(px(12.))
-            .bg(CARD)
-            .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
-            .overflow_hidden()
-            .children(rows.collect::<Vec<_>>())
+            .gap(px(8.))
+            .child(div().w_full().flex().flex_col().rounded(px(12.)).bg(CARD).shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)]).overflow_hidden().children(rows))
+            .children(note)
     }
 
     #[expect(clippy::too_many_arguments, reason = "a delivery's fields, each drawn once")]
@@ -239,6 +388,10 @@ impl Desktop {
     }
 
     fn bot_file(&mut self, id: &str, bot: &str, file: &str, name: &str, bytes: u64, cx: &mut Context<Self>) -> Div {
+        if super::attach::shows_as_image(name) {
+            let image = agents::ItemFile { file_id: file.to_string(), name: name.to_string(), kind: "image".into(), width: 0, height: 0 };
+            return self.bot_files(bot, id, &[image], false, cx);
+        }
         let (bot, file) = (bot.to_string(), file.to_string());
         let chip = div()
             .id(SharedString::from(format!("{id}-file")))

@@ -26,9 +26,10 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     }),
     // The owner reacted to, pinned and is replying to Specs' list of what it flagged.
     ("botproto-interact", |d, _, cx| {
+        let live = d.agents.bots.bot("bot_specs").cloned().and_then(|b| d.live_chat(&b)).unwrap_or_default();
+        let mark = agents::bots::Mark { agent_id: live, item_id: "p3".into(), reactions: vec!["👍".into()], pinned: true };
+        std::sync::Arc::make_mut(&mut d.agents.bots).marks.insert("bot_specs".into(), vec![mark]);
         let chat = &mut d.bot_screens.chat;
-        chat.reactions.insert("p3".into(), vec!["👍".into()]);
-        chat.toggle_pin("bot_specs", crate::bot_chat::Pin { id: "p3".into(), text: "What I flagged on #709".into(), who: "Specs".into() });
         chat.reply = Some(crate::bot_chat::Reply { id: "p3".into(), who: "Specs".into(), text: "What I flagged on #709".into(), quote: false });
         cx.notify();
     }),

@@ -43,7 +43,7 @@ mod timelines;
 pub use ask::{Choice, Permission, Question};
 pub use event::{Event, Host, OUTDATED, coalesce};
 pub use ids::request_id;
-pub use items::{Call, DeliveredPr, Detail, DiffLine, FileDiff, Item};
+pub use items::{Call, DeliveredPr, Detail, DiffLine, FileDiff, Item, ItemFile, ItemVia, ReplyTo, Stopped};
 pub use link::{Peer, connect, connect_with};
 pub use linklog::LinkLog;
 pub use offered::{Command, McpAction, McpServer, McpStatus};
@@ -344,6 +344,7 @@ impl Agents {
                 _ = Arc::make_mut(&mut self.bots).files.insert((file.bot_id.clone(), file.path.clone()), file);
             }
             Event::BotTimeline { bot, chats, has_older } if source.is_none() => self.bot_page(bot, chats, has_older),
+            Event::BotMarks { bot, marks } if source.is_none() => _ = Arc::make_mut(&mut self.bots).marks.insert(bot, marks),
             Event::Delegations { agent, items } => self.delegations.replace(&agent, items),
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
             Event::Queue { agent, entries } => self.queues.replace(&agent, entries),
@@ -371,6 +372,7 @@ impl Agents {
             | Event::BotFile { .. }
             | Event::BotTimeline { .. }
             | Event::BotAttachment { .. }
+            | Event::BotMarks { .. }
             | Event::BotDone(_)
             | Event::BotsStopped { .. }
             | Event::BotError(_)
