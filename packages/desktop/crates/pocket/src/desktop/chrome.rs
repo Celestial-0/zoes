@@ -75,6 +75,8 @@ pub enum Overlay {
     NewBot,
     /// By bot id.
     DeleteBot(String),
+    StopAllBots,
+    BotWelcome,
     WakeEditor,
     Boat,
     AddTo,

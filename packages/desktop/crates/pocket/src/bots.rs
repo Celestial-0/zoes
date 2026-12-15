@@ -18,10 +18,12 @@ use crate::desktop::Desktop;
 use crate::desktop::chrome::{Overlay, Screen};
 use agents::bots::{BotError, BotInfo, BotPatch};
 use gpui_kit::*;
+pub(crate) use list::logic::stopped;
 use list::{BotList, BotListEvent};
 use memory::{MemoryEvent, MemoryView};
 use soul::{SoulEvent, SoulView};
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 use tab::Tab;
 
 actions!(desktop, [NewBot, ToggleBotPanel]);
@@ -36,6 +38,9 @@ pub(crate) struct BotScreens {
     pub(crate) tab: Tab,
     /// The Activity panel as the owner left it; `None` shows it wherever it fits.
     pub(crate) panel: Option<bool>,
+    /// How open the panel is, 0 to 1, springing to where `panel` puts it; `None` until first drawn, so it doesn't open
+    /// on arrival.
+    pub(crate) panel_glide: Option<crate::glide::Glide>,
     pub(crate) menu: bool,
     pub(crate) wake_editor: Entity<crate::modals::wake_editor::WakeEditor>,
     pub(crate) wake_menu: Option<wakes::Wake>,
@@ -54,6 +59,25 @@ pub(crate) struct BotScreens {
     activity_for: Option<String>,
     pub(crate) history: history::ChatHistory,
     pub(crate) chat: crate::bot_chat::BotChat,
+    /// Since when the page has waited for pocketd's first `bot.list`.
+    waiting_since: Option<Instant>,
+    /// The settings changes not yet answered, by request id, with the bot's name for the toast saying they were saved.
+    saving: HashMap<String, String>,
+    /// The problem banners the owner shut this session, by bot and what they said.
+    dismissed: HashSet<(String, String)>,
+}
+
+/// How long the list waits for pocketd's bots before it says it couldn't load them.
+const LIST_WAIT: Duration = Duration::from_secs(10);
+
+/// Whether to welcome the owner to bots: once per desktop, when pocketd has listed only the main bot.
+fn should_welcome(listed: bool, bots: usize, welcomed: bool) -> bool {
+    listed && bots == 1 && !welcomed
+}
+
+/// Whether the list has waited for its bots longer than it should.
+fn waited_too_long(since: Option<Instant>, now: Instant) -> bool {
+    since.is_some_and(|t| now.saturating_duration_since(t) >= LIST_WAIT)
 }
 
 impl BotScreens {
@@ -85,6 +109,7 @@ impl BotScreens {
             selected: None,
             tab: Tab::Chat,
             panel: None,
+            panel_glide: None,
             menu: false,
             wake_editor,
             wake_menu: None,
@@ -97,9 +122,16 @@ impl BotScreens {
             activity_for: None,
             history: Default::default(),
             chat,
+            waiting_since: None,
+            saving: HashMap::new(),
+            dismissed: HashSet::new(),
         };
         subs.extend(chat_subs);
         (screens, subs)
+    }
+
+    pub(crate) fn list_failed(&self) -> bool {
+        waited_too_long(self.waiting_since, Instant::now())
     }
 }
 
@@ -120,9 +152,34 @@ impl Desktop {
             }
         }
         self.screen = Screen::Bots;
+        if !self.agents.bots.listed {
+            self.wait_for_bots(cx);
+        }
         window.focus(&self.root, cx);
         self.settle_shown_bot(window, cx);
+        self.welcome_bots(window, cx);
         cx.notify();
+    }
+
+    /// Starts the wait for pocketd's bots, redrawing once it runs out so the list can say it couldn't load them.
+    fn wait_for_bots(&mut self, cx: &mut Context<Self>) {
+        self.bot_screens.waiting_since = Some(Instant::now());
+        cx.spawn(async |this, cx| {
+            cx.background_executor().timer(LIST_WAIT).await;
+            this.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
+    }
+
+    /// Shows the welcome if it is due, and marks it shown.
+    fn welcome_bots(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let bots = &self.agents.bots;
+        if self.screen != Screen::Bots || self.overlay.is_some() || !should_welcome(bots.listed, bots.bots.len(), self.store.bots.welcomed) {
+            return;
+        }
+        self.store.bots.welcomed = true;
+        self.store.save();
+        self.open(Overlay::BotWelcome, window, cx);
     }
 
     pub(crate) fn bots_listed(&self) -> bool {
@@ -145,6 +202,7 @@ impl Desktop {
 
     pub(crate) fn open_bot(&mut self, bot: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menus(cx);
+        self.bot_screens.history.release_unread(bot);
         if self.bot_screens.selected.as_deref() != Some(bot) {
             self.bot_screens.soul.update(cx, |s, cx| s.leave(cx));
             self.forget_bot_divider();
@@ -182,6 +240,19 @@ impl Desktop {
         }
         self.bot_screens.focused = Some(bot.terminal_id.clone());
         cx.defer_in(window, |this, window, cx| this.bot_screens.chat.input.update(cx, |s, cx| s.focus(window, cx)));
+    }
+
+    /// Changes the bot's settings, telling the owner once pocketd saved them.
+    pub(crate) fn save_bot_settings(&mut self, bot: &str, patch: &BotPatch) {
+        let request = self.outbox.local.bot_update(bot, patch);
+        if let Some(b) = self.agents.bots.bot(bot) {
+            self.bot_screens.saving.insert(request, b.name.clone());
+        }
+    }
+
+    pub(crate) fn stop_all_bots(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.outbox.local.bots_stop();
+        self.close_overlay(window, cx);
     }
 
     pub(crate) fn set_bot_paused(&mut self, bot: &str, paused: bool, cx: &mut Context<Self>) {
@@ -303,12 +374,18 @@ impl Desktop {
                 out.group_create(&list::logic::free_folder_name(&self.agents.bots.groups), std::slice::from_ref(bot));
                 self.bot_screens.folder_for = Some((bot.clone(), before));
             }
-            BotListEvent::EditLook(bot) => self.open_edit_look(bot, window, cx),
-            BotListEvent::MakeMain(bot) => {
-                self.store.bots.main = Some(bot.clone());
-                self.store.save();
+            BotListEvent::Settings(bot) => {
+                self.open_bot(bot, window, cx);
+                self.change_tab(Tab::Settings, cx);
             }
-            BotListEvent::Pause(bot, paused) => self.set_bot_paused(bot, *paused, cx),
+            BotListEvent::Pin(bot, pinned) => _ = out.bot_update(bot, &BotPatch { pinned: Some(*pinned), ..Default::default() }),
+            BotListEvent::MarkUnread(bot) => {
+                self.bot_screens.history.hold_unread(bot);
+                out.bot_unread(bot);
+            }
+            BotListEvent::Stop(bot) => _ = out.bot_stop(bot),
+            BotListEvent::StopAll => self.open(Overlay::StopAllBots, window, cx),
+            BotListEvent::Retry => self.wait_for_bots(cx),
             BotListEvent::Delete(bot) => self.ask_delete_bot(bot, window, cx),
         }
         cx.notify();
@@ -330,7 +407,7 @@ impl Desktop {
                 if patch.host.is_some() {
                     self.bot_screens.opened.insert(bot.clone());
                 }
-                out.bot_update(bot, patch);
+                self.save_bot_settings(bot, patch);
             }
             SoulEvent::Approve { bot, name, sha } => _ = out.bot_skill_approve(bot, name, sha),
             SoulEvent::Reject { bot, name } => _ = out.bot_skill_reject(bot, name),
@@ -364,6 +441,11 @@ impl Desktop {
         if self.new_bot_reply(request, error, window, cx) {
             return;
         }
+        if let Some(name) = self.bot_screens.saving.remove(request)
+            && error.is_none()
+        {
+            self.tell(format!("Saved to {name}\u{2019}s settings"), cx);
+        }
         if let Some(e) = error {
             self.fail(reply_message(e), cx);
         }
@@ -381,6 +463,7 @@ impl Desktop {
     pub(crate) fn on_bot_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.outbox.hold_here(self.agents.bots.bots.iter().filter(|b| !b.home_agent_id.is_empty()).map(|b| b.home_agent_id.clone()).collect());
         self.settle_shown_bot(window, cx);
+        self.welcome_bots(window, cx);
         if let Some((bot, before)) = self.bot_screens.folder_for.clone()
             && let Some(made) = self.agents.bots.groups.iter().find(|g| !before.contains(&g.id) && g.members.contains(&bot))
         {
@@ -432,8 +515,25 @@ pub(crate) fn reply_message(e: &BotError) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::reply_message;
+    use super::{LIST_WAIT, reply_message, should_welcome, waited_too_long};
     use agents::bots::{BOT_EXISTS, BotError};
+    use std::time::Instant;
+
+    #[test]
+    fn the_welcome_waits_for_the_list_and_comes_once_while_only_the_main_bot_exists() {
+        assert!(should_welcome(true, 1, false));
+        assert!(!should_welcome(false, 0, false), "not while the list loads");
+        assert!(!should_welcome(true, 2, false));
+        assert!(!should_welcome(true, 1, true));
+    }
+
+    #[test]
+    fn the_list_gives_up_on_pocketd_only_after_its_wait() {
+        let start = Instant::now();
+        assert!(!waited_too_long(None, start + LIST_WAIT));
+        assert!(!waited_too_long(Some(start), start + LIST_WAIT / 2));
+        assert!(waited_too_long(Some(start), start + LIST_WAIT));
+    }
 
     #[test]
     fn a_refusal_reads_as_a_plain_line_and_pocketds_own_words_otherwise() {

@@ -4,7 +4,7 @@
 use super::list::logic;
 use super::panel;
 use super::soul::Part;
-use super::soul::settings::{Choice, Computer, Harness, computers, model_choices};
+use super::soul::settings::{Change, Choice, Computer, Harness, computers, model_choices, patch};
 use super::tab::Tab;
 use crate::desktop::Desktop;
 use agents::bots::{BotInfo, BotPatch};
@@ -22,7 +22,7 @@ fn centred(text: impl Into<SharedString>) -> Div {
         .child(div().max_w(px(360.)).text_center().text_size(px(13.)).text_color(TEXT_2).child(text.into()))
 }
 
-fn banner(text: impl Into<SharedString>, buttons: impl IntoIterator<Item = Stateful<Div>>) -> Div {
+fn banner(lead: Option<AnyElement>, text: impl Into<SharedString>, buttons: impl IntoIterator<Item = Stateful<Div>>) -> Div {
     div()
         .w_full()
         .max_w(px(720.))
@@ -37,6 +37,7 @@ fn banner(text: impl Into<SharedString>, buttons: impl IntoIterator<Item = State
         .gap(px(10.))
         .rounded(px(12.))
         .bg(FILL_2)
+        .children(lead)
         .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(TEXT).child(text.into()))
         .children(buttons)
 }
@@ -55,12 +56,19 @@ impl Desktop {
         let tab = self.bot_screens.tab;
         let width = window.viewport_size().width.as_f32();
         let shows = panel::logic::shows(self.bot_screens.panel, width);
-        let bar = self.bot_bar(&bot, shows, cx);
+        let bar = self.bot_bar(&bot, said.mood, shows, cx);
         let main = match tab {
             Tab::Chat => self.bot_chat(&bot, window, cx),
             page => self.bot_tab_page(&bot, page, cx).pt(px(52.)),
         };
-        let side = shows.then(|| self.bot_panel(&bot, said.mood, said.line.clone(), cx));
+        let to = if shows { 1. } else { 0. };
+        let glide = self.bot_screens.panel_glide.get_or_insert_with(|| crate::glide::Glide::from(to).response(0.42));
+        if glide.tick(to, std::time::Instant::now(), cx.reduce_motion()) {
+            window.request_animation_frame();
+        }
+        let w = glide.at().max(0.) * panel::WIDTH;
+        let side =
+            (shows || w >= 0.5).then(|| div().w(px(w)).h_full().flex_none().overflow_hidden().child(self.bot_panel(&bot, said.mood, said.line.clone(), cx)));
         let column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().child(main).child(bar);
         page.child(div().relative().flex_1().min_h_0().flex().child(column).children(side))
     }
@@ -69,19 +77,21 @@ impl Desktop {
         let id = bot.id.clone();
         let paused = bot.paused.then(|| {
             banner(
+                None,
                 format!("{} is paused. Your messages and its automations wait until you wake it.", bot.name),
                 [super::soul::small("bot-resume", Variant::Secondary, "Wake")
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_bot_paused(&id, false, cx)))],
             )
         });
-        let unreachable = (!bot.host_error.is_empty()).then(|| self.host_banner(bot, cx));
+        let unreachable = (!bot.host_error.is_empty()).then(|| self.host_banner(bot, cx)).flatten();
+        let signed_out = self.signed_out_banner(bot, cx);
         let setup = (!bot.paused).then(|| super::setup::steps(bot)).flatten();
         let chat = if let Some(steps) = setup {
             self.bot_setup(bot, &steps, cx)
         } else if bot.terminal_id.is_empty() {
             centred(if bot.paused {
                 "Paused. Nothing runs until you wake it.".to_string()
-            } else if unreachable.is_some() {
+            } else if !bot.host_error.is_empty() {
                 format!("{} runs on {}. Its chat opens here once it can be reached.", bot.name, self.host_name(&bot.host))
             } else {
                 format!("{} is starting. Its chat opens here once it's ready.", bot.name)
@@ -89,15 +99,14 @@ impl Desktop {
         } else {
             self.bot_chat_view(bot, window, cx)
         };
-        let banners = (paused.is_some() || unreachable.is_some()).then(|| div().pt(px(52.)).flex().flex_col().children(paused).children(unreachable));
+        let shown = paused.is_some() || unreachable.is_some() || signed_out.is_some();
+        let banners = shown.then(|| div().pt(px(52.)).flex().flex_col().children(paused).children(unreachable).children(signed_out));
         div().flex_1().min_h_0().flex().flex_col().children(banners).child(chat)
     }
 
-    /// The pill in the middle of the title bar: the bot's mascot and name, opening its menu.
-    /// The floating toolbar over the chat: the bot's title pill (its menu) in the middle, Pause or Wake and, with the
-    /// panel hidden, its toggle at the end, over a fade from the window colour.
-    fn bot_bar(&mut self, bot: &BotInfo, panel_shown: bool, cx: &mut Context<Self>) -> Div {
-        let open = self.bot_screens.menu;
+    /// The floating toolbar over the chat: the bot's title pill in the middle, opening its panel, and at the end, with
+    /// the panel hidden, its toggle, over a fade from the window colour.
+    fn bot_bar(&mut self, bot: &BotInfo, mood: Mood, panel_shown: bool, cx: &mut Context<Self>) -> Div {
         let pill = div()
             .id("bot-pill")
             .h(px(36.))
@@ -111,36 +120,9 @@ impl Desktop {
             .shadow(vec![ui::ring(HAIRLINE, 0.5), ui::shadow(rgba(0x00000014), 6., 20.)])
             .cursor_pointer()
             .hover(|s| s.bg(FILL_4))
-            .child(ui::mascot(Look::decode(&bot.avatar), 22., Mood::Idle))
-            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(bot.name.clone()));
-        let pill = ui::popover_trigger(
-            pill,
-            open,
-            cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                this.close_menus(cx);
-                this.bot_screens.menu = true;
-                cx.notify();
-            }),
-        );
-        let menu = if open { Some(self.bot_menu(bot, cx).into_any_element()) } else { None };
-        let (id, paused) = (bot.id.clone(), bot.paused);
-        let pause = div()
-            .id("bot-pause")
-            .h(px(32.))
-            .px(px(14.))
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .rounded(px(16.))
-            .bg(GLASS)
-            .shadow(vec![ui::ring(HAIRLINE, 0.5)])
-            .hover(|s| s.bg(FILL_4))
-            .text_size(px(13.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(TEXT)
-            .child(icon(if paused { "play" } else { "status-paused" }, 12., TEXT))
-            .child(if paused { "Wake" } else { "Pause" })
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_bot_paused(&id, !paused, cx)));
+            .child(ui::mascot(Look::decode(&bot.avatar), 22., mood))
+            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(bot.name.clone()))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_bot_panel(window, cx)));
         let toggle = (!panel_shown).then(|| {
             div()
                 .id("bot-panel-toggle")
@@ -152,10 +134,6 @@ impl Desktop {
                 .bg(FILL_2)
                 .hover(|s| s.bg(FILL_4))
                 .child(icon("sidebar-right", 16., TEXT_2))
-                .tooltip(|window, cx| {
-                    let keys = crate::settings::hint(&crate::bots::ToggleBotPanel, cx).map(|k| format!(" ({k})")).unwrap_or_default();
-                    gpui_kit::component::tooltip::Tooltip::new(format!("Show panel{keys}")).build(window, cx)
-                })
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_bot_panel(window, cx)))
         });
         let (pad, lead) = self.bar_start(14., cx);
@@ -173,38 +151,88 @@ impl Desktop {
             .items_center()
             .bg(linear_gradient(180., linear_color_stop(fade, 0.45), linear_color_stop(fade.opacity(0.), 1.)))
             .children(lead)
-            .child(div().absolute().top(px(12.)).left_0().right_0().flex().justify_center().child(div().relative().child(pill).children(menu)))
-            .child(div().ml_auto().flex().items_center().gap(px(8.)).child(pause).children(toggle))
+            .child(div().absolute().top(px(12.)).left_0().right_0().flex().justify_center().child(pill))
+            .child(div().ml_auto().flex().items_center().children(toggle))
     }
 
-    fn bot_menu(&self, bot: &BotInfo, cx: &mut Context<Self>) -> impl IntoElement {
-        let pages = std::iter::once(Tab::Chat).chain(Tab::PAGES).enumerate().map(|(i, tab)| {
-            ui::menu_pick(("bot-menu-tab", i), icon(tab.icon(), 13., TEXT_2), tab.name(), self.bot_screens.tab == tab)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_tab(tab, cx)))
-        });
-        let id = bot.id.clone();
-        let look = ui::menu_row("bot-menu-look", "sparkle", "Edit look", None).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-            this.bot_screens.menu = false;
-            this.open_edit_look(&id, window, cx);
-        }));
+    /// The harness pill, with its menu, and Pause or Wake, for the bot's panel.
+    pub(crate) fn bot_run_controls(&mut self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
+        let glass = |id: &'static str| {
+            div()
+                .id(id)
+                .h(px(32.))
+                .px(px(14.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(16.))
+                .bg(GLASS)
+                .shadow(vec![ui::ring(HAIRLINE, 0.5)])
+                .hover(|s| s.bg(FILL_4))
+                .cursor_pointer()
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(TEXT)
+        };
+        let agent = bot.harness().to_string();
+        let model = model_choices(&agent, self.offered_models(&agent)).into_iter().find(|(v, _)| *v == bot.model).map(|(_, l)| l);
+        let harness = ui::popover_trigger(
+            glass("bot-harness").child(theme::provider_icon(&agent, 13., TEXT_2)).child(model.unwrap_or_else(|| theme::provider_name(&agent).to_string())),
+            self.bot_screens.menu,
+            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                this.close_menus(cx);
+                this.load_models_of(&agent, cx);
+                this.bot_screens.menu = true;
+                cx.notify();
+            }),
+        );
+        let menu = if self.bot_screens.menu { Some(self.harness_menu(bot, cx).into_any_element()) } else { None };
         let (id, paused) = (bot.id.clone(), bot.paused);
-        let pause = ui::menu_row("bot-menu-pause", if paused { "play" } else { "status-paused" }, if paused { "Wake" } else { "Pause" }, None)
+        let pause = glass("bot-pause")
+            .child(icon(if paused { "play" } else { "status-paused" }, 12., TEXT))
+            .child(if paused { "Wake" } else { "Pause" })
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_bot_paused(&id, !paused, cx)));
-        let id = bot.id.clone();
-        let delete = ui::danger_row("bot-menu-delete", "trash", "Delete bot…")
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ask_delete_bot(&id, window, cx)));
-        let list = ui::pop(div().occlude().w(px(220.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col())
-            .children(pages)
+        div().flex().items_center().justify_center().gap(px(8.)).child(div().relative().child(harness).children(menu)).child(pause)
+    }
+
+    /// The harness pill's menu: the harnesses a bot runs on, then the models of its own, the current ones checked.
+    fn harness_menu(&self, bot: &BotInfo, cx: &mut Context<Self>) -> impl IntoElement {
+        let agent = bot.harness();
+        let harnesses =
+            agents::providers::IDS.into_iter().map(|id| Harness::of(id, self.agents.provider_info(id))).filter(Harness::pickable).enumerate().map(|(i, h)| {
+                let (bot_id, change) = (bot.id.clone(), Change::Harness(h.id.to_string()));
+                let b = bot.clone();
+                ui::menu_pick(("bot-harness-pick", i), theme::provider_icon(h.id, 13., TEXT), theme::provider_name(h.id), h.id == agent).on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| {
+                        this.bot_screens.menu = false;
+                        if let Some(patch) = patch(&b, change.clone()) {
+                            this.save_bot_settings(&bot_id, &patch);
+                        }
+                        cx.notify();
+                    },
+                ))
+            });
+        let models = model_choices(agent, self.offered_models(agent)).into_iter().enumerate().map(|(i, (value, label))| {
+            let (bot_id, b, chosen) = (bot.id.clone(), bot.clone(), value == bot.model);
+            ui::menu_pick(("bot-model-pick", i), div(), &label, chosen).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.bot_screens.menu = false;
+                if let Some(patch) = patch(&b, Change::Model(value.clone())) {
+                    this.save_bot_settings(&bot_id, &patch);
+                }
+                cx.notify();
+            }))
+        });
+        let list = ui::pop(div().occlude().w(px(240.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col())
+            .child(ui::menu_label("Harness"))
+            .children(harnesses)
             .child(ui::menu_divider())
-            .child(look)
-            .child(pause)
-            .child(ui::menu_divider())
-            .child(delete)
+            .child(ui::menu_label("Model"))
+            .children(models)
             .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.bot_screens.menu = false;
                 cx.notify();
             }));
-        div().absolute().top(px(42.)).left(px(-50.)).child(ui::menu_in("bot-menu-in", list))
+        ui::dropdown_right(38., ui::menu_in("bot-harness-menu", list))
     }
 
     /// One of the bot's pages: the tabs to the others and back to the chat, its title, and the page in a centred column.
@@ -283,7 +311,37 @@ impl Desktop {
         computers(channel::this_machine!(), hosts.list.iter().map(|h| (Computer { id: h.id.clone(), name: self.host_name(&h.id) }, hosts.links.get(&h.id))))
     }
 
-    fn host_banner(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
+    /// A problem not tied to one message, in the failed tint with ✕; shut, it stays shut while it says the same.
+    fn problem_banner(&self, bot: &BotInfo, text: String, buttons: impl IntoIterator<Item = Stateful<Div>>, cx: &mut Context<Self>) -> Option<Div> {
+        let key = (bot.id.clone(), text.clone());
+        if self.bot_screens.dismissed.contains(&key) {
+            return None;
+        }
+        let close = ui::icon_button_sized("bot-banner-close", "x", 22., FAILED_TEXT).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            this.bot_screens.dismissed.insert(key.clone());
+            cx.notify();
+        }));
+        Some(banner(Some(icon("state-failed", 15., FAILED).into_any_element()), text, buttons).bg(FAILED_BG).pl(px(12.)).pr(px(6.)).child(close))
+    }
+
+    /// The bot's harness has accounts on its computer, but none signed in.
+    fn signed_out_banner(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Option<Div> {
+        let host: crate::accounts::Host = (!bot.host.is_empty()).then(|| bot.host.clone());
+        if !crate::accounts::signed_out(self.accounts.list(&host), bot.harness()) {
+            return None;
+        }
+        let place = if bot.host.is_empty() { "this Mac".to_string() } else { self.host_name(&bot.host) };
+        let text = format!("{} is signed out on {place}.", theme::provider_name(bot.harness()));
+        let scope = if bot.host.is_empty() { crate::settings::accounts::Scope::ThisMac } else { crate::settings::accounts::Scope::Machine(bot.host.clone()) };
+        let sign_in = super::soul::small("bot-sign-in", Variant::Secondary, "Sign in").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            this.open_settings(&crate::actions::OpenSettings, window, cx);
+            this.settings.update(cx, |s, _| s.accounts_view.scope = scope.clone());
+            this.show_section(crate::settings::Section::Accounts, cx);
+        }));
+        self.problem_banner(bot, text, [sign_in], cx)
+    }
+
+    fn host_banner(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Option<Div> {
         let id = bot.id.clone();
         let retry = super::soul::small("bot-host-retry", Variant::Secondary, "Retry")
             .on_click(cx.listener(move |this, _: &ClickEvent, _, _| _ = this.outbox.local.bot_open(&id)));
@@ -293,7 +351,7 @@ impl Desktop {
             this.bot_screens.opened.insert(id.clone());
             this.outbox.local.bot_update(&id, &BotPatch { host: Some(String::new()), ..Default::default() });
         }));
-        banner(bot.host_error.clone(), [retry, here])
+        self.problem_banner(bot, bot.host_error.clone(), [retry, here], cx)
     }
 
     fn danger_zone(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
@@ -344,6 +402,72 @@ impl Desktop {
                 )
                 .child(div().mt(px(6.)).child(new)),
         )
+    }
+
+    /// The family says hello: seven mascots hop in turn over a flat fill, and the owner can make a first bot.
+    pub(crate) fn bot_welcome_view(&mut self, cx: &mut Context<Self>) -> Div {
+        use ui::{Acc, Body};
+        // Where each sits in the 440×230 stage, by its centre, and how big; the main bot in the middle.
+        let family = [
+            (Acc::None, Body::Ink, 220., 115., 72.),
+            (Acc::Monocle, Body::Ink, 145., 52., 48.),
+            (Acc::Glasses, Body::Violet, 295., 52., 48.),
+            (Acc::Feather, Body::Blue, 365., 118., 48.),
+            (Acc::Sprout, Body::Moss, 295., 182., 48.),
+            (Acc::Band, Body::Cream, 145., 182., 48.),
+            (Acc::Headphones, Body::Clay, 75., 118., 48.),
+        ];
+        let still = cx.reduce_motion() || self.capturing;
+        let count = family.len();
+        let stage = div().relative().h(px(230.)).bg(FILL_1).overflow_hidden().children(family.into_iter().enumerate().map(|(i, (acc, body, x, y, size))| {
+            div().absolute().left(px(x - size / 2.)).top(px(y - size / 2.)).child(ui::hopping(
+                ("bot-welcome-hop", i),
+                Look { acc, body },
+                size,
+                i,
+                count,
+                14.,
+                still,
+            ))
+        }));
+        let later = ui::button("bot-welcome-later", Variant::Secondary, None, "Not now")
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));
+        let make = ui::button("bot-welcome-make", Variant::Primary, None, "Make a bot").on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            this.close_overlay(window, cx);
+            this.open_new_bot_in(None, window, cx);
+        }));
+        let body = div()
+            .p(px(24.))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(8.))
+            .text_center()
+            .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("Meet the bots"))
+            .child(
+                div().text_size(px(13.5)).line_height(px(20.)).text_color(TEXT_2).child("Each one takes a job, works on its own, and tells you how it went."),
+            )
+            .child(div().mt(px(10.)).flex().gap(px(8.)).child(later).child(make));
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(ui::sheet(div().w(px(440.)).flex().flex_col()).rounded(px(R_DIALOG)).overflow_hidden().occlude().child(stage).child(body))
+    }
+
+    pub(crate) fn stop_all_bots_view(&mut self, cx: &mut Context<Self>) -> Div {
+        let body = div()
+            .text_size(px(13.))
+            .line_height(px(19.))
+            .text_color(TEXT_2)
+            .child("Running workers stop and queued work is dropped. Chats and finished work stay.");
+        let cancel = ui::button("bots-stop-cancel", Variant::Secondary, None, "Cancel")
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));
+        let stop = ui::button("bots-stop-go", Variant::Danger, None, "Stop all")
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.stop_all_bots(window, cx)));
+        ui::dialog("Stop every bot?", [body.into_any_element()], [cancel, stop])
     }
 
     pub(crate) fn delete_bot_view(&mut self, bot: &str, cx: &mut Context<Self>) -> Div {

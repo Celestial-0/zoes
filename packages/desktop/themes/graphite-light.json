@@ -17,6 +17,8 @@
     "composer.surface": "#ffffff",
     "card": "#ffffff",
     "card.raised": "#ffffff",
+    "bot.bubble": "#ffffff",
+    "bot.text": "#3f3f46",
     "surface.solid": "#ffffff",
     "surface.raised": "#ffffff",
     "surface.sunken": "#fafafa",

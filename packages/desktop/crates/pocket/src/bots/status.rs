@@ -84,9 +84,14 @@ pub(crate) fn line(bot: &BotInfo, list: &[Summary], pending: &[Permission], now:
     }
 }
 
-/// How many bots wait on the owner in their own chats: the rail's Bots badge.
+/// Whether the bot waits on its owner: pocketd says what for, or one of its chats here asks.
+pub(crate) fn needs_you(bot: &BotInfo, list: &[Summary], pending: &[Permission]) -> bool {
+    !bot.paused && (!bot.needs.is_empty() || line(bot, list, pending, 0).waiting())
+}
+
+/// How many bots wait on the owner: the rail's Bots badge, and the sidebar's Needs you group.
 pub(crate) fn waiting(bots: &[BotInfo], list: &[Summary], pending: &[Permission]) -> usize {
-    bots.iter().filter(|b| line(b, list, pending, 0).waiting()).count()
+    bots.iter().filter(|b| needs_you(b, list, pending)).count()
 }
 
 pub(crate) fn wants_open(bot: &BotInfo, sent: &HashSet<String>) -> bool {
@@ -163,7 +168,9 @@ mod tests {
         other.id = "bot_dep".into();
         other.terminal_id = "t-dep".into();
         let list = [home("needsYou", 0), Summary { terminal_id: "t-dep".into(), ..session("dep", "idle", 0) }];
-        assert_eq!(waiting(&[bot(), other], &list, &[ask("home"), ask("home")]), 1);
+        assert_eq!(waiting(&[bot(), other.clone()], &list, &[ask("home"), ask("home")]), 1);
+        let told = BotInfo { needs: "Wants to merge #812".into(), ..other };
+        assert_eq!(waiting(&[told], &[], &[]), 1, "pocketd's word counts for a bot on another computer");
     }
 
     #[test]

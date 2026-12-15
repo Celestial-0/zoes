@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 const AVOID: [&str; 10] = ["workspace", "waiting", "attention", "blocked", "unread", "acknowledged", "finished", "running", "busy", "mark all read"];
-const ALLOWED: [&str; 8] = [
+const ALLOWED: [&str; 12] = [
     "This session is not running.",
     "Waiting for you · expires in {}",
     "Its sessions keep running",
@@ -10,6 +10,10 @@ const ALLOWED: [&str; 8] = [
     "Waiting on you",
     "Finished",
     "Waiting for gh auth login in {}'s terminal…",
+    "Mark as unread",
+    "More unread",
+    "{} running",
+    "Running workers stop and queued work is dropped. Chats and finished work stay.",
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {

@@ -1,5 +1,5 @@
-//! The Bots sidebar over plain data: which bot is pinned on top, the folders and the bots in each, in the order this
-//! desktop keeps, and each row's second line and mood.
+//! The Bots sidebar over plain data: the main bot on top, the pinned strip, the bots that need the owner, the folders
+//! and the bots in each, in the order this desktop keeps, and each row's second line and mood.
 
 use crate::bots::status::{self, Tone};
 use crate::status::Status;
@@ -8,10 +8,13 @@ use agents::{Permission, Summary};
 use store::prefs::Bots as Prefs;
 use ui::{Light, Mood};
 
-/// The sidebar's bots by id: the main one pinned on top, those in no folder, then each folder with its own.
+/// The sidebar's bots by id: the main one on top, the pinned strip under it, those that need the owner, those in no
+/// folder, then each folder with its own. A pinned bot stays in its folder too; one that needs the owner leaves it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Arranged {
     pub main: Option<String>,
+    pub pinned: Vec<String>,
+    pub needs: Vec<String>,
     pub loose: Vec<String>,
     pub folders: Vec<(Group, Vec<String>)>,
 }
@@ -32,10 +35,15 @@ fn ordered<T, K: Ord>(mut items: Vec<T>, id: impl Fn(&T) -> &str, order: &[Strin
     items
 }
 
-pub(crate) fn arrange(bots: &[BotInfo], groups: &[Group], prefs: &Prefs) -> Arranged {
+pub(crate) fn arrange(bots: &[BotInfo], groups: &[Group], prefs: &Prefs, needs_you: impl Fn(&BotInfo) -> bool) -> Arranged {
     let main = main_bot(bots, prefs.main.as_deref()).map(|b| b.id.clone());
-    let rest: Vec<&BotInfo> = bots.iter().filter(|b| Some(&b.id) != main.as_ref()).collect();
-    let rest = ordered(rest, |b| &b.id, &prefs.order, |b| (b.created_at, b.id.clone()));
+    let others: Vec<&BotInfo> = bots.iter().filter(|b| Some(&b.id) != main.as_ref()).collect();
+    let mut pinned: Vec<&BotInfo> = others.iter().copied().filter(|b| b.pinned).collect();
+    pinned.sort_by_key(|b| (b.pinned_at, b.id.clone()));
+    let pinned = pinned.into_iter().map(|b| b.id.clone()).collect();
+    let others = ordered(others, |b| &b.id, &prefs.order, |b| (b.created_at, b.id.clone()));
+    let (needs, rest): (Vec<&BotInfo>, Vec<&BotInfo>) = others.into_iter().partition(|b| needs_you(b));
+    let needs = needs.into_iter().map(|b| b.id.clone()).collect();
     let folder_of = |b: &BotInfo| groups.iter().position(|g| g.members.contains(&b.id));
     let loose = rest.iter().filter(|b| folder_of(b).is_none()).map(|b| b.id.clone()).collect();
     let folders = ordered(groups.to_vec(), |g| &g.id, &prefs.folders, |g| (g.created_at, g.id.clone()))
@@ -45,7 +53,25 @@ pub(crate) fn arrange(bots: &[BotInfo], groups: &[Group], prefs: &Prefs) -> Arra
             (g, ids)
         })
         .collect();
-    Arranged { main, loose, folders }
+    Arranged { main, pinned, needs, loose, folders }
+}
+
+/// Of the list's sections top to bottom, which holds an unread row and starts below the view's bottom edge: where the
+/// More unread pill scrolls to. `sections` are each section's top and whether it holds an unread row.
+pub(crate) fn unread_below(sections: &[(f32, bool)], bottom: f32) -> Option<usize> {
+    sections.iter().position(|&(top, unread)| unread && top >= bottom)
+}
+
+/// What a stop says it did, as its toast.
+pub(crate) fn stopped(turns: u32, workers: u32, queued: u32) -> String {
+    let n = |n: u32, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    match (turns, workers, queued) {
+        (0, 0, 0) => "Nothing to stop".to_string(),
+        (_, 0, 0) => "Stopped what it was doing".to_string(),
+        (_, w, 0) => format!("Stopped {}", n(w, "worker", "workers")),
+        (_, 0, q) => format!("Dropped {}", n(q, "queued worker", "queued workers")),
+        (_, w, q) => format!("Stopped {} and dropped {} queued", n(w, "worker", "workers"), q),
+    }
 }
 
 /// The name a new folder starts with: "New folder", numbered past the ones taken.
@@ -76,6 +102,9 @@ fn after(word: &str, rest: &str) -> String {
 }
 
 pub(crate) fn said(bot: &BotInfo, list: &[Summary], pending: &[Permission], now: i64) -> Said {
+    if !bot.paused && !bot.needs.is_empty() {
+        return Said { line: first_line(&bot.needs), mood: Mood::Pointing, needs_you: true, working: bot.running > 0 };
+    }
     let l = status::line(bot, list, pending, now);
     let own = status::sessions_of(bot, list);
     let pick = |s: Status| own.iter().filter(|a| Status::of(a) == Some(s)).max_by_key(|a| a.updated_at).copied();
@@ -127,7 +156,7 @@ mod tests {
     fn bots_sit_in_their_folder_and_the_main_bot_in_none() {
         let bots = [bot("zoe", 1), bot("scout", 2), bot("specs", 3), bot("quill", 4)];
         let groups = [group("releases", &["quill"], 2), group("quality", &["specs", "scout", "zoe"], 1)];
-        let a = arrange(&bots, &groups, &Prefs::default());
+        let a = arrange(&bots, &groups, &Prefs::default(), |_| false);
         assert_eq!(a.main.as_deref(), Some("zoe"));
         assert!(a.loose.is_empty());
         let folders: Vec<(&str, Vec<&str>)> = a.folders.iter().map(|(g, ids)| (g.id.as_str(), ids.iter().map(String::as_str).collect())).collect();
@@ -139,9 +168,48 @@ mod tests {
         let bots = [bot("zoe", 1), bot("a", 2), bot("b", 3), bot("c", 4)];
         let groups = [group("g1", &[], 1), group("g2", &[], 2)];
         let prefs = Prefs { order: vec!["c".into()], folders: vec!["g2".into()], ..Default::default() };
-        let a = arrange(&bots, &groups, &prefs);
+        let a = arrange(&bots, &groups, &prefs, |_| false);
         assert_eq!(a.loose, ["c", "a", "b"]);
         assert_eq!(a.folders.iter().map(|(g, _)| g.id.as_str()).collect::<Vec<_>>(), ["g2", "g1"]);
+    }
+
+    #[test]
+    fn a_bot_that_needs_you_leaves_its_folder_and_a_pinned_one_stays_in_it() {
+        let pin = |b: BotInfo, at: i64| BotInfo { pinned: true, pinned_at: at, ..b };
+        let bots = [bot("zoe", 1), pin(bot("quill", 2), 9), pin(bot("scout", 3), 4), bot("patch", 4), bot("sprout", 5)];
+        let groups = [group("releases", &["quill", "patch"], 1)];
+        let a = arrange(&bots, &groups, &Prefs::default(), |b| b.id == "patch");
+        assert_eq!(a.pinned, ["scout", "quill"], "oldest pin first");
+        assert_eq!(a.needs, ["patch"]);
+        assert_eq!(a.loose, ["scout", "sprout"]);
+        assert_eq!(a.folders[0].1, ["quill"]);
+    }
+
+    #[test]
+    fn the_main_bot_never_joins_the_strip_or_needs_you() {
+        let bots = [BotInfo { pinned: true, ..bot("zoe", 1) }, bot("scout", 2)];
+        let a = arrange(&bots, &[], &Prefs::default(), |_| true);
+        assert!(a.pinned.is_empty());
+        assert_eq!(a.needs, ["scout"]);
+    }
+
+    #[test]
+    fn more_unread_points_at_the_first_unread_section_below_the_view() {
+        let sections = [(0., true), (100., false), (300., true), (500., true)];
+        assert_eq!(unread_below(&sections, 250.), Some(2));
+        assert_eq!(unread_below(&sections, 400.), Some(3));
+        assert_eq!(unread_below(&sections, 600.), None);
+        assert_eq!(unread_below(&[(0., false), (300., false)], 100.), None);
+    }
+
+    #[test]
+    fn a_stop_says_what_it_stopped() {
+        assert_eq!(stopped(0, 0, 0), "Nothing to stop");
+        assert_eq!(stopped(1, 0, 0), "Stopped what it was doing");
+        assert_eq!(stopped(1, 2, 0), "Stopped 2 workers");
+        assert_eq!(stopped(0, 1, 0), "Stopped 1 worker");
+        assert_eq!(stopped(0, 0, 3), "Dropped 3 queued workers");
+        assert_eq!(stopped(0, 2, 1), "Stopped 2 workers and dropped 1 queued");
     }
 
     #[test]
@@ -170,7 +238,9 @@ mod tests {
         assert_eq!((s.line.as_str(), s.mood, s.needs_you), ("Needs you", Mood::Pointing, true));
         let paused = BotInfo { paused: true, ..b.clone() };
         assert_eq!(said(&paused, &[], &[], 0).mood, Mood::Asleep);
-        assert_eq!(said(&BotInfo { terminal_id: String::new(), ..b }, &[], &[], 0).line, "Say hi to get started");
+        assert_eq!(said(&BotInfo { terminal_id: String::new(), ..b.clone() }, &[], &[], 0).line, "Say hi to get started");
+        let needs = BotInfo { needs: "Wants to run the migration".into(), ..b };
+        assert_eq!(said(&needs, &[], &[], 0), Said { line: "Wants to run the migration".into(), mood: Mood::Pointing, needs_you: true, working: false });
     }
 
     #[test]

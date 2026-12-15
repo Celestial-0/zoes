@@ -1,4 +1,4 @@
-//! The bot chat's composer: suggestion chips, the reply or quote it carries, and one pill holding +, the text and send
+//! The bot chat's composer: the reply or quote it carries, and one pill holding +, the text and send
 //! (Stop while the bot works). Typing `@` or `/` opens a list of bots or commands to pick from.
 
 use super::logic;
@@ -6,13 +6,13 @@ use super::message::bolded;
 use super::{Menu, Reply};
 use crate::desktop::Desktop;
 use agents::bots::BotInfo;
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 use ui::{Look, Mood};
 
-const WIDTH: f32 = 692.;
 const COMMANDS: [(&str, &str); 4] = [
     ("/fix-ci", "Fix the failing checks"),
     ("/review", "Review a pull request"),
@@ -34,7 +34,40 @@ fn round(id: &str, glyph: &str, bg: Token, fg: Token) -> Stateful<Div> {
         .child(icon(glyph, 16., fg))
 }
 
+/// The room under the composer.
+pub(super) const BOTTOM: f32 = 18.;
+/// How far the list ends above the composer's bottom edge, so its rounded bottom corners show the page.
+pub(super) const TUCK: f32 = 22.;
+
 impl Desktop {
+    /// Things to ask the bot, for its empty chat; one sent goes from the list.
+    pub(super) fn bot_chips(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Option<Div> {
+        let chat = &self.bot_screens.chat;
+        if !chat.input.read(cx).value().is_empty() {
+            return None;
+        }
+        let chips = logic::suggestions(&bot.template, &format!("{} {}", bot.name, bot.job)).into_iter().filter(|s| !chat.hidden_suggestions.contains(*s));
+        Some(div().mt(px(8.)).flex().flex_wrap().justify_center().gap(px(6.)).children(chips.map(|s| {
+            div()
+                .id(SharedString::from(format!("bot-chip-{s}")))
+                .h(px(30.))
+                .px(px(12.))
+                .rounded(px(15.))
+                .flex()
+                .items_center()
+                .bg(FILL_2)
+                .hover(|d| d.bg(FILL_3).text_color(TEXT))
+                .text_size(px(13.))
+                .text_color(TEXT_2)
+                .cursor_pointer()
+                .child(s)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.bot_screens.chat.hidden_suggestions.insert(s.to_string());
+                    this.bot_send(Some(s.to_string()), window, cx);
+                }))
+        })))
+    }
+
     pub(super) fn bot_composer(&mut self, bot: &BotInfo, agent: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         // Setting the placeholder notifies, so only when the bot shown changes, or every frame would redraw.
         if self.bot_screens.chat.placeholder_for.as_deref() != Some(bot.name.as_str()) {
@@ -45,28 +78,6 @@ impl Desktop {
         let chat = &self.bot_screens.chat;
         let typed = chat.input.read(cx).value().to_string();
         let busy = agent.and_then(|a| self.agents.get(a)).is_some_and(|a| a.status == "working");
-        let chips: Vec<&'static str> = logic::suggestions(&bot.template, &bot.name).into_iter().filter(|s| !chat.hidden_suggestions.contains(*s)).collect();
-        let chips = (typed.is_empty() && !chips.is_empty()).then(|| {
-            div().mb(px(10.)).flex().flex_wrap().gap(px(6.)).children(chips.into_iter().map(|s| {
-                div()
-                    .id(SharedString::from(format!("bot-chip-{s}")))
-                    .h(px(28.))
-                    .px(px(11.))
-                    .rounded(px(14.))
-                    .flex()
-                    .items_center()
-                    .bg(FILL_2)
-                    .hover(|d| d.bg(FILL_3).text_color(TEXT))
-                    .text_size(px(12.5))
-                    .text_color(TEXT_2)
-                    .cursor_pointer()
-                    .child(s)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.bot_screens.chat.hidden_suggestions.insert(s.to_string());
-                        this.bot_send(Some(s.to_string()), window, cx);
-                    }))
-            }))
-        });
         let reply = chat.reply.clone().map(|r| self.bot_reply_bar(&r, cx));
         let plus = round("bot-plus", "plus", FILL_2, TEXT_2).hover(|d| d.bg(FILL_3)).on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
             let chat = &mut this.bot_screens.chat;
@@ -89,16 +100,28 @@ impl Desktop {
             .items_end()
             .gap(px(6.))
             .child(plus)
-            .child(div().flex_1().min_w_0().py(px(4.)).text_size(px(15.)).child(Textarea::new(&self.bot_screens.chat.input).appearance(false)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .my(px(5.))
+                    .child(Textarea::new(&self.bot_screens.chat.input).appearance(false).xsmall().text_size(px(15.)).line_height(px(22.))),
+            )
             .child(send);
+        let measured = self.bot_screens.chat.composer_h.clone();
         let popover = logic::trigger(&typed).and_then(|(c, word)| self.bot_pick_list(bot, c, &word, &typed, cx));
         div()
             .w_full()
             .flex()
             .justify_center()
-            .px(px(16.))
-            .pb(px(18.))
-            .child(div().relative().w_full().max_w(px(WIDTH)).flex().flex_col().children(chips).children(reply).child(pill).children(popover))
+            .pb(px(BOTTOM))
+            .on_children_prepainted(move |bounds, window, _| {
+                let h = bounds.first().map_or(0., |b| f32::from(b.size.height));
+                if measured.replace(h) != h {
+                    window.request_animation_frame();
+                }
+            })
+            .child(div().relative().w_full().max_w(self.bot_column()).px(px(32.)).flex().flex_col().children(reply).child(pill).children(popover))
     }
 
     fn bot_reply_bar(&self, r: &Reply, cx: &mut Context<Self>) -> Div {
@@ -194,7 +217,7 @@ impl Desktop {
             ui::pop(div())
                 .absolute()
                 .bottom(px(58.))
-                .left(px(0.))
+                .left(px(32.))
                 .w(px(300.))
                 .p(px(4.))
                 .rounded(px(R_POPOVER))

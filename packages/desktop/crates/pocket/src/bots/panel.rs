@@ -106,6 +106,7 @@ impl Desktop {
         }));
         let top = crate::desktop::chrome::drag_area(div()).h(px(56.)).flex().items_center().justify_between().child(settings).child(close);
         let look = Look::decode(&bot.avatar);
+        let look_of = bot.id.clone();
         let glow = Hsla::from(rgb(look.acc.light()));
         let hero = div()
             .pb(px(14.))
@@ -115,14 +116,18 @@ impl Desktop {
             .gap(px(3.))
             .child(
                 div()
+                    .id("bot-panel-look")
                     .relative()
                     .flex()
                     .justify_center()
+                    .cursor_pointer()
                     .child(div().absolute().top(px(6.)).size(px(72.)).rounded_full().bg(glow.opacity(0.12)))
-                    .child(ui::mascot(look, 84., mood)),
+                    .child(ui::mascot(look, 84., mood))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_edit_look(&look_of, window, cx))),
             )
             .child(div().mt(px(8.)).text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(bot.name.clone()))
-            .child(div().max_w(px(240.)).text_center().text_size(px(12.5)).line_height(px(17.)).text_color(TEXT_3).child(line));
+            .child(div().max_w(px(240.)).text_center().text_size(px(12.5)).line_height(px(17.)).text_color(TEXT_3).child(line))
+            .child(self.bot_run_controls(bot, cx).mt(px(12.)));
         let library = self.bot_screens.chat.library;
         let seg = div().mb(px(18.)).flex().justify_center().child(ui::segmented_compact(
             vec![(false, "Activity"), (true, "Library")],

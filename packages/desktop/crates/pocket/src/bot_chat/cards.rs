@@ -254,7 +254,6 @@ impl Desktop {
             .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
             .cursor_pointer()
             .hover(|s| s.bg(FILL_1))
-            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Save to Downloads and open").build(window, cx))
             .child(div().size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(7.)).bg(FILL_2).child(icon("file", 14., TEXT_2)))
             .child(
                 div()

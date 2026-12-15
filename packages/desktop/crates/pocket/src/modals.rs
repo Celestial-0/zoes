@@ -21,7 +21,7 @@ use std::time::Duration;
 pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
     match o {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
-        Overlay::NewBot | Overlay::DeleteBot(_) | Overlay::WakeEditor => agents.bots_v2_offered(),
+        Overlay::NewBot | Overlay::DeleteBot(_) | Overlay::StopAllBots | Overlay::BotWelcome | Overlay::WakeEditor => agents.bots_v2_offered(),
         Overlay::Boat => agents.boat_offered(),
         Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo => true,
     }
@@ -36,6 +36,8 @@ pub(crate) fn dims(o: Overlay) -> bool {
         | Overlay::Confirm
         | Overlay::NewBot
         | Overlay::DeleteBot(_)
+        | Overlay::StopAllBots
+        | Overlay::BotWelcome
         | Overlay::WakeEditor
         | Overlay::PairPhone
         | Overlay::Handoff
@@ -55,6 +57,8 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         | Overlay::Confirm
         | Overlay::NewBot
         | Overlay::DeleteBot(_)
+        | Overlay::StopAllBots
+        | Overlay::BotWelcome
         | Overlay::WakeEditor
         | Overlay::PairPhone
         | Overlay::Handoff
@@ -78,7 +82,14 @@ impl Desktop {
             Overlay::PairPhone => self.begin_pairing(window, cx),
             Overlay::NewBot => self.reset_new_bot(window, cx),
             Overlay::Boat => self.focus_boat(window, cx),
-            Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo | Overlay::DeleteBot(_) | Overlay::WakeEditor => {}
+            Overlay::More
+            | Overlay::Confirm
+            | Overlay::Handoff
+            | Overlay::AddTo
+            | Overlay::DeleteBot(_)
+            | Overlay::StopAllBots
+            | Overlay::BotWelcome
+            | Overlay::WakeEditor => {}
         }
         cx.notify();
     }
@@ -119,6 +130,8 @@ impl Desktop {
             Overlay::Handoff => self.handoff_view(cx),
             Overlay::NewBot => self.new_bot_view(cx),
             Overlay::DeleteBot(bot) => self.delete_bot_view(bot, cx),
+            Overlay::StopAllBots => self.stop_all_bots_view(cx),
+            Overlay::BotWelcome => self.bot_welcome_view(cx),
             Overlay::WakeEditor => self.wake_editor_view(),
             Overlay::Boat => self.boat_view(cx),
             Overlay::AddTo => self.add_to_view(cx),

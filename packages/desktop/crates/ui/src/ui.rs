@@ -15,7 +15,7 @@ mod source_chip;
 mod status_pill;
 mod switch;
 pub use bot_face::{Eyes, Face, FaceTone, Light, bot_face};
-pub use mascot::{Acc, Body, Look, Mood, mascot};
+pub use mascot::{Acc, Body, Look, Mood, hopping, mascot};
 pub use morph::{MORPH, morph};
 pub use scramble::{scramble, scramble_duration};
 pub use segmented_control::{segmented_control, segmented_control_with};

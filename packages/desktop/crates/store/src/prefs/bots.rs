@@ -13,4 +13,6 @@ pub struct Bots {
     pub folders: Vec<String>,
     /// Folders shown shut.
     pub folded: BTreeSet<String>,
+    /// The bots' welcome was shown on this desktop.
+    pub welcomed: bool,
 }

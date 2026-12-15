@@ -16,6 +16,7 @@ use agents::bots::thread::{self, Entry, Kind};
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::*;
 use logic::Row;
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -51,6 +52,10 @@ pub(crate) struct Pin {
 pub(crate) struct BotChat {
     pub(crate) input: Entity<TextareaState>,
     list: ListState,
+    /// The list's width at its last layout, read before the list renders: its rows can't ask it while it lays them out.
+    pane: Rc<Cell<f32>>,
+    /// The composer's height at its last paint: the list runs under it, so its last row leaves this much room.
+    pub(crate) composer_h: Rc<Cell<f32>>,
     rows: Rc<Vec<Row>>,
     /// The agent, revision and delegations the rows were made from.
     made: Option<(String, u64, usize, Option<String>, usize)>,
@@ -62,7 +67,6 @@ pub(crate) struct BotChat {
     pub(crate) reactions: HashMap<String, Vec<String>>,
     /// Pinned messages by bot id; kept here only, as reactions are.
     pub(crate) pins: HashMap<String, Vec<Pin>>,
-    pub(crate) expanded: HashSet<String>,
     copied: Option<(String, Instant)>,
     pub(crate) menu: Option<Menu>,
     /// The `@` or `/` popover's highlighted row.
@@ -97,6 +101,8 @@ impl BotChat {
         let chat = Self {
             input,
             list: ListState::new(0, ListAlignment::Bottom, px(600.)),
+            pane: Rc::new(Cell::new(0.)),
+            composer_h: Rc::new(Cell::new(44.)),
             rows: Rc::new(Vec::new()),
             made: None,
             entries: Rc::new(Vec::new()),
@@ -104,7 +110,6 @@ impl BotChat {
             reply: None,
             reactions: HashMap::new(),
             pins: HashMap::new(),
-            expanded: HashSet::new(),
             copied: None,
             menu: None,
             pick: 0,
@@ -226,28 +231,46 @@ impl Desktop {
         self.bot_chat_rows(bot, agent.as_deref());
         self.page_older_at_top(agent.as_deref());
         let chat = &self.bot_screens.chat;
+        let pane = chat.pane.clone();
         let rows = list(chat.list.clone(), cx.processor(|this: &mut Desktop, ix: usize, window, cx| this.bot_chat_row(ix, window, cx)))
             .with_sizing_behavior(ListSizingBehavior::Auto)
             .flex_grow(1.)
             .size_full();
         let empty = chat.rows.is_empty();
-        let body = if empty { self.bot_chat_empty(bot).into_any_element() } else { rows.into_any_element() };
+        let body = if empty { self.bot_chat_empty(bot, cx).into_any_element() } else { rows.into_any_element() };
         let menu = self.bot_chat_menu(bot, cx);
         let composer = self.bot_composer(bot, agent.as_deref(), window, cx);
-        div().relative().flex_1().min_h_0().flex().flex_col().child(div().flex_1().min_h_0().flex().flex_col().child(body)).child(composer).children(menu)
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .on_children_prepainted(move |bounds, window, _| {
+                let w = bounds.first().map_or(0., |b| f32::from(b.size.width));
+                if pane.replace(w) != w {
+                    window.request_animation_frame();
+                }
+            })
+            .child(div().flex_1().min_h_0().mb(px(composer::BOTTOM + composer::TUCK)).overflow_hidden().flex().flex_col().child(body))
+            .child(div().absolute().bottom_0().left_0().right_0().child(composer))
+            .children(menu)
     }
 
-    fn bot_chat_empty(&self, bot: &BotInfo) -> Div {
+    fn bot_chat_empty(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
+        let line = logic::empty_line(&bot.job);
         div()
             .flex_1()
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
-            .gap(px(10.))
+            .gap(px(8.))
+            .px(px(24.))
             .child(ui::mascot(ui::Look::decode(&bot.avatar), 84., ui::Mood::Idle))
-            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(bot.name.clone()))
-            .child(div().text_size(px(13.)).text_color(TEXT_3).child(format!("Say what {} should work on.", bot.name)))
+            .child(div().mt(px(2.)).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(bot.name.clone()))
+            .child(div().max_w(px(420.)).text_center().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_2).child(line))
+            .children(self.bot_chips(bot, cx))
     }
 
     /// Pages in what came before once the list's first row shows.

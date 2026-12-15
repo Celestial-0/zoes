@@ -1,7 +1,7 @@
 //! One row of the bot chat: a day line, the "New messages" line, a line saying what happened, a card, or a message
 //! with its hover tools, reactions and right-click menu; and the menus those open.
 
-use super::logic::{self, COLUMN, Row};
+use super::logic::{self, Row};
 use super::text::{Ctx, Follow, LINE, SIZE};
 use super::{Menu, Pin, Reply};
 use crate::desktop::Desktop;
@@ -19,14 +19,33 @@ const TOP: f32 = 68.;
 
 /// A row's place in the centred column.
 pub(super) fn column(inner: impl IntoElement) -> Div {
-    div().w_full().flex().justify_center().px(px(16.)).child(div().w_full().max_w(px(COLUMN)).child(inner))
+    div().w_full().px(px(16.)).child(inner)
 }
 
-/// The tint the owner's bubbles take: the bot's body, or its light when the body is near black or white.
-pub(super) fn bubble_tint(look: Look) -> Hsla {
+fn luma(h: u32) -> f32 {
+    0.299 * ((h >> 16) & 0xff) as f32 + 0.587 * ((h >> 8) & 0xff) as f32 + 0.114 * (h & 0xff) as f32
+}
+
+/// The owner's bubble fill and text: the bot's body, or its light when the body is near black or white, with dark text
+/// on a light fill.
+pub(super) fn bubble(look: Look) -> (Hsla, Hsla) {
     let h = look.body.hex();
-    let lum = 0.299 * ((h >> 16) & 0xff) as f32 + 0.587 * ((h >> 8) & 0xff) as f32 + 0.114 * (h & 0xff) as f32;
-    if (60. ..=200.).contains(&lum) { look.body.tint() } else { Hsla::from(rgb(look.acc.light())) }
+    let fill = if (60. ..=200.).contains(&luma(h)) { h } else { look.acc.light() };
+    let ink = [0xffffff, 0x000000].into_iter().max_by(|a, b| contrast(fill, *a).total_cmp(&contrast(fill, *b))).unwrap_or(0xffffff);
+    (Hsla::from(rgb(fill)), Hsla::from(rgb(ink)))
+}
+
+/// WCAG contrast ratio between two colours.
+fn contrast(a: u32, b: u32) -> f32 {
+    let lum = |h: u32| {
+        let c = |v: u32| {
+            let v = v as f32 / 255.;
+            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * c((h >> 16) & 0xff) + 0.7152 * c((h >> 8) & 0xff) + 0.0722 * c(h & 0xff)
+    };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
 /// A line of `text` with `**bold**` parts in `TEXT`.
@@ -107,7 +126,14 @@ impl Desktop {
             Row::Entry(e) => self.bot_entry(&bot, e, window, cx),
         };
         let last = ix + 1 == rows.len();
-        el.when(ix == 0, |d| d.pt(px(TOP))).when(last, |d| d.pb(px(16.))).into_any_element()
+        let el = el.when(ix == 0, |d| d.pt(px(TOP))).when(last, |d| d.pb(px(self.bot_screens.chat.composer_h.get() - super::composer::TUCK + 16.)));
+        div().w_full().flex().justify_center().child(div().w_full().max_w(self.bot_column()).child(el)).into_any_element()
+    }
+
+    /// The chat column's width, from the list's last layout; the whole pane until it has one.
+    pub(super) fn bot_column(&self) -> Length {
+        let pane = self.bot_screens.chat.pane.get();
+        if pane > 0. { px(logic::column_width(pane)).into() } else { relative(1.).into() }
     }
 
     pub(super) fn bot_text_ctx(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Ctx {
@@ -140,7 +166,7 @@ impl Desktop {
     /// The hover tools: time, then React, and Reply, Quote and Pin for the bot's or Copy for the owner's, then More.
     fn bot_tools(&self, bot: &BotInfo, id: &str, text: &str, at: Option<i64>, mine: bool, cx: &mut Context<Self>) -> Div {
         let group = SharedString::from(format!("bot-msg-{id}"));
-        let button = |name: &str, glyph: &str, tip: &'static str| {
+        let button = |name: &str, glyph: &str| {
             div()
                 .id(SharedString::from(format!("{id}-tool-{name}")))
                 .w(px(28.))
@@ -150,11 +176,10 @@ impl Desktop {
                 .items_center()
                 .justify_center()
                 .hover(|s| s.bg(FILL_3))
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx))
                 .child(icon(glyph, 15., TEXT_3))
         };
         let (mid, bid) = (id.to_string(), bot.id.clone());
-        let react = button("react", "smile", "React").on_click(cx.listener({
+        let react = button("react", "smile").on_click(cx.listener({
             let id = mid.clone();
             move |this, e: &ClickEvent, _, cx| {
                 this.bot_screens.chat.menu = Some(Menu::React { id: id.clone(), at: e.position() });
@@ -164,25 +189,21 @@ impl Desktop {
         let who = if mine { "You".to_string() } else { bot.name.clone() };
         let middle: Vec<Stateful<Div>> = if mine {
             let t = text.to_string();
-            vec![
-                button("copy", "copy", "Copy text")
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(t.clone())))),
-            ]
+            vec![button("copy", "copy").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(t.clone()))))]
         } else {
             let reply = Reply { id: mid.clone(), who: who.clone(), text: logic::excerpt(text, 120), quote: false };
             let quote = Reply { quote: true, ..reply.clone() };
             let pin = Pin { id: mid.clone(), text: logic::excerpt(text, 80), who };
-            let pinned = self.bot_screens.chat.pinned(&bid, &mid);
             vec![
-                button("reply", "reply", "Reply").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.bot_set_reply(reply.clone(), window, cx))),
-                button("quote", "quote", "Quote").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.bot_set_reply(quote.clone(), window, cx))),
-                button("pin", "pin", if pinned { "Unpin" } else { "Pin to Library" }).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                button("reply", "reply").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.bot_set_reply(reply.clone(), window, cx))),
+                button("quote", "quote").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.bot_set_reply(quote.clone(), window, cx))),
+                button("pin", "pin").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.bot_screens.chat.toggle_pin(&bid, pin.clone());
                     cx.notify();
                 })),
             ]
         };
-        let more = button("more", "more", "More").on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+        let more = button("more", "more").on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
             this.bot_screens.chat.menu = Some(Menu::Message { id: mid.clone(), at: e.position() });
             cx.notify();
         }));
@@ -260,21 +281,18 @@ impl Desktop {
 
     #[expect(clippy::too_many_arguments, reason = "a message's parts, each drawn once")]
     fn bot_owner_message(&mut self, bot: &BotInfo, id: &str, text: &str, at: Option<i64>, sending: bool, _: &mut Window, cx: &mut Context<Self>) -> Div {
-        let tint = bubble_tint(Look::decode(&bot.avatar));
+        let (fill, ink) = bubble(Look::decode(&bot.avatar));
         let (quote, body) = quoted(text);
-        let bubble = div().max_w(relative(0.78)).rounded(px(18.)).bg(BUBBLE).child(
-            div()
-                .rounded(px(18.))
-                .bg(tint.opacity(0.22))
-                .border_1()
-                .border_color(tint.opacity(0.3))
-                .px(px(16.))
-                .py(px(9.))
-                .text_size(px(SIZE))
-                .line_height(px(LINE))
-                .text_color(TEXT)
-                .child(body.to_string()),
-        );
+        let bubble = div()
+            .max_w(relative(0.78))
+            .rounded(px(20.))
+            .bg(fill)
+            .px(px(12.))
+            .py(px(7.))
+            .text_size(px(SIZE))
+            .line_height(px(LINE))
+            .text_color(ink)
+            .child(body.to_string());
         let state = sending.then(|| {
             div().mt(px(4.)).flex().items_center().gap(px(4.)).text_size(px(11.5)).text_color(TEXT_3).child(icon("clock", 11., TEXT_3)).child(if bot.paused {
                 format!("Held until you wake {}", bot.name)
@@ -325,55 +343,11 @@ impl Desktop {
                 })
         });
         let ctx = self.bot_text_ctx(bot, cx);
-        let long = logic::is_long(text) && !live;
-        let open = self.bot_screens.chat.expanded.contains(&id);
         let body = self.bot_text(&id, text, &ctx, cx);
         let caret = live.then(|| div().w(px(7.)).h(px(15.)).rounded(px(2.)).bg(TEXT_2));
-        let clamp = long && !open;
-        let bubble = div()
-            .relative()
-            .max_w_full()
-            .px(px(14.))
-            .py(px(10.))
-            .rounded(px(16.))
-            .bg(CARD)
-            .shadow(vec![ui::ring(SEPARATOR, 0.5)])
-            .when(clamp, |d| d.max_h(px(300.)).overflow_hidden())
-            .child(body)
-            .children(caret)
-            .when(clamp, |d| {
-                let page = Hsla::from(WINDOW_SOLID);
-                d.child(div().absolute().bottom_0().left_0().right_0().h(px(90.)).bg(linear_gradient(
-                    180.,
-                    linear_color_stop(page.opacity(0.), 0.),
-                    linear_color_stop(page.opacity(0.9), 1.),
-                )))
-            });
-        let more = long.then(|| {
-            let mid = id.clone();
-            div()
-                .id(SharedString::from(format!("{id}-more")))
-                .ml(px(14.))
-                .h(px(26.))
-                .px(px(10.))
-                .rounded(px(13.))
-                .flex()
-                .items_center()
-                .bg(FILL_2)
-                .hover(|s| s.bg(FILL_3))
-                .text_size(px(12.5))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(TEXT_2)
-                .child(if open { "Show less" } else { "Show more" })
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    let ex = &mut this.bot_screens.chat.expanded;
-                    if !ex.remove(&mid) {
-                        ex.insert(mid.clone());
-                    }
-                    cx.notify();
-                }))
-        });
-        let col = div().flex().flex_col().items_start().gap(px(8.)).children(head).child(bubble).children(more).children(self.bot_reactions(&id, false, cx));
+        let bubble =
+            div().max_w_full().px(px(12.)).py(px(7.)).rounded(px(18.)).bg(BOT_BUBBLE).shadow(vec![ui::ring(SEPARATOR, 0.5)]).child(body).children(caret);
+        let col = div().flex().flex_col().items_start().gap(px(8.)).children(head).child(bubble).children(self.bot_reactions(&id, false, cx));
         let tools = self.bot_tools(bot, &id, text, Some(e.at), false, cx);
         self.bot_frame(&id, tools, col, cx)
     }
@@ -500,5 +474,22 @@ impl Desktop {
                 .with_priority(2)
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bubble;
+    use gpui_kit::{Hsla, rgb};
+    use ui::{Acc, Body, Look};
+
+    #[test]
+    fn the_owner_bubble_takes_the_bot_colour() {
+        assert_eq!(bubble(Look { acc: Acc::None, body: Body::Pink }), (Hsla::from(rgb(0xdf3f8c)), Hsla::from(rgb(0x000000))));
+        assert_eq!(
+            bubble(Look { acc: Acc::Glasses, body: Body::Ink }),
+            (Hsla::from(rgb(0xb9a2ff)), Hsla::from(rgb(0x000000))),
+            "a near-black body gives way to its accessory's light colour, under dark text"
+        );
     }
 }

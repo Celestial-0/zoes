@@ -3,14 +3,14 @@
 
 use super::logic::{self, Part};
 use crate::desktop::Desktop;
-use gpui_kit::base::text::{InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin, TextView, TextViewStyle, markdown_ast};
+use gpui_kit::base::text::{InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin, TextView, markdown_ast};
 use gpui_kit::*;
 use std::sync::Arc;
 use theme::*;
 use ui::{Look, Mood};
 
-pub(super) const SIZE: f32 = 15.;
-pub(super) const LINE: f32 = 24.;
+pub(super) const SIZE: f32 = crate::chat::markdown::BODY_SIZE;
+pub(super) const LINE: f32 = crate::chat::markdown::BODY_LINE;
 
 /// Where a link in a message goes.
 pub(super) type Follow = Arc<dyn Fn(&str, &mut Window, &mut App) + Send + Sync>;
@@ -60,42 +60,11 @@ impl MarkdownPlugin for Mentions {
     }
 }
 
-fn style() -> TextViewStyle {
-    let link = if is_dark() { rgb(0x5aa9ff) } else { rgb(0x1d6fd6) };
-    let mut table = StyleRefinement::default().rounded(px(10.)).border_1().border_color(SEPARATOR_STRONG);
-    table.overflow.x = Some(Overflow::Scroll);
-    let quote = StyleRefinement::default().border_l_2().border_color(SEPARATOR_STRONG).pl(px(12.)).py(px(2.)).text_color(TEXT_2);
-    TextViewStyle::default()
-        .with_foreground(TEXT_BODY.into())
-        .with_muted_foreground(TEXT_2.into())
-        .with_link(link.into())
-        .with_link_underline(Hsla::transparent_black())
-        .with_strong(TEXT.into())
-        .with_list_marker(TEXT_3.into())
-        .with_list_indent(px(22.))
-        .with_list_item_gap(px(4.))
-        .with_selection(SELECTION.into())
-        .with_border(SEPARATOR.into())
-        .with_code_background(FILL_2.into())
-        .with_code_border(HAIRLINE.into())
-        .with_inline_code(HighlightStyle { color: Some(TEXT.into()), background_color: Some(FILL_2.into()), ..Default::default() })
-        .with_blockquote(quote)
-        .with_table(table)
-        .with_table_cell(StyleRefinement::default().px(px(12.)).py(px(7.)))
-        .with_table_head(StyleRefinement::default().text_color(TEXT).bg(FILL_1))
-        .with_table_inner_rules()
-        .with_code_font(code_font())
-        .with_paragraph_gap(rems(0.625))
-        .with_heading_font_size(|_, _| px(15.))
-        .with_heading_line_height(|_| px(LINE))
-        .with_dark(is_dark())
-}
-
 /// One prose part laid out as markdown.
 pub(super) fn prose(key: &str, text: String, bots: &[(String, String, Look)], follow: &Follow) -> TextView {
     let on_link = follow.clone();
     TextView::markdown(SharedString::from(format!("bot-md-{key}")), text)
-        .style(style())
+        .style(crate::chat::markdown::style().with_foreground(BOT_TEXT.into()))
         .plugin(Mentions { bots: bots.to_vec(), follow: follow.clone() })
         .on_link_click(move |url, _, window, cx| on_link(url, window, cx))
         .selectable(true)
@@ -103,7 +72,7 @@ pub(super) fn prose(key: &str, text: String, bots: &[(String, String, Look)], fo
         .w_full()
         .text_size(px(SIZE))
         .line_height(px(LINE))
-        .text_color(TEXT_BODY)
+        .text_color(BOT_TEXT)
 }
 
 /// The data the text of the chat's messages needs.

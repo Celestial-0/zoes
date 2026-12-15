@@ -136,6 +136,22 @@ impl Outbox {
         self.bot_verb("bot.read", json!({"botId": bot_id, "agentId": agent, "seq": seq}))
     }
 
+    /// Moves the owner's read mark back to just before the bot's latest message.
+    pub fn bot_unread(&self, bot_id: &str) -> String {
+        // pocketd finds the latest message itself, but still checks agentId and seq are there.
+        self.bot_verb("bot.read", json!({"botId": bot_id, "agentId": "latest", "seq": 1, "unread": true}))
+    }
+
+    /// Stops the bot's turn and workers, and cancels its queued workers.
+    pub fn bot_stop(&self, bot_id: &str) -> String {
+        self.bot_verb("bot.stop", json!({"botId": bot_id}))
+    }
+
+    /// Stops every bot's turns and workers, and cancels their queued workers.
+    pub fn bots_stop(&self) -> String {
+        self.bot_verb("bots.stop", json!({}))
+    }
+
     /// Gives the bot MCP server `name` with `config`; `secrets` fill its `{{secret:KEY}}` slots and stay on pocketd.
     pub fn bot_connector_set(&self, bot_id: &str, name: &str, config: &Value, secrets: &Value) -> String {
         self.bot_verb("bot.connector.set", json!({"botId": bot_id, "name": name, "config": config, "secrets": secrets}))

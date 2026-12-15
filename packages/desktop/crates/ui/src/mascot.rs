@@ -245,9 +245,41 @@ pub fn mascot(look: Look, size: f32, mood: Mood) -> Div {
         .children(accs)
 }
 
+/// How long one mascot's hop takes.
+const HOP: std::time::Duration = std::time::Duration::from_millis(900);
+
+/// How high above its place a mascot is `t` through a hop that starts at `start` and lasts `length`, both as fractions
+/// of the whole animation; 0 before and after it.
+fn hop_lift(t: f32, start: f32, length: f32) -> f32 {
+    let p = (t - start) / length;
+    if !(0. ..=1.).contains(&p) { 0. } else { (p * std::f32::consts::PI).sin() }
+}
+
+/// `look` hopping once, as the `index`th of `count` that hop in turn, `height` px high; still when `still`.
+pub fn hopping(id: impl Into<ElementId>, look: Look, size: f32, index: usize, count: usize, height: f32, still: bool) -> AnyElement {
+    let figure = div().child(mascot(look, size, Mood::Happy));
+    if still {
+        return figure.into_any_element();
+    }
+    let gap = 0.12;
+    let total = HOP.as_secs_f32() + gap * count.saturating_sub(1) as f32;
+    let (start, length) = (gap * index as f32 / total, HOP.as_secs_f32() / total);
+    figure
+        .with_animation(id, Animation::new(std::time::Duration::from_secs_f32(total)), move |d, t| d.mt(px(-height * hop_lift(t, start, length))))
+        .into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Acc, Body, Look};
+    use super::{Acc, Body, Look, hop_lift};
+
+    #[test]
+    fn a_hop_rises_then_lands_in_its_own_turn() {
+        assert_eq!(hop_lift(0.1, 0.2, 0.5), 0.);
+        assert!((hop_lift(0.45, 0.2, 0.5) - 1.).abs() < 1e-5, "highest halfway through");
+        assert!(hop_lift(0.7, 0.2, 0.5).abs() < 1e-5);
+        assert_eq!(hop_lift(0.9, 0.2, 0.5), 0.);
+    }
 
     #[test]
     fn a_look_reads_back_what_it_wrote() {

@@ -96,6 +96,15 @@ pub struct BotInfo {
     pub unread: bool,
     pub unread_agent_id: String,
     pub unread_item_id: String,
+    /// In the sidebar's pinned strip; `pinned_at` (unix ms) orders the strip oldest first.
+    pub pinned: bool,
+    pub pinned_at: i64,
+    /// What it is for: SOUL.md's first paragraph.
+    pub job: String,
+    /// Its turns and workers under way.
+    pub running: u32,
+    /// What it waits on its owner for; empty when nothing.
+    pub needs: String,
 }
 
 /// A pull request a worker opened, as pocketd names it.
@@ -426,6 +435,8 @@ pub struct BotPatch {
     /// Moves it to this linked host; empty is this computer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<bool>,
 }
 
 /// Everything bots.v2 keeps on this Mac's pocketd, each list as last sent whole.
@@ -482,6 +493,9 @@ struct Frame {
     code: String,
     message: String,
     detail: Value,
+    turns: u32,
+    workers: u32,
+    queued: u32,
 }
 
 /// The event a bots.v2 frame of type `kind` makes, or none when it is no bots.v2 frame.
@@ -497,6 +511,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
             | "bot.file"
             | "bot.timeline"
             | "bot.attachment"
+            | "bots.stopped"
             | "ack"
             | "error"
     ) {
@@ -517,6 +532,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
             let data = base64::engine::general_purpose::STANDARD.decode(f.data.as_bytes()).ok()?;
             Some(Event::BotAttachment { bot: f.bot_id, file_id: f.file_id, name: f.name, data })
         }
+        "bots.stopped" => Some(Event::BotsStopped { request: f.id, turns: f.turns, workers: f.workers, queued: f.queued }),
         "ack" if f.id.starts_with(BOT) => Some(Event::BotDone(f.id)),
         "error" if f.id.starts_with(BOT) || CODES.contains(&f.code.as_str()) => {
             Some(Event::BotError(BotError { request: f.id, code: f.code, message: f.message, detail: f.detail }))
@@ -683,6 +699,27 @@ mod tests {
         assert_eq!((bots[0].home_agent_id.as_str(), bots[0].terminal_id.as_str()), ("devbox/a9", ""));
         assert!(!bots[0].host.is_empty());
         assert!(bots.iter().any(|b| b.host_error == "Couldn't reach devbox"));
+    }
+
+    #[test]
+    fn a_bot_list_carries_its_pin_job_and_work_under_way() {
+        let Some(Event::BotList(bots)) = decoded(
+            r#"{"type":"bot.list","bots":[{"id":"b","name":"B","pinned":true,"pinnedAt":7,"job":"Reviews PRs.","running":2,"needs":"Wants to run the migration"}]}"#,
+        ) else {
+            panic!("no bots")
+        };
+        let b = &bots[0];
+        assert_eq!((b.pinned, b.pinned_at, b.job.as_str(), b.running, b.needs.as_str()), (true, 7, "Reviews PRs.", 2, "Wants to run the migration"));
+    }
+
+    #[test]
+    fn a_stop_says_what_it_stopped() {
+        let Some(Event::BotsStopped { request, turns, workers, queued }) =
+            decoded(r#"{"type":"bots.stopped","id":"botreq-1","turns":1,"workers":2,"queued":3}"#)
+        else {
+            panic!("no stop")
+        };
+        assert_eq!((request.as_str(), turns, workers, queued), ("botreq-1", 1, 2, 3));
     }
 
     #[test]

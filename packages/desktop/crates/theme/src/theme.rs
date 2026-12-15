@@ -290,6 +290,10 @@ themed! {
     pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
     /// The PR panel's merge card, a step above `CARD`.
     pub CARD_RAISED "card.raised" = Token::new(0xffffffff, 0xebebeb0d);
+    /// A bot's message bubble.
+    pub BOT_BUBBLE "bot.bubble" = Token::new(0xffffffff, 0x1c1c1cff);
+    /// The text in a bot's bubble.
+    pub BOT_TEXT "bot.text" = Token::new(0x3f3f46ff, 0xf5f5f5ff);
     /// `SURFACE` with nothing showing through: Activity's cards.
     pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x141414ff);
     /// A card lifted off a column: white in light, a light wash in dark where `SURFACE` is near black.

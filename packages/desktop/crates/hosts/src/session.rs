@@ -244,6 +244,7 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::BotTimeline { .. }
         | Event::BotAttachment { .. }
         | Event::BotDone(_)
+        | Event::BotsStopped { .. }
         | Event::BotError(_)
         | Event::SimOpened(_)
         | Event::Hosts(_)

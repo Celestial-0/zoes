@@ -26,17 +26,6 @@ impl Tab {
         }
     }
 
-    pub(crate) fn icon(self) -> &'static str {
-        match self {
-            Tab::Chat => "comment",
-            Tab::Automations => "bolt",
-            Tab::Connectors => "link",
-            Tab::Memory => "memory-stick",
-            Tab::Abilities => "sparkle",
-            Tab::Settings => "settings",
-        }
-    }
-
     /// The line under a page's title.
     pub(crate) fn line(self, bot: &str) -> String {
         match self {

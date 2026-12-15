@@ -266,6 +266,13 @@ pub enum Event {
     },
     /// pocketd did the bot request with this id.
     BotDone(String),
+    /// What the `bot.stop` or `bots.stop` sent as `request` stopped: turns and workers, and queued workers cancelled.
+    BotsStopped {
+        request: String,
+        turns: u32,
+        workers: u32,
+        queued: u32,
+    },
     /// pocketd refused a bot request.
     BotError(crate::bots::BotError),
     /// pocketd refused the prompt sent under `request`, the agent didn't take it, or the link stayed down; `reason` says

@@ -23,6 +23,23 @@ pub(crate) struct ChatHistory {
     divider: Option<(String, Option<String>)>,
     /// Each live home chat's merged items, by agent id, with what they were made from.
     merged: HashMap<String, (Made, Rc<[Item]>)>,
+    /// The bots the owner marked unread: their chats aren't marked read again until the owner opens them.
+    held: HashSet<String>,
+}
+
+impl ChatHistory {
+    pub(crate) fn held_unread(&self, bot: &str) -> bool {
+        self.held.contains(bot)
+    }
+
+    pub(crate) fn hold_unread(&mut self, bot: &str) {
+        self.held.insert(bot.to_string());
+        self.read.remove(bot);
+    }
+
+    pub(crate) fn release_unread(&mut self, bot: &str) {
+        self.held.remove(bot);
+    }
 }
 
 /// The live chat's revision and the history's generation a merge was made from.
@@ -161,7 +178,7 @@ impl Desktop {
         if self.screen != Screen::Bots || self.bot_screens.tab != Tab::Chat {
             return;
         }
-        let Some(bot) = self.shown_bot().filter(|b| b.unread) else { return };
+        let Some(bot) = self.shown_bot().filter(|b| b.unread && !self.bot_screens.history.held_unread(&b.id)) else { return };
         let Some(live) = self.live_chat(&bot) else { return };
         let Some(point) = read_point(&live, self.agents.timelines.get(&live).map_or(&[][..], Vec::as_slice)) else { return };
         if self.bot_screens.history.read.get(&bot.id) == Some(&point) {

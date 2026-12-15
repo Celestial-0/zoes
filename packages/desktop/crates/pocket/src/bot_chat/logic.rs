@@ -4,11 +4,10 @@
 use agents::bots::thread::{Entry, Kind};
 use chrono::{Local, TimeZone};
 
-/// The chat column's width, as the prototype's `.grok .msg` max-width.
-pub(crate) const COLUMN: f32 = 660.;
-/// Text this long or longer folds behind Show more.
-const LONG_CHARS: usize = 700;
-const LONG_LINES: usize = 14;
+/// The chat column's width in a pane `pane` wide: 80% of it, but the whole pane up to 640 so a narrow one isn't squeezed.
+pub(crate) fn column_width(pane: f32) -> f32 {
+    (pane * 0.8).max(pane.min(640.))
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Row {
@@ -103,10 +102,6 @@ pub(crate) fn unsent(sent: &[(String, usize)], entries: &[Entry]) -> Vec<String>
         .collect()
 }
 
-pub(crate) fn is_long(text: &str) -> bool {
-    text.chars().count() > LONG_CHARS || text.lines().count() > LONG_LINES
-}
-
 /// Text with its markdown taken out, on one line, for a quote or a preview.
 pub(crate) fn plain(text: &str) -> String {
     let mut out = String::new();
@@ -139,7 +134,14 @@ pub(crate) fn with_quote(text: &str, quoted: Option<&str>) -> String {
     }
 }
 
-/// The chips over the composer, by the bot's template, as the prototype's SUGGEST.
+/// What an empty chat says under the bot's name: its job, then where its work goes.
+pub(crate) fn empty_line(job: &str) -> String {
+    const HOW: &str = "Write below; it works in its own worktrees and reports back here.";
+    let job = job.split_whitespace().collect::<Vec<_>>().join(" ");
+    if job.is_empty() { HOW.to_string() } else { format!("{}. {HOW}", job.trim_end_matches('.')) }
+}
+
+/// The chips in an empty chat, by the bot's template and job, as the prototype's SUGGEST.
 pub(crate) fn suggestions(template: &str, job: &str) -> Vec<&'static str> {
     let key = format!("{template} {job}").to_lowercase();
     let pick = |words: &[&str]| words.iter().any(|w| key.contains(w));
@@ -250,7 +252,24 @@ pub(crate) fn picked(text: &str, pick: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Part, linked, parts, picked, trigger};
+    use super::{Part, column_width, empty_line, linked, parts, picked, trigger};
+
+    #[test]
+    fn the_chat_column_takes_four_fifths_of_a_wide_pane_and_all_of_a_narrow_one() {
+        assert_eq!(column_width(1500.), 1200.);
+        assert_eq!(column_width(700.), 640.);
+        assert_eq!(column_width(500.), 500.);
+    }
+
+    #[test]
+    fn an_empty_chat_says_the_bots_job_then_where_its_work_goes() {
+        assert_eq!(
+            empty_line("Reviews pull requests\nthat ask for it"),
+            "Reviews pull requests that ask for it. Write below; it works in its own worktrees and reports back here."
+        );
+        assert_eq!(empty_line("Watches CI."), "Watches CI. Write below; it works in its own worktrees and reports back here.");
+        assert_eq!(empty_line("  "), "Write below; it works in its own worktrees and reports back here.");
+    }
 
     #[test]
     fn text_splits_at_its_code_fences_and_refs_and_mentions_become_links() {

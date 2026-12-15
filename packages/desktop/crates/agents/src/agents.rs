@@ -372,6 +372,7 @@ impl Agents {
             | Event::BotTimeline { .. }
             | Event::BotAttachment { .. }
             | Event::BotDone(_)
+            | Event::BotsStopped { .. }
             | Event::BotError(_)
             | Event::PromptFailed { .. }
             | Event::PromptState { .. }
