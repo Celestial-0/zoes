@@ -302,6 +302,8 @@ impl Desktop {
         self.bot_screens.memory_for = None;
         self.bot_screens.activity_for = None;
         self.bot_screens.marked.clear();
+        self.bot_screens.chat.proofs.forget_unanswered();
+        self.bot_screens.chat.answered.clear();
         self.bot_screens.chat.images.loaded.retain(|_, l| !matches!(l, crate::lightbox::Loaded::Waiting));
         self.reset_bot_history();
         self.ask_memory();
@@ -447,6 +449,13 @@ impl Desktop {
     /// pocketd answered a bots.v2 request: the New bot sheet takes its own; any other refusal is an error toast.
     pub(crate) fn on_bot_reply(&mut self, request: &str, error: Option<&BotError>, window: &mut Window, cx: &mut Context<Self>) {
         if self.new_bot_reply(request, error, window, cx) {
+            return;
+        }
+        if self.bot_proof_reply(request, error.is_some(), cx) {
+            if let Some(e) = error {
+                self.fail(reply_message(e), cx);
+            }
+            cx.notify();
             return;
         }
         if let Some(name) = self.bot_screens.saving.remove(request)

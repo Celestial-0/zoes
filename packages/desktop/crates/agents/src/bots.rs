@@ -449,6 +449,54 @@ pub struct Mark {
     pub pinned: bool,
 }
 
+/// What to check before merging a worker's PR, as `bot.proof` answers; with a `problem` only `pr` is known, if that.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Proof {
+    pub bot_id: String,
+    pub task_id: String,
+    /// Where `gh.pr.merge` merges it.
+    pub tree: String,
+    /// "missing", "signedOut", "noRemote", "noPR" or "failed".
+    pub problem: String,
+    pub pr: Option<ProofPr>,
+    pub checks: Option<Checks>,
+    pub mergeable: String,
+    /// Commits its base has and it hasn't.
+    pub behind: u32,
+    pub diff: Option<crate::delegations::WorkDiff>,
+    pub flags: Vec<Flag>,
+}
+
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct ProofPr {
+    pub repo: String,
+    pub number: u32,
+    pub title: String,
+    pub url: String,
+    pub base: String,
+    pub head: String,
+}
+
+#[derive(Deserialize, Default, Clone, Copy, Debug, PartialEq)]
+#[serde(default)]
+pub struct Checks {
+    pub passed: u32,
+    pub failed: u32,
+    pub pending: u32,
+}
+
+/// A red flag before merging: a test the PR skips (`text`), or files outside the bot's folders (`paths`).
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Flag {
+    /// "skipped-test" or "outside-folders".
+    pub kind: String,
+    pub text: String,
+    pub paths: Vec<String>,
+}
+
 /// Everything bots.v2 keeps on this Mac's pocketd, each list as last sent whole.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct Roster {
@@ -509,6 +557,7 @@ struct Frame {
     workers: u32,
     queued: u32,
     marks: Vec<Mark>,
+    text: String,
 }
 
 /// The event a bots.v2 frame of type `kind` makes, or none when it is no bots.v2 frame.
@@ -526,10 +575,15 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
             | "bot.attachment"
             | "bots.stopped"
             | "bot.marks"
+            | "bot.proof"
+            | "bot.notice"
             | "ack"
             | "error"
     ) {
         return None;
+    }
+    if kind == "bot.proof" {
+        return serde_json::from_str(raw).ok().map(Event::BotProof);
     }
     let f: Frame = serde_json::from_str(raw).ok()?;
     match kind {
@@ -547,6 +601,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
             Some(Event::BotAttachment { bot: f.bot_id, file_id: f.file_id, name: f.name, data })
         }
         "bot.marks" => Some(Event::BotMarks { bot: f.bot_id, marks: f.marks }),
+        "bot.notice" => Some(Event::BotNotice { bot: f.bot_id, text: f.text }),
         "bots.stopped" => Some(Event::BotsStopped { request: f.id, turns: f.turns, workers: f.workers, queued: f.queued }),
         "ack" if f.id.starts_with(BOT) => Some(Event::BotDone(f.id)),
         "error" if f.id.starts_with(BOT) || CODES.contains(&f.code.as_str()) => {
@@ -725,6 +780,24 @@ mod tests {
         };
         let b = &bots[0];
         assert_eq!((b.pinned, b.pinned_at, b.job.as_str(), b.running, b.needs.as_str()), (true, 7, "Reviews PRs.", 2, "Wants to run the migration"));
+    }
+
+    #[test]
+    fn a_proof_carries_its_pr_checks_and_flags_and_a_problem_alone() {
+        let Some(Event::BotProof(p)) = decoded(golden_text!("server/bot_proof.json")) else { panic!("no proof") };
+        assert_eq!((p.task_id.as_str(), p.tree.as_str(), p.behind), ("task1", "/w/fix", 2));
+        assert_eq!(p.pr.as_ref().map(|pr| (pr.number, pr.base.as_str())), Some((809, "main")));
+        assert_eq!(p.checks, Some(Checks { passed: 11, failed: 1, pending: 0 }));
+        assert_eq!(p.flags.iter().map(|f| f.kind.as_str()).collect::<Vec<_>>(), ["skipped-test", "outside-folders"]);
+        assert!(!p.flags[1].paths.is_empty());
+        let Some(Event::BotProof(p)) = decoded(golden_text!("server/bot_proof_problem.json")) else { panic!("no proof") };
+        assert_eq!((p.problem.as_str(), p.pr), ("noPR", None));
+    }
+
+    #[test]
+    fn a_notice_names_its_bot() {
+        let Some(Event::BotNotice { bot, text }) = decoded(golden_text!("server/bot_notice.json")) else { panic!("no notice") };
+        assert_eq!((bot.as_str(), text.as_str()), ("bot-1", "Saved to Scout's settings"));
     }
 
     #[test]

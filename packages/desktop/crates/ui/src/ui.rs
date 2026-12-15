@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use theme::*;
 
 mod bot_face;
+mod change_size;
 pub mod ease;
 pub mod mascot;
 mod morph;
@@ -13,14 +14,17 @@ mod scramble;
 mod segmented_control;
 mod source_chip;
 mod status_pill;
+mod step_mark;
 mod switch;
 pub use bot_face::{Eyes, Face, FaceTone, Light, bot_face};
+pub use change_size::change_size;
 pub use mascot::{Acc, Body, Look, Mood, hopping, mascot};
 pub use morph::{MORPH, morph};
 pub use scramble::{scramble, scramble_duration};
 pub use segmented_control::{segmented_control, segmented_control_with};
 pub use source_chip::source_chip;
 pub use status_pill::{StatusMark, status_pill};
+pub use step_mark::{StepMark, step_mark};
 pub use switch::switch;
 
 pub fn shadow(color: impl Into<Hsla>, y: f32, blur: f32) -> BoxShadow {

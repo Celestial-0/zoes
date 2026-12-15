@@ -317,6 +317,8 @@ impl Desktop {
             ev @ (Event::Creating { .. } | Event::Progress { .. } | Event::Created { .. } | Event::CreateFailed { .. }) => self.on_launch(ev, window, cx),
             Event::BotDone(request) => self.on_bot_reply(&request, None, window, cx),
             Event::BotsStopped { turns, workers, queued, .. } => self.tell(crate::bots::stopped(turns, workers, queued), cx),
+            Event::BotProof(p) => self.bot_proof_came(p, cx),
+            Event::BotNotice { text, .. } => self.tell(text, cx),
             Event::BotAttachment { bot, file_id, name, data } => self.on_bot_attachment(&bot, &file_id, name, data, cx),
             Event::BotError(e) => {
                 let request = e.request.clone();

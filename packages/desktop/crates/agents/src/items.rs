@@ -64,6 +64,20 @@ pub struct Item {
     pub started_at: i64,
     /// A handoff's delegation.
     pub task_id: String,
+    /// An ask's: the permission it is, the tool and what it would do, the answer once given and its place among those open.
+    pub request_id: String,
+    pub tool_name: String,
+    pub detail: Detail,
+    /// "once", "always", "denied" or "gone".
+    pub answer: String,
+    pub of: Option<AskPlace>,
+}
+
+#[derive(Deserialize, Default, Clone, Copy, Debug, PartialEq)]
+#[serde(default)]
+pub struct AskPlace {
+    pub n: u32,
+    pub total: u32,
 }
 
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]

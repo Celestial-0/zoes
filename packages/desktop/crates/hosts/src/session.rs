@@ -244,6 +244,8 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::BotTimeline { .. }
         | Event::BotAttachment { .. }
         | Event::BotMarks { .. }
+        | Event::BotProof(_)
+        | Event::BotNotice { .. }
         | Event::BotDone(_)
         | Event::BotsStopped { .. }
         | Event::BotError(_)
@@ -485,6 +487,10 @@ impl Outboxes {
 
     pub fn resolve(&self, request_id: &str, decision: Decision) {
         self.by_id(request_id, |o, id| o.resolve(id, decision));
+    }
+
+    pub fn allow_with(&self, request_id: &str, option: &str) {
+        self.by_id(request_id, |o, id| o.allow_with(id, option));
     }
 
     pub fn answer(&self, request_id: &str, answers: &HashMap<String, String>) {

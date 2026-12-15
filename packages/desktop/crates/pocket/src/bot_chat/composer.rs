@@ -109,6 +109,7 @@ impl Desktop {
         let reply = chat.reply.clone().map(|r| self.bot_reply_line(&r, cx));
         let attached = self.bot_attached(cx);
         let pill_news = (unseen > 0).then(|| new_pill(unseen, cx));
+        let tray = self.bot_waiting_tray(bot, cx);
         let plus = round("bot-plus", "plus", FILL_2, TEXT_2).hover(|d| d.bg(FILL_3)).on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
             let chat = &mut this.bot_screens.chat;
             chat.menu = if matches!(chat.menu, Some(Menu::Plus { .. })) { None } else { Some(Menu::Plus { at: e.position() }) };
@@ -159,6 +160,7 @@ impl Desktop {
                     .flex()
                     .flex_col()
                     .children(pill_news)
+                    .children(tray)
                     .children(reply)
                     .children(attached)
                     .child(pill)

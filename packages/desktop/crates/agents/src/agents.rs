@@ -40,7 +40,7 @@ mod resend;
 mod summary;
 mod timelines;
 
-pub use ask::{Choice, Permission, Question};
+pub use ask::{Choice, Permission, PermissionOption, Question};
 pub use event::{Event, Host, OUTDATED, coalesce};
 pub use ids::request_id;
 pub use items::{Call, DeliveredPr, Detail, DiffLine, FileDiff, Item, ItemFile, ItemVia, ReplyTo, Stopped};
@@ -373,6 +373,8 @@ impl Agents {
             | Event::BotTimeline { .. }
             | Event::BotAttachment { .. }
             | Event::BotMarks { .. }
+            | Event::BotProof(_)
+            | Event::BotNotice { .. }
             | Event::BotDone(_)
             | Event::BotsStopped { .. }
             | Event::BotError(_)

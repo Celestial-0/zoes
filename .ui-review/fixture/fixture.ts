@@ -2197,6 +2197,74 @@ if (BOT_P5) {
   seqs.set("zoe-home", PROTO_TIMELINES.get("zoe-home")!.length);
   P5_MARKS.set("zoe-home/r3", { agentId: "zoe-home", itemId: "r3", reactions: ["🎉"], pinned: false });
 }
+// FIXTURE_BOT_P6=1 (with FIXTURE_BOT_PROTO): Zoe's chat holds phase 6's cards: two open asks and two answered, a question
+// of two pages, five workers (queued, working, one waiting on a command, one on a question, one done) and the done one's PR
+// with its merge check. bot.proof answers with a skipped test and edits outside Zoe's folders; Always answers bot.notice.
+const BOT_P6 = BOT_PROTO && !!process.env.FIXTURE_BOT_P6;
+const P6_ASKS = [
+  { requestId: "zoe-ask-1", agentId: "zoe-home", toolName: "Bash", detail: { kind: "shell", command: "pnpm vitest run apps/web --reporter=dot" }, options: [{ id: "bot-always", label: "Always for Zoe" }] },
+  { requestId: "zoe-ask-2", agentId: "zoe-home", toolName: "Bash", detail: { kind: "shell", command: "git push origin fix-coupon-rounding" }, options: [{ id: "bot-always", label: "Always for Zoe" }] },
+  { requestId: "wk-ci", agentId: "zoe-w3", toolName: "Bash", detail: { kind: "shell", command: "gh run rerun 4417 --failed" }, options: [{ id: "bot-always", label: "Always for Zoe" }] },
+  { requestId: "zoe-question", agentId: "zoe-home", toolName: "AskUserQuestion", detail: { kind: "other", name: "AskUserQuestion", input: { questions: [
+    { question: "Which suites should run?", header: "Suites", options: [{ label: "Web", description: "" }, { label: "iOS", description: "" }, { label: "Go", description: "" }], multiSelect: true },
+    { question: "Where should the fix go?", header: "Branch", options: [{ label: "main", description: "next release" }, { label: "release/0.1.89", description: "hotfix now" }, { label: "Both", description: "cherry-pick" }], multiSelect: false },
+  ] } } },
+];
+if (BOT_P6) {
+  const t = (h: number, m: number) => Date.now() - (9 * 60 + 42 - h * 60 - m) * 60_000;
+  const ask = (id: string, ts: number, requestId: string, command: string, extra: Record<string, unknown> = {}) => ({ id, ts, kind: "ask", requestId, toolName: "Bash", detail: { kind: "shell", command }, ...extra });
+  PROTO_TIMELINES.set("zoe-home", (([
+    { id: "w1", ts: t(9, 0), kind: "user", text: "Look at last night's failures and fix what you can." },
+    { id: "w2", ts: t(9, 0), kind: "assistant", text: "Started five workers on last night's failures." },
+    { id: "w3", ts: t(9, 1), kind: "result", ok: true, durationMs: 2_000 },
+    { id: "w4", ts: t(9, 20), kind: "delivery", taskIds: ["p6done"], childIds: ["zoe-w5"], titles: ["Use the cart mock in the checkout test"], agents: ["claude"], outcome: "done", prs: [{ taskId: "p6done", repo: "acme/zoes", number: 809 }] },
+    { id: "a1", ts: t(9, 25), kind: "user", text: "Clean the cache and fetch main first." },
+    ask("a2", t(9, 25), "zoe-done-1", "git fetch origin main", { answer: "once" }),
+    ask("a3", t(9, 26), "zoe-done-2", "rm -rf node_modules/.cache", { answer: "denied" }),
+    { id: "a4", ts: t(9, 26), kind: "result", ok: true, durationMs: 2_000 },
+    { id: "a5", ts: t(9, 30), kind: "user", text: "Now run the web tests and push the coupon fix." },
+    { id: "a6", ts: t(9, 30), kind: "tool", call: { toolUseId: "tu-q", name: "AskUserQuestion", status: "running", detail: P6_ASKS[3].detail } },
+    ask("a7", t(9, 31), "zoe-ask-1", "pnpm vitest run apps/web --reporter=dot", { of: { n: 1, total: 2 } }),
+    ask("a8", t(9, 31), "zoe-ask-2", "git push origin fix-coupon-rounding", { of: { n: 2, total: 2 } }),
+  ] as Record<string, unknown>[]).map((it, i) => ({ seq: i + 1, ...it })) as unknown as Item[]));
+  seqs.set("zoe-home", PROTO_TIMELINES.get("zoe-home")!.length);
+  const w = (n: number, extra: Record<string, unknown>) => ({ taskId: `p6w${n}`, parentId: "zoe-home", childId: `zoe-w${n}`, agent: "claude", status: "working", createdAt: t(9, 0) + n * 1000, ...extra }) as unknown as Task;
+  const step = (text: string, state: string) => ({ text, state });
+  tasks.set("zoe-home", [
+    w(1, { title: "Weekly dependency sweep", agent: "codex", status: "queued", queuedFor: "slot", childId: "", branch: "deps-sweep" }),
+    w(2, { title: "Fix flaky checkout test", branch: "fix-flaky-checkout", steps: [step("Read the checkout test", "done"), step("Running vitest · step 6", "cur"), step("Open a PR", "todo")], earlier: 5 }),
+    w(3, { title: "Fix CI on main", branch: "fix-ci", ask: { requestId: "wk-ci", agentId: "zoe-w3", command: "gh run rerun 4417 --failed" } }),
+    w(4, { title: "Bump vitest to 3.2", agent: "codex", branch: "bump-vitest", question: "Pin to 3.2.0, or follow 3.2.x?" }),
+    { ...w(5, { title: "Use the cart mock in the checkout test", status: "completed", settledAt: t(9, 20), branch: "fix-flaky-checkout", pr: { repo: "acme/zoes", number: 809 } }), taskId: "p6done",
+      steps: [step("Found the network call", "done"), step("Used the cart mock", "done"), step("Opened #809", "done")], earlier: 2, total: 5,
+      summary: "The test waited on a real network call. With the mock, 50 runs in a row passed.", diff: { additions: 6, deletions: 9, files: 2 } } as unknown as Task,
+  ]);
+}
+const P6_PROOF = { type: "bot.proof", botId: "bot_zoe", taskId: "p6done", tree: "/tmp/wt/fix-flaky-checkout", pr: { repo: "acme/zoes", number: 809, title: "Use the cart mock in the checkout test", url: "https://github.com/acme/zoes/pull/809", base: "main", head: "fix-flaky-checkout" }, checks: { passed: 11, failed: 0, pending: 0 }, mergeable: "MERGEABLE", behind: 0, diff: { additions: 6, deletions: 9, files: 2 }, flags: [{ kind: "skipped-test", text: "applies coupon on yearly plan" }, { kind: "outside-folders", paths: ["apps/api"] }] };
+const p6Verb = (ws: { send(s: string): unknown }, f: any): boolean => {
+  if (!BOT_P6) return false;
+  // FIXTURE_P6_PROOF=slow holds the answer back so the skeleton shows; =fail answers with a problem.
+  if (f.type === "bot.proof") {
+    const answer = process.env.FIXTURE_P6_PROOF === "fail" ? { type: "bot.proof", id: f.id, botId: f.botId, taskId: f.taskId, problem: "failed", behind: 0, flags: [] } : { ...P6_PROOF, id: f.id };
+    if (process.env.FIXTURE_P6_PROOF === "slow") setTimeout(() => ws.send(JSON.stringify(answer)), 60_000);
+    else ws.send(JSON.stringify(answer));
+    return true;
+  }
+  if (f.type === "gh.pr.merge") return ws.send(JSON.stringify({ type: "ack", id: f.id })), true;
+  const asked = P6_ASKS.find((r) => r.requestId === f.requestId);
+  if (f.type === "permission.resolve" && asked) {
+    ws.send(JSON.stringify({ type: "permission.resolved", requestId: f.requestId, decision: f.decision }));
+    if (f.option === "bot-always") ws.send(JSON.stringify({ type: "bot.notice", botId: "bot_zoe", text: "Saved to Zoe’s settings" }));
+    const had = PROTO_TIMELINES.get("zoe-home")!.find((it: any) => it.requestId === f.requestId || (asked.toolName === "AskUserQuestion" && it.call?.name === "AskUserQuestion")) as any;
+    if (had?.kind === "ask") item(ws as Ws, "zoe-home", { ...had, of: undefined, answer: f.option === "bot-always" ? "always" : f.decision === "deny" ? "denied" : "once" });
+    if (had?.kind === "tool") {
+      const said = Object.entries(f.answers ?? {}).map(([q, a]) => `"${q}"="${a}"`).join(", ");
+      item(ws as Ws, "zoe-home", { ...had, call: { ...had.call, status: f.decision === "deny" ? "error" : "ok", output: `User has answered your questions: ${said}. You can now continue.` } });
+    }
+    return true;
+  }
+  return false;
+};
 const p5Marks = () => JSON.stringify({ type: "bot.marks", botId: "bot_zoe", marks: [...P5_MARKS.values()] });
 const p5Verb = (ws: { send(s: string): unknown }, f: any): boolean => {
   if (!BOT_P5) return false;
@@ -2536,6 +2604,7 @@ Bun.serve({
         if (BOTS_V2) {
           botLists(ws);
           if (process.env.FIXTURE_BOTS) u4Lists(ws);
+          if (BOT_P6) for (const request of P6_ASKS) ws.send(JSON.stringify({ type: "permission.request", request }));
           if (BOT_PROTO) ws.send(JSON.stringify({ type: "permission.request", request: { requestId: "question-scout", agentId: "scout-home", toolName: "AskUserQuestion", detail: { kind: "other", name: "AskUserQuestion", input: { questions: [{ question: "The fix changes title regen for everyone. Ship it behind the `title_regen` flag first, or to everyone?", header: "Ship", options: [{ label: "Behind a flag", description: "" }, { label: "To everyone", description: "" }], multiSelect: false }] } } } }));
           else if (!process.env.FIXTURE_BOTS) ws.send(JSON.stringify({ type: "draft.list", drafts: [] }));
         }
@@ -2574,6 +2643,7 @@ Bun.serve({
       else if (f.type.startsWith("host.")) hostVerb(ws, f);
       if (f.type.startsWith("board.")) boardVerb(ws, f);
       if (p5Verb(ws, f)) return;
+      if (p6Verb(ws, f)) return;
       if (BOTS_V2 && !botFile(ws, f) && !botSkillVerb(ws, f) && !botMemoryVerb(ws, f) && !botActivityVerb(ws, f) && !((BOT_P4 || process.env.FIXTURE_BOT_HOST) && botChatVerb(ws, f)) && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
       if (process.env.FIXTURE_REGISTRY && registryVerb(f)) {
         ws.send(JSON.stringify({ type: "ack", id: f.id }));

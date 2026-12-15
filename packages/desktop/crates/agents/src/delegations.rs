@@ -25,6 +25,44 @@ pub struct Delegation {
     pub settled_at: i64,
     /// The pull request it opened.
     pub pr: Option<crate::bots::PrRef>,
+    /// What it found, once it completed.
+    pub summary: String,
+    /// Its latest steps, at most 5, oldest first; `earlier` came before them.
+    pub steps: Vec<WorkStep>,
+    pub earlier: u32,
+    /// How many steps its own task list has, when it keeps one.
+    pub total: Option<u32>,
+    pub branch: String,
+    /// What it changed on its branch, once it settled.
+    pub diff: Option<WorkDiff>,
+    /// Why it is queued: "slot" (a free slot) or "start" (the owner's Start).
+    pub queued_for: String,
+    /// The permission it waits on.
+    pub ask: Option<WorkerAsk>,
+}
+
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct WorkStep {
+    pub text: String,
+    /// "done", "cur", "todo" or "fail".
+    pub state: String,
+}
+
+#[derive(Deserialize, Default, Clone, Copy, Debug, PartialEq)]
+#[serde(default)]
+pub struct WorkDiff {
+    pub additions: u32,
+    pub deletions: u32,
+    pub files: u32,
+}
+
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WorkerAsk {
+    pub request_id: String,
+    pub agent_id: String,
+    pub command: String,
 }
 
 /// Where a delegation stands, as its row shows it.
@@ -52,9 +90,16 @@ impl Delegation {
             "completed" => Phase::Done,
             "failed" => Phase::Failed,
             "cancelled" => Phase::Stopped,
-            _ if !self.question.is_empty() => Phase::Asking,
+            _ if !self.question.is_empty() || self.ask.is_some() => Phase::Asking,
             _ => Phase::Working,
         }
+    }
+
+    /// "Step 5 of 5": the step it is on, or the last it did, of all it has; none without steps.
+    pub fn step_of(&self) -> Option<(u32, u32)> {
+        let shown = self.steps.len() as u32;
+        let at = self.steps.iter().rposition(|s| s.state != "todo").map_or(0, |i| i as u32 + 1);
+        (shown > 0).then(|| (self.earlier + at, self.total.unwrap_or(self.earlier + shown).max(self.earlier + at)))
     }
 
     /// Ms from creation to `now`, or to when it settled.
@@ -249,6 +294,46 @@ mod tests {
         }
         let f: Frame = serde_json::from_str(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/agent_delegations.json")).unwrap();
         assert_eq!((f.items[0].phase(), f.items[1].phase(), f.items[0].agent.as_str()), (Phase::Working, Phase::Done, "codex"));
+        assert_eq!(f.items[1].summary, "Two findings");
+    }
+
+    fn updated(raw: &str) -> Delegation {
+        let v: serde_json::Value = serde_json::from_str(raw).unwrap();
+        serde_json::from_value(v["delegation"].clone()).unwrap()
+    }
+
+    #[test]
+    fn a_worker_waiting_on_a_permission_is_asking_with_its_steps_and_branch() {
+        let d = updated(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/delegation_update_steps.json"));
+        assert_eq!(d.phase(), Phase::Asking);
+        assert_eq!(d.ask.as_ref().map(|a| (a.request_id.as_str(), a.command.as_str())), Some(("r1", "pnpm vitest run apps/web")));
+        assert_eq!((d.steps.len(), d.earlier, d.total, d.branch.as_str()), (3, 2, Some(6), "fix/retry"));
+        assert_eq!(d.step_of(), Some((4, 6)));
+    }
+
+    #[test]
+    fn a_queued_worker_says_why_and_a_settled_one_its_change_size() {
+        let q = updated(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/delegation_update_queued.json"));
+        assert_eq!((q.phase(), q.queued_for.as_str(), q.step_of()), (Phase::Starting, "start", None));
+        let d = updated(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/delegation_update_diff.json"));
+        assert_eq!(d.diff, Some(WorkDiff { additions: 48, deletions: 12, files: 3 }));
+        assert_eq!(d.step_of(), Some((1, 1)));
+    }
+
+    #[test]
+    fn a_done_worker_is_on_its_last_step_even_when_its_list_said_fewer() {
+        let step = |state: &str| WorkStep { text: "s".into(), state: state.into() };
+        let done = Delegation { steps: vec![step("done"); 3], earlier: 2, ..task("a", "completed", 1) };
+        assert_eq!(done.step_of(), Some((5, 5)));
+        let short = Delegation { total: Some(3), ..done };
+        assert_eq!(short.step_of(), Some((5, 5)));
+    }
+
+    #[test]
+    fn a_worker_asks_count_as_needs_you() {
+        let mut d = Delegations::default();
+        d.update("p", Delegation { ask: Some(WorkerAsk::default()), ..task("a", "working", 1) });
+        assert_eq!(d.counts("p").headline(), Headline::Asking(1));
     }
 }
 

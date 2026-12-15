@@ -3,13 +3,19 @@
 //! for what happened) over a pill composer with suggestion chips. Hover a message for its time and React, Reply, Quote,
 //! Pin and More; right-click it for the same.
 
+mod ask;
 mod attach;
 mod cards;
 mod composer;
 pub(crate) mod logic;
+mod merge;
 mod message;
+pub(crate) mod proof;
 pub(crate) mod proposal;
+mod question;
 mod text;
+mod tray;
+mod workers;
 
 use crate::desktop::Desktop;
 use crate::lightbox::Gallery as _;
@@ -95,6 +101,13 @@ pub(crate) struct BotChat {
     paged_at: Option<usize>,
     /// The bot name the composer's placeholder was last set for.
     pub(crate) placeholder_for: Option<String>,
+    pub(crate) proofs: proof::Proofs,
+    /// Where each open question's pages stand, by request id.
+    pub(crate) wizards: HashMap<String, crate::inbox::question::Wizard>,
+    /// The questions answered or skipped here, by request id, so a second press sends nothing.
+    pub(crate) answered: HashSet<String>,
+    /// The open question card's, so keys 1–9 answer it once clicked.
+    pub(crate) question_focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -140,6 +153,10 @@ impl BotChat {
             lit: None,
             paged_at: None,
             placeholder_for: None,
+            proofs: proof::Proofs::default(),
+            wizards: HashMap::new(),
+            answered: HashSet::new(),
+            question_focus: cx.focus_handle(),
             _subs: Vec::new(),
         };
         (chat, subs)
@@ -384,6 +401,11 @@ impl Desktop {
         let typed = said.unwrap_or_else(|| self.bot_screens.chat.input.read(cx).value().to_string());
         let files = !chip && !self.bot_screens.chat.attached.is_empty();
         if typed.trim().is_empty() && !files {
+            return;
+        }
+        if !chip && !files && self.bot_screens.chat.reply.is_none() && self.bot_type_answer(&agent, typed.trim(), cx) {
+            self.bot_screens.chat.input.update(cx, |s, cx| s.set_value("", window, cx));
+            cx.notify();
             return;
         }
         let reply = self.bot_screens.chat.reply.take();

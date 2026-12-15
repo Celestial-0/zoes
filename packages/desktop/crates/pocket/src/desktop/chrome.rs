@@ -76,6 +76,8 @@ pub enum Overlay {
     /// By bot id.
     DeleteBot(String),
     StopAllBots,
+    /// The merge of a bot worker's PR, by task id, asked once more.
+    MergeBotPr(String),
     BotWelcome,
     WakeEditor,
     Boat,

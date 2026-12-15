@@ -1,6 +1,6 @@
 mod card;
 mod popover;
-mod question;
+pub(crate) mod question;
 
 use crate::bots::origin::{Origin, alert_title, origin, quiet_done, ticket_line};
 use crate::desktop::Desktop;

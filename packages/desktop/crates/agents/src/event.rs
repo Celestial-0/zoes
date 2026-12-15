@@ -269,6 +269,13 @@ pub enum Event {
         bot: String,
         marks: Vec<crate::bots::Mark>,
     },
+    /// What to check before merging a worker's PR, answering `bot.proof`.
+    BotProof(crate::bots::Proof),
+    /// What pocketd did for bot `bot` beside the owner's answer, as saving a command it may run.
+    BotNotice {
+        bot: String,
+        text: String,
+    },
     /// pocketd did the bot request with this id.
     BotDone(String),
     /// What the `bot.stop` or `bots.stop` sent as `request` stopped: turns and workers, and queued workers cancelled.

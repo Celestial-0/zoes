@@ -266,6 +266,11 @@ impl Outbox {
         self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": decision}));
     }
 
+    /// Allows the ask with the allow variant `option` it offered, as a bot's "bot-always".
+    pub fn allow_with(&self, request_id: &str, option: &str) {
+        self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": "allow", "option": option}));
+    }
+
     /// Allows an AskUserQuestion with `answers`, keyed by question, in place of its dialog's.
     pub fn answer(&self, request_id: &str, answers: &HashMap<String, String>) {
         self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": "allow", "answers": answers}));
@@ -678,6 +683,16 @@ mod tests {
                 json!({"type": "permission.resolve", "id": "resolve", "requestId": "q2", "decision": "deny"}),
             ]
         );
+    }
+
+    #[test]
+    fn allow_with_sends_the_option_as_the_golden_does() {
+        let (tx, rx) = channel();
+        Outbox(tx).allow_with("q1", "always");
+        let mut want: Value =
+            serde_json::from_str(include_str!("../../../../pocketd/internal/proto/testdata/golden/client/permission_resolve_option.json")).unwrap();
+        want["id"] = json!("resolve");
+        assert_eq!(rx.try_iter().collect::<Vec<Value>>(), vec![want]);
     }
 
     #[test]

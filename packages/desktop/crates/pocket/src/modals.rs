@@ -21,7 +21,9 @@ use std::time::Duration;
 pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
     match o {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
-        Overlay::NewBot | Overlay::DeleteBot(_) | Overlay::StopAllBots | Overlay::BotWelcome | Overlay::WakeEditor => agents.bots_v2_offered(),
+        Overlay::NewBot | Overlay::DeleteBot(_) | Overlay::StopAllBots | Overlay::MergeBotPr(_) | Overlay::BotWelcome | Overlay::WakeEditor => {
+            agents.bots_v2_offered()
+        }
         Overlay::Boat => agents.boat_offered(),
         Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo => true,
     }
@@ -37,6 +39,7 @@ pub(crate) fn dims(o: Overlay) -> bool {
         | Overlay::NewBot
         | Overlay::DeleteBot(_)
         | Overlay::StopAllBots
+        | Overlay::MergeBotPr(_)
         | Overlay::BotWelcome
         | Overlay::WakeEditor
         | Overlay::PairPhone
@@ -58,6 +61,7 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         | Overlay::NewBot
         | Overlay::DeleteBot(_)
         | Overlay::StopAllBots
+        | Overlay::MergeBotPr(_)
         | Overlay::BotWelcome
         | Overlay::WakeEditor
         | Overlay::PairPhone
@@ -88,6 +92,7 @@ impl Desktop {
             | Overlay::AddTo
             | Overlay::DeleteBot(_)
             | Overlay::StopAllBots
+            | Overlay::MergeBotPr(_)
             | Overlay::BotWelcome
             | Overlay::WakeEditor => {}
         }
@@ -131,6 +136,7 @@ impl Desktop {
             Overlay::NewBot => self.new_bot_view(cx),
             Overlay::DeleteBot(bot) => self.delete_bot_view(bot, cx),
             Overlay::StopAllBots => self.stop_all_bots_view(cx),
+            Overlay::MergeBotPr(task) => self.merge_bot_pr_view(task, cx),
             Overlay::BotWelcome => self.bot_welcome_view(cx),
             Overlay::WakeEditor => self.wake_editor_view(),
             Overlay::Boat => self.boat_view(cx),

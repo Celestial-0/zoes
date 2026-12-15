@@ -206,6 +206,16 @@ impl Outbox {
         self.bot_verb("bot.worker.stop", json!({"botId": bot_id, "taskId": task_id}))
     }
 
+    /// Asks what to check before merging the PR of the bot's worker `task_id`; pocketd answers with `bot.proof`.
+    pub fn bot_proof(&self, bot_id: &str, task_id: &str) -> String {
+        self.bot_verb("bot.proof", json!({"botId": bot_id, "taskId": task_id}))
+    }
+
+    /// Squash-merges PR `number` from worktree `tree`, as a bot's merge check found it; pocketd acks or refuses it.
+    pub fn bot_merge(&self, tree: &str, number: u32) -> String {
+        self.bot_verb("gh.pr.merge", json!({"tree": tree, "number": number, "method": "squash"}))
+    }
+
     /// Hands a To do or Queued ticket to the bot: it reads the ticket in its home chat, adds what it knows and starts it.
     pub fn bot_ticket_hand(&self, bot_id: &str, ticket_id: &str) -> String {
         self.bot_verb("bot.ticket.hand", json!({"botId": bot_id, "ticketId": ticket_id}))
@@ -295,6 +305,8 @@ mod tests {
             "bot_pin" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_pin.json"),
             "bot_attachment_put" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_attachment_put.json"),
             "bot_worker_stop" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_worker_stop.json"),
+            "bot_proof" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_proof.json"),
+            "gh_pr_merge" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/gh_pr_merge.json"),
             _ => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_attachment.json"),
         };
         let mut v: Value = serde_json::from_str(raw).unwrap();
@@ -321,6 +333,8 @@ mod tests {
         assert_eq!(sent(|o| o.bot_react("bot-1", "a1", "i3", "🎉")), client("bot_react"));
         assert_eq!(sent(|o| o.bot_pin("bot-1", "a1", "i3", true)), client("bot_pin"));
         assert_eq!(sent(|o| o.bot_worker_stop("bot-1", "task1")), client("bot_worker_stop"));
+        assert_eq!(sent(|o| o.bot_proof("bot-1", "task1")), client("bot_proof"));
+        assert_eq!(sent(|o| o.bot_merge("/Users/me/dev/pocket", 118)), client("gh_pr_merge"));
         let png = [0x89, 0x50, 0x4e, 0x47];
         assert_eq!(sent(|o| o.bot_attachment_put("bot-1", "f4k2", "chart.png", &png)), client("bot_attachment_put"));
     }

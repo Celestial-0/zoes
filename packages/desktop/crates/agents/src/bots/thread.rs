@@ -78,11 +78,19 @@ pub enum Kind {
         child_id: String,
         pr: Option<PrRef>,
     },
-    /// The bot asks the owner, with options to pick.
+    /// The bot asks the owner its questions, each with options to pick; `output` holds the answers once given.
     Question {
-        question: String,
-        options: Vec<String>,
+        questions: Vec<crate::Question>,
+        output: String,
         open: bool,
+    },
+    /// A permission the bot asks for: what it would run, the answer once given ("once", "always", "denied", "gone"),
+    /// and its place among those open, when several are.
+    Ask {
+        request_id: String,
+        command: String,
+        answer: String,
+        of: Option<(u32, u32)>,
     },
     Failed {
         text: String,
@@ -155,6 +163,12 @@ fn first_line(text: &str) -> String {
     let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
     let line = line.trim_start_matches('#').trim();
     if line.chars().count() > 60 { format!("{}…", line.chars().take(59).collect::<String>()) } else { line.to_string() }
+}
+
+/// What an ask would do, as its card shows it: the command, else the path, query or name it acts on.
+fn asked(item: &Item) -> String {
+    let d = &item.detail;
+    [&d.command, &d.path, &d.query, &d.name].into_iter().find(|t| !t.trim().is_empty()).cloned().unwrap_or_else(|| item.tool_name.clone())
 }
 
 /// `items` (seq order) folded into the bot chat's entries; `delegations` place the workers where they started.
@@ -230,10 +244,10 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
                 let Some(call) = &item.call else { continue };
                 let key = if call.tool_use_id.is_empty() { item.id.clone() } else { call.tool_use_id.clone() };
                 let kind = if call.name == "AskUserQuestion" {
-                    let q = call.detail.questions();
-                    q.first().map(|q| Kind::Question {
-                        question: q.question.clone(),
-                        options: q.options.iter().map(|o| o.label.clone()).collect(),
+                    let questions = call.detail.questions();
+                    (!questions.is_empty()).then(|| Kind::Question {
+                        questions,
+                        output: if call.status == "ok" { call.output.clone().unwrap_or_default() } else { String::new() },
                         open: call.status == "running",
                     })
                 } else if call.name.ends_with("propose_bot") && call.status != "error" {
@@ -280,6 +294,12 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
                     });
                 }
             }
+            "ask" => out.push(entry(Kind::Ask {
+                request_id: item.request_id.clone(),
+                command: asked(item),
+                answer: item.answer.clone(),
+                of: item.of.map(|o| (o.n, o.total)),
+            })),
             "connector_request" => out.push(entry(Kind::Connector { name: item.name.clone(), reason: item.reason.clone() })),
             "file" => out.push(entry(Kind::File { bot_id: item.bot_id.clone(), file_id: item.file_id.clone(), name: item.name.clone(), size: item.size })),
             "notice" if item.created => out.push(entry(Kind::Act { icon: "sparkle", text: item.text.clone() })),
@@ -473,5 +493,35 @@ mod tests {
         assert!(matches!(kinds[2], Kind::Bot { text, via: None, .. } if text == "Thanks, merging."));
         assert!(matches!(kinds[4], Kind::Bot { stopped: false, .. }));
         assert_eq!(kinds[5], &Kind::Act { icon: "stop", text: "Stopped".into() });
+    }
+
+    #[test]
+    fn a_bots_asks_show_their_command_answer_and_place() {
+        let raw: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../../pocketd/internal/proto/testdata/golden/server/bot_timeline_work.json")).unwrap();
+        let list: Vec<Item> = serde_json::from_value(raw["chats"][0]["items"].clone()).unwrap();
+        let asks: Vec<Kind> = fold(&list, &[]).into_iter().map(|e| e.kind).filter(|k| matches!(k, Kind::Ask { .. })).collect();
+        assert_eq!(
+            asks,
+            [
+                Kind::Ask { request_id: "r1".into(), command: "make deploy".into(), answer: String::new(), of: Some((1, 2)) },
+                Kind::Ask { request_id: "r0".into(), command: "git status".into(), answer: "always".into(), of: None },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_question_keeps_every_question_and_its_answers_once_given() {
+        let q = |status: &str| {
+            json!({"kind": "tool", "call": {"toolUseId": "t1", "name": "AskUserQuestion", "status": status, "output": "\"A?\"=\"x\"", "detail": {"kind": "other", "input": {"questions": [
+                {"question": "A?", "options": [{"label": "x"}]},
+                {"question": "B?", "options": [{"label": "y"}, {"label": "z"}], "multiSelect": true}
+            ]}}}})
+        };
+        let open = fold(&items(json!([q("running")])), &[]);
+        let Kind::Question { questions, output, open } = &open[0].kind else { panic!("no question") };
+        assert_eq!((questions.len(), questions[1].multi_select, output.as_str(), *open), (2, true, "", true));
+        let done = fold(&items(json!([q("ok")])), &[]);
+        assert!(matches!(&done[0].kind, Kind::Question { output, open: false, .. } if output == "\"A?\"=\"x\""));
     }
 }
