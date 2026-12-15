@@ -134,7 +134,7 @@ zstd = "0.13"
 # It also has an animation's next step redraw only its view, where notifying the view redrew every cached view that read it; upstream has no equivalent.
 # It also scrolls a `List` by every wheel delta since its last paint, where a zero or reversed one dropped the rest and snapped it back; drop once upstream does.
 # It also keeps the rows a `List` showed still when ones scrolled into above them turn out a different height than cached; drop once upstream does.
-# It also logs what the frames around a scroll hitch did (`hitch.rs`), as pocket writes to `logs/chat-scroll.log`; upstream has no equivalent.
+# It also logs what the frames around a scroll hitch did (`hitch.rs`), as pocket writes to `logs/chat-scroll.log`: a late, slow-drawing or slow-presenting frame, or a long main-thread task, while a wheel scroll is under way, a wheel event counting as late only if it moved its list, and slow views named by the type they render; upstream has no equivalent.
 # It also adds `KeyBinding::load_for_os`, so a keymap built from strings needn't have an `App`; upstream has no equivalent.
 # It also adds `backdrop_blur`, kept in `Scene::backdrops` apart from the primitives so other renderers ignore it, and draws a layer holding one into the frame, since a tile can't blur what lies under it; upstream has no equivalent.
 # Composition overlays (`enable_window_composition`) would blur only their own layer; nothing here turns them on.
@@ -153,6 +153,7 @@ gpui-fast-macos = { path = "vendor/gpui-fast-macos" }
 # gpui-fast-apple 0.1.23 blurring what lies behind a `backdrop_blur` element, for frosted popovers, inside rounded clips too; upstream has no equivalent.
 # Reading the drawable back makes every layer `framebufferOnly = false`, where only debug test builds were.
 # It also applies ordered dithering in Metal to sprites marked by `StyledImage::dithered`, and noise to the blur so its ramps don't band.
+# It also tells gpui-fast's hitch log how long each frame waited in `nextDrawable`, the main-thread block of zed-industries/zed#65472; upstream has no equivalent.
 gpui-fast-apple = { path = "vendor/gpui-fast-apple" }
 # gpui-fast-d3d11 0.1.23 applying ordered dithering in HLSL to sprites marked by `StyledImage::dithered`; upstream has no equivalent.
 gpui-fast-d3d11 = { path = "vendor/gpui-fast-d3d11" }

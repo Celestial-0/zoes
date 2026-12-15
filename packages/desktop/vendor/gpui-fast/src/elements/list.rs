@@ -1915,8 +1915,8 @@ impl Element for List {
         let mut fast_wheel = crate::fast::page_wheel::ListWheelScroll::default();
         window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hitbox_id.should_handle_scroll(window) {
-                crate::hitch::wheel();
                 let start = std::time::Instant::now();
+                let top_before = list_state.0.borrow().logical_scroll_top();
                 crate::fast::page_wheel::ListWheelScroll::accumulate(&mut fast_wheel, event.delta);
                 list_state.0.borrow_mut().scroll(
                     &scroll_top,
@@ -1927,6 +1927,7 @@ impl Element for List {
                     cx,
                 );
                 let state = list_state.0.borrow();
+                crate::hitch::wheel(state.logical_scroll_top() != top_before);
                 crate::hitch::note(|| {
                     format!(
                         "wheel {:?} {:?} since-paint={:.1} top={} handled={}",

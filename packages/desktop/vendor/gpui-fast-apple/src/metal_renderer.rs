@@ -531,7 +531,10 @@ impl MetalRenderer {
             flush.commit();
             flush.waitUntilCompleted();
         }
-        let Some(drawable) = layer.nextDrawable() else {
+        let asked = std::time::Instant::now();
+        let drawable = layer.nextDrawable();
+        gpui::hitch::drawable_waited(asked.elapsed());
+        let Some(drawable) = drawable else {
             log::error!(
                 "failed to retrieve next drawable, drawable size: {:?}",
                 layer.drawableSize()

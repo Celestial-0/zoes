@@ -1787,9 +1787,10 @@ impl<V: View> ViewElement<V> {
                         let start = note_rendering(window, cx, entity_id);
                         let mut recording = window.begin_retained_layout(cx);
                         let hitch_start = crate::hitch::render_started();
-                        let mut element =
-                            crate::view::render_view(self.view.take().unwrap(), window, cx);
-                        note_slow_render::<V>(hitch_start, Some(entity_id));
+                        let view = self.view.take().unwrap();
+                        let name = view_name(&view);
+                        let mut element = crate::view::render_view(view, window, cx);
+                        note_slow_render(hitch_start, name, Some(entity_id));
                         note_rendered(window, cx, entity_id, start);
                         recording.rendered(cx);
                         let layout_id = element.request_layout(window, cx);
@@ -1978,9 +1979,10 @@ impl<V: View> ViewElement<V> {
                     let start = note_rendering(window, cx, entity_id);
                     let recording = window.begin_retained(global_id, cx);
                     let hitch_start = crate::hitch::render_started();
-                    let mut element =
-                        crate::view::render_view(self.view.take().unwrap(), window, cx);
-                    note_slow_render::<V>(hitch_start, Some(entity_id));
+                    let view = self.view.take().unwrap();
+                    let name = view_name(&view);
+                    let mut element = crate::view::render_view(view, window, cx);
+                    note_slow_render(hitch_start, name, Some(entity_id));
                     note_rendered(window, cx, entity_id, start);
                     let render = recording.rendered(cx);
                     element.layout_as_root(bounds.size.into(), window, cx);
@@ -2055,10 +2057,11 @@ impl<V: View> ViewElement<V> {
         let entity_id = self.entity_id;
         let start = entity_id.map(|entity_id| note_rendering(window, cx, entity_id));
         let view = self.view.take().unwrap();
+        let name = view_name(&view);
         let (mut element, layout_id) = window.with_layout_key_of_prepainting_element(|window| {
             let hitch_start = crate::hitch::render_started();
             let mut element = crate::view::render_view(view, window, cx);
-            note_slow_render::<V>(hitch_start, entity_id);
+            note_slow_render(hitch_start, name, entity_id);
             if let (Some(entity_id), Some(start)) = (entity_id, start) {
                 note_rendered(window, cx, entity_id, start);
             }
@@ -2113,10 +2116,15 @@ fn note_rendering(window: &mut Window, cx: &App, entity_id: EntityId) -> u64 {
     since
 }
 
-fn note_slow_render<V>(start: Option<std::time::Instant>, entity_id: Option<EntityId>) {
-    crate::hitch::rendered(start, || {
-        format!("view {} {entity_id:?}", std::any::type_name::<V>())
-    });
+fn note_slow_render(start: Option<std::time::Instant>, name: &str, entity_id: Option<EntityId>) {
+    crate::hitch::rendered(start, || format!("view {name} {entity_id:?}"));
+}
+
+/// The type a view renders, looking through an `AnyView` to the view it holds.
+fn view_name<V: 'static>(view: &V) -> &'static str {
+    (view as &dyn std::any::Any)
+        .downcast_ref::<crate::AnyView>()
+        .map_or(std::any::type_name::<V>(), |view| view.view_type_name)
 }
 
 /// Notes that the `render` of the view `entity_id`, begun at `start` in the
