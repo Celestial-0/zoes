@@ -155,7 +155,8 @@ sha256() {
 }
 
 unpack() {
-  tmp=$(mktemp -d) || fail "mktemp failed"
+  mkdir -p "$DIR" || fail "can't create $DIR"
+  tmp=$(mktemp -d "$DIR/tmp.XXXXXXXX") || fail "mktemp failed"
   trap 'rm -rf "$tmp"' EXIT
   archive=${ANYWHERE_ARCHIVE:-}
   want=${ANYWHERE_SHA256:-}

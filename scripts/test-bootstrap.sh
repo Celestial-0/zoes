@@ -1,6 +1,6 @@
 #!/bin/sh
-# Runs the desktop's host bootstrap (packages/desktop/crates/hosts/src/bootstrap.sh) for real on a Linux host over ssh:
-# once downloading from a local HTTP server (ANYWHERE_ALLOW_HTTP=1), once from an uploaded archive. Uses its own home and label, and removes both.
+# Runs pocketd's host bootstrap on a Linux host over ssh with an unusable system temp directory.
+# Tests downloads from a local HTTP server and an uploaded archive. Uses its own home and label, and removes both.
 # Usage: scripts/test-bootstrap.sh [user@host]; default the OrbStack VM anywhere-linux.
 # ANYWHERE_E2E_KEY / ANYWHERE_E2E_KNOWN_HOSTS: ssh key and known_hosts (default /tmp/anywhere-e2e/…);
 # ANYWHERE_E2E_SSH_OPTS replaces all ssh options, e.g. for OrbStack's proxy (-p 32222, host mingo@anywhere-linux@127.0.0.1).
@@ -27,7 +27,7 @@ bootstrap() {
   dir=$1
   shift
   sed -e "s|@@VERSION@@|$VERSION|g" -e "s|@@URL@@|http://$SERVE_HOST:$PORT|g" -e "s|@@HOME_DIR@@|$dir|g" -e "s|@@LABEL@@|$LABEL|g" \
-    "$ROOT/packages/desktop/crates/hosts/src/bootstrap.sh" | remote env "$@" sh -s
+    "$ROOT/packages/pocketd/internal/hosts/bootstrap.sh" | remote env TMPDIR=/dev/null "$@" sh -s
 }
 
 failed=0
@@ -39,6 +39,7 @@ check() {
 has() { printf '%s\n' "$1" | grep -qxF "$2"; }
 lacks() { ! printf '%s\n' "$1" | grep -qF "$2"; }
 reports_linux() { remote "$POCKETD status --json" | grep -qF '"os": "linux"'; }
+no_scratch() { remote "set -- \$HOME/$1/tmp.*; test ! -e \"\$1\""; }
 nothing_answers() {
   code=0
   remote "$POCKETD status" >/dev/null || code=$?
@@ -67,6 +68,7 @@ out=$(bootstrap "$HOME_DIR" ANYWHERE_ALLOW_HTTP=1) || true
 echo "$out"
 check "a fresh host downloads, verifies and starts pocketd" has "$out" "ANYWHERE done"
 check "the download was verified" has "$out" "ANYWHERE step verify"
+check "a fresh install cleans up" no_scratch "$HOME_DIR"
 check "the systemd user unit is active" test "$(remote systemctl --user is-active $LABEL)" = active
 check "the socket answers status" remote "$POCKETD status >/dev/null"
 check "status reports a linux host" reports_linux
@@ -74,6 +76,11 @@ check "the service says installed and running" has "$(remote "$POCKETD service s
 
 out=$(bootstrap "$HOME_DIR" ANYWHERE_ALLOW_HTTP=1) || true
 check "a second run finds pocketd running and touches nothing" has "$out" "ANYWHERE running"
+
+out=$(bootstrap "$HOME_DIR" ANYWHERE_ALLOW_HTTP=1 ANYWHERE_FORCE=1) || true
+check "an update downloads again" has "$out" "ANYWHERE step download"
+check "the update finishes" has "$out" "ANYWHERE done"
+check "an update cleans up" no_scratch "$HOME_DIR"
 
 remote "$POCKETD service uninstall --label $LABEL"
 check "uninstall stops the unit" test "$(remote systemctl --user is-active $LABEL || true)" != active
@@ -91,6 +98,7 @@ check "an uploaded archive skips the download" lacks "$out" "step download"
 out=$(bootstrap "$HOME_DIR-bad" ANYWHERE_ARCHIVE=/tmp/pocketd-e2e.tar.gz ANYWHERE_SHA256=0000) && failed=1
 check "a wrong checksum is an error" has "$out" "ANYWHERE error checksum mismatch: got $sum, want 0000"
 check "a wrong checksum stops before unpacking" lacks "$out" "step unpack"
+check "a checksum failure cleans up" no_scratch "$HOME_DIR-bad"
 
 out=$(bootstrap "$HOME_DIR-bad" ANYWHERE_ARCHIVE=/tmp/pocketd-e2e.tar.gz) && failed=1
 check "an archive without a checksum is an error" has "$out" "ANYWHERE error no checksum to verify /tmp/pocketd-e2e.tar.gz against"
