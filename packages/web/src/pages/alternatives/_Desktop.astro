@@ -1,0 +1,61 @@
+---
+import * as ui from "../../lib/ui.js";
+
+type Props = { screen: string; label: string };
+const { screen, label } = Astro.props;
+const { PROJECTS, MACHINES, CHAT, BOARD, CHANGES, DIFF } = ui.fixture;
+const session = PROJECTS[0].rows[0];
+const sidebar = ui.sidebar({ inbox: 2, projects: PROJECTS });
+
+function illustration() {
+	if (screen === "board") {
+		return { rail: "board", main: ui.board({ columns: BOARD, working: 2 }) };
+	}
+	if (screen === "worktrees") {
+		return { sidebar, main: ui.newSession({ project: PROJECTS[0].name }) };
+	}
+	if (screen === "automations") {
+		const runs = ["working", "done", "done"].map((state, i) =>
+			ui.pageBar({ crumbs: [i ? `${i}d ago` : "Now"], meta: ["09:00", PROJECTS[0].name], trail: ui.statusLabel(state) }),
+		);
+		return {
+			rail: "automations", sidebar,
+			main: ui.pageBar({ crumbs: ["Automations", "Run the restore tests"], meta: ["Daily at 09:00"] }) +
+				ui.transcript([
+					{ kind: "user", text: "Run the restore tests and report any failures.", time: "09:00" },
+					{ kind: "tool", verb: "Run", text: "pnpm test --filter app-android restore" },
+					{ kind: "working", model: "Opus 5.5", secs: 48 },
+				]) + ui.pageBar({ crumbs: ["Recent runs"] }) + runs.join(""),
+		};
+	}
+
+	const tabs = ui.tabStrip({ tabs: [session, { panel: "changes" }, { panel: "terminal" }] });
+	if (screen === "review") {
+		return {
+			sidebar,
+			main: tabs + `<div class="alt-review">${ui.changesPanel(CHANGES)}${ui.diffView(DIFF)}</div>`,
+		};
+	}
+
+	let menu = "";
+	if (screen === "hosts") {
+		menu = ui.machineMenu({ machines: MACHINES, current: MACHINES[0].name });
+	} else if (screen === "inbox") {
+		const requests = PROJECTS.flatMap((project) => project.rows.filter((row) => row.state === "needs")
+			.map((row) => ui.pageBar({ crumbs: [project.name, row.title] }) +
+				ui.permissionCard({ who: "Codex", target: `pnpm test --filter ${project.name}` })));
+		menu = `<div class="z-pop alt-inbox">${ui.pageBar({ crumbs: ["Inbox"], meta: ["Needs you", "2"] })}${requests.join("")}</div>`;
+	}
+	return {
+		sidebar: sidebar + menu,
+		main: tabs + ui.transcript(CHAT) +
+			`<div class="alt-dock">${ui.composer({ state: session.state })}${ui.composerFooter({ branch: session.branch, hint: "Working · esc to stop" })}</div>`,
+	};
+}
+
+---
+<div class="z-example" set:html={ui.appWindow({ ...illustration(), label })} />
+<script is:inline type="module">
+	import { fit } from "/ui/fit.js";
+	fit();
+</script>

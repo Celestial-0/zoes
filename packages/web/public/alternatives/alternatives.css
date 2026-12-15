@@ -1,267 +1,82 @@
-/* Comparison pages load docs.css and blog.css first; this adds the page layout and the embedded desktop window. */
+.alt-main { max-width: calc(1080px + 2 * var(--site-gutter)); padding-top: calc(var(--site-section) / 2); }
+.alt-main article > :not(figure, .table-wrap, .alt-list, .alt-others), .alt-others > :is(h2, p) {
+	max-width: 44rem;
+	margin-inline: auto;
+	overflow-wrap: anywhere;
+}
+.alt-main article > :is(p, ul), .alt-main section p { line-height: 1.75; }
+.alt-main :is(h1, h2, .faq h3) { font-weight: 600; line-height: 1.15; color: var(--site-ink); text-wrap: balance; }
+.alt-main h1 { margin-block: 1.5rem 1rem; font-size: var(--site-h2); letter-spacing: var(--site-display-track); }
+.alt-main h2 { margin-block: 3rem 1rem; font-size: var(--site-h3); letter-spacing: var(--site-head-track); }
+.alt-main .faq h3 { margin-block: 2rem 0; font-size: var(--site-text-lg); }
+.alt-main .checked { margin-bottom: 2rem; color: var(--site-muted); font-size: 15px; }
+.alt-main .lede { font-size: var(--site-text-lg); color: var(--site-ink); }
+.alt-main article > ul:not(.alt-list) { padding-left: 1.25em; }
+.alt-main article > ul:not(.alt-list) li + li { margin-top: 0.5em; }
+.alt-main :where(p, li, td) a, .alt-figure button { color: var(--site-ink); text-decoration: underline; text-underline-offset: 0.2em; }
+.alt-main :is(p, li, td, pre) :is(code, kbd) { font: 15px/1.6 var(--site-mono); color: var(--site-ink); }
+.alt-main article > pre { overflow-x: auto; padding: 1rem; background: var(--site-panel); border-radius: var(--site-radius-sm); }
 
-.alt-main {
-	max-width: 1040px;
-	margin: 0 auto;
+.crumbs ol { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 0; list-style: none; color: var(--site-muted); font-size: 15px; }
+.crumbs li + li::before { content: "/"; margin-right: 0.5rem; color: var(--site-ghost); }
+.crumbs li a { color: inherit; text-decoration: none; }
+.crumbs li a:hover, .crumbs [aria-current] { color: var(--site-ink); }
+
+.alt-figure { margin: 3rem 0; }
+.alt-figure figcaption { max-width: 44rem; margin: 1rem auto 0; text-align: center; color: var(--site-muted); font-size: 15px; }
+.alt-figure button { padding: 0; border: none; background: none; font: inherit; cursor: pointer; }
+.alt-figure [popover] { width: min(666px, 92vw); padding: clamp(var(--site-space-3), 4vw, var(--site-space-8)); background: var(--site-panel); border: 1px solid var(--site-line-strong); border-radius: var(--site-radius); }
+.alt-figure [popover]::backdrop { background: var(--z-shadow); }
+.alt-dock { margin-top: auto; padding: 0 32px 16px; }
+.alt-review { display: flex; }
+.alt-review .z-diff { flex: 1; border-left: 1px solid var(--z-separator); }
+.alt-figure .z-card > .z-new-session { margin-block: auto; }
+.alt-figure .z-machine-menu { position: absolute; top: 40px; left: 108px; z-index: 1; }
+.alt-inbox { position: absolute; top: 40px; left: 284px; width: 440px; padding: 0 10px 10px; z-index: 1; }
+
+.table-wrap { margin-block: 1.5rem; overflow-x: auto; border: 1px solid var(--site-line-strong); border-radius: var(--site-radius); }
+.alt-main table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 15px; }
+.alt-main :is(th, td) { padding: 0.875rem 1rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.alt-main th { font-weight: 600; color: var(--site-ink); }
+.alt-main thead { background: var(--site-fill); font-size: var(--site-text); }
+.alt-main tbody tr { border-top: 1px solid var(--site-line); }
+.alt-main thead td { width: 20%; }
+.alt-main tbody td:first-of-type { background: var(--site-bg-2); }
+
+@container example (max-width: 1024px) {
+	.alt-review { flex-direction: column; }
+	.alt-review .z-changes { width: 100%; }
+}
+@container example (max-width: 900px) {
+	.alt-figure .z-machine-menu, .alt-inbox { left: var(--site-space-3); max-width: calc(100% - var(--site-space-6)); }
+	.alt-dock { padding-inline: var(--site-space-3); }
+}
+@media (any-pointer: coarse) {
+	.crumbs li a { display: inline-flex; align-items: center; min-width: 44px; }
+	.crumbs li a, .alt-figure button, .alt-main .s-btn { min-height: 44px; }
 }
 
-.alt-main article > :not(.aw-embed, .table-wrap, .alt-list, .alt-others) {
-	max-width: 72ch;
+@media (max-width: 720px) {
+	.alt-main :is(table, thead, tbody) { display: block; }
+	.alt-main tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.alt-main thead td { display: none; }
+	.alt-main tbody th { grid-column: 1 / -1; background: var(--site-panel); }
+	.alt-main :is(th, td) { padding: 0.625rem 0.75rem; }
 }
 
-.alt-main article {
-	max-width: none;
-	font-size: 17px;
-	line-height: 1.75;
-	color: #c8c8c8;
-}
-
-.crumbs ol {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-	margin: 0 0 20px;
-	padding: 0;
-	list-style: none;
-	font-size: 13px;
-	color: var(--muted);
-}
-
-.crumbs li {
-	margin: 0;
-}
-
-.crumbs li + li::before {
-	content: "›";
-	margin-right: 6px;
-}
-
-.crumbs a {
-	color: var(--secondary);
-}
-
-.alt-main h1 {
-	font-size: clamp(30px, 4.4vw, 44px);
-	line-height: 1.12;
-	letter-spacing: -0.025em;
-}
-
-.alt-main article h2 {
-	margin-top: 56px;
-	padding-top: 28px;
-	font-size: 26px;
-	letter-spacing: -0.02em;
-}
-
-.alt-main .lede {
-	font-size: 19px;
-	color: var(--text);
-}
-
-.checked {
-	margin: 0 0 24px;
-	font-size: 14px;
-	color: var(--muted);
-}
-
-.alt-main article :is(p, li, td) a {
-	text-decoration: underline;
-	text-decoration-color: rgba(65, 156, 255, 0.4);
-	text-underline-offset: 3px;
-}
-
-.alt-main .table-wrap {
-	margin: 28px 0;
-	border-color: var(--hairline);
-	border-radius: 12px;
-}
-
-.alt-main table {
-	font-size: 15px;
-}
-
-.alt-main td:first-child {
-	min-width: 150px;
-	color: var(--text);
-	overflow-wrap: normal;
-}
-
-.alt-main th:not(:first-child),
-.alt-main td:not(:first-child) {
-	width: 42%;
-}
-
-.alt-main .cta {
-	margin: 48px 0;
-	padding: 24px;
-	border-radius: 16px;
-	background: linear-gradient(135deg, rgba(124, 133, 227, 0.1), var(--panel) 60%);
-}
-
-.alt-main .cta p {
-	color: var(--text);
-}
-
-/* The hub's list of comparisons, and the cross-links at the foot of each page. */
-
-.alt-list,
-.alt-others ul {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-	gap: 12px;
-	margin: 24px 0;
-	padding: 0;
-	list-style: none;
-}
-
-.alt-list li,
-.alt-others li {
-	margin: 0;
-}
-
-.alt-list a,
-.alt-others a {
+.alt-main .cta { margin-top: 3rem; padding-top: 2rem; border-top: 1px solid var(--site-line-strong); }
+.alt-main .cta p { width: 100%; margin: 0 0 0.5rem; color: var(--site-ink); }
+.alt-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; margin: 1.5rem 0; padding: 0; list-style: none; }
+.alt-list li a {
 	display: block;
 	height: 100%;
-	padding: 16px 18px;
-	border: 1px solid var(--hairline);
-	border-radius: 12px;
-	background: var(--panel);
-	color: var(--body);
+	padding: 1.25rem;
+	border: 1px solid var(--site-line);
+	border-radius: var(--site-radius);
+	background: var(--site-panel);
+	color: var(--site-body);
+	font-size: 15px;
 	text-decoration: none;
 }
-
-.alt-list a:hover,
-.alt-others a:hover {
-	border-color: var(--separator);
-	text-decoration: none;
-}
-
-.alt-list b,
-.alt-others b {
-	display: block;
-	margin-bottom: 4px;
-	color: var(--text);
-	font-weight: 600;
-}
-
-.alt-list span {
-	font-size: 15px;
-	line-height: 1.6;
-}
-
-.alt-others a {
-	padding: 12px 16px;
-	font-size: 15px;
-}
-
-/* The desktop window from the landing page (demo/), built by DesktopDemo.astro. */
-
-.aw-embed {
-	margin: 36px 0 8px;
-}
-
-.aw-desktop {
-	position: relative;
-}
-
-.aw-desktop::before {
-	content: "";
-	position: absolute;
-	inset: 8% 5% 10%;
-	z-index: -1;
-	border-radius: 50%;
-	background: radial-gradient(closest-side, rgba(247, 107, 21, 0.18), rgba(163, 113, 247, 0.1) 55%, transparent);
-	filter: blur(50px);
-	pointer-events: none;
-}
-
-.aw-desktop .desktop-frame {
-	position: relative;
-	overflow: hidden;
-	border: 1px solid var(--separator);
-	border-radius: 12px;
-}
-
-/* Copied from style.css, which these pages don't load. */
-.aw-desktop .window {
-	position: relative;
-	margin: 0;
-	border-radius: 12px;
-	container-type: inline-size;
-	overflow: hidden;
-	background: #121212;
-	color: #ebebeb;
-	line-height: 1.55;
-	overflow-wrap: normal;
-}
-
-.aw-desktop .lights {
-	position: absolute;
-	top: calc(14 / 1440 * 100cqw);
-	left: calc(14 / 1440 * 100cqw);
-	z-index: 3;
-	display: flex;
-	gap: calc(8 / 1440 * 100cqw);
-}
-
-.aw-desktop .lights i {
-	width: calc(12 / 1440 * 100cqw);
-	height: calc(12 / 1440 * 100cqw);
-	border-radius: 50%;
-	background: #ff5f57;
-	box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.25);
-}
-
-.aw-desktop .lights i:nth-child(2) {
-	background: #febc2e;
-}
-
-.aw-desktop .lights i:nth-child(3) {
-	background: #28c840;
-}
-
-/* docs.css styles bare elements; inside the window, put back the browser defaults the demo was drawn against.
-   The repeated :is() lifts specificity above docs.css's element rules and keeps it below the demo's class rules. */
-:where(.aw-desktop .window) :is(h1, h2, h3, h4, h5, p, ul, ol, li, pre, code, kbd, strong):is(h1, h2, h3, h4, h5, p, ul, ol, li, pre, code, kbd, strong):is(h1, h2, h3, h4, h5, p, ul, ol, li, pre, code, kbd, strong) {
-	all: revert;
-}
-
-:where(.aw-desktop .window) :is(h1, h2, h3):is(h1, h2, h3):is(h1, h2, h3):is(h1, h2, h3) {
-	margin: 0;
-	font-weight: 600;
-	letter-spacing: -0.025em;
-}
-
-:where(.aw-desktop .window) code:is(code):is(code):is(code) {
-	font: 500 0.92em "Geist Mono", ui-monospace, monospace;
-	color: #ebebeb;
-}
-
-.aw-fallback {
-	display: block;
-	width: 100%;
-	border-radius: 12px;
-}
-
-.aw-embed figcaption {
-	margin-top: 12px;
-	font-size: 14px;
-	line-height: 1.6;
-	color: var(--muted);
-	text-align: center;
-}
-
-@media (max-width: 860px) {
-	.alt-main article {
-		font-size: 16px;
-	}
-
-	.alt-main article h2 {
-		font-size: 22px;
-	}
-
-	.alt-main .lede {
-		font-size: 17px;
-	}
-}
+.alt-list a:hover { border-color: var(--site-line-strong); background: var(--site-fill); }
+.alt-list b { display: block; margin-bottom: 0.5rem; color: var(--site-ink); font-size: var(--site-text); font-weight: 600; }

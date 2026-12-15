@@ -1,0 +1,39 @@
+/* From crates/pocket/src/automations/{card,overview,parts}.rs and crates/ui/src/ui.rs (toggle). */
+/* card(): SURFACE, radius 13, pt 14, px 14, pb 12, gap 10, shadow row_shadow */
+.z-auto { padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 10px; border-radius: 13px; background: var(--z-surface); box-shadow: 0 0 0 0.5px var(--z-separator), 0 1px 2px var(--z-shadow); }
+.z-auto-top { display: flex; align-items: center; gap: 11px; }
+.z-auto-top b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 600; }
+.z-auto-top .z-grow > span { margin-top: 2px; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--z-text-3); }
+.z-paused .z-auto-top > :not(.z-toggle), .z-paused .z-facts, .z-paused .z-lastrun { opacity: 0.5; }
+.z-facts { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; }
+.z-facts > div { display: flex; align-items: center; }
+.z-facts > div > span:first-child { flex: none; width: 74px; color: var(--z-text-3); }
+.z-facts > div > span:last-child { min-width: 0; color: var(--z-text-2); }
+.z-lastrun { padding: 9px 10px; display: flex; flex-direction: column; gap: 3px; border-radius: 9px; background: var(--z-fill-2); }
+.z-lastrun-head { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--z-text-3); }
+.z-lastrun p { margin: 0; font-size: 12.5px; line-height: 18px; color: var(--z-text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.z-strip-bars { display: flex; gap: 2px; }
+.z-strip-bars i { width: 5px; height: 12px; border-radius: 1.5px; }
+.z-auto-foot { margin-top: auto; display: flex; align-items: center; gap: 6px; }
+.z-more { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; }
+/* glyph.rs waiting: a dot of size*0.57 with a 2.5px WAITING_BG halo */
+.z-run-wait { width: var(--s); height: var(--s); display: grid; place-items: center; flex: none; }
+.z-run-wait i { width: calc(var(--s) * 0.57); height: calc(var(--s) * 0.57); border-radius: 50%; background: var(--z-waiting); box-shadow: 0 0 0 2.5px var(--z-waiting-bg); }
+/* ui::toggle: w 30, h 18, p 2, radius 9; the knob is 14 and travels 12 */
+.z-toggle { flex: none; width: 30px; height: 18px; padding: 2px; border-radius: 9px; background: var(--z-fill-4); transition: background-color 200ms var(--z-ease); }
+.z-toggle i { display: block; width: 14px; height: 14px; border-radius: 7px; background: #fff; box-shadow: 0 1px 2px #00000026; transition: transform 200ms var(--z-ease); }
+.z-toggle.z-on { background: var(--z-success); }
+.z-toggle.z-on i { transform: translateX(12px); }
+/* need_card: WAITING_BG, radius 12, py 12, px 14, gap 12 */
+.z-need { padding: 12px 14px; display: flex; align-items: center; gap: 12px; border-radius: 12px; background: var(--z-waiting-bg); font-size: 13px; line-height: 19px; }
+.z-need > .z-grow > div { display: flex; gap: 6px; }
+.z-need > .z-grow > div span { color: var(--z-text-3); }
+.z-need p { margin: 0; color: var(--z-text-2); }
+.z-allow-once { background: var(--z-waiting); color: var(--z-on-waiting); font-weight: 600; }
+/* tiles: py 11, px 14, gap 10, value 19 semibold, key 12 TEXT_3 */
+.z-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.z-tiles > div { padding: 11px 14px; display: flex; flex-direction: column; gap: 3px; border-radius: 12px; background: var(--z-surface); box-shadow: 0 0 0 0.5px var(--z-separator); }
+.z-tiles span { font-size: 12px; color: var(--z-text-3); }
+.z-tiles b { display: flex; align-items: baseline; gap: 6px; font-size: 19px; line-height: 24px; font-weight: 600; }
+.z-tiles em { font-style: normal; }
+.z-tiles small { font-size: 12px; font-weight: 400; color: var(--z-text-3); }

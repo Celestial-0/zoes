@@ -1,45 +1,35 @@
 ---
 import Head from "../components/Head.astro";
+import SiteNav from "../components/SiteNav.astro";
+import SiteFooter from "../components/SiteFooter.astro";
 
 type Props = { title: string; description: string; path: string };
-const { path } = Astro.props;
-const current = (href: string) => (href === path ? "page" : undefined);
 ---
 <!doctype html>
 <html lang="en">
 <head>
-	<Head {...Astro.props} fonts="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap">
-		<link rel="stylesheet" href="/style.css">
+	<Head {...Astro.props} themeColor="#0a0a0a">
+		<link rel="stylesheet" href="/site.css">
 	</Head>
 </head>
-<body class="doc">
-	<div class="backdrop" aria-hidden="true"></div>
-
-	<header class="nav glass-light">
-		<a class="brand" href="/"><img src="/assets/icon.png" alt="" width="26" height="26">Zoes</a>
-		<nav>
-			<a href="/#tour">Features</a>
-			<a href="/blog/">Blog</a>
-			<a href="https://github.com/mingo023/anywhere">GitHub</a>
-			<a href="https://github.com/mingo023/anywhere/releases">Releases</a>
-		</nav>
-		<a class="btn primary small" href="/download/mac">Download</a>
-	</header>
-
-	<main class="doc-main">
+<body>
+	<SiteNav />
+	<main id="main" class="s-container">
 		<slot />
 	</main>
-
-	<footer class="footer">
-		<span>Zoes</span>
-		<nav>
-			<a href="/blog/">Blog</a>
-			<a href="https://github.com/mingo023/anywhere">GitHub</a>
-			<a href="https://github.com/mingo023/anywhere/releases">Releases</a>
-			<a href="/privacy" aria-current={current("/privacy")}>Privacy</a>
-			<a href="/terms" aria-current={current("/terms")}>Terms</a>
-			<a href="/support" aria-current={current("/support")}>Support</a>
-		</nav>
-	</footer>
+	<SiteFooter />
 </body>
 </html>
+
+<style>
+	main { padding-top: calc(var(--site-section) / 2); }
+	main :global(article) { max-width: 44rem; margin-inline: auto; line-height: 1.75; overflow-wrap: anywhere; }
+	main :global(h1) { margin: 0; font-size: var(--site-h2); letter-spacing: var(--site-display-track); line-height: 1.1; }
+	main :global(h2) { margin: 2em 0 0; font-size: var(--site-h3); letter-spacing: var(--site-head-track); line-height: 1.25; }
+	main :global(:is(h1, h2)) { color: var(--site-ink); font-weight: 600; }
+	main :global(.meta) { margin-bottom: 2rem; font-size: 15px; color: var(--site-muted); }
+	main :global(ul) { padding-left: 1.25em; }
+	main :global(li + li) { margin-top: 0.5em; }
+	main :global(code) { font-family: var(--site-mono); font-size: 15px; }
+	main :global(a) { color: var(--site-ink); text-underline-offset: 0.2em; }
+</style>

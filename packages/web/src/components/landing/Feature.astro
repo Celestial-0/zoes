@@ -1,0 +1,23 @@
+---
+/** One feature on the landing: each demo links to the docs page that is its source of truth. */
+interface Props {
+	id: string;
+	label: string;
+	title: string;
+	docs: { href: string; label: string }[];
+}
+const { id, label, title, docs } = Astro.props;
+---
+<article class="l-feature" id={id} aria-labelledby={`${id}-title`}>
+	<header class="l-copy">
+		<h3 class="l-h3" id={`${id}-title`}>
+			<span class="l-label" aria-hidden="true">[{label}]</span>
+			{title}
+		</h3>
+		<div class="l-lede"><slot /></div>
+		<ul class="l-docs">
+			{docs.map((d) => <li><a href={d.href}>{d.label}<span aria-hidden="true"> →</span></a></li>)}
+		</ul>
+	</header>
+	<div class="l-scene"><slot name="demo" /></div>
+</article>

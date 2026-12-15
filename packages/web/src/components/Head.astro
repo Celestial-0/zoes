@@ -6,6 +6,7 @@ type Props = {
 	article?: { author: string; published: string; modified: string };
 	rss?: boolean;
 	themeColor?: string;
+	/** @deprecated Ignored: fonts are self-hosted from /fonts. Kept so pages that still pass a Google Fonts URL compile. */
 	fonts?: string;
 };
 
@@ -16,7 +17,6 @@ const {
 	article,
 	rss,
 	themeColor,
-	fonts = "https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap",
 } = Astro.props;
 const url = new URL(path, Astro.site).href;
 const image = new URL("/assets/og.png", Astro.site).href;
@@ -49,7 +49,11 @@ const image = new URL("/assets/og.png", Astro.site).href;
 <link rel="icon" href="/assets/icon.png" type="image/png" sizes="256x256">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <slot name="icons" />
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href={fonts} rel="stylesheet">
+<meta name="color-scheme" content="dark">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<style is:inline>
+/* Geist and Geist Mono 1.10 (OFL, /fonts/OFL.txt), variable 100–900, Latin subset with every OpenType feature kept */
+@font-face { font-family: "Geist"; src: url("/fonts/geist.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("/fonts/geist-mono.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+</style>
 <slot />

@@ -1,5 +1,9 @@
 ---
 import Head from "../components/Head.astro";
+import SiteNav from "../components/SiteNav.astro";
+import SiteFooter from "../components/SiteFooter.astro";
+import { FIGURES } from "../pages/blog/_figures";
+import { formatDate, postAt, related } from "../pages/blog/_posts";
 
 type Props = {
 	title: string;
@@ -7,42 +11,98 @@ type Props = {
 	path: string;
 	article?: { author: string; published: string; modified: string };
 };
+
+const { article, path } = Astro.props;
+const post = article ? postAt(path.replace(/\/$/, "")) : undefined;
+const figure = post ? FIGURES[post.slug] : undefined;
+const more = post ? related(post.slug) : [];
 ---
 <!doctype html>
 <html lang="en">
 <head>
-	<Head {...Astro.props} rss themeColor="#0a0a0b">
-		<link rel="stylesheet" href="/docs/docs.css">
+	<Head {...Astro.props} rss themeColor="#0a0a0a">
+		<link rel="stylesheet" href="/ui/kit.css">
+		<link rel="stylesheet" href="/ui/examples.css">
+		<link rel="stylesheet" href="/site.css">
 		<link rel="stylesheet" href="/blog/blog.css">
-		<script is:inline src="/docs/docs.js" defer></script>
+		<script is:inline type="module" src="/blog/blog.js"></script>
 		<slot name="head" />
 	</Head>
 </head>
 <body>
-	<a class="skip" href="#main">Skip to content</a>
-	<header class="topbar">
-		<a class="brand" href="/" aria-label="Zoes home"><img src="/assets/icon.png" alt="" width="24" height="24"><span>Zoes</span></a>
-		<nav class="top-links" aria-label="Site">
-			<a href="/">Home</a>
-			<a href="/docs/">Docs</a>
-			<a href="/blog/">Blog</a>
-			<a href="https://github.com/mingo023/anywhere">GitHub</a>
-		</nav>
-		<a class="download" href="/download/mac">Download</a>
-	</header>
-	<slot />
-	<footer class="site-footer">
-		<span>Zoes · MIT licensed. Free forever.</span>
-		<nav aria-label="Footer">
-			<a href="/">Home</a>
-			<a href="/docs/">Docs</a>
-			<a href="/blog/">Blog</a>
-			<a href="https://github.com/mingo023/anywhere">GitHub</a>
-			<a href="https://github.com/mingo023/anywhere/blob/main/CHANGELOG.md">Changelog</a>
-			<a href="/privacy">Privacy</a>
-			<a href="/terms">Terms</a>
-			<a href="/support">Support</a>
-		</nav>
-	</footer>
+	<SiteNav current="blog" />
+	{post && article ? (
+		<>
+			<div class="b-progress" aria-hidden="true"><i></i></div>
+			<main id="main" class="b-post">
+				<header class="b-head s-container">
+					<p class="b-crumbs"><a href="/blog/">Blog</a><span aria-hidden="true">/</span><span>{post.category}</span></p>
+					<h1 class="b-title">{post.title}</h1>
+					<p class="b-byline">
+						<span>By {article.author}</span>
+						<span>Published <time datetime={article.published}>{formatDate(article.published, true)}</time></span>
+						<span>Updated <time datetime={article.modified}>{formatDate(article.modified, true)}</time></span>
+						<span>{post.minutes} min read</span>
+					</p>
+					<div class="b-head-row">
+						<ul class="b-tags" aria-label="Topics">{post.tags.map((t) => <li>{t}</li>)}</ul>
+						<div class="b-share">
+							<button class="b-btn" type="button" data-copy-link>
+								<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg>
+								<span>Copy link</span>
+							</button>
+							<button class="b-btn" type="button" data-share hidden>
+								<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>
+								<span>Share</span>
+							</button>
+						</div>
+					</div>
+				</header>
+				{figure && (
+					<figure class="b-figure s-container">
+						<div class="b-stage z-example"><Fragment set:html={figure.html} /></div>
+						<figcaption>{figure.caption}</figcaption>
+					</figure>
+				)}
+				<div class="b-layout s-container">
+					<article class="b-article" data-article>
+						<slot />
+					</article>
+					<aside class="b-toc" aria-label="On this page" data-toc hidden><p class="b-toc-title">On this page</p></aside>
+				</div>
+				<section class="b-end s-container" aria-label="Download Zoes">
+					<div class="b-cta">
+						<div>
+							<h2 class="b-cta-title">Run your agents in Zoes</h2>
+							<p>Free and MIT licensed, with no account and no paid tier. macOS 13 or later, plus unsigned builds for Linux and Windows.</p>
+						</div>
+						<div class="s-actions">
+							<a class="s-btn s-btn-primary" href="/download/mac">Download for Mac</a>
+							<a class="s-btn s-btn-ghost" href="/docs/install">Other platforms</a>
+						</div>
+					</div>
+					{more.length > 0 && (
+						<div class="b-related">
+							<h2 class="b-related-title">Keep reading</h2>
+							<ul>
+								{more.map((p) => (
+									<li>
+										<a href={`/blog/${p.slug}`}>
+											<span class="b-meta"><span class="b-cat" data-cat={p.category}>{p.category}</span><time datetime={p.date}>{formatDate(p.date)}</time></span>
+											<span class="b-related-name">{p.title}</span>
+										</a>
+									</li>
+								))}
+							</ul>
+							<a class="b-all" href="/blog/">All posts</a>
+						</div>
+					)}
+				</section>
+			</main>
+		</>
+	) : (
+		<slot />
+	)}
+	<SiteFooter />
 </body>
 </html>

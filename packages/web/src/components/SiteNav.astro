@@ -1,0 +1,67 @@
+---
+/**
+ * The site's top bar, on every page that loads /site.css. `current` marks the section the page is in.
+ * Frozen after phase 1 (docs/plans/2026-12-15-web-redesign.md).
+ */
+type Props = { current?: "home" | "docs" | "blog" };
+const { current } = Astro.props;
+const at = (section: Props["current"]) => (section === current ? "page" : undefined);
+---
+<a class="s-skip" href="#main">Skip to content</a>
+<header class="s-nav">
+	<div class="s-container s-nav-inner">
+		<a class="s-brand" href="/" aria-current={at("home")}><img src="/assets/icon.png" alt="" width="24" height="24">Zoes</a>
+		<nav aria-label="Primary">
+			<ul class="s-nav-links" id="s-nav-links">
+				<li><a href="/#features">Features</a></li>
+				<li><a href="/docs/" aria-current={at("docs")}>Docs</a></li>
+				<li><a href="/blog/" aria-current={at("blog")}>Blog</a></li>
+				<li><a href="https://github.com/mingo023/zoes/blob/main/CHANGELOG.md">Changelog</a></li>
+			</ul>
+		</nav>
+		<div class="s-nav-end">
+			<a class="s-nav-gh" href="https://github.com/mingo023/zoes" aria-label="Zoes on GitHub">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+				<span>GitHub</span>
+			</a>
+			<a class="s-btn s-btn-primary s-btn-small" href="/#download">Download</a>
+			<button class="s-btn s-btn-ghost s-btn-small s-menu" type="button" aria-controls="s-nav-links" aria-expanded="false">Menu</button>
+		</div>
+	</div>
+</header>
+<script is:inline>
+(() => {
+	const nav = document.currentScript.previousElementSibling;
+	const button = nav.querySelector(".s-menu");
+	const links = nav.querySelector(".s-nav-links");
+	const mobile = matchMedia("(max-width: 760px)");
+	let isMobile;
+	function setOpen(open, moveFocus = true) {
+		nav.toggleAttribute("data-open", open);
+		button.setAttribute("aria-expanded", String(open));
+		links.inert = isMobile && !open;
+		if (!moveFocus) return;
+		if (open) links.querySelector("a").focus();
+		// Fragment navigation moves focus after the click handler returns.
+		else requestAnimationFrame(() => button.focus({ preventScroll: true }));
+	}
+	function syncLayout(focused) {
+		if (isMobile === mobile.matches) return;
+		isMobile = mobile.matches;
+		setOpen(false, false);
+		if (isMobile && links.contains(focused)) button.focus({ preventScroll: true });
+		if (!isMobile && focused === button) links.querySelector("a").focus({ preventScroll: true });
+	}
+	syncLayout(document.activeElement);
+	mobile.addEventListener("change", () => syncLayout(document.activeElement));
+	// A control hidden by the breakpoint can lose focus before the media query fires.
+	nav.addEventListener("focusout", (event) => syncLayout(event.target));
+	button.addEventListener("click", () => setOpen(!nav.hasAttribute("data-open")));
+	links.addEventListener("click", (event) => {
+		if (nav.hasAttribute("data-open") && event.target.closest("a")) setOpen(false);
+	});
+	document.addEventListener("keydown", (event) => {
+		if (event.key === "Escape" && nav.hasAttribute("data-open")) setOpen(false);
+	});
+})();
+</script>

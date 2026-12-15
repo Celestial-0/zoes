@@ -1,5 +1,13 @@
 ---
 import Docs from "../../layouts/Docs.astro";
+import { figure } from "./_fig.js";
+import * as ui from "../../lib/ui.js";
+const f = ui.fixture;
+const boardFig = figure({
+	width: 980,
+	label: "The Board with tickets in To do, Working and Needs you",
+	html: ui.board({ columns: [f.BOARD[0], f.BOARD[1], f.BOARD[2]], working: 2, limit: 3 }),
+});
 ---
 <Docs title="Plan work on the Board – Zoes, coding agent workspace" description="Write tickets on the Board, start them in their own worktrees, and limit how many run at once." path="/docs/board">
 	<script is:inline slot="head" type="application/ld+json">
@@ -33,6 +41,7 @@ import Docs from "../../layouts/Docs.astro";
 				<h1>Plan work on the Board</h1>
 				<p class="lede">The Board holds tickets for every project in one place. A ticket is a piece of work for an agent: a title, a prompt, an agent, a project, and the branch it starts from. A started ticket gets its own worktree and session.</p>
 				<p>To open the Board, click <strong>Board</strong> in the sidebar, or choose <strong>Go to Board</strong> in the command palette (<kbd>⌘K</kbd>).</p>
+				<Fragment set:html={boardFig} />
 
 				<h2 id="write-a-ticket">Write a ticket</h2>
 				<ol>
@@ -89,8 +98,4 @@ import Docs from "../../layouts/Docs.astro";
 				<pre><code>zoes ticket create --project app --start "Fix the flaky login test"</code></pre>
 				<p>See <a href="/docs/cli#ticket-create">ticket create</a> and the other ticket commands.</p>
 			</article>
-			<nav class="pager" aria-label="Previous and next">
-				<a class="prev" href="/docs/checkpoints"><span>Previous</span>Go back to before a message</a>
-				<a class="next" href="/docs/automations"><span>Next</span>Schedule automations</a>
-			</nav>
 </Docs>

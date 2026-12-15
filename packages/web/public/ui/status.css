@@ -1,0 +1,37 @@
+/* From crates/theme/src/theme.rs (spinner, gradient_spinner, dot_matrix) and crates/ui/src/ui.rs (sweep, diffstat, status_label, seal, count_badge). */
+
+/* gradient_spinner: dot = size/4, columns gap dot/2, rows gap size/8; each dot full at its pulse, 10% by 45%, back over the last 8% */
+.z-gspin, .z-mtx { display: inline-grid; flex: none; grid-template-columns: repeat(3, calc(var(--s) / 4)); grid-auto-rows: calc(var(--s) / 4); gap: calc(var(--s) / 8); width: var(--s); height: var(--s); align-content: center; justify-content: center; }
+.z-gspin i, .z-mtx i { border-radius: 50%; }
+.z-gspin i { background: var(--c); animation: z-pulse 800ms linear infinite; animation-delay: calc((var(--d) - 1) * 800ms); }
+.z-gspin.z-still i { animation: none; }
+@keyframes z-pulse { 0% { opacity: 1; } 45% { opacity: 0.1; } 92% { opacity: 0.1; } 100% { opacity: 1; } }
+.z-mtx i { background: var(--c); opacity: 0.1; }
+.z-mtx i.on { opacity: 1; }
+
+/* spinner: a whole spoke (45°) at a time; the half-step lead rounds as the app does */
+.z-spin svg { animation: z-spin 800ms steps(8) infinite; animation-delay: -50ms; }
+@keyframes z-spin { to { transform: rotate(360deg); } }
+
+/* sweep: the band's centre runs from -0.3 to 1.3 labels; the image is 3.2 labels wide with the peak at its middle, at 20fps */
+.z-sweep { background: linear-gradient(90deg, var(--base) 40.625%, var(--peak) 50%, var(--base) 59.375%) 86.36% 0 / 320% 100% no-repeat; -webkit-background-clip: text; background-clip: text; color: transparent; animation: z-sweep var(--period) steps(var(--frames)) infinite; }
+@keyframes z-sweep { to { background-position-x: 13.64%; } }
+
+.z-diffstat { display: inline-flex; flex: none; gap: calc(var(--s) * 0.6); font: 400 var(--s) / 1 var(--z-mono); }
+.z-diffstat b { font-weight: 400; }
+.z-add { color: var(--z-success-text); }
+.z-del { color: var(--z-failed); }
+
+.z-status-label { display: inline-flex; flex: none; align-items: center; gap: 5px; font-weight: 500; }
+.z-seal { position: relative; display: inline-flex; flex: none; width: var(--s); height: var(--s); }
+.z-seal .z-icon + .z-icon { position: absolute; inset: 0; }
+.z-count { position: absolute; top: -3px; right: -3px; min-width: 16px; height: 16px; padding: 0 4px; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--z-waiting); font: 700 10px/1 var(--z-sans); color: #fff; }
+
+:is(.z-offscreen, .z-offscreen *),
+:is(.z-offscreen, .z-offscreen *)::before,
+:is(.z-offscreen, .z-offscreen *)::after { animation-play-state: paused !important; }
+
+@media (prefers-reduced-motion: reduce) {
+	.z-gspin i, .z-spin svg { animation: none; }
+	.z-sweep { animation: none; background: none; color: var(--base); }
+}

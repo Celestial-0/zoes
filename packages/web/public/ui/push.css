@@ -1,0 +1,23 @@
+/* From NotificationService/NotificationService.swift, ZoesKit FeatureSettings/NotificationPreview.swift and DesignSystem/NotificationIcon.swift. */
+.z-push {
+	position: absolute; z-index: 5; top: 56px; left: 10px; right: 10px;
+	display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px;
+	border-radius: 22px; color: #1a1a18; background: #cfcfd3;
+	animation: z-push-in 520ms var(--z-ease) backwards;
+}
+.z-push.z-leaving { animation: z-push-out 360ms var(--z-ease) forwards; }
+.z-push-app { flex: none; margin-top: 2px; width: 38px; height: 38px; border-radius: 9px; }
+.z-push-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14.5px; line-height: 18px; }
+.z-push-head { display: flex; align-items: baseline; gap: 6px; font-size: 15px; }
+.z-push-head b { flex: 1; font-weight: 600; }
+.z-push-head span { flex: none; font-size: 13px; color: #6e6e68; }
+.z-push-sub { font-weight: 600; }
+.z-push-line { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+@keyframes z-push-in { from { transform: translateY(-140%); } }
+@keyframes z-push-out { to { transform: translateY(-140%); } }
+@media (prefers-reduced-motion: reduce) {
+	.z-push { animation-name: z-fade-in; }
+	.z-push.z-leaving { animation-name: z-fade-out; }
+	@keyframes z-fade-in { from { opacity: 0; } }
+	@keyframes z-fade-out { to { opacity: 0; } }
+}

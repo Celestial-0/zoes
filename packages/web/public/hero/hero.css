@@ -1,0 +1,249 @@
+/* The landing hero (src/components/Hero.astro): the copy, then the live window and iPhone (scene.js, hero.js). */
+.hero {
+	min-height: calc(100svh - var(--site-nav-h));
+	max-height: calc(100svh - var(--site-nav-h));
+	overflow-y: auto;
+}
+.hero-layout {
+	--floor: clamp(32px, 10svh - 40px, 104px);
+	--inset: max(var(--site-gutter), (100% - var(--site-max)) / 2);
+	position: relative;
+	isolation: isolate;
+	overflow: clip;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	min-height: inherit;
+	align-content: center;
+	padding: 0 var(--inset) var(--floor);
+	border-bottom: 1px solid var(--site-line);
+}
+.hero-map { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.hero-map canvas { width: 100%; height: 100%; display: block; }
+.hero-map i { position: absolute; top: 0; left: 0; width: 4px; height: 4px; margin: -2px; background: var(--z-shimmer); border-radius: 50%; box-shadow: 0 0 5px 1px var(--z-shimmer), 0 0 12px 4px currentColor; }
+.hero-map i:not([style]) { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+	.hero-map i { animation: h-signal 6s linear infinite; }
+	.hero-map i + i { animation-delay: -2s; animation-direction: reverse; }
+}
+@keyframes h-signal {
+	from { opacity: 0; }
+	10%, 90% { opacity: 1; }
+	to { opacity: 0; transform: translate(var(--dx), var(--dy)); }
+}
+
+.hero-copy { container-type: inline-size; }
+.hero-eyebrow { display: flex; align-items: center; gap: var(--site-space-3); margin: 0 0 var(--site-stack, var(--site-space-5)); color: var(--z-work-2); font: 500 11px/1.4 var(--site-mono); letter-spacing: .14em; text-transform: uppercase; }
+.hero-eyebrow::before { content: ""; width: 32px; height: 2px; background: var(--site-work); }
+.hero-title { font-size: 17.2cqw; }
+.hero-title span { background: var(--site-work); background-clip: text; color: transparent; }
+.hero-side { display: flex; flex-direction: column; align-items: flex-start; margin-top: var(--site-space-6); }
+.hero-side .s-lede { max-width: 23em; font-size: clamp(16px, 1.3vw, 19px); color: var(--site-body); }
+.hero-side .s-actions { margin-top: var(--site-space-6); }
+.hero-side .s-small { margin: var(--site-space-3) 0 0; text-wrap: pretty; }
+
+.hero-stage {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) var(--site-phone);
+	align-items: end;
+	gap: var(--site-space-5) var(--site-space-6);
+	align-self: start;
+}
+.hero-window { container-type: inline-size; }
+.hero-stage .z-fit { width: 100%; }
+.hero-hint { position: relative; grid-column: 1 / -1; margin: 0; text-align: center; text-wrap: balance; color: var(--site-muted); }
+@media (760px <= width < 900px) {
+	.hero {
+		--site-phone: clamp(264px, 23svh, 320px);
+		--site-device-height: calc(var(--site-phone) * 852 / 393);
+	}
+}
+@media (min-width: 900px) {
+	.hero-window > [data-frame="one"] { display: none; }
+	.hero-stage {
+		--phone: clamp(184px, min(13.5vw, 22svh), 228px);
+		--overlap: calc(var(--phone) * .55);
+		--drop: clamp(56px, 8svh, 100px);
+		grid-template-columns: minmax(0, 1fr) calc(var(--phone) - var(--overlap));
+		gap: 0;
+	}
+	.hero-window { grid-area: 1 / 1; width: 100%; aspect-ratio: 1.6; max-height: 66svh; margin-bottom: var(--drop); contain: size; }
+	.hero-window > div, .hero-window .z-fit { height: 100%; }
+	.hero-window .z-window { --k: 0.8; width: calc(100% / var(--k)); height: calc(100% / var(--k)); }
+	@container (min-width: 810px) { .hero-window .z-window { --k: 0.9; } }
+	@container (min-width: 920px) { .hero-window .z-window { --k: 1; } }
+	/* Reserve the phone's overlap in the window's unscaled coordinates. */
+	.hero-window :is(.h-chat, .h-dock, .h-palette) { margin-right: calc(var(--overlap) / var(--k)); }
+	.hero-phone { grid-area: 1 / 1 / 2 / -1; justify-self: end; width: var(--phone); z-index: 1; pointer-events: none; }
+	.hero-phone .z-phone { pointer-events: auto; box-shadow: inset 0 0 0 1px #000, 0 0 0 1px #151518, -12px 24px 64px #0009; }
+	.hero-hint { grid-area: 1 / 1; margin-right: var(--overlap); height: var(--drop); align-content: center; }
+}
+@media (min-width: 1280px) {
+	.hero-layout {
+		--floor: clamp(32px, 15svh - 76px, 158px);
+		grid-template-columns: 28% minmax(0, 1fr);
+		grid-template-rows: 1fr;
+		column-gap: 4%;
+	}
+	.hero-copy { align-self: center; }
+	.hero-stage { align-self: end; margin-right: clamp(-200px, (var(--site-max) - 100vw) / 2 + 24px, -16px); }
+}
+@media (900px <= width < 1280px) {
+	.hero-stage { --drop: 48px; }
+	.hero-window { max-height: clamp(360px, 100svh - 396px, 50svh); }
+}
+@media (760px <= width < 1280px) {
+	.hero-layout { --floor: var(--site-space-8); }
+	.hero-copy { width: 55%; margin-top: var(--site-space-16); }
+	.hero-title { font-size: min(12cqw, 4svh); }
+	.hero-stage { margin-top: var(--site-space-5); }
+}
+@media (760px <= width < 1280px) and (max-height: 960px) {
+	.hero-layout { --floor: var(--site-space-4); }
+	.hero-copy { width: max(58%, 480px); margin-top: var(--site-space-4); }
+	.hero-eyebrow { margin-bottom: var(--site-space-2); }
+	.hero-title { font-size: 7.2cqw; }
+	.hero-side { display: grid; grid-template-columns: auto 1fr; gap: var(--site-space-2) var(--site-space-3); margin-top: var(--site-space-2); }
+	.hero-side .s-lede { grid-column: 1 / -1; max-width: none; font-size: 15px; line-height: 1.4; }
+	.hero-side .s-actions, .hero-side .s-small { margin: 0; }
+	@media (not (any-pointer: coarse)) { .hero-side .s-small { font-size: 13px; } }
+	.hero-stage { margin-top: var(--site-space-3); }
+}
+@media (max-width: 899px) {
+	.hero-window > [data-frame="wide"] { display: none; }
+	.hero-window .z-fit { height: var(--site-device-height); aspect-ratio: auto; }
+}
+@media (max-width: 759px) {
+	.hero { --site-sky: 144px; }
+	.hero-copy { max-width: 452px; margin-top: var(--site-space-8); }
+	.hero-stage { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; margin-top: calc(var(--site-sky) + var(--site-space-2)); }
+	.hero-window { width: min(100%, 440px); }
+	.hero-phone { width: min(100%, var(--site-phone)); }
+	.hero-hint { width: 100%; }
+}
+@media (max-width: 380px) {
+	.hero-side .s-btn { padding-inline: var(--site-space-3); }
+}
+
+/* What the scene draws beyond the kit: the chat column and the composer dock, the machine menu and the palette over the window. */
+.hero .z-side { overflow-y: auto; }
+/* Keep the newest turn at the composer while allowing scrollback. */
+.hero .h-chat { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; }
+.hero .h-chat > * { flex: none; }
+.hero .h-dock { flex: none; display: flex; justify-content: center; padding: 0 32px 16px; }
+.hero .h-dock-in { container-type: inline-size; width: 100%; max-width: 904px; }
+.hero .h-menu { position: absolute; z-index: 10; top: 38px; left: 104px; animation: h-menu-in 150ms var(--z-ease) backwards; }
+.hero .h-palette { position: absolute; z-index: 10; top: 12%; left: 0; right: 0; padding: 0 var(--site-space-4); display: flex; justify-content: center; }
+@media (min-width: 900px) {
+	.hero .h-palette { top: clamp(8px, 50% - 200px, 12%); max-height: calc(100% - 16px); }
+	.hero .z-palette { overflow-y: auto; }
+}
+@keyframes h-menu-in { from { opacity: 0; transform: translateY(-4px); } }
+
+/* One pane: the list fills the window; the conversation clears the traffic lights and has a way back to the list. */
+.hero .h-list .z-shell { display: none; }
+.hero .h-one:not(.h-list) .z-strip { padding-left: 72px; }
+.hero .z-tab.z-on { min-width: 0; }
+.hero .h-one .z-tab:not(.z-on) { display: none; }
+.hero .h-back { width: 32px; height: 32px; border-radius: 8px; }
+@container (max-width: 672px) {
+	.hero .h-dock { padding: 0 var(--site-space-3) var(--site-space-3); }
+	.hero .z-strip > .z-grow ~ .z-strip-btn { display: none; }
+}
+@container (max-width: 460px) {
+	.hero .z-cpill { padding-inline: var(--site-space-1); gap: var(--site-space-1); white-space: nowrap; }
+	.hero .z-bar { padding-inline: var(--site-space-1); }
+	.hero .z-effort { display: none; }
+}
+
+@container (max-width: 380px) {
+	.hero .z-cpill .z-icon:last-child, .hero .z-hint { display: none; }
+}
+
+/* The composer's and the palette's text are real fields, drawn as the app draws them. 16px on touch so iOS doesn't zoom on focus. */
+.hero .h-field { display: block; width: 100%; height: 44px; margin: 0; padding: 0; border: 0; outline: 0; resize: none; background: none; font: inherit; line-height: 22px; color: inherit; }
+.hero .h-pq { min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; font: inherit; color: var(--z-text); }
+.hero :is(.h-field, .h-pq)::placeholder { color: var(--z-text-4); opacity: 1; }
+.hero .h-pq::placeholder { color: var(--z-text-3); }
+@media (hover: none) { .hero :is(.h-field, .h-pq) { font-size: 16px; } }
+.hero .z-composer { cursor: text; }
+.hero .z-composer:focus-within { border-color: var(--z-text-4); box-shadow: 0 8px 28px #11111314; }
+.hero .z-composer:has(.h-field:focus-visible) { outline: 2px solid var(--site-focus); outline-offset: 2px; }
+
+/* Hit areas past the drawn edge, so small drawn controls are still at least 24px to the finger. */
+.hero :is(.z-machine-pill, .z-ibtn)[role="button"] { position: relative; }
+.hero .z-machine-pill[role="button"]::after { content: ""; position: absolute; inset: -4px; }
+.hero-phone .z-ibtn[role="button"]::after { content: ""; position: absolute; inset: -10px 0; }
+.hero-phone .z-igroup { overflow: visible; }
+@container (max-width: 350px) {
+	.hero-phone .z-isearch { display: none; }
+	.hero-phone .z-iscopes { margin-block: var(--site-space-3); }
+}
+@container (max-width: 300px) {
+	.hero-phone .z-itop, .hero-phone .z-ilink, .hero-phone .z-imeta :is(i, .z-icon, .z-truncate) { display: none; }
+	.hero-phone .z-iscreen .z-igroup .z-irow { min-height: 60px; }
+}
+
+.hero :is(.z-row[data-sid], .z-machine-pill, .z-search, .z-pbtn, .z-send, .z-prow, .z-menu-row, .z-ibtn, .h-back)[role] { cursor: pointer; }
+.hero .z-row[data-sid] { transition: background-color 120ms var(--z-ease); }
+.hero .z-row[data-sid]:not(.z-on):hover, .hero .z-machine-pill:hover, .hero .h-menu .z-menu-row[role]:hover, .hero .h-back:hover { background: var(--z-fill-2); }
+.hero .h-palette .z-prow:not(.z-on):hover { background: var(--z-fill-1); }
+.hero :is(.z-row[data-sid], [role="button"]):focus-visible { outline: 2px solid var(--site-focus); outline-offset: -2px; }
+
+/* The phone dims a little when nothing needs it, and wakes with a push or an ask in Up next. */
+.hero-phone .z-phone-screen::after { content: ""; position: absolute; inset: 0; z-index: 4; background: #000; opacity: 0.3; pointer-events: none; transition: opacity 700ms var(--z-ease); }
+.hero-phone[data-awake] .z-phone-screen::after { opacity: 0; }
+
+.hero-hint-touch { display: none; }
+@media (hover: none) { .hero-hint-fine { display: none; } .hero-hint-touch { display: inline; } }
+
+@media (any-pointer: coarse), (max-width: 899px) {
+	.hero-window .z-window { --k: 1; width: 100%; height: 100%; transform: none; }
+	.hero .h-back { min-width: var(--site-tap); min-height: var(--site-tap); }
+	.hero .z-phase-head .z-verb { flex: auto; }
+	.hero .h-list .z-side { flex: 1; min-width: 0; }
+	.hero .h-list .z-rail, .hero .z-attach, .hero .z-button-kbd, .hero .z-pfoot, .hero .z-pdetail { display: none; }
+	.hero .h-list .z-side-top { padding-left: calc(var(--site-space-16) + var(--site-space-3)); }
+	.hero .z-side-top, .hero .z-strip { height: var(--site-tap); }
+	.hero .z-bar { flex-wrap: wrap; }
+	.hero .z-send { margin-left: auto; }
+	.hero .z-turn-row { padding-inline: var(--site-space-3); }
+	.hero .z-permission-actions { flex-wrap: wrap; }
+	.hero .z-pbtn { padding-inline: var(--site-space-2); }
+	.hero .h-menu { left: var(--site-space-4); top: var(--site-space-12); }
+	.hero .z-ptitle { flex: 1; }
+	.hero .z-presults { max-height: calc(100svh - var(--site-nav-h) - 64px); overflow-y: auto; }
+	.hero .z-machine-pill[role="button"]::after, .hero-phone .z-ibtn[role="button"]::after { content: none; }
+}
+@media (min-width: 900px) and (any-pointer: coarse) {
+	.hero-phone .z-fit .z-phone { width: calc(var(--fw) * 1px); height: calc(var(--fh) * 1px); transform: scale(var(--k)); }
+	.hero-phone .z-ibtn[role="button"]::after { content: ""; inset-block: -24px; }
+	.hero .z-side { width: 224px; }
+	.hero .h-dock { padding: 0 var(--site-space-3) var(--site-space-3); }
+	.hero .z-permission { gap: 8px; padding: 10px; }
+	.hero .z-pinput { height: var(--site-tap); }
+	.hero .z-pgroup { padding-block: 2px; }
+}
+
+/* Motion: the copy rises, the window tilts up into place, the phone follows, all visible from the first frame; new chat rows and status flips ease in. */
+@media (prefers-reduced-motion: no-preference) {
+	.hero-copy > *, .hero-side > * { animation: h-rise 900ms var(--z-ease) backwards; }
+	.hero-side > :nth-child(1) { animation-delay: 80ms; }
+	.hero-side > :nth-child(2) { animation-delay: 160ms; }
+	.hero-side > :nth-child(3) { animation-delay: 240ms; }
+	.hero-stage { perspective: 2400px; }
+	.hero-window { transform-origin: 50% 100%; animation: h-tilt 1400ms var(--z-ease) backwards; }
+	.hero-phone { animation: h-phone 1200ms var(--z-ease) 150ms backwards; }
+	.hero.h-live .z-turn-row { animation: h-rise-row 480ms var(--z-ease) backwards; }
+	.hero.h-live .z-slot > .z-mtx, .hero.h-live .z-tab > .z-mtx { animation: h-pop 420ms var(--z-ease) backwards; }
+}
+@keyframes h-rise { from { opacity: 0; transform: translateY(18px); } }
+@keyframes h-tilt { from { transform: translateY(6%) rotateX(14deg) scale(0.96); } }
+@keyframes h-phone { from { transform: translateY(8%) rotate(2deg); } }
+@keyframes h-rise-row { from { opacity: 0; transform: translateY(8px); } }
+@keyframes h-pop { from { opacity: 0; transform: scale(0.4); } }
+
+/* Offscreen or in a hidden tab, every loop stops (hero.js stops its clock too). */
+.hero[data-paused] *, .hero[data-paused] *::before, .hero[data-paused] *::after { animation-play-state: paused !important; }
+/* Scrolling stays, the bars don't: they read as page chrome inside a drawn window. */
+.hero, .hero :is(.z-side, .h-chat, .z-palette, .z-presults, .z-phone *) { scrollbar-width: none; }
+.hero::-webkit-scrollbar, .hero :is(.z-side, .h-chat, .z-palette, .z-presults, .z-phone *)::-webkit-scrollbar { display: none; }

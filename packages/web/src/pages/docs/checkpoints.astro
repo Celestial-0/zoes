@@ -1,5 +1,13 @@
 ---
 import Docs from "../../layouts/Docs.astro";
+import { figure } from "./_fig.js";
+import * as ui from "../../lib/ui.js";
+const f = ui.fixture;
+const turnFig = figure({
+	width: 640,
+	label: "A finished turn in the chat, with its changed-files chip under the answer",
+	html: `<div style="flex:1;padding-top:6px">${ui.transcript([f.CHAT[0], { kind: "text", md: "Done. `useRestore` now only wires the two halves." }, { kind: "end", files: 3, added: 40, removed: 12, worked: 64, time: "10:06" }], { width: 640 })}</div>`,
+});
 ---
 <Docs title="Go back to before a message – Zoes, coding agent workspace" description="See what each chat turn changed, and take a chat back to before a message, with or without its files." path="/docs/checkpoints">
 	<script is:inline slot="head" type="application/ld+json">
@@ -35,6 +43,7 @@ import Docs from "../../layouts/Docs.astro";
 				<p>This works in chat sessions. Terminal sessions don't have it.</p>
 
 				<h2 id="see-what-a-turn-changed">See what a turn changed</h2>
+				<Fragment set:html={turnFig} />
 				<p>Under an answer that changed files, a chip shows how many files changed and the lines added and removed, such as <code>3 files +40 −12</code>. Click it to open <strong>Changes</strong> with only that turn's changes. On iPhone, tap it to see the turn's files, and tap a file for its diff.</p>
 				<p>You can also pick a turn from the scope switch in the <strong>Changes</strong> header. Under <strong>Chat turns</strong>, it lists the 20 newest turns in the worktree, named by chat and numbered within it. The switch then reads the turn's name, and the view is read-only, as when you compare with a branch. To go back, pick <strong>Uncommitted</strong>.</p>
 
@@ -81,8 +90,4 @@ import Docs from "../../layouts/Docs.astro";
 					<p><span class="callout-title">Note</span>Checkpoints are commits under <code>refs/anywhere/checkpoints/</code> in the repository. They never touch your branch, your staged files or your stash, and they are never pushed. Zoes deletes a chat's checkpoints 15 days after its session closes.</p>
 				</div>
 			</article>
-			<nav class="pager" aria-label="Previous and next">
-				<a class="prev" href="/docs/review"><span>Previous</span>Review and commit changes</a>
-				<a class="next" href="/docs/board"><span>Next</span>Plan work on the Board</a>
-			</nav>
 </Docs>

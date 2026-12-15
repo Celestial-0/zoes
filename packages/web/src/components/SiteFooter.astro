@@ -1,0 +1,30 @@
+---
+const repo = "https://github.com/mingo023/zoes";
+const columns: [string, [string, string][]][] = [
+	["Product", [["Features", "/#features"], ["Download", "/#download"], ["iPhone beta", "/download/ios"], ["Alternatives", "/alternatives/"]]],
+	["Docs", [["Get started", "/docs/"], ["Install Zoes", "/docs/install"], ["Supported agents", "/docs/agents"], ["Command line", "/docs/cli"]]],
+	["Blog", [["All posts", "/blog/"], ["Parallel agents", "/blog/run-multiple-claude-code-agents-in-parallel"], ["Remote sessions", "/blog/move-claude-code-session-to-remote-server"], ["RSS feed", "/blog/rss.xml"]]],
+	["Community", [["GitHub", repo], ["Releases", `${repo}/releases`], ["Changelog", `${repo}/blob/main/CHANGELOG.md`], ["Support", "/support"]]],
+];
+---
+<footer class:list={["s-footer", { "s-footer-home": Astro.url.pathname === "/" }]}>
+	<div class="s-container">
+		<div class="s-footer-grid">
+			<div class="s-footer-brand">
+				<a class="s-brand" href="/"><img src="/assets/icon.png" alt="" width="24" height="24">Zoes</a>
+				<p>One workspace for your coding agents, across all your machines.</p>
+			</div>
+			{columns.map(([title, links]) => (
+				<nav aria-label={title}>
+					<h2>{title}</h2>
+					<ul>{links.map(([label, href]) => <li><a href={href}>{label}</a></li>)}</ul>
+				</nav>
+			))}
+		</div>
+		<div class="s-footer-base">
+			<span>© 2026 Minh Ngo · <a href={`${repo}/blob/main/LICENSE`}>MIT licensed</a></span>
+			<a href="/privacy">Privacy</a>
+			<a href="/terms">Terms</a>
+		</div>
+	</div>
+</footer>

@@ -1,5 +1,13 @@
 ---
 import Docs from "../../layouts/Docs.astro";
+import { figure } from "./_fig.js";
+import * as ui from "../../lib/ui.js";
+const f = ui.fixture;
+const diffFig = figure({
+	width: 800,
+	label: "The Changes panel listing five files, beside the diff of the selected one",
+	html: ui.changesPanel(f.CHANGES) + ui.diffView(f.DIFF),
+});
 ---
 <Docs title="Review and commit agent changes – Zoes, coding agent workspace" description="Read diffs, compare a worktree with a branch, commit, and use the pull request card." path="/docs/review">
 	<script is:inline slot="head" type="application/ld+json">
@@ -41,6 +49,7 @@ import Docs from "../../layouts/Docs.astro";
 					<li>Click a file under <strong>Changes</strong> or <strong>Staged Changes</strong> to open its diff. Double-click to keep the diff open.</li>
 				</ol>
 				<p>To find any file in the worktree, press <kbd>⌘P</kbd>.</p>
+				<Fragment set:html={diffFig} />
 
 				<h2 id="compare-with-a-branch">Compare with a branch</h2>
 				<p>By default, <strong>Changes</strong> shows uncommitted changes. To see everything a worktree changed against a branch, as a pull request shows it:</p>
@@ -94,8 +103,4 @@ import Docs from "../../layouts/Docs.astro";
 				<h3>Pull request links in a chat</h3>
 				<p>A link to a GitHub pull request in a chat shows as a chip. If the pull request belongs to one of your worktrees, the chip shows its title, number, and status. Hover over the chip to open a card with <strong>Open in panel</strong> and <strong>Send to</strong> the agent.</p>
 			</article>
-			<nav class="pager" aria-label="Previous and next">
-				<a class="prev" href="/docs/worktrees"><span>Previous</span>Work in worktrees</a>
-				<a class="next" href="/docs/checkpoints"><span>Next</span>Go back to before a message</a>
-			</nav>
 </Docs>

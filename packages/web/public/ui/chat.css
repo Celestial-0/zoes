@@ -1,0 +1,85 @@
+/* From crates/pocket/src/chat/transcript.rs, chat/user_bubble.rs, chat/markdown.rs, chat/fold.rs, chat/phase.rs, chat/tool_row.rs, chat/meta.rs, chat/todos.rs and chat/permission.rs. */
+.z-transcript { display: flex; flex-direction: column; padding-bottom: 16px; }
+.z-turn-row { padding-left: 32px; padding-right: 32px; display: flex; justify-content: center; }
+.z-turn-inner { width: 100%; max-width: var(--cw); min-width: 0; }
+
+/* user_bubble.rs */
+.z-prompt { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.z-prompt.z-pending { opacity: 0.65; }
+.z-bubble { max-width: 78%; padding: 9px 16px; border: 1px solid var(--z-hairline); border-radius: 16px; background: var(--z-bubble); font-size: 14.5px; line-height: 22px; color: var(--z-text); white-space: pre-wrap; }
+.z-prompt-meta { display: flex; align-items: center; gap: 2px; padding-right: 4px; font-size: 12px; color: var(--z-text-4); }
+.z-prompt-meta > span:last-child { padding-left: 6px; }
+/* meta.rs `action`: a square, radius size*0.26 */
+.z-action { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; }
+.z-action.z-30 { width: 30px; height: 30px; border-radius: 8px; }
+
+/* markdown.rs: body 14/24 TEXT_BODY, paragraph gap 16, item gap 8, code blocks radius 10 at 12.5 */
+.z-md { font-size: 14px; line-height: 24px; color: var(--z-text-body); }
+.z-md p, .z-md ul, .z-md pre { margin: 0; }
+.z-md > * + * { margin-top: 16px; }
+.z-md ul { padding-left: 26.6px; display: flex; flex-direction: column; gap: 8px; }
+.z-md li::marker { color: var(--z-accent); }
+.z-md strong { color: var(--z-text); }
+.z-md code { padding: 1px 4px; border-radius: 4px; background: var(--z-fill-4); font: 0.9em var(--z-mono); color: var(--z-text); }
+.z-md pre { padding: 10px 12px; border: 1px solid var(--z-separator); border-radius: 10px; background: #ebebeb09; font-size: 12.5px; line-height: 20px; overflow: hidden; }
+.z-md pre code { padding: 0; background: none; font-size: inherit; }
+
+/* fold.rs: py 4, gap 7, 14/20, a 16px glyph slot */
+.z-fold { display: flex; align-items: center; gap: 7px; padding: 4px 0; font-size: 14px; line-height: 20px; color: var(--z-text-3); }
+.z-fold-slot { width: 16px; height: 16px; display: grid; place-items: center; flex: none; }
+
+/* phase.rs head: py 4, gap 6, 14/20, icon 14 TEXT_4, title TEXT_3 */
+.z-phase-head, .z-tool { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 0; font-size: 14px; line-height: 20px; }
+.z-verb { flex: none; color: var(--z-text-3); }
+.z-verb.z-failed { color: var(--z-failed); }
+.z-arg { padding-left: 2px; color: var(--z-text-body); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.z-raw { font: 13px var(--z-mono); color: var(--z-text-2); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.z-file-chip { display: inline-flex; min-width: 0; align-items: center; gap: 5px; margin: -2px 0; padding: 2px 5px 2px 4px; border-radius: 5px; background: var(--z-fill-4); font: 12.5px/18px var(--z-mono); color: var(--z-text-body); }
+.z-file-chip.z-failed { color: var(--z-failed); }
+.z-file-chip i { width: 13px; height: 13px; flex: none; display: grid; place-items: center; border-radius: 3px; font: 700 6.5px/1 var(--z-sans); font-style: normal; color: #fff; }
+/* the rail: pl 20, a 1px RAIL spine at left 7, an 8px elbow with border-l and border-b, radius 8; the last spine stops at its elbow */
+.z-step { position: relative; padding-left: 20px; }
+.z-step::before { content: ""; position: absolute; left: 7px; top: 0; bottom: 0; width: 1px; background: var(--z-rail); }
+.z-step.z-last::before { bottom: auto; height: 7px; }
+.z-step::after { content: ""; position: absolute; left: 7px; top: 6px; width: 8px; height: 8px; border-left: 1px solid var(--z-rail); border-bottom: 1px solid var(--z-rail); border-bottom-left-radius: 8px; }
+.z-step .z-tool { padding-top: 6px; padding-bottom: 4px; }
+
+/* meta.rs end row: pt 2, pb 10, ml -6, gap 2, TEXT_4; stats after 3px TEXT_5 dots, 12.5 */
+.z-end { display: flex; align-items: center; gap: 2px; margin-left: -6px; padding: 2px 0 10px; color: var(--z-text-4); font-size: 12.5px; }
+.z-files-chip { height: 26px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border-radius: 7px; }
+.z-end-stat { display: inline-flex; align-items: center; }
+.z-end-stat::before { content: ""; width: 3px; height: 3px; margin: 0 8px; border-radius: 50%; background: var(--z-text-5); }
+
+/* todos.rs: radius 12, FILL_1, SEPARATOR border; head px 12 py 9, "Tasks" in the code font 12 medium; items 13/18 */
+.z-tasks { border: 1px solid var(--z-separator); border-radius: 12px; background: var(--z-fill-1); padding-bottom: 4px; overflow: hidden; }
+.z-tasks-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 0.5px solid var(--z-separator); font: 500 12px var(--z-mono); color: var(--z-text); }
+.z-pill { padding: 2px 8px; border-radius: 99px; background: var(--z-fill-4); font: 10.5px var(--z-mono); color: var(--z-text-3); }
+.z-task { display: flex; align-items: center; gap: 10px; padding: 6px 12px; font-size: 13px; line-height: 18px; color: var(--z-text-2); }
+.z-task.z-done { color: var(--z-text-4); text-decoration: line-through; }
+.z-task.z-active { color: var(--z-text); }
+.z-ring { width: 16px; height: 16px; flex: none; border: 1px solid var(--z-text-5); border-radius: 50%; }
+.z-task .z-icon.z-spin { margin: 1px; }
+
+/* permission.rs: p 16, gap 12, radius 16, WAITING border at 35%, SURFACE, shadow 8/24; buttons h 30, radius 15 */
+.z-permission { container-type: inline-size; display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid color-mix(in srgb, var(--z-waiting) 35%, transparent); border-radius: 16px; background: var(--z-surface) padding-box; box-shadow: 0 8px 24px var(--z-shadow); }
+.z-permission-head { display: flex; align-items: center; gap: 9px; line-height: 20px; }
+.z-permission-head b { flex: none; font-size: 14px; font-weight: 600; }
+.z-permission-head .z-truncate { font-size: 12.5px; color: var(--z-text-3); }
+.z-permission-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--z-waiting); box-shadow: 0 0 0 3px var(--z-waiting-bg); }
+.z-permission-body { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 8px; background: var(--z-fill-2); }
+.z-permission-body .z-icon { margin-top: 2px; }
+.z-permission-verb { flex: none; font: 500 13px/18px var(--z-sans); color: var(--z-text-2); }
+.z-permission .z-permission-body code { flex: 1; min-width: 0; max-height: 120px; overflow: hidden; overflow-wrap: anywhere; text-wrap: pretty; font: 13px/18px var(--z-mono); color: var(--z-text); }
+.z-permission-actions { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.z-pbtn { height: 30px; padding: 0 14px; border-radius: 15px; }
+.z-pbtn kbd { font-family: inherit; }
+.z-pbtn[role].z-button-ghost:hover { background: var(--z-fill-3); }
+.z-pbtn[role].z-button-ghost:active { background: var(--z-fill-4); }
+.z-deny { color: var(--z-failed); }
+.z-allow[role]:active { opacity: 0.85; }
+
+@container (max-width: 300px) {
+	.z-permission-head { display: grid; grid-template-columns: 8px 1fr; row-gap: 0; }
+	.z-permission-head .z-truncate { grid-column: 2; line-height: 16px; }
+	.z-pbtn { padding-inline: 8px; }
+}

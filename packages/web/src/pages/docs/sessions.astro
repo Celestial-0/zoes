@@ -1,5 +1,13 @@
 ---
 import Docs from "../../layouts/Docs.astro";
+import { figure } from "./_fig.js";
+import * as ui from "../../lib/ui.js";
+const app = ui.fixture.PROJECTS[0];
+const statusFig = figure({
+	width: 272,
+	label: "The sidebar with one session in each status: working, needs you, done, failed and idle",
+	html: ui.sidebar({ inbox: 3, projects: [app] }),
+});
 ---
 <Docs title="Sessions and status – Zoes, coding agent workspace" description="What a session is in Zoes, chat and terminal sessions, access modes, and where each status shows." path="/docs/sessions">
 	<script is:inline slot="head" type="application/ld+json">
@@ -87,6 +95,7 @@ import Docs from "../../layouts/Docs.astro";
 
 				<h2 id="statuses">Statuses</h2>
 				<p>A session shows its agent's status. The statuses, from most to least urgent:</p>
+				<Fragment set:html={statusFig} />
 				<div class="table-wrap">
 				<table>
 					<thead>
@@ -190,8 +199,4 @@ import Docs from "../../layouts/Docs.astro";
 				</table>
 				</div>
 			</article>
-			<nav class="pager" aria-label="Previous and next">
-				<a class="prev" href="/docs/install"><span>Previous</span>Install Zoes</a>
-				<a class="next" href="/docs/worktrees"><span>Next</span>Work in worktrees</a>
-			</nav>
 </Docs>

@@ -1,65 +1,109 @@
 ---
 import Head from "../components/Head.astro";
+import SiteNav from "../components/SiteNav.astro";
+import SiteFooter from "../components/SiteFooter.astro";
+import { icon, statusGlyph } from "../lib/ui.js";
+import { NAV, PAGES, sourceOf } from "../pages/docs/_nav.js";
 
 type Props = { title: string; description: string; path: string };
+
+const { path } = Astro.props;
+const at = PAGES.findIndex((p) => p.href === path);
+const current = PAGES[at];
+const prev = PAGES[at - 1];
+const next = PAGES[at + 1];
+
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const plain = (html: string) => html.replace(/<span class="badge-soon">[\s\S]*?<\/span>/g, "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+const STATUS = { "needs-you": "needs", working: "working", done: "done", failed: "failed" };
+
+const toc: { id: string; text: string; level: number }[] = [];
+const prose = (html: string) => html
+	.replace(/<h([23])([^>]*)>([\s\S]*?)<\/h\1>/g, (_, level, attrs, inner) => {
+		const text = plain(inner);
+		const id = attrs.match(/id="([^"]+)"/)?.[1] ?? slug(text);
+		toc.push({ id, text, level: Number(level) });
+		return `<h${level} id="${id}" tabindex="-1">${inner}<a class="d-anchor" href="#${id}" aria-label="Link to ${text.replace(/"/g, "&quot;")}">#</a></h${level}>`;
+	})
+	.replace(/<span class="status( [a-z-]+)?"[^>]*>/g, (m, kind) => `${m}${kind ? statusGlyph(STATUS[kind.trim()], 11) : ""}`)
+	.replace(/<pre[^>]*>/g, (m) => `<div class="code">${m}`)
+	.replace(/<\/pre>/g, '</pre><button class="copy" type="button" aria-label="Copy code">Copy</button></div>')
+	.replace(/<div class="table-wrap"/g, '<div tabindex="0" class="table-wrap"')
+	.replace(/<div class="callout( warning)?"[^>]*>/g, (_, warning) => `<div class="callout${warning ?? ""}">${icon(warning ? "warning" : "info", 16, warning ? "waiting" : "text-2")}<div class="callout-body">`)
+	.replace(/(<div class="callout[^"]*">[\s\S]*?)<\/div>/g, "$1</div></div>");
+
+// Illustrations are drawn with the kit, so their own headings and markup stay out of the contents.
+const parts = (await Astro.slots.render("default")).split(/(<figure class="d-fig\b[\s\S]*?<\/figure>)/);
+const hasFigure = parts.length > 1;
+const body = parts
+	.map((part, i) => (i % 2 ? part : prose(part)))
+	.join("");
+const hasStatus = body.includes('<span class="status');
 ---
 <!doctype html>
 <html lang="en">
 <head>
-	<Head {...Astro.props} themeColor="#0a0a0b">
+	<Head {...Astro.props} themeColor="#0a0a0a">
+		<link rel="stylesheet" href={hasFigure ? "/ui/kit.css" : "/ui/base.css"}>
+		{!hasFigure && hasStatus && <link rel="stylesheet" href="/ui/status.css">}
+		{hasFigure && <link rel="stylesheet" href="/ui/examples.css">}
+		<link rel="stylesheet" href="/site.css">
 		<link rel="stylesheet" href="/docs/docs.css">
 		<script is:inline src="/docs/docs.js" defer></script>
+		{(hasFigure || hasStatus) && <script is:inline type="module">
+			import { fit } from "/ui/fit.js";
+			fit();
+		</script>}
 		<slot name="head" />
 	</Head>
 </head>
 <body>
-	<a class="skip" href="#main">Skip to content</a>
-	<header class="topbar">
-		<button class="menu-button" type="button" aria-controls="docs-nav" aria-expanded="false" aria-label="Open navigation">
-			<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14"/></svg>
+	<SiteNav current="docs" />
+	<div class="d-bar">
+		<button class="d-menu" type="button" aria-controls="docs-nav" aria-expanded="false">
+			<Fragment set:html={icon("sidebar", 16)} />
+			<span>Docs menu</span>
 		</button>
-		<a class="brand" href="/" aria-label="Zoes home"><img src="/assets/icon.png" alt="" width="24" height="24"><span>Zoes</span></a>
-		<nav class="top-links" aria-label="Site">
-			<a href="/">Home</a>
-			<a href="/docs/">Docs</a>
-			<a href="/blog/">Blog</a>
-			<a href="https://github.com/mingo023/anywhere">GitHub</a>
-		</nav>
-		<a class="download" href="/download/mac">Download</a>
-	</header>
-	<div class="layout">
-		<nav class="sidebar" id="docs-nav" aria-label="Documentation">
-			<p class="nav-group">Get started</p>
-			<ul>
-				<li><a href="/docs/">Run your first agent</a></li>
-				<li><a href="/docs/install">Install Zoes</a></li>
-			</ul>
-			<p class="nav-group">Use Zoes</p>
-			<ul>
-				<li><a href="/docs/sessions">Sessions and status</a></li>
-				<li><a href="/docs/worktrees">Work in worktrees</a></li>
-				<li><a href="/docs/review">Review and commit changes</a></li>
-				<li><a href="/docs/checkpoints">Go back to before a message</a></li>
-				<li><a href="/docs/board">Plan work on the Board</a></li>
-				<li><a href="/docs/automations">Schedule automations</a></li>
-				<li><a href="/docs/delegation">Delegate work from a chat</a></li>
-				<li><a href="/docs/hosts">Run agents on another machine</a></li>
-				<li><a href="/docs/iphone">Pair an iPhone</a></li>
-			</ul>
-			<p class="nav-group">Reference</p>
-			<ul>
-				<li><a href="/docs/agents">Supported agents</a></li>
-				<li><a href="/docs/cli">The zoes command</a></li>
-			</ul>
-			<p class="nav-group">Explanation</p>
-			<ul>
-				<li><a href="/docs/architecture">How Zoes runs</a></li>
-			</ul>
-		</nav>
-		<main id="main">
-			<slot />
-		</main>
-		<aside class="toc" aria-label="On this page"><p class="toc-title">On this page</p></aside>
+		<p class="d-crumb">{current.group} <span aria-hidden="true">/</span> <b>{current.title}</b></p>
 	</div>
+	<div class="d-scrim" hidden></div>
+	<div class="d-shell">
+		<aside class="d-side" id="docs-nav" aria-label="Documentation">
+			<form class="d-search" role="search" onsubmit="return false">
+				<Fragment set:html={icon("search", 15, "text-3")} />
+				<input id="docs-search" type="search" placeholder="Search docs" aria-label="Search docs" autocomplete="off" spellcheck="false">
+				<kbd aria-hidden="true">/</kbd>
+			</form>
+			<ul class="d-results" id="docs-results" aria-label="Search results" hidden></ul>
+			<nav class="d-nav" aria-label="Pages">
+				{NAV.map(({ group, pages }) => (
+					<section>
+						<h2 class="d-group">{group}</h2>
+						<ul>
+							{pages.map((p) => <li><a href={p.href} aria-current={p.href === path ? "page" : undefined}>{p.title}</a></li>)}
+						</ul>
+					</section>
+				))}
+			</nav>
+		</aside>
+		<main class="d-main" id="main">
+			<Fragment set:html={body} />
+			<nav class="d-pager" aria-label="Previous and next">
+				{prev ? <a class="prev" href={prev.href} rel="prev"><span>Previous</span>{prev.title}</a> : <span></span>}
+				{next ? <a class="next" href={next.href} rel="next"><span>Next</span>{next.title}</a> : null}
+			</nav>
+		</main>
+		<aside class="d-toc" aria-label="On this page" hidden={toc.length < 2}>
+			<p class="d-toc-title">On this page</p>
+			<ul>
+				{toc.map((h) => <li class={h.level === 3 ? "sub" : undefined}><a href={`#${h.id}`}>{h.text}</a></li>)}
+			</ul>
+			<a class="d-edit" href={`https://github.com/mingo023/zoes/edit/main/${sourceOf(path)}`}>
+				Edit this page
+				<Fragment set:html={icon("external", 12, "currentColor")} />
+			</a>
+		</aside>
+	</div>
+	<SiteFooter />
 </body>
 </html>

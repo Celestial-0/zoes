@@ -1,0 +1,205 @@
+/* From packages/desktop/crates/theme/src/theme.rs (Graphite Dark) and crates/ui/src/ui.rs; site tokens below are the site's own.
+
+   App tokens (--z-*) are the second value of each `Token::new(light, dark)` in theme.rs's `themed!` block.
+   The dark window is glass by default (WINDOW 0x121212d9, GLASS_ALPHA 0xd9), and while it is, `Token::painted` swaps every
+   token marked `.glass(a)` for TEXT (#ebebeb) at alpha `a`. Those tokens below carry the painted glass value, which is what
+   the app shows; the solid value is in the comment. Never sample colours from captures. */
+
+:root {
+	/* Text (theme.rs TEXT … ON_TEXT) */
+	--z-text: #ebebeb;            /* TEXT */
+	--z-text-body: #ebebebd9;     /* TEXT_BODY .glass(0xd9); solid #bcbcbc */
+	--z-text-2: #ebebebbf;        /* TEXT_2 .glass(0xbf); solid #a1a1a1 */
+	--z-text-3: #ebebeba6;        /* TEXT_3 .glass(0xa6); solid #818181 */
+	--z-text-4: #ebebeb8c;        /* TEXT_4 .glass(0x8c); solid #6c6c6c */
+	--z-text-5: #616161;          /* TEXT_5 */
+	--z-text-6: #414141;          /* TEXT_6 */
+	--z-shimmer: #ffffff;         /* SHIMMER: the band of light crossing a working label */
+	--z-on-text: #171717;         /* ON_TEXT */
+
+	/* Surfaces */
+	--z-window: #121212d9;        /* WINDOW */
+	--z-window-solid: #121212;    /* WINDOW_SOLID */
+	--z-surface: #ebebeb08;       /* SURFACE .glass(0x08); solid #141414 */
+	--z-composer: #ebebeb08;      /* COMPOSER_SURFACE .glass(0x08); solid #1f1f1f */
+	--z-card: #ebebeb0b;          /* CARD */
+	--z-surface-solid: #141414;   /* SURFACE_SOLID */
+	--z-surface-raised: #ebebeb12;/* SURFACE_RAISED */
+	--z-surface-sunken: #ebebeb08;/* SURFACE_SUNKEN .glass(0x08); solid #141414 */
+	--z-well: #ebebeb0d;          /* WELL */
+	--z-nav: transparent;         /* nav_fill(): clear while dark glass shows through; NAV solid #0e0e0e */
+	--z-popover: #232323;         /* POPOVER */
+	--z-popover-glass: #141414c2; /* POPOVER_GLASS, blurred 24px (POPOVER_BLUR) */
+	--z-glass: #2a2a2acc;         /* GLASS */
+	--z-highlight: #ffffff0f;     /* HIGHLIGHT, an inset 1px top edge */
+	--z-shadow: #0000000a;        /* SHADOW */
+	--z-scrim: #00000080;         /* SCRIM */
+
+	/* Fills and lines */
+	--z-fill-1: #ebebeb0d;        /* FILL_1 */
+	--z-fill-2: #ebebeb14;        /* FILL_2 */
+	--z-fill-3: #ebebeb1a;        /* FILL_3 */
+	--z-fill-4: #ebebeb1f;        /* FILL_4 */
+	--z-hairline: #ebebeb12;      /* HAIRLINE */
+	--z-separator: #ebebeb14;     /* SEPARATOR */
+	--z-separator-strong: #ebebeb24; /* SEPARATOR_STRONG */
+	--z-selection: #ebebeb33;     /* SELECTION */
+	--z-term-cursor: #ebebeb66;   /* TERM_CURSOR */
+
+	/* Accent: Graphite has no hue; the accent is ink */
+	--z-accent: #d4d4d4;          /* ACCENT */
+	--z-accent-bg: #ebebeb33;     /* ACCENT_BG */
+	--z-accent-ring: #ebebeb66;   /* ACCENT_RING */
+	--z-accent-tint: #ebebeb29;   /* ACCENT_TINT */
+	--z-primary: var(--z-text);   /* PRIMARY = TEXT */
+	--z-on-primary: var(--z-on-text); /* ON_PRIMARY = ON_TEXT */
+
+	/* Status */
+	--z-waiting: #ffb224;         /* WAITING, WAITING_DOT */
+	--z-on-waiting: #1a1306;      /* ON_WAITING */
+	--z-waiting-text: #ffca16;    /* WAITING_TEXT */
+	--z-waiting-bg: #ffb2242e;    /* WAITING_BG */
+	--z-failed: #e5484d;          /* FAILED */
+	--z-failed-bg: #e5484d1c;     /* FAILED_BG */
+	--z-failed-text: #ff9592;     /* FAILED_TEXT */
+	--z-success: #30a46c;         /* SUCCESS */
+	--z-success-text: #3dd68c;    /* SUCCESS_TEXT */
+	--z-success-bg: #30a46c21;    /* SUCCESS_BG */
+	--z-working: #f76b15;         /* WORKING */
+	--z-goal-text: #70b8ff;       /* GOAL_TEXT */
+	--z-goal-bg: #3e8ef724;       /* GOAL_BG */
+	--z-merged: #a371f7;          /* MERGED */
+	--z-merged-text: #c4a7ff;     /* MERGED_TEXT */
+	--z-indigo: #7c85e3;          /* INDIGO "action" */
+	--z-modified: #ffca16;        /* MODIFIED */
+
+	/* Chat */
+	--z-rail: #323237;            /* RAIL */
+	--z-bubble: #ebebeb1a;        /* BUBBLE .glass(0x1a); solid #2c2c30 */
+	--z-mention: #5bb8f0;         /* MENTION */
+	--z-command: #b1a9ff;         /* COMMAND */
+
+	/* Diff and syntax (Graphite) */
+	--z-diff-add-bg: #30a46c1c;   /* DIFF_ADD_BG */
+	--z-diff-add-text: #3dd68c;   /* DIFF_ADD_TEXT */
+	--z-diff-del-bg: #e5484d17;   /* DIFF_DEL_BG */
+	--z-diff-del-text: #ff9592;   /* DIFF_DEL_TEXT */
+	--z-diff-add-word: #30a46c40; /* DIFF_ADD_WORD */
+	--z-diff-del-word: #e5484d38; /* DIFF_DEL_WORD */
+	--z-syn-keyword: #d19dff;     /* SYN_KEYWORD */
+	--z-syn-fn: #9eb1ff;          /* SYN_FN */
+	--z-syn-string: #3dd68c;      /* SYN_STRING */
+	--z-syn-comment: #818181;     /* SYN_COMMENT */
+
+	/* Agents (theme.rs AGENT_* and BRANDS) */
+	--z-agent-claude: #d97757;
+	--z-agent-codex: #0f9d8a;
+	--z-agent-omp: #9362f4;
+	--z-agent-antigravity: #3186ff;
+
+	/* gradient_spinner's diagonals, blue at the top-left through violet to peach (GRADIENT_DIAGONALS) */
+	--z-work-1: #8fb8ff;
+	--z-work-2: #a9aafa;
+	--z-work-3: #c39cf5;
+	--z-work-4: #e19db7;
+	--z-work-5: #ff9f7a;
+
+	/* Machine colours: ACCENT_SWATCHES, a host's colour by position */
+	--z-host-1: #3e8ef7;
+	--z-host-2: #8e4ec6;
+	--z-host-3: #c2298a;
+	--z-host-4: #e5484d;
+	--z-host-5: #f76b15;
+	--z-host-6: #ffb224;
+	--z-host-7: #30a46c;
+
+	/* Shape and type */
+	--z-r-popover: 12px;          /* R_POPOVER */
+	--z-r-dialog: 16px;           /* R_DIALOG */
+	--z-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; /* SANS is the system UI font; the app bundles Geist */
+	--z-mono: "Geist Mono", ui-monospace, Menlo, monospace; /* MONO */
+	--z-ease: cubic-bezier(0.22, 1, 0.36, 1); /* ease_out_quint (menu_in, drawer SLIDE) */
+	--z-glide: cubic-bezier(0.2, 0.8, 0.2, 1); /* ui::ease::glide */
+	--z-menu-in: 150ms;           /* MENU_IN */
+
+	/* ——— Site tokens: the page around the app, derived from the app's ink ——— */
+	--site-bg: #0a0a0a;           /* a step under WINDOW_SOLID so app windows lift off the page */
+	--site-bg-2: #0e0e0e;         /* NAV solid: bands and the footer */
+	--site-panel: #121212;        /* WINDOW_SOLID: cards, code blocks */
+	--site-ink: #ebebeb;          /* TEXT */
+	--site-body: #bcbcbc;         /* TEXT_BODY solid */
+	--site-muted: #a1a1a1;        /* TEXT_2 solid */
+	--site-faint: #818181;        /* TEXT_3 solid */
+	--site-ghost: #616161;        /* TEXT_5 */
+	--site-line: #ebebeb14;       /* SEPARATOR */
+	--site-line-strong: #ebebeb24;/* SEPARATOR_STRONG */
+	--site-fill: #ebebeb0d;       /* FILL_1 */
+	--site-fill-2: #ebebeb1a;     /* FILL_3 */
+	--site-focus: #ebebeb99;      /* ACCENT_GLOW */
+	--site-selection: #ebebeb33;  /* SELECTION */
+	--site-glass: #0a0a0abf;      /* the nav over a scrolled page, blurred */
+	--site-light: #ebebeb0a;      /* TEXT at 4%: the light falling from above every page */
+	--site-light-hero: #ebebeb12; /* the same light, stronger over the hero */
+	--site-dot: #ebebeb14;        /* the dot field: SEPARATOR, one dot every --site-dot-gap */
+	--site-dot-gap: 22px;
+	--site-floor: #ebebeb1a;      /* light pooled on the floor under the hero window */
+	--site-spot: #ebebeb0b;       /* the spotlight behind it: under 4% so the page stays darker than WINDOW_SOLID */
+	--site-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 .05 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); /* dithers the stage's gradients so they don't band */
+	--site-shade: #000000;        /* shadows, and the opaque stop of masks */
+	--site-underline: #ebebeb47;  /* link underlines at rest */
+	--site-underline-offset: 0.24em;
+	--site-scrollbar: #ebebeb29;  /* the page's scrollbar thumb */
+	--site-work: linear-gradient(90deg, var(--z-work-1), var(--z-work-2), var(--z-work-3), var(--z-work-4), var(--z-work-5));
+	--site-font: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+	--site-mono: "Geist Mono", ui-monospace, Menlo, monospace;
+
+	--site-text-sm: 14px;
+	--site-text: 16px;
+	--site-text-lg: 19px;
+	--site-h3: 22px;
+	--site-h2: clamp(32px, 4.4vw, 56px);
+	--site-h1: clamp(44px, 7.2vw, 104px);
+	--site-display-track: -0.04em;
+	--site-head-track: -0.032em;
+	--site-title-track: -0.015em; /* h3 and other 20–28px titles */
+	--site-heads: "ss08";         /* Geist's rounded dots, the dot matrix's round stops, on heads only */
+
+	--site-max: 1200px;           /* the container; gutters grow past it */
+	--site-gutter: clamp(20px, 4vw, 40px);
+	--site-space-1: 4px;
+	--site-space-2: 8px;
+	--site-space-3: 12px;
+	--site-space-4: 16px;
+	--site-space-5: 20px;
+	--site-space-6: 24px;
+	--site-space-8: 32px;
+	--site-space-10: 40px;
+	--site-space-12: 48px;
+	--site-space-16: 64px;
+	--site-space-20: 80px;
+	--site-section: clamp(88px, 12vw, 160px);
+	--site-radius: 16px;          /* R_DIALOG */
+	--site-radius-sm: 10px;
+	--site-ease: var(--z-ease);
+	--site-nav-h: 60px;
+	--site-tap: 44px;
+}
+
+/* iOS app (packages/ios/Packages/ZoesKit/Sources/DesignSystem/Palette.swift, dark values): its own palette; the status tones match the desktop's */
+:root {
+	--zi-bg: #121212;            /* bg */
+	--zi-surface: #1b1b1a;       /* surface: rows, cards, the composer */
+	--zi-line: #ffffff14;        /* line */
+	--zi-fill: #ffffff13;        /* fill */
+	--zi-press: #ffffff1a;       /* press */
+	--zi-text: #f3f3f0;          /* text */
+	--zi-text-2: #a8a8a2;        /* text2 */
+	--zi-text-3: #8d8d87;        /* text3 */
+	--zi-text-inverse: #111110;  /* textInverse */
+	--zi-accent: #9a91fa;        /* accent */
+	--zi-green-bar: #3fb461;     /* greenBar */
+	--zi-red-bar: #e5534b;       /* redBar */
+	--zi-amber: #f3ab55;         /* amber */
+	--zi-amber-dot: #f0a04a;     /* amberDot */
+	--zi-menu: #232322;          /* menu */
+}

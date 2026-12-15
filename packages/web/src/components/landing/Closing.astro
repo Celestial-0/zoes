@@ -1,0 +1,29 @@
+---
+import { BRANDS, providerIcon } from "../../lib/ui.js";
+
+const orbit = [
+	["claude", 12, 26, -11], ["codex", 30, 14, 7], ["antigravity", 70, 13, -7], ["cursor", 88, 26, 10],
+	["opencode", 8, 60, 7], ["hermes", 92, 59, -8],
+	["pi", 22, 80, -6], ["omp", 40, 85, 5], ["fx", 60, 85, -5], ["grok", 78, 79, 8],
+] as const;
+---
+<link rel="stylesheet" href="/landing/closing.css">
+<section class="closing" id="get-started" aria-labelledby="closing-title">
+	<div class="closing-stars" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+	<div class="closing-orbit" aria-hidden="true">
+		{orbit.map(([id, x, y, tilt], i) => (
+			<span class="closing-agent" data-name={BRANDS[id].short} style={`--x:${x}%;--y:${y}%;--tilt:${tilt}deg;animation-delay:-${i * 2.7}s`}>
+				<span><Fragment set:html={providerIcon(id, 32, "text")} /></span>
+			</span>
+		))}
+	</div>
+	<div class="closing-inner">
+		<h2 id="closing-title">Bring your agents <em>into orbit.</em></h2>
+		<div class="s-actions">
+			<a class="s-btn s-btn-primary" href="/download/mac">Download for Mac</a>
+			<a class="s-btn s-btn-ghost" href="/docs/">Get started</a>
+		</div>
+		<p class="s-small">Drag Zoes to Applications. Signed, notarized and updated through Sparkle.</p>
+	</div>
+</section>
+<script is:inline type="module" src="/landing/closing.js"></script>

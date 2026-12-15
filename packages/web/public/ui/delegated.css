@@ -1,0 +1,17 @@
+/* From crates/pocket/src/delegated/panel.rs (section 12px semibold, row, head) and child_view.rs. */
+.z-delegated { display: flex; flex-direction: column; padding-bottom: 6px; font-size: 12px; }
+.z-dhead { height: 40px; padding: 0 12px; display: flex; align-items: center; gap: 6px; }
+.z-dhead i { font-style: normal; color: var(--z-text-4); }
+.z-dhead b { font-weight: 600; color: var(--z-text-2); }
+.z-dback { display: inline-flex; align-items: center; gap: 4px; color: var(--z-text-2); }
+.z-dcount { color: var(--z-text-4); }
+.z-dsec { height: 28px; padding: 0 14px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+.z-dsec span { font-weight: 400; color: var(--z-text-4); }
+.z-drow { margin: 0 6px; padding: 7px 8px; display: flex; align-items: flex-start; gap: 10px; border-radius: 8px; }
+.z-drow.z-on { background: var(--z-fill-3); }
+.z-dmark { width: 16px; flex: none; padding-top: 2px; }
+.z-dtitle { height: 18px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--z-text); }
+.z-dsub { height: 16px; display: flex; align-items: center; gap: 5px; color: var(--z-text-3); }
+.z-dend { width: 24px; height: 24px; flex: none; display: grid; place-items: center; }
+.z-dempty { margin: 0; padding: 0 14px 8px; color: var(--z-text-3); }
+.z-dby { height: 28px; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--z-text-3); }

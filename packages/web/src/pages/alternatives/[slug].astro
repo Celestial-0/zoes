@@ -1,6 +1,6 @@
 ---
 import Alternatives from "../../layouts/Alternatives.astro";
-import DesktopDemo from "../../components/DesktopDemo.astro";
+import Desktop from "./_Desktop.astro";
 import { alternatives, alternativeGraph, type Alternative } from "../../data/alternatives";
 
 export function getStaticPaths() {
@@ -17,22 +17,24 @@ const others = alternatives.filter((o) => o !== alt);
 	<p class="checked">Last checked: November 2026. {alt.name} facts come from <Fragment set:html={alt.sources} />. Something out of date? <a href="https://github.com/mingo023/anywhere/issues">Open an issue</a>.</p>
 	<p class="lede" set:html={alt.lede} />
 	<Fragment set:html={alt.intro} />
-	<figure class="aw-embed">
-		<DesktopDemo screen={alt.screen} alt={alt.screenAlt} />
+	<figure class="alt-figure">
+		<Desktop screen={alt.screen} label={alt.screenAlt} />
 		<figcaption set:html={alt.caption} />
 	</figure>
 
 	{alt.sections.map((s) => <><h2 id={s.id} set:html={s.title} /><Fragment set:html={s.html} /></>)}
 	<h2 id="side-by-side">Zoes vs {alt.name} at a glance</h2>
 	<div class="table-wrap">
-	<table>
-		<thead>
-			<tr><th></th><th>Zoes</th><th>{alt.name}</th></tr>
-		</thead>
-		<tbody>
-			{alt.table.map((row) => <tr>{row.map((cell) => <td set:html={cell} />)}</tr>)}
-		</tbody>
-	</table>
+		<table aria-labelledby="side-by-side">
+			<thead>
+				<tr><td></td><th scope="col">Zoes</th><th scope="col">{alt.name}</th></tr>
+			</thead>
+			<tbody>
+				{alt.table.map(([label, zoes, other]) => (
+					<tr><th scope="row" set:html={label} /><td set:html={zoes} /><td set:html={other} /></tr>
+				))}
+			</tbody>
+		</table>
 	</div>
 
 	<h2 id={`when-${alt.slug}-fits-better`}>{alt.betterPickTitle ?? `When ${alt.name} is the better pick`}</h2>
@@ -46,7 +48,7 @@ const others = alternatives.filter((o) => o !== alt);
 	<Fragment slot="cta" set:html={alt.cta} />
 	<section slot="after-cta" class="alt-others" aria-labelledby="other-comparisons">
 		<h2 id="other-comparisons">Other comparisons</h2>
-		<ul>
+		<ul class="alt-list">
 			{others.map((o) => <li><a href={`/alternatives/${o.slug}`}><b>Zoes vs {o.name}</b><Fragment set:html={o.summary} /></a></li>)}
 		</ul>
 		<p>All of them on one page: <a href="/alternatives/">Zoes alternatives</a>.</p>

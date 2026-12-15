@@ -1,5 +1,7 @@
 ---
 import Head from "../components/Head.astro";
+import SiteNav from "../components/SiteNav.astro";
+import SiteFooter from "../components/SiteFooter.astro";
 import type { Faq } from "../data/alternatives";
 
 type Props = {
@@ -15,56 +17,33 @@ const { graph, faq, ...head } = Astro.props;
 <!doctype html>
 <html lang="en">
 <head>
-	<Head {...head} themeColor="#0a0a0b" fonts="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
+	<Head {...head} themeColor="#0a0a0a">
 		<link slot="icons" rel="apple-touch-icon" href="/assets/icon.png">
-		<link rel="stylesheet" href="/docs/docs.css">
-		<link rel="stylesheet" href="/blog/blog.css">
+		<link rel="stylesheet" href="/ui/kit.css">
+		<link rel="stylesheet" href="/ui/examples.css">
+		<link rel="stylesheet" href="/site.css">
 		<link rel="stylesheet" href="/alternatives/alternatives.css">
-		<script is:inline src="/docs/docs.js" defer></script>
 		<script is:inline type="application/ld+json" set:html={JSON.stringify(graph, null, "\t")}></script>
 	</Head>
 </head>
 <body>
-	<a class="skip" href="#main">Skip to content</a>
-	<header class="topbar">
-		<a class="brand" href="/" aria-label="Zoes home"><img src="/assets/icon.png" alt="" width="24" height="24"><span>Zoes</span></a>
-		<nav class="top-links" aria-label="Site">
-			<a href="/">Home</a>
-			<a href="/docs/">Docs</a>
-			<a href="/blog/">Blog</a>
-			<a href="https://github.com/mingo023/anywhere">GitHub</a>
-		</nav>
-		<a class="download" href="/download/mac">Download</a>
-	</header>
-	<main id="main" class="alt-main">
+	<SiteNav />
+	<main id="main" class="s-container alt-main">
 		<article>
 			<slot />
 			<section class="faq" aria-labelledby="faq">
 				<h2 id="faq">FAQ</h2>
 				{faq.map(({ q, a }) => <><h3>{q}</h3><p>{a}</p></>)}
 			</section>
-			<div class="cta">
+			<div class="s-actions cta">
 				<p><slot name="cta" /></p>
-				<a class="button primary" href="/download/mac">Download for Mac</a>
-				<a class="button" href="/download/linux">Download for Linux</a>
-				<a class="button" href="https://github.com/mingo023/anywhere">Star on GitHub</a>
+				<a class="s-btn s-btn-primary" href="/download/mac">Download for Mac</a>
+				<a class="s-btn s-btn-ghost" href="/download/linux">Download for Linux</a>
+				<a class="s-btn s-btn-ghost" href="https://github.com/mingo023/anywhere">Star on GitHub</a>
 			</div>
 			<slot name="after-cta" />
 		</article>
 	</main>
-	<footer class="site-footer">
-		<span>Zoes · MIT licensed. Free forever.</span>
-		<nav aria-label="Footer">
-			<a href="/">Home</a>
-			<a href="/docs/">Docs</a>
-			<a href="/blog/">Blog</a>
-			<a href="/alternatives/">Alternatives</a>
-			<a href="https://github.com/mingo023/anywhere">GitHub</a>
-			<a href="https://github.com/mingo023/anywhere/blob/main/CHANGELOG.md">Changelog</a>
-			<a href="/privacy">Privacy</a>
-			<a href="/terms">Terms</a>
-			<a href="/support">Support</a>
-		</nav>
-	</footer>
+	<SiteFooter />
 </body>
 </html>

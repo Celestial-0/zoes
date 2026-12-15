@@ -1,0 +1,33 @@
+.z-example { container: example / inline-size; }
+.z-example > .z-window { width: 100%; height: auto; }
+.z-example .z-window > .z-side { height: auto; }
+.z-example :is(.z-bar, .z-chips, .z-composer-foot, .z-end, .z-board-bar) { flex-wrap: wrap; }
+.z-example .z-board-bar { height: auto; padding-block: var(--site-space-2); }
+.z-example .z-board-search { max-width: 100%; }
+.z-example .z-window:has(.z-board) .z-lights { display: none; }
+.z-example .z-diff-body { overflow-x: auto; }
+.z-example :is(.z-line, .z-hunk) { width: max-content; min-width: 100%; }
+
+@container example (max-width: 900px) {
+	.z-example .z-window { flex-direction: column; }
+	.z-example .z-window > .z-side { width: 100%; max-height: 320px; overflow-y: auto; }
+	.z-example .z-window .z-side-top { padding-left: 80px; }
+	.z-example .z-window .z-rail { display: none; }
+	.z-example .z-shell { flex: auto; }
+	.z-example .z-strip { overflow-x: auto; }
+	.z-example .z-tab { flex: none; }
+}
+
+@container example (max-width: 600px) {
+	.z-example .z-pagebar { height: auto; min-height: 42px; flex-wrap: wrap; padding-block: var(--site-space-2); }
+	.z-example .z-crumbs { white-space: normal; }
+	.z-example .z-grow + .z-attach { margin-left: auto; }
+	.z-example .z-turn-row { padding-inline: 14px; }
+	.z-example .z-phase-head .z-verb { flex: auto; }
+	.z-example .z-chips > i, .z-example .z-segmented { display: none; }
+	.z-example .z-permission-actions { flex-wrap: wrap; }
+	.z-example .z-board-bar { padding-inline: var(--site-space-2); gap: var(--site-space-2); }
+	.z-example .z-board-search { order: 1; width: 100%; }
+	.z-example .z-col { max-width: 100%; }
+	.z-example .z-ticket-meta { flex-wrap: wrap; }
+}

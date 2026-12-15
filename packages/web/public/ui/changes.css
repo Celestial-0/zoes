@@ -1,0 +1,55 @@
+/* From crates/pocket/src/git_ui/changes.rs, git_ui/changes/{header,scope,commit_box,rows}.rs, git_ui/diff.rs (NUM, LN, LINE) and git_ui/diff/row.rs. */
+.z-changes { width: var(--pw); display: flex; flex-direction: column; min-height: 0; }
+/* header.rs: h 36, pl 15, pr 8, gap 2; branch mono 12.5 TEXT_3; head_button 24, radius 6 */
+.z-changes-head { flex: none; height: 36px; padding: 0 8px 0 15px; display: flex; align-items: center; gap: 2px; font-size: 12.5px; color: var(--z-text-3); }
+.z-changes-head > .z-icon { margin-right: 4px; }
+.z-head-button { width: 24px; height: 24px; display: grid; place-items: center; flex: none; border-radius: 6px; }
+/* scope.rs: bar h 30, pl 9, pr 14; switch p 2, gap 1, radius 8, FILL_1; segment h 22, px 9, radius 6, 12px medium */
+.z-scope { flex: none; height: 30px; padding: 0 14px 0 9px; display: flex; align-items: center; }
+.z-switch { display: inline-flex; gap: 1px; padding: 2px; border-radius: 8px; background: var(--z-fill-1); }
+.z-seg { height: 22px; padding: 0 9px; display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--z-text-2); }
+.z-seg.z-on { background: var(--z-fill-3); color: var(--z-text); }
+.z-seg-n { color: var(--z-text-3); }
+/* commit_box.rs: px 8, pb 6; field mt 4, min-h 34, radius 8, FILL_2, 13/18; split button mt 8, h 32, radius 8, 13px semibold */
+.z-commit { flex: none; padding: 0 8px 6px; display: flex; flex-direction: column; }
+.z-commit-field { margin-top: 4px; min-height: 34px; padding: 0 4px 0 12px; display: flex; align-items: flex-start; border-radius: 8px; background: var(--z-fill-2); font-size: 13px; line-height: 18px; color: var(--z-text); }
+.z-commit-field > span:first-child { padding: 8px 0; }
+.z-write { width: 24px; height: 24px; margin-top: 5px; display: grid; place-items: center; flex: none; border-radius: 7px; }
+.z-split { margin-top: 8px; height: 32px; display: flex; align-items: center; border-radius: 8px; background: var(--z-fill-4); font-size: 13px; font-weight: 600; color: var(--z-text-2); }
+.z-split.z-ready { background: var(--z-primary); color: var(--z-on-primary); }
+.z-split-main { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; }
+.z-split i { width: 1px; height: 18px; background: #0000004d; }
+.z-split-more { width: 34px; display: grid; place-items: center; }
+/* rows.rs: section h 32, px 12, gap 6; count pill 18 high, radius 9, FILL_2; file row h 28, pl 8, pr 8, gap 8, radius 7 */
+.z-files { padding: 0 6px; display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+.z-section { height: 32px; padding: 0 6px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--z-text-2); }
+.z-count-pill { min-width: 18px; height: 18px; padding: 0 5px; display: grid; place-items: center; border-radius: 9px; background: var(--z-fill-2); font-size: 11px; font-weight: 400; color: var(--z-text-2); }
+.z-file { flex: none; height: 28px; padding: 0 8px; display: flex; align-items: center; gap: 8px; border-radius: 7px; }
+.z-file.z-on { background: var(--z-fill-3); }
+.z-file-name { flex: none; font-size: 13px; color: var(--z-text); }
+.z-file-name.z-gone { text-decoration: line-through; }
+.z-file-dir { flex: 1; font-size: 12px; color: var(--z-text-4); }
+.z-git { width: 14px; flex: none; text-align: center; font: 600 11px var(--z-mono); }
+.z-file-icon svg { width: 100%; height: 100%; }
+
+/* diff.rs: code font 12 on a 20px line; numbers 34 wide, pr 8, TEXT_5; sign 16; text pr 16, TEXT_BODY */
+.z-diff { display: flex; flex-direction: column; min-width: 0; }
+.z-diff-head { flex: none; height: 42px; padding: 0 12px; display: flex; align-items: center; gap: 8px; border-bottom: 0.5px solid var(--z-separator); font-size: 13px; font-weight: 600; }
+.z-diff-dir { font-weight: 450; color: var(--z-text-2); }
+.z-segmented { display: inline-flex; padding: 2px; gap: 1px; border-radius: 8px; background: var(--z-fill-1); font-size: 12px; font-weight: 500; color: var(--z-text-2); }
+.z-segmented span { height: 22px; padding: 0 9px; display: grid; place-items: center; border-radius: 6px; }
+.z-segmented .z-on { background: var(--z-fill-3); color: var(--z-text); }
+.z-diff-body { padding: 6px 0; font: 12px/20px var(--z-mono); overflow: hidden; }
+.z-line { display: flex; min-height: 20px; color: var(--z-text-body); white-space: pre; }
+.z-ln { width: 34px; padding-right: 8px; flex: none; text-align: right; color: var(--z-text-5); }
+.z-sign { width: 16px; flex: none; text-align: center; }
+.z-code { flex: 1; padding-right: 16px; overflow: hidden; text-overflow: ellipsis; }
+.z-l-add { background: var(--z-diff-add-bg); }
+.z-l-del { background: var(--z-diff-del-bg); }
+.z-l-add .z-sign { color: var(--z-success-text); }
+.z-l-del .z-sign { color: var(--z-failed-text); }
+.z-l-ctx { color: var(--z-text-4); }
+.z-word-add { background: var(--z-diff-add-word); color: inherit; border-radius: 2px; }
+.z-word-del { background: var(--z-diff-del-word); color: inherit; border-radius: 2px; }
+/* row.rs hunk: min-h 20, pl 16, gap 10, FILL_1, TEXT_4 */
+.z-hunk { margin: 6px 0; min-height: 20px; padding-left: 16px; display: flex; align-items: center; gap: 10px; background: var(--z-fill-1); color: var(--z-text-4); white-space: pre; overflow: hidden; }

@@ -1,0 +1,236 @@
+---
+// The kit gallery: every component in public/ui, rendered at build time from the shared fixture. Not for search engines.
+import Head from "../components/Head.astro";
+import SiteNav from "../components/SiteNav.astro";
+import SiteFooter from "../components/SiteFooter.astro";
+import * as ui from "../lib/ui.js";
+import { ICONS } from "../../public/ui/icons.js";
+
+const f = ui.fixture;
+const request = f.PHONE.upNext[0];
+const states = ["working", "needs", "done", "failed"];
+
+const sections: { id: string; title: string; source: string; call: string; html: string; frame?: { width: number; height: number; scale: number } }[] = [
+	{
+		id: "status",
+		title: "Status glyphs, spinner and sweep",
+		source: "theme.rs gradient_spinner, dot_matrix, spinner; ui.rs tone, sweep, diffstat, status_label",
+		call: 'statusGlyph("working"), statusLabel("done", { added: 84, removed: 51 }), sweep("Split restore hook"), spinner(14, "mention")',
+		html: `<div class="z-ui kit-row">${states.map((s) => `<span class="kit-chip">${ui.statusGlyph(s, 22)}${ui.statusLabel(s, { added: 84, removed: 51 })}</span>`).join("")}<span class="kit-chip">${ui.gradientStill(22)} gradientStill</span><span class="kit-chip">${ui.spinner(16, "mention")} spinner</span><span class="kit-chip">${ui.sweep("Split restore hook into two files")}</span><span class="kit-chip">${ui.diffstat(42, 17)}</span><span class="kit-chip">${ui.seal(16)} seal</span></div>`,
+	},
+	{
+		id: "window",
+		title: "App window",
+		source: "desktop/chrome.rs, sidebar/rail.rs, panels.rs, panels/strip.rs",
+		call: "appWindow({ rail, sidebar, main }) + framed(…) + fit()",
+		frame: { width: 1440, height: 900, scale: 0.75 },
+		html: ui.appWindow({
+			sidebar: ui.sidebar({ inbox: 2, projects: f.PROJECTS }),
+			main:
+				ui.tabStrip({ tabs: [{ title: "Split restore hook into two files", state: "working", selected: true }, { panel: "changes" }, { panel: "terminal" }] }) +
+				`<div class="kit-fill">${ui.transcript(f.CHAT)}</div><div class="kit-dock"><div>${ui.composer({ state: "working" })}${ui.composerFooter({ branch: "refactor/restore-hook", hint: "Working · esc to stop" })}</div></div>`,
+		}),
+	},
+	{
+		id: "sidebar",
+		title: "Sidebar",
+		source: "sidebar/aside.rs, sidebar/header.rs, sidebar/machine_menu.rs, ui.rs sidebar_row",
+		call: "sidebar({ machine, inbox, threads, projects })",
+		html: `<div class="kit-row"><div class="z-ui kit-panel">${ui.sidebar({ inbox: 2, projects: f.PROJECTS, threads: [{ title: "Sort the downloads folder", state: "working" }] })}</div><div class="z-ui kit-panel" style="height:300px">${ui.sidebar({ machine: f.MACHINES[1], empty: true })}</div></div>`,
+	},
+	{
+		id: "machines",
+		title: "Machine pill and menu",
+		source: "sidebar/machine_menu.rs, machines.rs, spaces.rs",
+		call: 'machinePill(machine), machineMenu({ machines, current: "This Mac" })',
+		html: `<div class="z-ui kit-row">${ui.machinePill(f.MACHINES[0], true)}${ui.machinePill(f.MACHINES[1])}</div>${ui.machineMenu({ machines: [...f.MACHINES, { name: "office-mini", icon: "server", color: "host-3", offline: true }], current: "This Mac" })}`,
+	},
+	{
+		id: "chat",
+		title: "Chat transcript",
+		source: "chat/transcript.rs, user_bubble.rs, fold.rs, phase.rs, tool_row.rs, todos.rs, meta.rs",
+		call: "transcript(items) with kinds user, text, phase, tool, tasks, working, settled, end, permission",
+		html: `<div class="kit-panel">${ui.transcript([...f.CHAT.slice(0, 5), { kind: "settled", provider: "claude", secs: 64 }, { kind: "text", md: "Done. `useRestore` now only wires the two halves:\n\n- `readSaved` loads and migrates the saved state\n- `replay` writes the buffer, then reveals the terminal\n\nAll **3 restore tests** pass." }, { kind: "end", files: 4, added: 42, removed: 17, worked: 64, time: "10:06" }], { width: 760 })}</div>`,
+	},
+	{
+		id: "permission",
+		title: "Permission request",
+		source: "chat/permission.rs",
+		call: 'permissionCard({ tool: "Bash", who: "Codex", ask: "run", target })',
+		html: `<div class="z-ui kit-narrow">${ui.permissionCard({ tool: "Bash", who: "Codex", ask: "run", target: "pnpm test --filter app-android" })}</div>`,
+	},
+	{
+		id: "composer",
+		title: "Composer and new session",
+		source: "chat/composer.rs, composer.rs, chat/composer/send_button.rs, modals/new_session/page.rs",
+		call: 'composer({ text, caret, state }), composerFooter({ branch, hint }), newSession({ machine, project, branch })',
+		html: `<div class="kit-narrow">${ui.composer()}<div style="height:16px"></div>${ui.composer({ text: "Retry failed webhook deliveries with backoff", caret: true })}<div style="height:16px"></div>${ui.composer({ state: "working", access: "Full" })}${ui.composerFooter({ branch: "refactor/restore-hook", hint: "Working · esc to stop" })}</div><div class="kit-narrow" style="margin-top:40px">${ui.newSession({ project: "app-android" })}</div>`,
+	},
+	{
+		id: "changes",
+		title: "Changes and diff",
+		source: "git_ui/changes.rs, changes/{header,scope,commit_box,rows}.rs, git_ui/diff.rs, diff/row.rs",
+		call: "changesPanel({ branch, staged, changes, message }), diffView({ path, added, removed, lines })",
+		html: `<div class="z-ui kit-split"><div class="kit-panel">${ui.changesPanel(f.CHANGES)}</div><div class="kit-panel kit-grow">${ui.diffView(f.DIFF)}</div></div>`,
+	},
+	{
+		id: "terminal",
+		title: "Terminal",
+		source: "terminal_view/pane.rs, terminal_view/cursor.rs, store/prefs/terminal.rs",
+		call: 'terminal({ tabs: [{ label: "zsh", selected: true }], lines })',
+		html: `<div class="kit-panel kit-narrow">${ui.terminal({ tabs: [{ label: "zsh", selected: true }, { label: "pnpm", busy: true }], lines: f.TERMINAL })}</div>`,
+	},
+	{
+		id: "board",
+		title: "Board",
+		source: "board/{logic,parts,column,card,page}.rs",
+		call: "board({ columns, working, limit }), boardColumn({ col, cards }), ticketCard({...})",
+		html: `<div class="kit-panel kit-board">${ui.board({ columns: f.BOARD, working: 2, limit: 3 })}</div>`,
+	},
+	{
+		id: "automations",
+		title: "Automations",
+		source: "automations/card.rs, automations/glyph.rs",
+		call: "automationCard({ name, repo, trigger, next, folder, last })",
+		html: ui.automationCard({
+			name: "Nightly dependency check", repo: f.PROJECTS[0].name, trigger: "Weekdays at 02:00",
+			next: "Tomorrow 02:00", folder: "~/code/app-android",
+			last: { status: "succeeded", when: "Today 02:00", note: "No outdated packages.", strip: ["succeeded", "failed", "succeeded"] },
+		}),
+	},
+	{
+		id: "delegated",
+		title: "Delegated sessions",
+		source: "delegated/panel.rs",
+		call: "delegatedPanel({ rows })",
+		html: `<div class="kit-panel">${ui.delegatedPanel({ rows: [
+			{ title: "Split the restore hook", elapsed: "0:48" },
+			{ title: "Run the restore tests", provider: "codex", phase: "done", elapsed: "0:32" },
+		] })}</div>`,
+	},
+	{
+		id: "handoff",
+		title: "Move to another machine",
+		source: "handoff/view.rs",
+		call: 'handoffModal({ machines, chosen: "devbox" })',
+		html: ui.handoffModal({ machines: f.MACHINES.slice(1).map((m) => ({ ...m, sub: "Has app-android" })), chosen: "devbox" }),
+	},
+	{
+		id: "palette",
+		title: "Command palette",
+		source: "palette.rs, ui.rs palette_row",
+		call: "palette({ query, groups })",
+		html: `<div class="kit-backdrop">${ui.palette({ groups: f.PALETTE })}</div>`,
+	},
+	{
+		id: "phone",
+		title: "iPhone",
+		source: "ZoesKit FeatureSessions/{HomeView,HomeSample,SessionRow}.swift, FeatureChat/{WalletChat,PermissionCard}.swift",
+		call: "phone({ screen: phoneSessions(HOME_SAMPLE) }) · phone({ screen: phoneChat(ask) })",
+		html: `<div class="kit-row">${[
+			ui.phoneSessions(ui.HOME_SAMPLE),
+			ui.phoneChat({
+				...ui.HOME_SAMPLE.upNext[0], branch: "fix/wallet-retry", added: 45, removed: 2,
+				prompt: "Users hit an infinite loop when wallet connect times out. Add backoff and cap it at 3 retries.",
+				reply: "The loop comes from reconnect() calling itself on every timeout. I’ll look at the call sites first.",
+				phase: "Edited session.ts · Explored the project · Ran a command", steps: 4,
+			}),
+		].map((screen) => `<div style="width:314px;max-width:100%">${ui.framed(ui.phone({ screen }), { width: 393, height: 852, scale: 0.8 })}</div>`).join("")}</div>`,
+	},
+	{
+		id: "push",
+		title: "Push notification",
+		source: "ios/NotificationService/NotificationService.swift, pocketd/internal/push/notice.go",
+		call: 'pushBanner({ title, place, line: askLine("run", ask) })',
+		html: ui.pushBanner({ title: request.title, place: request.meta.join(" · "), line: ui.askLine("run", request.ask) }),
+	},
+	{
+		id: "icons",
+		title: "Icons",
+		source: "crates/theme/assets/icons (220, generated by scripts/ui-icons.mjs)",
+		call: 'icon(name, size, token)',
+		html: `<div class="z-ui kit-icons">${Object.keys(ICONS).filter((n) => !n.startsWith("mascot")).map((n) => `<span title="${n}">${ui.icon(n, 18, "text-2")}<small>${n}</small></span>`).join("")}</div>`,
+	},
+];
+---
+<!doctype html>
+<html lang="en">
+<head>
+	<Head title="Kit – Zoes" description="The Zoes site's component kit, drawn from the app's source." path="/kit" themeColor="#0a0a0a">
+		<meta name="robots" content="noindex">
+		<link rel="stylesheet" href="/ui/kit.css">
+		<link rel="stylesheet" href="/ui/examples.css">
+		<link rel="stylesheet" href="/site.css">
+		<style is:inline>
+			.kit-head { padding-block: 64px 24px; }
+			.kit-toc { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 6px; }
+			.kit-toc a { padding: 4px 10px; border-radius: 8px; background: var(--site-fill); color: var(--site-muted); font-size: 13px; text-decoration: none; }
+			.kit-section { padding-block: 48px; border-top: 1px solid var(--site-line); }
+			.kit-head, .kit-section header { overflow-wrap: anywhere; }
+			.kit-section header { margin-bottom: 24px; display: flex; flex-direction: column; gap: 6px; }
+			.kit-section header code { font: 15px var(--site-mono); color: var(--site-muted); }
+			.kit-section header .s-small { font-size: 15px; }
+			.kit-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
+			.kit-chip { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: var(--z-window-solid); box-shadow: inset 0 0 0 1px var(--site-line); }
+			.kit-panel { display: inline-flex; max-width: 100%; vertical-align: top; margin-bottom: 16px; border-radius: 12px; background: var(--z-window-solid); box-shadow: inset 0 0 0 1px var(--site-line); overflow: auto; }
+			.kit-row > .kit-panel { align-self: flex-start; margin-bottom: 0; }
+			.kit-panel > :is(.z-transcript, .z-term) { width: 100%; min-width: 0; }
+			.kit-narrow { max-width: min(100%, 720px); }
+			.kit-split { display: flex; gap: 16px; align-items: stretch; overflow-x: auto; }
+			.kit-split > .kit-panel { flex: none; }
+			.kit-split > .kit-grow { flex: 1; min-width: 520px; }
+			.kit-board { display: block; }
+			.kit-section > .z-auto { max-width: 360px; }
+			.kit-section > .z-handoff { max-width: 100%; }
+			.kit-section > .z-push { position: static; max-width: 373px; }
+			.kit-fill { flex: 1; min-height: 0; overflow: hidden; }
+			.kit-dock { padding: 0 32px 16px; display: flex; justify-content: center; }
+			.kit-dock > div { width: 100%; max-width: 880px; }
+			.kit-backdrop { padding: 48px 24px; border-radius: 16px; background: var(--z-window-solid); box-shadow: inset 0 0 0 1px var(--site-line); display: flex; justify-content: center; }
+			.kit-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 4px; }
+			.kit-icons span { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 8px; font-size: 11px; color: var(--site-faint); min-width: 0; }
+			.kit-icons small { font-size: inherit; overflow-wrap: anywhere; }
+			.z-machine-menu { display: inline-flex; width: 280px; }
+			@media (any-pointer: coarse) {
+				.kit-toc a { display: flex; align-items: center; min-height: 44px; }
+			}
+			@container example (max-width: 1080px) {
+				.z-fit:has(> .z-window) { aspect-ratio: auto; }
+				.z-fit > .z-window { position: relative; transform: none; width: 100%; height: auto; }
+				.kit-fill { flex: auto; }
+				.kit-dock { padding-inline: var(--site-space-3); }
+			}
+			@container example (max-width: 860px) {
+				.kit-split { flex-direction: column; gap: 0; }
+				.kit-split > .kit-grow { min-width: 0; }
+				.kit-split :is(.z-changes, .z-diff) { width: 100%; }
+			}
+		</style>
+	</Head>
+</head>
+<body>
+	<SiteNav />
+	<main id="main" class="s-container">
+		<header class="kit-head">
+			<h1 class="s-h2">Kit</h1>
+			<p class="s-lede">Every component in <code class="s-code">public/ui</code>, drawn from the app's source and rendered from <code class="s-code">public/ui/fixture.js</code>.</p>
+			<nav class="kit-toc" aria-label="Components">{sections.map((s) => <a href={`#${s.id}`}>{s.title}</a>)}</nav>
+		</header>
+		{sections.map((s) => (
+			<section class="kit-section z-example" id={s.id}>
+				<header>
+					<h2 class="s-h3">{s.title}</h2>
+					<code>{s.call}</code>
+					<span class="s-small">From {s.source}</span>
+				</header>
+				<Fragment set:html={s.frame ? `<div style="max-width:${Math.round(s.frame.width * s.frame.scale)}px">${ui.framed(s.html, s.frame)}</div>` : s.html} />
+			</section>
+		))}
+	</main>
+	<SiteFooter />
+	<script is:inline type="module">
+		import { fit } from "/ui/fit.js";
+		fit();
+	</script>
+</body>
+</html>

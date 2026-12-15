@@ -1,0 +1,45 @@
+/* From crates/ui/src/ui.rs (kbd, dot, button, glass, float) and crates/theme/src/theme.rs (fonts): what every kit component stands on. */
+.z-ui {
+	font: 400 13px/1.25 var(--z-sans);
+	color: var(--z-text);
+	text-align: left;
+	letter-spacing: 0;
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+.z-ui *, .z-ui *::before, .z-ui *::after { box-sizing: border-box; }
+.z-ui :where(b, strong) { font-weight: 600; }
+.z-mono { font-family: var(--z-mono); }
+.z-truncate { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.z-grow { flex: 1; min-width: 0; }
+
+.z-icon { display: inline-flex; flex: none; width: var(--s); height: var(--s); }
+.z-icon svg { width: 100%; height: 100%; display: block; }
+
+.z-dot { display: inline-block; flex: none; width: var(--s); height: var(--s); border-radius: 50%; }
+
+/* ui::kbd */
+.z-kbd { display: inline-flex; flex: none; gap: 4px; }
+.z-kbd kbd { padding: 1px 6px; border-radius: 5px; background: var(--z-fill-4); font: 400 11px/16px var(--z-mono); color: var(--z-text-2); }
+
+/* ui::button: h 32, px 12, gap 7, radius 16, 13px; ui::large: h 36, px 18, radius 18, 14px */
+.z-button { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; font-weight: 500; white-space: nowrap; color: var(--z-text); }
+.z-button-large { height: 36px; padding: 0 18px; border-radius: 18px; font-size: 14px; }
+.z-button-primary { background: var(--z-primary); color: var(--z-on-primary); font-weight: 600; box-shadow: inset 0 1px 0 #ffffff2e, 0 4px 12px #0000002e; }
+.z-button-accent { background: var(--z-accent); color: var(--z-on-primary); font-weight: 600; box-shadow: inset 0 1px 0 #ffffff40, 0 2px 6px #0000002e; }
+.z-button-glass { background: var(--z-glass); box-shadow: 0 0 0 0.5px var(--z-hairline), inset 0 1px 0 var(--z-highlight), 0 1px 2px #0000000a, 0 6px 20px #0000000f; }
+.z-button-secondary { background: var(--z-fill-3); }
+.z-button-ghost { color: var(--z-text-2); }
+.z-button-danger { background: var(--z-failed); color: #fff; font-weight: 600; }
+.z-button-kbd { font-size: 12px; font-weight: 400; opacity: 0.7; }
+
+/* ui::pop / ui::sheet over dark glass: POPOVER_GLASS blurred 24px, float()'s ring and shadows */
+.z-pop { background: var(--z-popover-glass); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); border-radius: var(--z-r-popover); box-shadow: 0 0 0 0.5px var(--z-separator), inset 0 1px 0 var(--z-highlight), 0 18px 50px var(--z-shadow), 0 2px 6px #0000000f; }
+.z-sheet { border-radius: var(--z-r-dialog); }
+
+/* ui::menu_row / menu_label / menu_divider */
+.z-menu { padding: 6px; display: flex; flex-direction: column; }
+.z-menu-row { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13.5px; color: var(--z-text); }
+.z-menu-row.z-on { background: var(--z-fill-2); }
+.z-menu-label { padding: 6px 10px 2px; font-size: 11.5px; font-weight: 500; color: var(--z-text-3); }
+.z-menu-divider { height: 0.5px; margin: 4px 8px; background: var(--z-separator); }

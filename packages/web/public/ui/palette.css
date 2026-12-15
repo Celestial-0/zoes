@@ -1,0 +1,18 @@
+/* From crates/pocket/src/palette.rs (sheet, input row, results, footer) and crates/ui/src/ui.rs (palette_row). */
+.z-palette { width: 100%; max-width: var(--pw); overflow: hidden; }
+/* input row: h 60, px 20, gap 12, a 0.5px SEPARATOR under it; search 17 TEXT_3; 17px text; "esc" 12 TEXT_2 */
+.z-pinput { height: 60px; padding: 0 20px; display: flex; align-items: center; gap: 12px; border-bottom: 0.5px solid var(--z-separator); font-size: 17px; }
+.z-pinput .z-placeholder { color: var(--z-text-3); }
+.z-pinput .z-caret { height: 20px; vertical-align: -4px; }
+.z-pesc { font-size: 12px; color: var(--z-text-2); }
+/* results: px 8, pb 8; group labels pt 12, pb 6, px 12, 11.5 SEMIBOLD TEXT_2 */
+.z-presults { padding: 0 8px 8px; }
+.z-pgroup { padding: 12px 12px 6px; font-size: 11.5px; font-weight: 600; color: var(--z-text-2); }
+.z-prow { height: 40px; padding: 0 12px; display: flex; align-items: center; gap: 12px; border-radius: 10px; font-size: 14px; }
+.z-prow.z-on { background: var(--z-accent-bg); }
+.z-plead { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 7px; background: var(--z-fill-3); }
+.z-ptitle { flex: none; max-width: 320px; font-weight: 500; }
+.z-pdetail { flex: 1; font-size: 12.5px; color: var(--z-text-2); }
+/* footer: h 40, px 20, gap 16, 0.5px top border, 11.5 TEXT_2; keys MEDIUM */
+.z-pfoot { height: 40px; padding: 0 20px; display: flex; align-items: center; gap: 16px; border-top: 0.5px solid var(--z-separator); font-size: 11.5px; color: var(--z-text-2); }
+.z-pfoot b { margin-right: 4px; font-weight: 500; }

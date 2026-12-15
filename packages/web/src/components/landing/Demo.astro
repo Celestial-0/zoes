@@ -1,0 +1,25 @@
+---
+/** A landing demo: its frames drawn at build time from the demo module (public/landing/<name>.js), then taken over by main.js when it scrolls into view. */
+import { framed } from "../../lib/ui.js";
+
+interface Props {
+	name: string;
+	mod: { init: () => unknown; view: (s: any) => any; html: (v: any) => string[]; frames: { w: number; h: number; max?: number; grow?: boolean; phone?: boolean }[]; controls?: (v: any) => string; above?: boolean };
+}
+const { name, mod } = Astro.props;
+const v = mod.view(mod.init());
+const canvases = mod.html(v);
+const controls = mod.controls?.(v) ?? "";
+---
+<div class="l-demo" data-demo={name} data-live="off">
+	{mod.above && controls && <Fragment set:html={`<div class="l-controls">${controls}</div>`} />}
+	<div class="l-frames">
+		{mod.frames.map((f, i) => (
+			<div class:list={["l-frame", { "l-grow": f.grow, "l-phoneframe": f.phone }]} style={f.max && `max-width:${f.max}px`}>
+				<Fragment set:html={framed(canvases[i], { width: f.w, height: f.h, scale: Math.min(1, 700 / f.w) })} />
+			</div>
+		))}
+	</div>
+	{!mod.above && controls && <Fragment set:html={`<div class="l-controls">${controls}</div>`} />}
+	<p class="l-say" data-say aria-live="polite"></p>
+</div>

@@ -1,5 +1,11 @@
 ---
 import Blog from "../../layouts/Blog.astro";
+import { FIGURES } from "./_figures";
+import { CATEGORIES, POSTS, formatDate } from "./_posts";
+
+const [latest, ...rest] = POSTS;
+const figure = FIGURES[latest.slug];
+const used = CATEGORIES.filter((c) => rest.some((p) => p.category === c));
 ---
 <Blog title="Blog – Zoes, coding agent workspace" description="Guides and fair comparisons for running Claude Code, Codex and other coding agents in parallel, from the people who build Zoes." path="/blog/">
 	<script is:inline slot="head" type="application/ld+json">
@@ -39,42 +45,53 @@ import Blog from "../../layouts/Blog.astro";
 	]
 }
 	</script>
-	<main id="main">
-		<div class="blog-index">
-			<header class="blog-head">
-				<h1>The Zoes blog</h1>
-				<p class="lede">Guides and fair comparisons for running Claude Code, Codex and other coding agents in parallel, from the people who build Zoes.</p>
+	<main id="main" class="b-index">
+		<div class="s-container">
+			<header class="b-index-head">
+				<h1 class="b-index-title">The Zoes blog</h1>
+				<p class="s-lede">Guides and fair comparisons for running Claude Code, Codex and other coding agents in parallel, from the people who build Zoes.</p>
 			</header>
-			<section class="blog-top" aria-label="Latest posts">
-				<a class="feature cat-guide" href="/blog/move-claude-code-session-to-remote-server">
-					<div class="cover"><svg class="cover-art" viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><radialGradient id="cover-glow" cx="80%" cy="0%" r="90%"><stop offset="0" stop-color="#3dd68c" stop-opacity="0.22"/><stop offset="1" stop-color="#3dd68c" stop-opacity="0"/></radialGradient></defs><rect width="640" height="360" fill="#101011"/><rect width="640" height="360" fill="url(#cover-glow)"/><g fill="none" stroke="rgba(235,235,235,0.16)" stroke-width="2"><rect x="88" y="104" width="168" height="112" rx="8"/><line x1="64" y1="236" x2="280" y2="236"/><line x1="108" y1="136" x2="200" y2="136"/><line x1="108" y1="160" x2="232" y2="160"/><line x1="108" y1="184" x2="176" y2="184"/></g><g fill="none" stroke="#3dd68c" stroke-width="2"><rect x="392" y="96" width="160" height="40" rx="6"/><rect x="392" y="148" width="160" height="40" rx="6"/><rect x="392" y="200" width="160" height="40" rx="6"/><line x1="292" y1="168" x2="364" y2="168"/><polyline points="352,156 364,168 352,180"/></g><circle cx="412" cy="116" r="5" fill="#3dd68c"/><circle cx="412" cy="168" r="5" fill="#3dd68c"/><circle cx="412" cy="220" r="5" fill="#3dd68c"/></svg></div>
-					<h2>How to move a Claude Code session to a remote server, conversation included</h2>
-					<p>Move a running Claude Code or Codex session from your Mac to a server over SSH, with the branch, uncommitted files and the conversation, by hand or with Zoes.</p>
-					<div class="post-meta"><span class="kicker">Guide</span> · <time datetime="2026-11-23">23 Nov 2026</time></div>
-				</a>
-				<ol class="latest">
-					<li><a class="cat-comparison" href="/blog/vibe-kanban-alternative"><span class="kicker">Comparison</span><h3>Vibe Kanban alternative: a local Board for coding agents</h3><time class="post-meta" datetime="2026-11-21">21 Nov 2026</time></a></li>
-					<li><a class="cat-guide" href="/blog/clean-up-coding-agent-worktrees"><span class="kicker">Guide</span><h3>How to clean up the git worktrees your coding agents leave behind</h3><time class="post-meta" datetime="2026-11-19">19 Nov 2026</time></a></li>
-					<li><a class="cat-guide" href="/blog/run-multiple-claude-code-agents-in-parallel"><span class="kicker">Guide</span><h3>How to run multiple Claude Code agents in parallel</h3><time class="post-meta" datetime="2026-11-18">18 Nov 2026</time></a></li>
-				</ol>
-			</section>
-			<section class="archive" aria-labelledby="archive-title">
-				<div>
-					<p class="kicker">Archive</p>
-					<h2 id="archive-title">Earlier posts</h2>
+			<a class="b-feature" href={`/blog/${latest.slug}`}>
+				{figure && <div class="b-stage"><Fragment set:html={figure.html} /></div>}
+				<div class="b-feature-text">
+					<span class="b-feature-label">Latest</span>
+					<h2 class="b-feature-title">{latest.title}</h2>
+					<p class="b-feature-blurb">{latest.blurb}</p>
+					<span class="b-meta"><span class="b-cat">{latest.category}</span><time datetime={latest.date}>{formatDate(latest.date)}</time><span>{latest.minutes} min read</span></span>
+					<span class="b-more">Read the post <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
 				</div>
-				<ol>
-					<li><a class="cat-comparison" href="/blog/conductor-alternative"><span class="archive-title">Open-source Conductor alternative: Zoes vs Conductor</span><span class="kicker">Comparison</span><time class="post-meta" datetime="2026-11-18">18 Nov 2026</time></a></li>
-					<li><a class="cat-comparison" href="/blog/t3-code-alternative"><span class="archive-title">T3 Code alternative: Zoes vs T3 Code</span><span class="kicker">Comparison</span><time class="post-meta" datetime="2026-11-18">18 Nov 2026</time></a></li>
-					<li><a class="cat-comparison" href="/blog/crystal-alternative"><span class="archive-title">Crystal is now Nimbalyst: options for parallel Claude Code and Codex sessions</span><span class="kicker">Comparison</span><time class="post-meta" datetime="2026-11-18">18 Nov 2026</time></a></li>
-					<li><a class="cat-comparison" href="/blog/best-tools-run-multiple-coding-agents"><span class="archive-title">Best tools to run multiple coding agents in parallel on Mac (2026), compared fairly</span><span class="kicker">Comparison</span><time class="post-meta" datetime="2026-11-18">18 Nov 2026</time></a></li>
-					<li><a class="cat-explanation" href="/blog/coding-agents-keep-running-after-closing-window"><span class="archive-title">Keep coding agents running after you close the window</span><span class="kicker">Explanation</span><time class="post-meta" datetime="2026-11-18">18 Nov 2026</time></a></li>
-					<li><a class="cat-comparison" href="/blog/open-source-agent-workspace-no-paid-tier"><span class="archive-title">A free, open-source agent workspace with no paid tier</span><span class="kicker">Comparison</span><time class="post-meta" datetime="2026-11-18">18 Nov 2026</time></a></li>
-					<li><a class="cat-engineering" href="/blog/native-mac-app-coding-agents-rust-gpui"><span class="archive-title">Native, not Electron: a Rust/GPUI app for your coding agents</span><span class="kicker">Engineering</span><time class="post-meta" datetime="2026-11-18">18 Nov 2026</time></a></li>
-					<li><a class="cat-guide" href="/blog/run-multiple-codex-agents-git-worktrees"><span class="archive-title">Run multiple Codex CLI agents in git worktrees</span><span class="kicker">Guide</span><time class="post-meta" datetime="2026-11-18">18 Nov 2026</time></a></li>
-					<li><a class="cat-guide" href="/blog/script-claude-code-codex-from-cli"><span class="archive-title">Script coding agents from your shell with zoes session wait</span><span class="kicker">Guide</span><time class="post-meta" datetime="2026-11-18">18 Nov 2026</time></a></li>
-				</ol>
-			</section>
+			</a>
+			<h2 id="archive-title" class="s-h3 b-archive-title">Earlier posts</h2>
+			<div class="b-bar">
+				<ul class="b-chips-row" aria-label="Filter by type">
+					<li><button class="b-filter" type="button" data-filter="all" aria-pressed="true">All</button></li>
+					{used.map((c) => <li><button class="b-filter" type="button" data-filter={c} aria-pressed="false">{c}</button></li>)}
+				</ul>
+				<label class="b-search">
+					<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+					<input type="search" placeholder="Search posts" aria-label="Search posts" data-q autocomplete="off">
+				</label>
+				<span class="b-count" data-count aria-live="polite">{rest.length} earlier posts</span>
+			</div>
+			<ul class="b-grid">
+				{rest.map((p) => (
+					<li data-post data-cat={p.category} data-text={[p.title, p.blurb, p.category, ...p.tags].join(" ").toLowerCase()}>
+						<a class="b-card" href={`/blog/${p.slug}`}>
+							<span class="b-meta"><span class="b-cat">{p.category}</span><time datetime={p.date}>{formatDate(p.date)}</time></span>
+							<h3 class="b-card-title">{p.title}</h3>
+							<p class="b-card-blurb">{p.blurb}</p>
+							<span class="b-card-foot">
+								<span class="b-tags" aria-label="Topics">{p.tags.map((t) => <span>{t}</span>)}</span>
+								<span class="b-meta">{p.minutes} min read</span>
+							</span>
+						</a>
+					</li>
+				))}
+			</ul>
+			<div class="b-empty" data-empty hidden>
+				<p>No posts match.</p>
+				<button class="b-btn" type="button" data-reset><span>Clear filters</span></button>
+			</div>
 		</div>
 	</main>
 </Blog>

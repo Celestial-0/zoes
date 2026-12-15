@@ -1,0 +1,9 @@
+/* From crates/pocket/src/terminal_view/pane.rs, terminal_view/cursor.rs, panels.rs (pane_fill) and crates/store/src/prefs/terminal.rs. */
+/* pane_fill over glass is SURFACE_SUNKEN; padding py 7, px 14; Geist Mono 12 on an 18px line */
+.z-term { display: flex; flex-direction: column; min-height: 0; background: var(--z-surface-sunken); }
+.z-external-shell { padding: 12px 14px; color: var(--z-text-2); font-size: 13px; border-bottom: 1px solid var(--z-separator); }
+.z-term-body { flex: 1; padding: 7px 14px; font: 12px/18px var(--z-mono); color: var(--z-text); white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
+.z-term-line { min-height: 18px; }
+/* a block cursor in TERM_CURSOR, one cell wide */
+.z-cursor { display: inline-block; width: 0.6em; height: 18px; vertical-align: top; background: var(--z-term-cursor); animation: z-blink 1s steps(1) infinite; }
+@media (prefers-reduced-motion: reduce) { .z-cursor { animation: none; } }

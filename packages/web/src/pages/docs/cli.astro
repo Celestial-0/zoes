@@ -1,5 +1,16 @@
 ---
 import Docs from "../../layouts/Docs.astro";
+import { figure } from "./_fig.js";
+import * as ui from "../../lib/ui.js";
+const shellFig = figure({
+	width: 640,
+	label: "A terminal running zoes to create a session in a new worktree and wait for it",
+	html: ui.terminal({ lines: [
+		[["$ ", "text-3"], "zoes project list"],
+		[["$ ", "text-3"], 'zoes session create --new-worktree --provider codex --prompt "Fix the stale reveal"'],
+		[["$ ", "text-3"], "zoes session wait --timeout 30m <id>"],
+	] }),
+});
 ---
 <Docs title="The zoes command – Zoes, coding agent workspace" description="Reference for the zoes command line tool: every subcommand, flag, and exit code." path="/docs/cli">
 	<script is:inline slot="head" type="application/ld+json">
@@ -33,6 +44,7 @@ import Docs from "../../layouts/Docs.astro";
 				<h1>The zoes command</h1>
 				<p class="lede"><code>zoes</code> is pocketd run under the name <code>zoes</code>. <code>anywhere</code>, its old name, still works as an alias. It starts sessions, sends prompts, reads replies, and edits Board tickets. The sessions it starts show in the desktop app like any other.</p>
 				<p>To install the command, see <a href="/docs/install#install-the-anywhere-command">Install the zoes command</a>.</p>
+				<Fragment set:html={shellFig} />
 
 				<h2 id="synopsis">Synopsis</h2>
 				<pre><code>zoes project list [--json]
@@ -214,8 +226,4 @@ zoes ticket delete &lt;id&gt;</code></pre>
 				</table>
 				</div>
 			</article>
-			<nav class="pager" aria-label="Previous and next">
-				<a class="prev" href="/docs/agents"><span>Previous</span>Supported agents</a>
-				<a class="next" href="/docs/architecture"><span>Next</span>How Zoes runs</a>
-			</nav>
 </Docs>

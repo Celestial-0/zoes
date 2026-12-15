@@ -1,0 +1,18 @@
+/* The kit's one stylesheet: tokens from crates/theme/src/theme.rs, then each component's styles (each file names its source). */
+@import url("./tokens.css");
+@import url("./base.css");
+@import url("./status.css");
+@import url("./window.css");
+@import url("./sidebar.css");
+@import url("./chat.css");
+@import url("./composer.css");
+@import url("./changes.css");
+@import url("./terminal.css");
+@import url("./board.css");
+@import url("./automations.css");
+@import url("./delegated.css");
+@import url("./handoff.css");
+@import url("./push.css");
+@import url("./palette.css");
+@import url("./phone.css");
+@import url("./fit.css");

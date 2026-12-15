@@ -1,5 +1,12 @@
 ---
 import Docs from "../../layouts/Docs.astro";
+import { figure } from "./_fig.js";
+import * as ui from "../../lib/ui.js";
+const phoneFig = figure({
+	width: 393,
+	label: "Sessions on MacBook Pro, with four sessions up next and two waiting for an answer",
+	html: ui.framed(ui.phone({ screen: ui.phoneSessions(ui.HOME_SAMPLE) }), { width: 393, height: 852, scale: 1 }),
+});
 ---
 <Docs title="Pair an iPhone – Zoes, coding agent workspace" description="Install the Zoes iPhone app from TestFlight, pair it with your Mac over Tailscale and get push notifications." path="/docs/iphone">
 	<script is:inline slot="head" type="application/ld+json">
@@ -32,6 +39,7 @@ import Docs from "../../layouts/Docs.astro";
 				<p class="eyebrow">How-to guide</p>
 				<h1>Pair an iPhone <span class="badge-soon">Public beta</span></h1>
 				<p class="lede">The Zoes iPhone app shows your sessions, lets you answer agents that need you, and sends push notifications. It connects straight to the Mac over Tailscale.</p>
+				<Fragment set:html={phoneFig} />
 
 				<h2 id="install-the-app">Install the app</h2>
 				<p>The app is in public beta on TestFlight, Apple's beta app.</p>
@@ -82,8 +90,4 @@ import Docs from "../../layouts/Docs.astro";
 				<h2 id="change-the-port">Change the port</h2>
 				<p>pocketd listens for phones on port 4517. Change it only if another app already uses 4517. In Settings › <strong>Phone &amp; Remote</strong>, click <strong>Show advanced settings</strong> and set <strong>Port</strong> to a number from 1024 to 65535.</p>
 			</article>
-			<nav class="pager" aria-label="Previous and next">
-				<a class="prev" href="/docs/hosts"><span>Previous</span>Run agents on another machine</a>
-				<a class="next" href="/docs/agents"><span>Next</span>Supported agents</a>
-			</nav>
 </Docs>

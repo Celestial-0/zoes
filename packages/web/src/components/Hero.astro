@@ -1,0 +1,54 @@
+---
+/**
+ * The landing page's hero: a live Zoes window and iPhone drawn from the kit (public/hero/scene.js), played and made
+ * interactive by public/hero/hero.js. Owned by W1 (docs/plans/2026-12-15-web-redesign.md).
+ */
+import { framed, icon } from "../lib/ui.js";
+import { render, stateAt, awake, PHOTO, SIZES } from "../../public/hero/scene.js";
+
+const scene = stateAt(PHOTO);
+const wide = [840, 525];
+const frames = render(scene, { size: wide });
+const narrow = render(scene, { size: SIZES.one }).window;
+---
+<style is:global>
+	/* Reserve landing.css's width before the parser reaches the hero and body:has(.hero) matches. */
+	body { --site-max: 1500px; }
+</style>
+<link rel="modulepreload" href="/hero/scene.js">
+<link rel="modulepreload" href="/ui/kit.js">
+<section class="hero" id="top" aria-labelledby="hero-title">
+	<link rel="stylesheet" href="/hero/hero.css">
+	<div class="hero-layout">
+		<div class="hero-map" aria-hidden="true">
+			<canvas></canvas>
+			<i></i><i></i>
+		</div>
+		<div class="hero-copy">
+			<p class="hero-eyebrow">Open-source agent workspace</p>
+			<h1 class="s-h1 hero-title" id="hero-title">Every coding agent, in <span>one window.</span></h1>
+			<div class="hero-side">
+				<p class="s-lede">Run Claude Code, Codex and eight more agents side by side, each session in its own worktree, on this Mac or any machine you add. When one needs you, answer from your iPhone.</p>
+				<div class="s-actions">
+					<a class="s-btn s-btn-primary" href="#download">Download Zoes</a>
+					<a class="s-btn s-btn-ghost" href="https://github.com/mingo023/zoes"><Fragment set:html={icon("github", 16)} />View on GitHub</a>
+				</div>
+				<p class="s-small">Free and open source, for macOS, Linux and Windows.</p>
+			</div>
+		</div>
+		<div class="hero-stage">
+			<div class="hero-window">
+				<div data-frame="wide"><Fragment set:html={framed(frames.window, { width: wide[0], height: wide[1], scale: 0.8 })} /></div>
+				<div data-frame="one"><Fragment set:html={framed(narrow, { width: SIZES.one[0], height: SIZES.one[1], scale: 0.83 })} /></div>
+			</div>
+			<div class="hero-phone" data-awake={awake(scene) ? "" : undefined}><Fragment set:html={framed(frames.phone, { width: 393, height: 852, scale: 0.6 })} /></div>
+			<p class="hero-hint s-small"><span class="hero-hint-fine">Live, and drawn from Zoes' source: click a session, or press <kbd class="s-code">⌘K</kbd>.</span><span class="hero-hint-touch">Live, and drawn from Zoes' source: type to the agent, or answer from the phone.</span></p>
+		</div>
+	</div>
+</section>
+<script is:inline type="module">
+	import { fit } from "/ui/fit.js";
+	fit(document.getElementById("top"));
+</script>
+<script is:inline type="module" src="/hero/hero.js"></script>
+<script is:inline type="module" src="/hero/backdrop.js"></script>

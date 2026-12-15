@@ -1,6 +1,7 @@
 ---
 import Alternatives from "../../layouts/Alternatives.astro";
-import DesktopDemo from "../../components/DesktopDemo.astro";
+import { newSession } from "../../lib/ui.js";
+import Desktop from "./_Desktop.astro";
 import { alternatives, hubGraph, type Faq } from "../../data/alternatives";
 
 const title = "Zoes alternatives: compare coding agent apps – Zoes";
@@ -17,9 +18,10 @@ const faq: Faq = [
 	<p class="checked">Last checked: November 2026.</p>
 	<p class="lede"><a href="/">Zoes</a>, the open-source coding agent workspace, is one of several apps for running coding agents in parallel. These pages compare it with the others, one at a time. Each page says where the other tool is stronger, and the facts come from that tool's own site, docs or repository.</p>
 	<p>Zoes here means the coding agent app at zoes.dev, with its source at <a href="https://github.com/mingo023/anywhere">github.com/mingo023/anywhere</a>. It is a native macOS app with a Linux build, MIT licensed, with no account and no paid tier.</p>
-	<figure class="aw-embed">
-		<DesktopDemo screen="sessions" alt="The Zoes desktop app showing agent sessions grouped by project and worktree" />
-		<figcaption>Zoes's sessions view: chats and terminals grouped by project and worktree, each with its status. Click New session to start one, right here in the page.</figcaption>
+	<figure class="alt-figure">
+		<Desktop screen="sessions" label="The Zoes desktop app showing agent sessions grouped by project and worktree" />
+		<div popover id="new-session" class="z-example" set:html={newSession()} />
+		<figcaption>Zoes's sessions view: chats and terminals grouped by project and worktree, each with its status. Click <button type="button" popovertarget="new-session">New session</button> to start one, right here in the page.</figcaption>
 	</figure>
 
 	<h2 id="comparisons">Compare Zoes</h2>

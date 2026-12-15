@@ -1,0 +1,44 @@
+/* From crates/pocket/src/desktop/chrome.rs, sidebar/rail.rs, panels.rs (shell, strip), panels/strip.rs and crates/ui/src/ui.rs (breadcrumb, page_bar, meta_row). */
+.z-window {
+	position: relative;
+	display: flex;
+	width: var(--w);
+	height: var(--h);
+	overflow: hidden;
+	/* WINDOW is #121212 at 85% over the desktop; the page behind stands in for the wallpaper */
+	background: var(--z-window);
+	-webkit-backdrop-filter: blur(40px) saturate(1.2);
+	backdrop-filter: blur(40px) saturate(1.2);
+	border-radius: 12px;
+	box-shadow: 0 0 0 0.5px #ffffff26, inset 0 0.5px 0 #ffffff1f, 0 30px 80px #00000080, 0 8px 24px #00000059;
+}
+.z-lights { position: absolute; z-index: 3; top: 14px; left: 14px; display: flex; gap: 8px; }
+.z-lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 0.5px #00000033; }
+.z-lights i:nth-child(2) { background: #febc2e; }
+.z-lights i:nth-child(3) { background: #28c840; }
+
+/* rail.rs: w 48, pt HEADER+8, pb 12, gap 6; NAV_SLOT 36, radius 9; icon TEXT active, TEXT_2 otherwise */
+.z-rail { flex: none; width: 48px; padding: 50px 0 12px; display: flex; flex-direction: column; align-items: center; gap: 6px; background: var(--z-nav); }
+.z-rail-btn { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 9px; color: var(--z-text-2); }
+.z-rail-btn.z-on { background: var(--z-fill-3); color: var(--z-text); }
+.z-rail-foot { margin-top: auto; }
+
+/* panels.rs shell: the main card, m 8, border 1 SEPARATOR, radius CARD_RADIUS 12; clear over glass */
+.z-shell { position: relative; flex: 1; min-width: 0; display: flex; padding: 8px; }
+.z-card { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--z-separator); border-radius: 12px; }
+
+/* panels.rs strip: h STRIP_H 40, px STRIP_PAD 6, gap 2, border-b 1; strip.rs tab h 28, radius 7, 13px medium, max-w 240 */
+.z-strip { flex: none; height: 40px; padding: 0 6px; display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--z-separator); }
+.z-tab { height: 28px; max-width: 240px; padding: 0 8px; display: flex; align-items: center; gap: 6px; border-radius: 7px; font-size: 13px; font-weight: 500; color: var(--z-text-2); }
+.z-tab.z-on { background: var(--z-fill-3); color: var(--z-text); }
+.z-strip-btn { width: 24px; height: 24px; display: grid; place-items: center; flex: none; border-radius: 6px; color: var(--z-text-2); }
+
+/* ui::breadcrumb, page_bar, meta_row */
+.z-pagebar { flex: none; height: 42px; padding: 0 12px; display: flex; align-items: center; gap: 8px; }
+.z-crumbs { display: flex; min-width: 0; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; color: var(--z-text-2); font-weight: 450; }
+.z-crumbs i { font-style: normal; color: var(--z-text-6); }
+.z-crumbs .z-last { color: var(--z-text); font-weight: 600; }
+.z-meta { margin-left: 8px; display: flex; align-items: center; height: 22px; font-size: 12.5px; color: var(--z-text-2); white-space: nowrap; }
+.z-meta > span { display: flex; align-items: center; gap: 6px; }
+.z-meta > span + span::before { content: ""; width: 3px; height: 3px; margin: 0 10px; border-radius: 50%; background: var(--z-text-6); }
+.z-provider { display: inline-flex; align-items: center; gap: 6px; }

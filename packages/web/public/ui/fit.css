@@ -1,0 +1,4 @@
+/* Not from the app: the frame that scales a fixed-size window or phone (fit.js). */
+.z-fit { position: relative; width: calc(var(--fw) * var(--k) * 1px); max-width: 100%; aspect-ratio: var(--fw) / var(--fh); }
+.z-fit.z-fluid { width: 100%; }
+.z-fit > * { position: absolute; top: 0; left: 0; transform: scale(var(--k)); transform-origin: 0 0; }
