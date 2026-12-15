@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.96
+
+- The Windows release builds its setup .exe again (#799): (6977d2e0)
+- A turn that pulls or switches branch counts only its own changes (#796): (59cc50e3)
+- Hovering a quote in a sent prompt shows no tooltip (#798): (b8107671)
+- Open in Zoes links wait out a slow start (#793): (df5a8c75)
+
 ## 0.1.95
 
 - New session page fills its card, with no empty bar on top (#790): (9011fb059)
