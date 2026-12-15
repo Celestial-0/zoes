@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.97
+
+- Mac browser tabs open dev servers on linked hosts (#805): (d0c8306e3)
+- The website shows a live Zoes window and a feature tour drawn from source (#810): (0df868e87)
+- HTML pages an agent writes open in a preview with Preview and Source (#783): (62f67b655)
+- Zoes runs GitHub Copilot CLI, Kimi Code CLI, Cline and Mistral Vibe (#807): (6f414d736)
+- SSH machines can update pocketd even when /tmp is full (#808): (1fa302532)
+- Agents show the images they make or take in their reply (#800): (2bf9d4d45)
+
 ## 0.1.96
 
 - The Windows release builds its setup .exe again (#799): (6977d2e0)
