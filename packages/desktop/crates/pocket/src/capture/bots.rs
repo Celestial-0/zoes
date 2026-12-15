@@ -5,6 +5,7 @@ use crate::bots::tab::Tab;
 use crate::bots::wakes::Wake;
 use crate::bots::wakes::form::Kind;
 use crate::desktop::chrome::Overlay;
+use crate::modals::new_bot::draft::Step as BotStep;
 use gpui_kit::{point, px};
 
 pub(super) const STEPS: &[(&str, Step)] = &[
@@ -20,6 +21,26 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     ("botproto-patch", |d, window, cx| d.open_bot("bot_patch", window, cx)),
     ("botproto-sprout", |d, window, cx| d.open_bot("bot_sprout", window, cx)),
     ("botproto-quill", |d, window, cx| d.open_bot("bot_quill", window, cx)),
+    ("botproto-timeout", |d, _, cx| {
+        d.bot_screens.capture_list_timeout();
+        cx.notify();
+    }),
+    ("botproto-dismiss", |d, window, cx| d.close_overlay(window, cx)),
+    ("botproto-seps", |d, _, cx| d.bot_screens.chat.capture_row("earlier", cx)),
+    ("botproto-bubbles", |d, _, cx| d.bot_screens.chat.capture_row("r1", cx)),
+    ("botproto-quote", |d, _, cx| d.bot_screens.chat.capture_row("q1", cx)),
+    ("botproto-handoff", |d, _, cx| d.bot_screens.chat.capture_row("q5", cx)),
+    ("botproto-questions", |d, _, cx| d.bot_screens.chat.capture_row("a5", cx)),
+    ("botproto-workers", |d, _, cx| d.bot_screens.chat.capture_row("w1", cx)),
+    ("botproto-proof", |d, _, cx| d.bot_screens.chat.capture_row("w4-0", cx)),
+    ("botproto-merge", |d, window, cx| d.open(Overlay::MergeBotPr("p6done".into()), window, cx)),
+    ("botproto-workerlog", |d, _, cx| d.open_worker_log("p6w3", cx)),
+    ("botproto-branch", |d, _, cx| d.open_worker_log("p6branch", cx)),
+    ("botproto-pr", |d, _, cx| d.open_worker_log("p6done", cx)),
+    ("botproto-edit", |d, window, cx| d.open_bot_settings(window, cx)),
+    ("botproto-dialogs", |d, window, cx| d.open(Overlay::StopAllBots, window, cx)),
+    ("botproto-computer", |d, window, cx| d.bot_screens.new_bot.update(cx, |f, cx| f.capture_step(BotStep::Computer, window, cx))),
+    ("botproto-work", |d, window, cx| d.bot_screens.new_bot.update(cx, |f, cx| f.capture_step(BotStep::Work, window, cx))),
     ("botproto-library", |d, _, cx| {
         d.bot_screens.chat.library = true;
         cx.notify();

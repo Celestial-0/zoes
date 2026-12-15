@@ -110,11 +110,14 @@ impl Desktop {
         let attached = self.bot_attached(cx);
         let pill_news = (unseen > 0).then(|| new_pill(unseen, cx));
         let tray = self.bot_waiting_tray(bot, cx);
-        let plus = round("bot-plus", "plus", FILL_2, TEXT_2).hover(|d| d.bg(FILL_3)).on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
-            let chat = &mut this.bot_screens.chat;
-            chat.menu = if matches!(chat.menu, Some(Menu::Plus { .. })) { None } else { Some(Menu::Plus { at: e.position() }) };
-            cx.notify();
-        }));
+        let plus = ui::popover_trigger(
+            round("bot-plus", "plus", FILL_2, TEXT_2).hover(|d| d.bg(FILL_3)),
+            matches!(chat.menu, Some(Menu::Plus { .. })),
+            cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                this.bot_screens.chat.menu = Some(Menu::Plus { at: e.position });
+                cx.notify();
+            }),
+        );
         let empty = typed.trim().is_empty() && chat.attached.is_empty();
         let send = if busy && empty {
             round("bot-stop", "stop", PRIMARY, ON_PRIMARY).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.bot_stop(cx)))

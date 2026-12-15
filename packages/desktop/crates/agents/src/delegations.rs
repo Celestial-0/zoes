@@ -84,6 +84,10 @@ impl Phase {
 }
 
 impl Delegation {
+    pub fn pr_child(&self) -> Option<&str> {
+        (self.pr.is_none() && !self.branch.is_empty() && !self.child_id.is_empty()).then_some(self.child_id.as_str())
+    }
+
     pub fn phase(&self) -> Phase {
         match self.status.as_str() {
             "queued" | "starting" => Phase::Starting,
@@ -219,6 +223,22 @@ mod tests {
 
     fn task(id: &str, status: &str, at: i64) -> Delegation {
         Delegation { task_id: id.into(), title: id.into(), status: status.into(), created_at: at, ..Default::default() }
+    }
+
+    #[test]
+    fn a_worker_offers_its_branch_until_it_has_a_pr() {
+        let mut d = Delegation { child_id: "worker".into(), branch: "fix/cart".into(), ..task("a", "working", 1) };
+        assert_eq!(d.pr_child(), Some("worker"));
+        d.status = "completed".into();
+        assert_eq!(d.pr_child(), Some("worker"));
+        d.pr = Some(Default::default());
+        assert_eq!(d.pr_child(), None);
+    }
+
+    #[test]
+    fn bringing_a_branch_needs_both_a_child_and_a_branch() {
+        assert_eq!(Delegation { child_id: "worker".into(), ..task("a", "working", 1) }.pr_child(), None);
+        assert_eq!(Delegation { branch: "fix/cart".into(), ..task("a", "queued", 1) }.pr_child(), None);
     }
 
     #[test]

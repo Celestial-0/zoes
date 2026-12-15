@@ -231,16 +231,13 @@ impl BotList {
         } else {
             None
         };
-        let more = ui::icon_button_sized(SharedString::from(format!("bot-row-more-{}", r.id)), "more", 22., TEXT_3)
-            .invisible()
-            .group_hover(group.clone(), |s| s.visible())
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.open_menu(&more_id, e.position, cx);
-                }),
-            );
+        let more = ui::popover_trigger(
+            ui::icon_button_sized(SharedString::from(format!("bot-row-more-{}", r.id)), "more", 22., TEXT_3)
+                .invisible()
+                .group_hover(group.clone(), |s| s.visible()),
+            matches!(&self.menu, Some(Menu::Bot { id, .. } | Menu::Move { id, .. }) if *id == r.id),
+            cx.listener(move |this, e: &MouseDownEvent, _, cx| this.open_menu(&more_id, e.position + point(px(16.), px(0.)), cx)),
+        );
         div()
             .id(SharedString::from(format!("bot-row-{}", r.id)))
             .group(group)
@@ -366,12 +363,11 @@ impl BotList {
                 ui::icon_button_sized(("bot-folder-new", i), "plus", 22., TEXT_3)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.emit(BotListEvent::New(Some(plus.clone())), cx))),
             )
-            .child(ui::icon_button_sized(("bot-folder-more", i), "more", 22., TEXT_3).on_mouse_down(
-                MouseButton::Left,
+            .child(ui::popover_trigger(
+                ui::icon_button_sized(("bot-folder-more", i), "more", 22., TEXT_3),
+                matches!(&self.menu, Some(Menu::Folder { id, .. }) if *id == more),
                 cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    let open = matches!(&this.menu, Some(Menu::Folder { id, .. }) if *id == more);
-                    this.menu = (!open).then(|| Menu::Folder { id: more.clone(), at: e.position });
+                    this.menu = Some(Menu::Folder { id: more.clone(), at: e.position + point(px(16.), px(0.)) });
                     cx.notify();
                 }),
             ));

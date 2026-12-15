@@ -1,23 +1,19 @@
 # Phase 8: check against the design
 
-> **UI changes: none.** This phase only adds capture steps and checks.
+> The [review log](../../../.ui-review/CHANGELOG.md) records the menu fixes and remaining layout differences.
 
 The app must look and behave like `.ui-review/prototypes/zoes-bot/zoes-bot.html`, section by section.
 
 ## Tasks
 
 ### 8.1 Capture steps for every section
-- Add fixture data and steps to `packages/desktop/crates/pocket/src/capture/bots.rs`, so each of the 27 sections has a state to capture.
-- The states it covers today are only the existing screens. Missing are:
-  - the tray;
-  - the ask card;
-  - the merge check;
-  - the welcome;
-  - the worker log;
-  - the new-bot steps;
-  - the settings sheet;
-  - the Library;
-  - the menus and dialogs.
+From the repository root, capture the 27 sections in prototype order and the additional states in [zoes-bot.txt](../../../.ui-review/fixture/zoes-bot.txt). Some sections share a window, such as the ask card, waiting tray and Activity panel.
+
+```sh
+specs=.ui-review/fixture/zoes-bot.txt
+xargs .ui-review/fixture/capture.sh .ui-review/shots/zoes-bot/light < "$specs"
+sed 's/$/,dark/' "$specs" | xargs .ui-review/fixture/capture.sh .ui-review/shots/zoes-bot/dark
+```
 
 ### 8.2 Side by side
 - For each section:

@@ -2050,6 +2050,7 @@ if (BOTS_V2 && process.env.FIXTURE_BOTS) {
 }
 // FIXTURE_BOT_PROTO=1 (with FIXTURE_BOTS and FIXTURE_BOTS_V2): the bots and threads of the zoes-bot prototype, so its Bots
 // screens can be captured against the prototype's: Zoe (main), Quality (Scout, Specs, Patch) and Releases (Sprout, Quill).
+// FIXTURE_BOT_LIST=alone leaves Zoe for the welcome screen. Loading needs both list replies withheld.
 const BOT_PROTO = BOTS_V2 && !!process.env.FIXTURE_BOTS && !!process.env.FIXTURE_BOT_PROTO;
 const PROTO_TIMELINES = new Map<string, Item[]>();
 if (BOT_PROTO) {
@@ -2069,7 +2070,9 @@ if (BOT_PROTO) {
   home("scout-home", "bot_scout");
   home("specs-home", "bot_specs");
   home("patch-home", "bot_patch");
-  home("sprout-home", "bot_sprout");
+  home("sprout-home", "bot_sprout", "working", { activity: "Checking the workspace for deprecations" });
+  home("quill-home", "bot_quill");
+  PROTO_TIMELINES.set("quill-home", []);
   const seq = (list: Record<string, unknown>[]) => list.map((it, i) => ({ seq: i + 1, ...it })) as unknown as Item[];
   const wake = (id: string, ts: number, name: string) => ({ id, ts, kind: "user", origin: "wake", text: `${name}\n\nDo your job.` });
   PROTO_TIMELINES.set("zoe-home", seq([
@@ -2124,17 +2127,21 @@ if (BOT_PROTO) {
   const bot = (id: string, name: string, avatar: string, extra: Record<string, unknown> = {}) => ({ id, name, project: zoesRepo, access: "full", avatar, ...extra });
   BOT_LIST = [
     bot("bot_zoe", "Zoe", "mascot:none:ink", { terminalId: "zoe-home", template: "blank", createdAt: at(60, 9, 0) }),
-    bot("bot_scout", "Scout", "mascot:monocle:ink", { terminalId: "scout-home", template: "triage", job: "Reads Sentry every morning and fixes what is new", createdAt: at(50, 9, 0) }),
-    bot("bot_specs", "Specs", "mascot:glasses:violet", { terminalId: "specs-home", template: "reviewer", job: "Reviews pull requests that ask for it", unread: true, unreadAgentId: "specs-home", unreadItemId: "p6", createdAt: at(45, 9, 0) }),
+    bot("bot_scout", "Scout", "mascot:monocle:ink", { terminalId: "scout-home", pinned: true, pinnedAt: at(4, 9, 0), template: "triage", job: "Reads Sentry every morning and fixes what is new", createdAt: at(50, 9, 0) }),
+    bot("bot_specs", "Specs", "mascot:glasses:violet", { terminalId: "specs-home", pinned: true, pinnedAt: at(3, 9, 0), template: "reviewer", job: "Reviews pull requests that ask for it", unread: true, unreadAgentId: "specs-home", unreadItemId: "p6", createdAt: at(45, 9, 0) }),
     bot("bot_patch", "Patch", "mascot:band:cream", { terminalId: "patch-home", template: "medic", job: "Fixes main the moment a check goes red", unread: true, createdAt: at(40, 9, 0) }),
-    bot("bot_sprout", "Sprout", "mascot:sprout:moss", { terminalId: "sprout-home", template: "gardener", job: "Bumps crates and packages every week", createdAt: at(30, 9, 0) }),
-    bot("bot_quill", "Quill", "mascot:feather:blue", { paused: true, template: "scribe", job: "Drafts the changelog from merged PRs", createdAt: at(20, 9, 0) }),
+    bot("bot_sprout", "Sprout", "mascot:sprout:moss", { terminalId: "sprout-home", running: 2, template: "gardener", job: "Bumps crates and packages every week", createdAt: at(30, 9, 0) }),
+    bot("bot_quill", "Quill", "mascot:feather:blue", { terminalId: "quill-home", pinned: true, pinnedAt: at(2, 9, 0), paused: true, template: "scribe", job: "Drafts the changelog from merged PRs", createdAt: at(20, 9, 0) }),
   ];
   GROUP_LIST = [
     { id: "quality", name: "Quality", project: zoesRepo, members: ["bot_scout", "bot_specs", "bot_patch"], createdAt: at(50, 9, 0) },
     { id: "releases", name: "Releases", project: zoesRepo, members: ["bot_sprout", "bot_quill"], createdAt: at(30, 9, 0) },
   ];
   DRAFT_LIST = [];
+  if (process.env.FIXTURE_BOT_LIST === "alone") {
+    BOT_LIST = BOT_LIST.slice(0, 1);
+    GROUP_LIST = [];
+  }
   const auto = (id: string, name: string, botId: string, schedule: Record<string, unknown>) =>
     AUTOMATIONS.push({ id, name, prompt: `Do your job: ${name}.`, provider: "claude", folder: zoesRepo, schedule, timeZone: "UTC", resultsTo: "home", enabled: true, botId } as (typeof AUTOMATIONS)[number]);
   auto("pa1", "Morning bug digest", "bot_scout", { kind: "days", days: [1, 2, 3, 4, 5], time: "09:00" });
@@ -2143,13 +2150,14 @@ if (BOT_PROTO) {
 }
 // FIXTURE_BOT_P5=1 (with FIXTURE_BOT_PROTO): Zoe's chat holds phase 5's messages: older days to fold, a long gap, runs that
 // hug, a long message, a reply with an image and a file, a hand-off out and its report, a brief in, stopped turns, a
-// turn that died and a bot it made. Reactions and pins answer with bot.marks; replies and files echo as pocketd does.
+// turn that died, an unread marker and a bot it made. Reactions and pins answer with bot.marks; replies and files echo as pocketd does.
 const BOT_P5 = BOT_PROTO && !!process.env.FIXTURE_BOT_P5;
 const P5_MARKS = new Map<string, { agentId: string; itemId: string; reactions: string[]; pinned: boolean }>();
 const P5_FILES = new Map<string, { name: string; data: string }>();
 // A 160×100 PNG in two blues, for an image the owner sent before the run.
 const P5_PNG = "iVBORw0KGgoAAAANSUhEUgAAAKAAAABkCAIAAACO1KzYAAAA9UlEQVR42u3RAQ0AIAgAMBrZhRo2MKm0oQYb397gce5f5WWtEoIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwfM0lemUYYr0ZTsAAAAASUVORK5CYII=";
 if (BOT_P5) {
+  Object.assign(BOT_LIST[0], { unread: true, unreadAgentId: "zoe-home", unreadItemId: "r2" });
   const t = (daysAgo: number, h: number, m: number) => Date.now() - ((9 * 60 + 42 - h * 60 - m) * 60_000 + daysAgo * 86_400_000);
   const long = Array.from({ length: 20 }, (_, i) => `- ${i < 3 ? "FAIL" : "PASS"} step ${i + 1}`).join("\n");
   P5_FILES.set("f_chart", { name: "chart.png", data: P5_PNG });
@@ -2198,15 +2206,15 @@ if (BOT_P5) {
   P5_MARKS.set("zoe-home/r3", { agentId: "zoe-home", itemId: "r3", reactions: ["🎉"], pinned: false });
 }
 // FIXTURE_BOT_P6=1 (with FIXTURE_BOT_PROTO): Zoe's chat holds phase 6's cards: two open asks and two answered, a question
-// of two pages, five workers (queued, working, one waiting on a command, one on a question, one done) and the done one's PR
-// with its merge check. bot.proof answers with a skipped test and edits outside Zoe's folders; Always answers bot.notice.
+// of two pages, six workers (queued, working, one waiting on a command, one on a question, two done) and a worker's PR
+// with its merge check. bot.proof answers with a skipped test and edits outside Zoe's folders; Always answers bot.notice. bots.stop clears the running counts.
 const BOT_P6 = BOT_PROTO && !!process.env.FIXTURE_BOT_P6;
 const P6_ASKS = [
   { requestId: "zoe-ask-1", agentId: "zoe-home", toolName: "Bash", detail: { kind: "shell", command: "pnpm vitest run apps/web --reporter=dot" }, options: [{ id: "bot-always", label: "Always for Zoe" }] },
   { requestId: "zoe-ask-2", agentId: "zoe-home", toolName: "Bash", detail: { kind: "shell", command: "git push origin fix-coupon-rounding" }, options: [{ id: "bot-always", label: "Always for Zoe" }] },
   { requestId: "wk-ci", agentId: "zoe-w3", toolName: "Bash", detail: { kind: "shell", command: "gh run rerun 4417 --failed" }, options: [{ id: "bot-always", label: "Always for Zoe" }] },
   { requestId: "zoe-question", agentId: "zoe-home", toolName: "AskUserQuestion", detail: { kind: "other", name: "AskUserQuestion", input: { questions: [
-    { question: "Which suites should run?", header: "Suites", options: [{ label: "Web", description: "" }, { label: "iOS", description: "" }, { label: "Go", description: "" }], multiSelect: true },
+    { question: "Which suites should run?", header: "Suites", options: ["Web", "iOS", "Go", "Desktop", "Protocol", "CLI", "Relay", "Android", "E2E"].map((label) => ({ label, description: "" })), multiSelect: true },
     { question: "Where should the fix go?", header: "Branch", options: [{ label: "main", description: "next release" }, { label: "release/0.1.89", description: "hotfix now" }, { label: "Both", description: "cherry-pick" }], multiSelect: false },
   ] } } },
 ];
@@ -2215,7 +2223,7 @@ if (BOT_P6) {
   const ask = (id: string, ts: number, requestId: string, command: string, extra: Record<string, unknown> = {}) => ({ id, ts, kind: "ask", requestId, toolName: "Bash", detail: { kind: "shell", command }, ...extra });
   PROTO_TIMELINES.set("zoe-home", (([
     { id: "w1", ts: t(9, 0), kind: "user", text: "Look at last night's failures and fix what you can." },
-    { id: "w2", ts: t(9, 0), kind: "assistant", text: "Started five workers on last night's failures." },
+    { id: "w2", ts: t(9, 0), kind: "assistant", text: "Started six workers on last night's failures." },
     { id: "w3", ts: t(9, 1), kind: "result", ok: true, durationMs: 2_000 },
     { id: "w4", ts: t(9, 20), kind: "delivery", taskIds: ["p6done"], childIds: ["zoe-w5"], titles: ["Use the cart mock in the checkout test"], agents: ["claude"], outcome: "done", prs: [{ taskId: "p6done", repo: "acme/zoes", number: 809 }] },
     { id: "a1", ts: t(9, 25), kind: "user", text: "Clean the cache and fetch main first." },
@@ -2230,14 +2238,17 @@ if (BOT_P6) {
   seqs.set("zoe-home", PROTO_TIMELINES.get("zoe-home")!.length);
   const w = (n: number, extra: Record<string, unknown>) => ({ taskId: `p6w${n}`, parentId: "zoe-home", childId: `zoe-w${n}`, agent: "claude", status: "working", createdAt: t(9, 0) + n * 1000, ...extra }) as unknown as Task;
   const step = (text: string, state: string) => ({ text, state });
+  const worker = summaries.find((s) => s.id === "fix")!;
+  Object.assign(worker, { tree: worker.cwd });
   tasks.set("zoe-home", [
     w(1, { title: "Weekly dependency sweep", agent: "codex", status: "queued", queuedFor: "slot", childId: "", branch: "deps-sweep" }),
     w(2, { title: "Fix flaky checkout test", branch: "fix-flaky-checkout", steps: [step("Read the checkout test", "done"), step("Running vitest · step 6", "cur"), step("Open a PR", "todo")], earlier: 5 }),
-    w(3, { title: "Fix CI on main", branch: "fix-ci", ask: { requestId: "wk-ci", agentId: "zoe-w3", command: "gh run rerun 4417 --failed" } }),
+    w(3, { title: "Fix CI on main", branch: "fix-ci", steps: [step("Read the run log", "done"), step("Checkout test timed out", "fail"), step("Rerun failed jobs", "cur")], ask: { requestId: "wk-ci", agentId: "zoe-w3", command: "gh run rerun 4417 --failed" } }),
     w(4, { title: "Bump vitest to 3.2", agent: "codex", branch: "bump-vitest", question: "Pin to 3.2.0, or follow 3.2.x?" }),
     { ...w(5, { title: "Use the cart mock in the checkout test", status: "completed", settledAt: t(9, 20), branch: "fix-flaky-checkout", pr: { repo: "acme/zoes", number: 809 } }), taskId: "p6done",
       steps: [step("Found the network call", "done"), step("Used the cart mock", "done"), step("Opened #809", "done")], earlier: 2, total: 5,
       summary: "The test waited on a real network call. With the mock, 50 runs in a row passed.", diff: { additions: 6, deletions: 9, files: 2 } } as unknown as Task,
+    w(6, { taskId: "p6branch", childId: "fix", title: "Fix stale terminal reveal", status: "completed", settledAt: t(9, 21), branch: "fix/restore-handoff", summary: "Restored the terminal after the hand-off." }),
   ]);
 }
 const P6_PROOF = { type: "bot.proof", botId: "bot_zoe", taskId: "p6done", tree: "/tmp/wt/fix-flaky-checkout", pr: { repo: "acme/zoes", number: 809, title: "Use the cart mock in the checkout test", url: "https://github.com/acme/zoes/pull/809", base: "main", head: "fix-flaky-checkout" }, checks: { passed: 11, failed: 0, pending: 0 }, mergeable: "MERGEABLE", behind: 0, diff: { additions: 6, deletions: 9, files: 2 }, flags: [{ kind: "skipped-test", text: "applies coupon on yearly plan" }, { kind: "outside-folders", paths: ["apps/api"] }] };
@@ -2261,7 +2272,7 @@ const P7_ACTIVITY = () => [
 const P7_LIBRARY = [
   { id: 1, kind: "file", title: "flaky-runs.csv", fileId: "f7a", at: now - 3 * P7_DAY * MIN, agentId: "zoe-home", itemId: "w2" },
   { id: 2, kind: "link", title: "github.com/acme/zoes/pull/809", url: "https://github.com/acme/zoes/pull/809", at: now - 2 * P7_DAY * MIN, agentId: "zoe-home", itemId: "w4" },
-  { id: 3, kind: "pin", title: "Started five workers on last night's failures.", at: now - 60 * MIN, agentId: "zoe-home", itemId: "w2" },
+  { id: 3, kind: "pin", title: "Started six workers on last night's failures.", at: now - 60 * MIN, agentId: "zoe-home", itemId: "w2" },
   { id: 4, kind: "image", title: "checkout-error.png", fileId: "f7b", at: now - 30 * MIN, agentId: "zoe-home", itemId: "a5" },
   { id: 5, kind: "link", title: "sentry.io/acme/zoes/issues/4417", url: "https://sentry.io/acme/zoes/issues/4417", at: now - 10 * MIN, agentId: "zoe-home", itemId: "a5" },
 ];
@@ -2282,6 +2293,13 @@ const p7Verb = (ws: { send(s: string): unknown }, f: any): boolean => {
 };
 const p6Verb = (ws: { send(s: string): unknown }, f: any): boolean => {
   if (!BOT_P6) return false;
+  if (f.type === "bots.stop") {
+    const workers = BOT_LIST.reduce((n, b) => n + Number(b.running ?? 0), 0);
+    BOT_LIST = BOT_LIST.map((b) => ({ ...b, running: 0 }));
+    ws.send(JSON.stringify({ type: "bots.stopped", id: f.id, turns: 0, workers, queued: 0 }));
+    botLists(ws);
+    return true;
+  }
   // FIXTURE_P6_PROOF=slow holds the answer back so the skeleton shows; =fail answers with a problem.
   if (f.type === "bot.proof") {
     const answer = process.env.FIXTURE_P6_PROOF === "fail" ? { type: "bot.proof", id: f.id, botId: f.botId, taskId: f.taskId, problem: "failed", behind: 0, flags: [] } : { ...P6_PROOF, id: f.id };
@@ -2378,6 +2396,7 @@ if (BOTS_V2 && process.env.FIXTURE_FIRST_RUN) {
   );
 }
 const botLists = (ws: { send(s: string): unknown }) => {
+  if (process.env.FIXTURE_BOT_LIST === "loading") return;
   ws.send(JSON.stringify({ type: "bot.list", bots: BOT_LIST }));
   ws.send(JSON.stringify({ type: "group.list", groups: GROUP_LIST }));
 };

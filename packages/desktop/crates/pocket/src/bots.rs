@@ -152,6 +152,10 @@ impl BotScreens {
     pub(crate) fn list_failed(&self) -> bool {
         waited_too_long(self.waiting_since, Instant::now())
     }
+
+    pub(crate) fn capture_list_timeout(&mut self) {
+        self.waiting_since = Some(Instant::now() - LIST_WAIT);
+    }
 }
 
 impl Desktop {

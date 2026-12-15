@@ -31,7 +31,7 @@ Branch `zoes-bot-module` (draft PR #738). These plans follow on from `docs/plans
 |---|---|---|---|
 | 1 | [Data model: protocol and store](p1-data-model.md) (done) | — | M |
 | 2 | [Chat backend](p2-chat-backend.md): reactions, pins, replies, images, stops, unread, Library, Stop all (done) | 1 | L |
-| 3 | [Work backend](p3-work-backend.md) (done but 3.8): worker steps, asks, Always for this bot, hand-offs, merge checks | 1 | L |
+| 3 | [Work backend](p3-work-backend.md) (done): worker steps, asks, Always for this bot, hand-offs, merge checks | 1 | L |
 | 4 | [Desktop: sidebar, title and sheets around the chat](p4-desktop-shell.md) | 1 (some tasks none) | M |
 | 5 | [Desktop: messages and composer](p5-desktop-messages.md) | 2 (some tasks none) | L |
 | 6 | [Desktop: cards](p6-desktop-cards.md) | 3 (some tasks none) | L |
@@ -78,4 +78,4 @@ These are things the design doesn't settle. Each phase that needs an answer says
 1. The design's pinned strip holds three bots. What happens to a fourth pinned bot?
 2. ~~Which Library filter lists pinned messages?~~ Decided: only All.
 3. The Bots page now has Automations, Connectors, Memory and Abilities tabs, and the panel shows Up next, Computer and memory links. The design shows none of them. Should they be kept where they are, moved, or dropped?
-4. "Bring into the project" on a worker with a branch but no PR: open a PR from the branch, or apply the change to the project's own checkout?
+4. ~~Should "Bring into the project" open a PR or apply changes to the project checkout?~~ Decided to open the PR composer for the worker's branch. The owner reviews it before publishing.

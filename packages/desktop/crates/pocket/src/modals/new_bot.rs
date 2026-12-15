@@ -140,6 +140,13 @@ impl NewBotForm {
         steps(c.computers.len(), c.projects.len(), c.pickable_harnesses())
     }
 
+    pub(crate) fn capture_step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+        self.name.update(cx, |s, cx| s.set_value("Echo", window, cx));
+        self.job.update(cx, |s, cx| s.set_value("Triages the morning bug reports", window, cx));
+        self.step = self.steps().iter().position(|s| *s == step).expect("missing New bot step");
+        cx.notify();
+    }
+
     fn take_fields(&mut self, cx: &App) {
         self.draft.job = self.job.read(cx).value().to_string();
         self.draft.instructions = if self.adding { self.instructions.read(cx).value().to_string() } else { String::new() };

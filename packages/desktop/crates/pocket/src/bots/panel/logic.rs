@@ -270,9 +270,24 @@ pub(crate) fn shows(open: Option<bool>, width: f32) -> bool {
     open.unwrap_or(width >= FITS_FROM)
 }
 
+pub(super) fn can_bring(branch: &str, repo: &git::Repo) -> bool {
+    repo.branch == branch && repo.base.as_deref().is_some_and(|base| git::github::base_branch(base) != branch)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bring_requires_the_worker_branch_and_a_different_base() {
+        let mut repo = git::Repo { branch: "fix/cart".into(), base: Some("origin/main".into()), ..Default::default() };
+        assert!(can_bring("fix/cart", &repo));
+        assert!(!can_bring("fix/login", &repo));
+        repo.base = Some("origin/fix/cart".into());
+        assert!(!can_bring("fix/cart", &repo));
+        repo.base = None;
+        assert!(!can_bring("fix/cart", &repo));
+    }
 
     fn entry(id: &str, kind: &str, state: &str, at: i64) -> ActivityEntry {
         ActivityEntry { id: id.into(), kind: kind.into(), state: state.into(), at, title: id.into(), ..Default::default() }

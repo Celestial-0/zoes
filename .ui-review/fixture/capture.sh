@@ -48,7 +48,14 @@ for spec in "$@"; do
     botlist-handoff*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_HANDOFF=1" ;;
     botlist-host*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_HOST=1" ;;
     botlist-p4*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_P4=1" ;;
-    botproto*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1" ;;
+    botproto*)
+      scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1"
+      case ${spec%%=*} in
+        botproto-messages-*) extra="$extra FIXTURE_BOT_P5=1" ;;
+        botproto-cards-*) extra="$extra FIXTURE_BOT_P6=1 FIXTURE_BOT_P7=1" ;;
+        botproto-welcome*) extra="$extra FIXTURE_BOT_LIST=alone" ;;
+        botproto-wait-*) extra="$extra FIXTURE_BOT_LIST=loading" ;;
+      esac ;;
     botlist-chat*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_CHAT=1 FIXTURE_CHAT=long-markdown" ;;
     botlist*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1" ;;
     bots-empty*) scenario=sessions extra=FIXTURE_BOTS_V2=1 ;;

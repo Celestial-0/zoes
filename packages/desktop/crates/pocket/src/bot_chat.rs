@@ -236,6 +236,12 @@ impl BotChat {
         logic::news(&self.rows, self.seen)
     }
 
+    pub(crate) fn capture_row(&self, id: &str, cx: &mut Context<Desktop>) {
+        let item_ix = self.rows.iter().position(|r| r.key() == id).unwrap_or_else(|| panic!("missing bot chat row {id}"));
+        self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(0.) });
+        cx.notify();
+    }
+
     fn light(&mut self, id: &str, cx: &mut Context<Desktop>) -> bool {
         let Some(ix) = self.rows.iter().position(|r| r.key() == id) else { return false };
         self.list.scroll_to_reveal_item(ix);

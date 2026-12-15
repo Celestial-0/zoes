@@ -1,5 +1,13 @@
 # UI Review Changelog
 
+## 2026-12-15 · 549cbee42 · Zoes bot Phase 8
+
+- Compared all 27 prototype sections in light and dark on macOS. The [capture list](fixture/zoes-bot.txt) adds eight states for empty and failed lists, the wizard, Library, merge confirmation, the message menu and a worker without a PR.
+- The prototype shows individual components with captions. The app shows the full window with fixture data. Whole-image pixel differences include those surroundings. Checked the components side by side.
+- Open layout bugs from the review. New bot stacks a large preview above the fields and adds a colour picker (`modals/new_bot.rs`). Settings keeps separate look controls and instructions (`modals/bot_settings.rs`). Activity still shows Computer and Up next (`bots/panel.rs`, pending plan question 3).
+- Reproduced a second press reopening the composer menu, reaction picker and bot row menu. The triggers now use `ui::popover_trigger`. Message, bot and folder menus open 16 points from the press so the trigger stays clickable.
+- designs: zoes-bot=fdea1c080207
+
 ## 2026-12-12 · 5c10fec08 · Line variant, re-verify on the committed build with a fresh verify-anywhere run
 - passed: composer (quoted state). Book skill pill, dotted quote-bubble icon, 26-char excerpt-with-ellipsis truncation and layout all match `design-composer.png` (`.ui-review/shots/impl-composer-v2-crop.png`; compare.py 11.4%, composite `composer-v2-compare.png` — mismatch is cropping slop + different sample copy ("review"/"Claude" vs the design's placeholder "code-review"/"Opus 5.5"), not a layout difference)
 - passed: bubble (sent, expanded). Same grey 2px left-rule quote style and skill/quote/words/quote/words order as `design-bubble.png` (`impl-bubble-v2-crop.png`; compare.py 15.4%, composite `bubble-v2-compare.png` — mismatch is pure content-length: the fixture's quotes are short one-liners vs. the design's multi-sentence samples, plus the pre-existing "Show less" 5-line-collapse toggle the design doesn't model)

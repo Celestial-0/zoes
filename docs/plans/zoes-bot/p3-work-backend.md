@@ -1,8 +1,8 @@
 # Phase 3: work backend
 
-> **Status: done** (2026-12-15), tasks 3.1–3.7 and 3.9. 3.8 waits for an answer to README question 4.
+> **Status: done** (2026-12-15), including 3.8 through the desktop's existing PR composer.
 
-> **UI changes: none.** This phase is pocketd only. It unlocks:
+> **UI changes** are in the worker log for 3.8. The backend unlocks:
 > - the ask card and the waiting tray (6.1, 6.2);
 > - worker rows with steps (6.4);
 > - change size (6.5);
@@ -82,7 +82,7 @@ Where the code is:
 
 ### 3.8 Bring into the project
 - This is for a worker whose branch has no PR.
-- **Blocked on** README question 4.
+- Open the PR composer in the worker's worktree after checking that it still holds the branch. The project checkout stays untouched.
 - **Design:** `workerlog`.
 
 ### 3.9 Stop one worker

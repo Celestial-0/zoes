@@ -285,13 +285,18 @@ impl Desktop {
                 .child(icon(glyph, 15., TEXT_3))
         };
         let mid = id.to_string();
-        let react = button("react", "smile").on_click(cx.listener({
-            let id = mid.clone();
-            move |this, e: &ClickEvent, _, cx| {
-                this.bot_screens.chat.menu = Some(Menu::React { id: id.clone(), at: e.position() });
-                cx.notify();
-            }
-        }));
+        let reacting = matches!(&self.bot_screens.chat.menu, Some(Menu::React { id: m, .. }) if m == id);
+        let react = ui::popover_trigger(
+            button("react", "smile"),
+            reacting,
+            cx.listener({
+                let id = mid.clone();
+                move |this, e: &MouseDownEvent, _, cx| {
+                    this.bot_screens.chat.menu = Some(Menu::React { id: id.clone(), at: e.position });
+                    cx.notify();
+                }
+            }),
+        );
         let who = if mine { "You".to_string() } else { bot.name.clone() };
         let reply = Reply { id: mid.clone(), who, text: logic::excerpt(text, 120), quote: false };
         let mut middle = vec![button("reply", "reply").on_click(cx.listener({
@@ -309,12 +314,16 @@ impl Desktop {
             middle.push(button("quote", "quote").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.bot_set_reply(quote.clone(), window, cx))));
             middle.push(button("pin", "pin").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_toggle_pin(&pin, cx))));
         }
-        let more = button("more", "more").on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-            this.bot_screens.chat.menu = Some(Menu::Message { id: mid.clone(), at: e.position() });
-            cx.notify();
-        }));
+        let showing_more = matches!(&self.bot_screens.chat.menu, Some(Menu::Message { id: m, .. }) if m == id);
+        let more = ui::popover_trigger(
+            button("more", "more"),
+            showing_more,
+            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                this.bot_screens.chat.menu = Some(Menu::Message { id: mid.clone(), at: e.position + point(px(0.), px(16.)) });
+                cx.notify();
+            }),
+        );
         let time = at.map(|at| div().pl(px(6.)).pr(px(4.)).text_size(px(11.5)).text_color(TEXT_4).child(logic::clock(at)));
-        let open = matches!(&self.bot_screens.chat.menu, Some(Menu::Message { id: m, .. } | Menu::React { id: m, .. }) if m == id);
         ui::pop(div())
             .absolute()
             .top(px(-14.))
@@ -328,7 +337,7 @@ impl Desktop {
             .child(react)
             .children(middle)
             .child(more)
-            .when(!open, |d| d.invisible().group_hover(group, |s| s.visible()))
+            .when(!reacting && !showing_more, |d| d.invisible().group_hover(group, |s| s.visible()))
     }
 
     /// The owner's reactions as round badges pinned to the bubble's top corner: the left one for the owner's bubble.

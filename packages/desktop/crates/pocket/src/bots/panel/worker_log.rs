@@ -1,15 +1,54 @@
 //! A worker's log in the panel, in place of its home: Back, the worker's title, its status tag, when it started and its
 //! PR, its steps, the command it asks to run, and Stop worker while it runs.
 
-use super::logic::View;
+use super::logic::{View, can_bring};
 use crate::desktop::Desktop;
 use agents::bots::BotInfo;
+use agents::delegations::Delegation;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 use ui::{Look, Mood, Variant};
 
 impl Desktop {
+    fn worker_pr_tree(&self, worker: &Delegation) -> Option<&str> {
+        let child = self.agents.get(worker.pr_child()?)?;
+        let tree = if child.tree.is_empty() { &self.worktree_of(&child.cwd)?.path } else { &child.tree };
+        self.prs.get(tree).is_none().then_some(tree)
+    }
+
+    fn bring_worker(&mut self, home: String, task: String, tree: String, window: &mut Window, cx: &mut Context<Self>) {
+        let untracked = self.store.git.untracked;
+        let read = cx.background_executor().spawn(async move {
+            let repo = git::read(&hosts::runner_for(&tree), &tree, untracked);
+            (tree, repo)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let (tree, repo) = read.await;
+            this.update_in(cx, |d, window, cx| {
+                if d.bot_screens.panel == Some(false)
+                    || !matches!(&d.bot_screens.pane.view, View::Worker(id) if id == &task)
+                    || d.shown_bot().and_then(|b| d.live_chat(&b)).as_ref() != Some(&home)
+                {
+                    return;
+                }
+                let Some(worker) = d.agents.delegations.of(&home).iter().find(|w| w.task_id == task) else { return };
+                if d.worker_pr_tree(worker) != Some(tree.as_str()) {
+                    return;
+                }
+                let Some(repo) = repo.filter(|r| can_bring(&worker.branch, r)) else {
+                    d.fail(format!("Can't open a pull request from {}", worker.branch), cx);
+                    return;
+                };
+                d.repos.insert(tree.clone(), repo.into());
+                d.show_tree(&tree, cx);
+                d.open_pr_composer(window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// The log of the bot's worker `task`; none once the worker is gone from its chat, so the panel shows its home.
     pub(super) fn bot_worker_log(&mut self, bot: &BotInfo, task: &str, mood: Mood, cx: &mut Context<Self>) -> Option<AnyElement> {
         let home = self.live_chat(bot)?;
@@ -84,6 +123,14 @@ impl Desktop {
                 cx.notify();
             }))
         });
+        let bring = self.worker_pr_tree(&d).map(|tree| {
+            let tree = tree.to_owned();
+            ui::button("bot-log-bring", Variant::Ghost, None, "Bring into the project").h(px(28.)).on_click(cx.listener(
+                move |this, _: &ClickEvent, window, cx| {
+                    this.bring_worker(home.clone(), d.task_id.clone(), tree.clone(), window, cx);
+                },
+            ))
+        });
         let body = div()
             .flex()
             .flex_col()
@@ -94,7 +141,7 @@ impl Desktop {
             .children(ask)
             .children(question)
             .children(summary)
-            .children(stop.map(|s| div().flex().gap(px(8.)).child(s)));
+            .when(stop.is_some() || bring.is_some(), |b| b.child(div().flex().flex_wrap().gap(px(8.)).children(stop).children(bring)));
         Some(div().id("bot-panel-log").size_full().overflow_y_scroll().px(px(14.)).pb(px(28.)).child(top).child(body).into_any_element())
     }
 }
