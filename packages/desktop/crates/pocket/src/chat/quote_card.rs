@@ -78,7 +78,7 @@ pub(super) fn quote_bar(
                 .into_any_element()
         }
     };
-    let tip = if file { quote.path.clone() } else { text.clone() };
+    let path = quote.path.clone();
     div()
         .id(SharedString::from(format!("{id}-quote-{nth}")))
         .min_w_0()
@@ -86,8 +86,9 @@ pub(super) fn quote_bar(
         .border_l_2()
         .border_color(TEXT_5)
         .text_color(TEXT_2)
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .when(file, |d| d.cursor_pointer().hover(|d| d.border_color(TEXT_3)).on_click(open))
+        .when(file, |d| {
+            d.cursor_pointer().hover(|d| d.border_color(TEXT_3)).tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx)).on_click(open)
+        })
         .children(head)
         .child(body)
 }
