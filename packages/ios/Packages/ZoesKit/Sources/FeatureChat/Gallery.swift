@@ -101,6 +101,15 @@ public enum ChatGallery {
                 return AnyView(NavigationStack { ChatScreen(store: s, machine: "Mingo's MacBook Pro", host: HostModel.offline(hello: Sample.hello, messages: []), openLink: { _ in }, live: false) })
             }
         }
+        // The keyboard leaves the chat short; an image and a long draft must still keep the text above the pills.
+        let keyboardUp = [false, true].map { dark in
+            GalleryScene(dark ? "chat-composer-image-keyboard-dark" : "chat-composer-image-keyboard", size: CGSize(width: 390, height: 480), dark: dark) {
+                let s = store(Sample.chat("long-markdown"))
+                s.draft.images = [.init(id: "a", name: "a.png")]
+                s.draft.text = String(repeating: "Keep the lanes stable across refreshes, and the rows in their order. ", count: 4)
+                return AnyView(NavigationStack { ChatScreen(store: s, machine: "Mingo's MacBook Pro", host: HostModel.offline(hello: Sample.hello, messages: []), openLink: { _ in }, live: false) })
+            }
+        }
         let subAgents = [
             ("chat-subagent-working", "background-agents", "tu-a1"), ("chat-subagent-report", "subagent-brief-report", "tu-t1"),
             ("chat-subagent-gone", "background-agents", "tu-none"),
@@ -139,7 +148,7 @@ public enum ChatGallery {
                 .environment(\.frozenNow, Sample.now))
             }
         }
-        return design + chats + narrow + subAgents + viewing + writing
+        return design + chats + narrow + keyboardUp + subAgents + viewing + writing
     }
 
     /// A pixel icon's PNG by the name a fixture gives it, as `assets/rocket.png`.

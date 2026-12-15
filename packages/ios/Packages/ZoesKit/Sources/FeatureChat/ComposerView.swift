@@ -202,6 +202,8 @@ struct ComposerView: View {
                 }
                 .padding(EdgeInsets(top: 13, leading: 16, bottom: 6, trailing: 16))
                 .frame(minHeight: 42, alignment: .top)
+                // Else the chat's stack shares a short screen with the transcript, and the editor spills over the bar.
+                .fixedSize(horizontal: false, vertical: true)
             bar.padding(EdgeInsets(top: 4, leading: 8, bottom: 8, trailing: 8))
         }
         .composerCard()
