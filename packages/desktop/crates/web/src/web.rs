@@ -4,6 +4,10 @@
 mod address;
 mod ask;
 mod embed;
+#[cfg(wkwebview)]
+mod forward;
+#[cfg(wkwebview)]
+pub use forward::{Forward, Request};
 mod link;
 mod offscreen;
 mod page;

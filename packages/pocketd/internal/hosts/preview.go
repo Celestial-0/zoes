@@ -18,6 +18,7 @@ import (
 type previewing struct {
 	cancel context.CancelFunc
 	port   int
+	key    *[32]byte
 }
 
 // sync starts the proxy once st says the host can tunnel, stops it when it can't, and returns its port, 0 for none.
@@ -30,7 +31,7 @@ func (p *previewing) sync(ctx context.Context, st ops.Status, socket, token stri
 		return p.port
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	port, err := preview.Serve(ctx, func() (net.Conn, error) { return dialOps(socket, token) })
+	port, key, err := preview.Serve(ctx, func() (net.Conn, error) { return dialOps(socket, token) })
 	if err != nil || port == 0 {
 		cancel()
 		if err != nil {
@@ -38,7 +39,7 @@ func (p *previewing) sync(ctx context.Context, st ops.Status, socket, token stri
 		}
 		return 0
 	}
-	p.cancel, p.port = cancel, port
+	p.cancel, p.port, p.key = cancel, port, key
 	return port
 }
 

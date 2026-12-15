@@ -265,7 +265,13 @@ impl Desktop {
 
     /// `open_browser`, its tab at `place`.
     pub(crate) fn open_browser_at(&mut self, place: Place, url: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_browser_reaching(place, url, None, false, window, cx);
+        // WebKit only forwards explicit preview navigations. Chromium proxies all
+        // loopback traffic, so only the Ports action can opt it into a host.
+        #[cfg(all(target_os = "macos", not(feature = "cef")))]
+        let reach = self.project.as_deref().and_then(hosts::host_of).map(|host| web::Reach { host: host.into() });
+        #[cfg(not(all(target_os = "macos", not(feature = "cef"))))]
+        let reach = None;
+        self.open_browser_reaching(place, url, reach, false, window, cx);
     }
 
     /// `open_browser_at`, the page's `localhost` being `reach`'s host's.
@@ -310,6 +316,10 @@ impl Desktop {
         let events = self.browsers.events.clone();
         let Some(b) = self.browsers.tabs.get_mut(&id) else { return };
         b.url = url.clone();
+        #[cfg(all(target_os = "macos", not(feature = "cef")))]
+        if b.page.as_ref().is_some_and(|page| page.replace_for(&url)) {
+            b.page = None;
+        }
         match &b.page {
             Some(page) => {
                 page.load(&url);
@@ -336,6 +346,46 @@ impl Desktop {
     fn on_page(&mut self, id: u64, ev: web::Event, previewed: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(b) = self.browsers.tabs.get_mut(&id) else { return };
         match ev {
+            #[cfg(all(target_os = "macos", not(feature = "cef")))]
+            web::Event::FilterFailed => self.fail("WebKit couldn't isolate this host's preview.", cx),
+            #[cfg(all(target_os = "macos", not(feature = "cef")))]
+            web::Event::Forward { request, navigation } => {
+                let Some(host) = b.reach.as_ref().map(|r| r.host.clone()) else { return };
+                let (Some(&preview), Some(&key)) = (self.fleet.hosts.previews.get(&host), self.fleet.hosts.preview_keys.get(&host)) else {
+                    return self.fail("Host preview unavailable. Check the connection and update Zoes on the host.", cx);
+                };
+                cx.spawn(async move |this, cx| {
+                    let result = cx.background_spawn(async move { request.open(preview, key) }).await;
+                    let Ok(Some(closed)) = this.update(cx, |d, cx| {
+                        let page = d.browsers.tabs.get(&id)?.page.as_ref()?;
+                        if page.navigation() != navigation
+                            || d.fleet.hosts.previews.get(&host) != Some(&preview)
+                            || d.fleet.hosts.preview_keys.get(&host) != Some(&key)
+                        {
+                            return None;
+                        }
+                        let forward = result.map_err(|e| d.fail(format!("Couldn't open the host preview: {e}"), cx)).ok()?;
+                        let closed = forward.closed();
+                        page.load_forward(forward);
+                        Some(closed)
+                    }) else {
+                        return;
+                    };
+
+                    // Discard the document and its WebKit rules before another service can reuse the port.
+                    let _ = closed.await;
+                    let _ = this.update(cx, |d, cx| {
+                        if let Some(b) = d.browsers.tabs.get_mut(&id)
+                            && b.page.as_ref().is_some_and(|p| p.preview_expired())
+                        {
+                            b.page = None;
+                            b.loading = false;
+                            cx.notify();
+                        }
+                    });
+                })
+                .detach();
+            }
             web::Event::Started(url) => {
                 if self.browsers.preview.tab == Some(id) {
                     self.browsers.preview.followed(&url);

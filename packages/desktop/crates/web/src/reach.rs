@@ -1,15 +1,14 @@
-//! A page whose `localhost` is a host's: its loopback traffic goes through pocketd's SOCKS listener for that host, and
+//! A page whose `localhost` is a host's: pocketd proxies it through SOCKS or a fixed TCP forward, and
 //! its cookies and storage stay apart from this machine's and every other host's.
 
-/// Whose loopback a page reaches. The SOCKS port that leads there is the one last given to `set_reach`, so a page
-/// opened before the host reconnected can't point the host's profile back at its old port.
+/// Whose loopback a page reaches. The preview port can change when the host reconnects.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reach {
     pub host: String,
 }
 
-/// Whether pages here can reach a host's loopback. Only Chromium takes a proxy per page's profile.
-pub const REACHES_HOSTS: bool = cfg!(chromium);
+/// Whether pages here can reach a host's loopback. WebKit uses a fixed forward for each port.
+pub const REACHES_HOSTS: bool = cfg!(any(chromium, wkwebview));
 
 /// Everything goes direct except loopback, which Chromium otherwise never proxies.
 #[cfg(chromium)]

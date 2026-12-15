@@ -14,9 +14,15 @@ func Table() ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	uid := uint32(unix.Getuid())
 	out := make([]Entry, len(kps))
 	for i, kp := range kps {
 		out[i] = Entry{Pid: int(kp.Proc.P_pid), Ppid: int(kp.Eproc.Ppid), Pgrp: int(kp.Eproc.Pgid)}
+		if kp.Eproc.Ppid == 1 && kp.Proc.P_stat != zombie && kp.Eproc.Pcred.P_ruid == uid {
+			if sid, err := unix.Getsid(out[i].Pid); err == nil {
+				out[i].OrphanSid = sid
+			}
+		}
 	}
 	return out, nil
 }

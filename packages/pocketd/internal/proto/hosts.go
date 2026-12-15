@@ -83,7 +83,8 @@ type Host struct {
 	Socket string        `json:"socket"`
 	Link   HostLinkState `json:"link"`
 	// Preview is the loopback port of the SOCKS5 proxy that reaches the host's Terminal ports; set only while online.
-	Preview int `json:"preview,omitempty"`
+	Preview    int       `json:"preview,omitempty"`
+	PreviewKey *[32]byte `json:"previewKey,omitempty"`
 }
 
 // HostLink is a timeline item: a card asking the user to add a host, with Hint to fill its form.

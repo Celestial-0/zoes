@@ -5,6 +5,7 @@ package proc
 type Entry struct {
 	Pid, Ppid, Pgrp int
 	Zombie          bool // set on Linux only
+	OrphanSid       int  // session of a live process of this user adopted by init or systemd, else zero
 }
 
 type Proc struct {

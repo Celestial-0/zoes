@@ -36,6 +36,7 @@ ui = { path = "crates/ui" }
 web = { path = "crates/web" }
 workspace = { path = "crates/workspace" }
 
+async-io = "2.6"
 base64 = "0.22"
 block2 = "0.6"
 cc = "1"
@@ -100,6 +101,7 @@ petname = { version = "3.2", default-features = false, features = ["default-word
 qrcode = { version = "0.14", default-features = false }
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 regex = "1"
+ring = "0.17"
 resvg = "0.46"
 rquickjs = "0.14"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

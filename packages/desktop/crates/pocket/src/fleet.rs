@@ -95,6 +95,7 @@ pub(crate) struct Hosts {
     pub links: Links,
     /// Each host's SOCKS port here, which its pages' `localhost` goes through.
     pub previews: HashMap<String, u16>,
+    pub preview_keys: HashMap<String, [u8; 32]>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -116,6 +117,11 @@ impl Hosts {
     /// Takes one host added or changed.
     fn update(&mut self, entry: Entry) -> Option<Turn> {
         let host = Host::from(&entry);
+        if let Some(key) = entry.preview_key {
+            self.preview_keys.insert(entry.id.clone(), key);
+        } else {
+            self.preview_keys.remove(&entry.id);
+        }
         let was = match entry.preview {
             Some(port) => self.previews.insert(entry.id.clone(), port),
             None => self.previews.remove(&entry.id),
@@ -148,6 +154,7 @@ impl Hosts {
 
     fn forget(&mut self, id: &str) {
         self.list.retain(|h| h.id != id);
+        self.preview_keys.remove(id);
         if self.previews.remove(id).is_some() {
             web::set_reach(id, None);
         }
@@ -1140,7 +1147,17 @@ mod tests {
     }
 
     fn entry(id: &str, link: Link) -> Entry {
-        Entry { id: id.into(), name: id.into(), target: Target::alias(id), windows: false, boat: None, socket: format!("/h/{id}.sock"), link, preview: None }
+        Entry {
+            id: id.into(),
+            name: id.into(),
+            target: Target::alias(id),
+            windows: false,
+            boat: None,
+            socket: format!("/h/{id}.sock"),
+            link,
+            preview: None,
+            preview_key: None,
+        }
     }
 
     fn online() -> Link {

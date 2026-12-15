@@ -431,6 +431,7 @@ mod tests {
             socket: String::new(),
             link: Link::Connecting,
             preview: None,
+            preview_key: None,
         };
         let mut hosts = Hosts::default();
         hosts.replace(vec![devbox("b.local")]);

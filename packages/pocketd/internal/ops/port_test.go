@@ -311,3 +311,17 @@ func eventually(t *testing.T, what string, ok func() bool) {
 		}
 	}
 }
+
+func TestAmbiguousPortDoesNotSelectAnotherTerminalsListener(t *testing.T) {
+	ports := []proto.Port{
+		{Pid: 100, Address: "::1", Port: 4321},
+		{Pid: 200, Address: "127.0.0.1", Port: 4321},
+	}
+	if got := targets(ports, 4321); len(got) != 0 {
+		t.Fatalf("ambiguous port offered %v", got)
+	}
+	ports[1].Pid = 100
+	if got := targets(ports, 4321); len(got) != 2 {
+		t.Fatalf("one dual-stack service offered %v", got)
+	}
+}

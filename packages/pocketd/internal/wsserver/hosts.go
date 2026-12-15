@@ -215,6 +215,6 @@ func wireHosts(entries []hosts.Entry) []proto.Host {
 }
 
 func wireHost(e hosts.Entry) proto.Host {
-	return proto.Host{ID: e.ID, Name: e.Name, Target: proto.HostTarget(e.Target), Windows: e.Windows, Boat: e.Boat, Socket: e.Socket, Preview: e.Link.Preview,
+	return proto.Host{ID: e.ID, Name: e.Name, Target: proto.HostTarget(e.Target), Windows: e.Windows, Boat: e.Boat, Socket: e.Socket, Preview: e.Link.Preview, PreviewKey: e.Link.PreviewKey,
 		Link: proto.HostLinkState{State: string(e.Link.State), Version: e.Link.Version, Uptime: e.Link.Uptime, Failure: string(e.Link.Failure)}}
 }

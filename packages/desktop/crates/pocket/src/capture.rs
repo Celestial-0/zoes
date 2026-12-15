@@ -857,6 +857,9 @@ const STEPS: [(&str, Step); 477] = [
         d.agents.ports.insert("devbox".into(), vec![dev]);
         if let Some(socks) = std::env::var("CAPTURE_PREVIEW").ok().and_then(|p| p.parse().ok()) {
             d.fleet.hosts.previews.insert("devbox".into(), socks);
+            if let Some(key) = std::env::var("CAPTURE_PREVIEW_KEY").ok().and_then(|s| serde_json::from_str(&s).ok()) {
+                d.fleet.hosts.preview_keys.insert("devbox".into(), key);
+            }
             web::set_reach("devbox", Some(socks));
         }
         d.side_panel.show(store::SideTab::Ports, true);

@@ -202,7 +202,13 @@ impl Desktop {
             None => {}
             Some(MenuItem::Back) => page.back(),
             Some(MenuItem::Forward) => page.forward(),
-            Some(MenuItem::Reload) => page.reload(),
+            Some(MenuItem::Reload) => {
+                #[cfg(all(target_os = "macos", not(feature = "cef")))]
+                if let Some(url) = page.preview_retry_url() {
+                    return self.browse(id, url, window, cx);
+                }
+                page.reload();
+            }
             Some(MenuItem::OpenLink) => self.open_browser_reaching(Place::Pane(None), menu.link, reach, private, window, cx),
             Some(MenuItem::OpenImage) => self.open_browser_reaching(Place::Pane(None), menu.image, reach, private, window, cx),
             Some(MenuItem::CopyLink) => copy(menu.link, cx),

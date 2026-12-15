@@ -49,7 +49,7 @@ func TestAPortOnSeveralAddressesShowsTheOneLocalhostReaches(t *testing.T) {
 func TestSubscribersHearOfPortsOnlyWhenTheyChange(t *testing.T) {
 	var found []proto.Port
 	m := NewMonitor(func() map[int]string { return nil })
-	m.scan = func(map[int]string) ([]proto.Port, error) { return found, nil }
+	m.scan = func(map[int]string, bool) ([]proto.Port, error) { return found, nil }
 	msgs, stop := m.Subscribe()
 	defer stop()
 	one := []proto.Port{{Pid: 11, Port: 8000}}
@@ -73,7 +73,7 @@ func TestSubscribersHearOfPortsOnlyWhenTheyChange(t *testing.T) {
 func TestAFailedScanKeepsTheListButIsNotFresh(t *testing.T) {
 	var fails error
 	m := NewMonitor(func() map[int]string { return nil })
-	m.scan = func(map[int]string) ([]proto.Port, error) { return []proto.Port{{Pid: 11, Port: 8000}}, fails }
+	m.scan = func(map[int]string, bool) ([]proto.Port, error) { return []proto.Port{{Pid: 11, Port: 8000}}, fails }
 	m.List()
 	fails = errors.New("no process table")
 	if got := m.List(); len(got) != 1 {

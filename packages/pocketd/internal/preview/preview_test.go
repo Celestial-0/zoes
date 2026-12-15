@@ -5,6 +5,7 @@ package preview
 import (
 	"bufio"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"io"
 	"net"
@@ -93,7 +94,7 @@ func proxy(t *testing.T, h *fakeHost, allowed func(net.Conn) bool) (int, context
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	port, err := serve(ctx, h.dial, allowed)
+	port, err := serve(ctx, h.dial, allowed, ed25519.NewKeyFromSeed(make([]byte, 32)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,16 +282,5 @@ func TestTheListenerAndItsConnsCloseWhenTheContextEnds(t *testing.T) {
 	if _, err := io.ReadAll(r); err != nil {
 		t.Fatalf("the open tunnel didn't close: %v", err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		l, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p)))
-		if err != nil {
-			return
-		}
-		l.Close()
-		if time.Now().After(deadline) {
-			t.Fatal("the listener is still open")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitClosed(t, p)
 }

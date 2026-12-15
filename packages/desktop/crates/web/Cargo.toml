@@ -38,11 +38,17 @@ cef = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 # Who holds Chromium's profile lock (page/chromium/engine.rs).
 libc = { workspace = true, optional = true }
+async-io.workspace = true
+ring.workspace = true
+url.workspace = true
 block2.workspace = true
 objc2.workspace = true
 objc2-app-kit = { workspace = true, features = ["block2", "NSEvent", "NSImage", "NSTrackingArea", "NSView", "NSWindow"] }
 objc2-foundation = { workspace = true, features = ["NSBundle", "NSData", "NSError", "NSGeometry", "NSString", "NSValue"] }
-objc2-web-kit = { workspace = true, features = ["block2", "objc2-app-kit", "WKWebView", "WKSnapshotConfiguration"] }
+objc2-web-kit = { workspace = true, features = ["block2", "objc2-app-kit", "WKWebView", "WKSnapshotConfiguration", "WKUserContentController", "WKContentRuleListStore", "WKContentRuleList"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+regex.workspace = true
 
 [lints]
 workspace = true

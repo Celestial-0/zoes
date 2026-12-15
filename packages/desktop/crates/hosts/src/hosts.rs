@@ -265,6 +265,7 @@ mod tests {
             socket: "/h/10-0-4-12.sock".into(),
             link: agents::hosts::Link::Connecting,
             preview: None,
+            preview_key: None,
         };
         assert_eq!(
             Host::from(&entry),
@@ -286,6 +287,7 @@ mod tests {
             socket: dir.join(format!("{id}.sock")).to_string_lossy().into_owned(),
             link: agents::hosts::Link::Connecting,
             preview: None,
+            preview_key: None,
         };
         let with_token = Host::from(&entry("win")).endpoint();
         assert_eq!((with_token.path, with_token.token), (dir.join("win.sock"), Some("t0k".to_string())));

@@ -12,16 +12,22 @@ import (
 	"testing"
 	"time"
 
+	"pocketd/internal/proc"
 	"pocketd/internal/proto"
 )
 
 func TestMain(m *testing.M) {
 	if os.Getenv("PORTS_TEST_SERVE") != "" {
+		if os.Getenv("PORTS_TEST_DETACH") != "" {
+			if _, err := syscall.Setsid(); err != nil {
+				os.Exit(1)
+			}
+		}
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			os.Exit(1)
 		}
-		fmt.Println(l.Addr().(*net.TCPAddr).Port)
+		fmt.Println(l.Addr().(*net.TCPAddr).Port, os.Getpid())
 		time.Sleep(time.Minute)
 		os.Exit(0)
 	}
@@ -89,4 +95,97 @@ func sameDir(t *testing.T, path string, want os.FileInfo) bool {
 	t.Helper()
 	got, err := os.Stat(path)
 	return err == nil && os.SameFile(got, want)
+}
+
+// orphan starts a listener through a short-lived shell. The outer shell stays
+// alive as a Terminal would after its agent's command returned.
+func orphan(t *testing.T, env ...string) (root, port int) {
+	t.Helper()
+	cmd := exec.Command("sh", "-c", `sh -c '"$0" &' "$0"; exec 1>&-; read hold`, os.Args[0])
+	cmd.Env = append([]string{"PATH=/bin:/usr/bin", "PORTS_TEST_SERVE=1"}, env...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { in.Close(); cmd.Wait() })
+	var pid int
+	if _, err := fmt.Fscan(out, &port, &pid); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		table, err := proc.Table()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(table, func(p proc.Entry) bool { return p.Pid == pid && p.OrphanSid != 0 }) {
+			return cmd.Process.Pid, port
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("listener %d was not adopted", pid)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestListFindsAnAgentsAdoptedServerOnlyForItsLiveTerminal(t *testing.T) {
+	root, port := orphan(t)
+	detachedRoot, detached := orphan(t, "PORTS_TEST_DETACH=1", "POCKETD_PTY=t2", fmt.Sprint("POCKETD_PARENT=", os.Getpid()))
+	_, unrelated := orphan(t, "PORTS_TEST_DETACH=1", "POCKETD_PTY=t1", "POCKETD_PARENT=1")
+	_, stale := orphan(t, "PORTS_TEST_DETACH=1", "POCKETD_PTY=closed", fmt.Sprint("POCKETD_PARENT=", os.Getpid()))
+	roots := map[int]string{root: "t1", detachedRoot: "t2"}
+	m := NewMonitor(func() map[int]string { return roots })
+	got := m.List()
+	seen := map[int]string{}
+	for _, p := range got {
+		seen[p.Port] = p.TerminalID
+	}
+	if seen[port] != "t1" || seen[detached] != "t2" || seen[unrelated] != "" || seen[stale] != "" {
+		t.Fatalf("got %v, want session %d and detached %d, excluding unrelated %d and stale %d", seen, port, detached, unrelated, stale)
+	}
+	delete(roots, detachedRoot)
+	if got = m.List(); len(got) != 1 || got[0].Port != port {
+		t.Fatalf("after terminal closed: %v", got)
+	}
+}
+
+// The shell created by orphan is a live session leader, but isn't itself a
+// Terminal root. The adopted listener can still prove which Terminal started it.
+func TestAdoptedServerInAnotherLiveSessionNeedsBothInheritedMarkers(t *testing.T) {
+	root, _ := orphan(t)
+	holder := fmt.Sprint("POCKETD_PARENT=", os.Getpid())
+	_, valid := orphan(t, "POCKETD_PTY=t1", holder)
+	_, wrongHolder := orphan(t, "POCKETD_PTY=t1", "POCKETD_PARENT=1")
+	_, wrongTerminal := orphan(t, "POCKETD_PTY=other", holder)
+	m := NewMonitor(func() map[int]string { return map[int]string{root: "t1"} })
+	got, err := Scan(m.roots())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int]string{}
+	for _, p := range got {
+		seen[p.Port] = p.TerminalID
+	}
+	if seen[valid] != "t1" || seen[wrongHolder] != "" || seen[wrongTerminal] != "" {
+		t.Fatalf("got %v, want %d without %d or %d", seen, valid, wrongHolder, wrongTerminal)
+	}
+
+	trusted, err := m.Fresh()
+	if err != nil || slices.ContainsFunc(trusted, func(p proto.Port) bool { return p.Port == valid }) {
+		t.Fatalf("environment alone authorized a tunnel: %v, %v", trusted, err)
+	}
+	for _, p := range got {
+		if p.Port == valid && m.Stop(p.Pid) {
+			t.Fatal("environment alone authorized Stop")
+		}
+	}
 }

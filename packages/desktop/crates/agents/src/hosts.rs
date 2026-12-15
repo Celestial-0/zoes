@@ -50,6 +50,9 @@ pub struct Entry {
     /// The SOCKS port here that reaches the host's loopback, while its link is up and its pocketd serves one.
     #[serde(default)]
     pub preview: Option<u16>,
+    /// Per-link verification key for WebKit preview leases.
+    #[serde(rename = "previewKey", default)]
+    pub preview_key: Option<[u8; 32]>,
 }
 
 /// A host's connection.

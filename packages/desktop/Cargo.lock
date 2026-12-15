@@ -9441,6 +9441,7 @@ name = "web"
 version = "0.0.0"
 dependencies = [
  "ash",
+ "async-io",
  "block2 0.6.2",
  "cef",
  "libc",
@@ -9448,8 +9449,11 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-web-kit",
+ "regex",
+ "ring",
  "serde",
  "serde_json",
+ "url",
  "wgpu",
  "wry",
 ]

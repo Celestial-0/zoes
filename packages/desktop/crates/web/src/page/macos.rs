@@ -1,5 +1,6 @@
 mod cursor;
 mod escape;
+pub(super) mod filter;
 mod press;
 mod snapshot;
 

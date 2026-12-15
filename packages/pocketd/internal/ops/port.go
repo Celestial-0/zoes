@@ -71,6 +71,7 @@ func (s *Server) portDial(c *Conn, m Msg) bool {
 // Terminal's server on ::1 doesn't open 127.0.0.1, where another program may hold the same port.
 func targets(ports []proto.Port, port int) []string {
 	var out []string
+	var pid int
 	for _, p := range ports {
 		a, err := netip.ParseAddr(p.Address)
 		if err != nil || p.Port != port {
@@ -83,7 +84,15 @@ func targets(ports []proto.Port, port int) []string {
 			out = append(out, "127.0.0.1")
 		case a.IsUnspecified():
 			out = append(out, "::1")
+		default:
+			continue
 		}
+		// port.dial names only a port. Never pick between different listeners
+		// by address sort order when multiple processes share that number.
+		if len(out) > 1 && pid != p.Pid {
+			return nil
+		}
+		pid = p.Pid
 	}
 	slices.Sort(out)
 	return slices.Compact(out)

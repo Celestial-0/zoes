@@ -22,6 +22,10 @@ import (
 // fakeSSH makes pocketd's ssh, in its login env too, e2e/fakessh reaching as its host whatever h.Home/remote leads to.
 func fakeSSH(h *Harness) {
 	launchReady("")(h)
+	// macOS path_helper in /etc/zprofile puts /usr/bin/ssh before our fake after .zshenv.
+	if err := os.WriteFile(filepath.Join(h.Home, ".zprofile"), []byte(`source "$HOME/.zshenv"`), 0o600); err != nil {
+		h.t.Fatal(err)
+	}
 	remote := filepath.Join(h.Home, "remote")
 	sh := fmt.Sprintf("export FAKESSH_HOME='%s'\n", remote)
 	for name, line := range map[string]string{".zshenv": sh, ".bash_profile": sh, ".profile": sh, ".config/fish/config.fish": fmt.Sprintf("set -gx FAKESSH_HOME '%s'\n", remote)} {

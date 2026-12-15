@@ -22,7 +22,7 @@ const (
 // Monitor keeps what the Terminals' processes listen on and tells subscribers when it changes.
 type Monitor struct {
 	roots func() map[int]string
-	scan  func(map[int]string) ([]proto.Port, error)
+	scan  func(map[int]string, bool) ([]proto.Port, error)
 	hub   *hub.Hub
 
 	mu   sync.Mutex
@@ -30,7 +30,7 @@ type Monitor struct {
 }
 
 func NewMonitor(roots func() map[int]string) *Monitor {
-	return &Monitor{roots: roots, scan: Scan, hub: hub.New()}
+	return &Monitor{roots: roots, scan: scan, hub: hub.New()}
 }
 
 // Subscribe takes each new ports.list.
@@ -45,27 +45,26 @@ func (m *Monitor) Last() []proto.Port {
 
 // List scans now, telling subscribers when the ports changed. A scan that fails keeps the last.
 func (m *Monitor) List() []proto.Port {
-	found, err := m.Fresh()
-	if err != nil {
-		log.Printf("ports: %v", err)
-		return m.Last()
-	}
-	return found
-}
-
-// Fresh is List, but returns a failed scan's error instead of the last list.
-func (m *Monitor) Fresh() ([]proto.Port, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	found, err := m.scan(m.roots())
+	found, err := m.scan(m.roots(), true)
 	if err != nil {
-		return nil, err
+		log.Printf("ports: %v", err)
+		return m.last
 	}
 	if !slices.EqualFunc(found, m.last, same) {
 		m.hub.Publish(proto.NewPortList("", found))
 	}
 	m.last = found
-	return found, nil
+	return found
+}
+
+// Fresh only returns verified listeners for port.dial and Stop. Discovery
+// hints and cached results cannot authorize either operation.
+func (m *Monitor) Fresh() ([]proto.Port, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.scan(m.roots(), false)
 }
 
 func same(a, b proto.Port) bool {
@@ -90,7 +89,10 @@ func (m *Monitor) Run(ctx context.Context) {
 
 // Stop ends the process group of the listener pid, or its own tree when it shares its Terminal's group; false when pid listens on nothing the Terminals started.
 func (m *Monitor) Stop(pid int) bool {
-	ports := m.List()
+	ports, err := m.Fresh()
+	if err != nil {
+		return false
+	}
 	i := slices.IndexFunc(ports, func(p proto.Port) bool { return p.Pid == pid })
 	if i < 0 {
 		return false
