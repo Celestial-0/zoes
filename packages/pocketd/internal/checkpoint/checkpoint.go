@@ -278,6 +278,216 @@ func (g Git) Changes(ctx context.Context, dir, from, to string) ([]Change, error
 	return changes, nil
 }
 
+// ErrConflict is a capture's uncommitted changes and the commits HEAD came to stand on changing the same lines.
+var ErrConflict = errors.New("the uncommitted changes conflict with the commits that came in")
+
+// Carry is snap as it would read had the commits HEAD came to stand on from elsewhere, by the time it reached to, been
+// there when snap was taken: what a pull, a branch switch or a rebase brought in, so a diff from it to a later capture
+// holds only what was done in that time. Commits made from since on, with an author date from then or HEAD's log
+// saying they were committed, amended, cherry-picked or reverted then, are of that time and stay out of it, on any
+// parent of a merge made since; what came from elsewhere on those parents goes in.
+// The Commit returned is new, on the newest commit from elsewhere as its Head; under a merge made since, it is its own
+// Head, on the HEAD under it and the commits from elsewhere the merge brought in, so the commits past it are those
+// made since. snap itself when nothing came from elsewhere: HEAD stayed, went back, or moved only by commits made since.
+func (g Git) Carry(ctx context.Context, dir string, snap Snapshot, to string, since time.Time) (Snapshot, error) {
+	if snap.Head == "" || to == "" || to == snap.Head {
+		return snap, nil
+	}
+	committed, amended, err := g.committed(ctx, dir, since)
+	if err != nil {
+		return snap, err
+	}
+	made := func(commit string, at int64) (bool, string) {
+		if at < since.Unix() && !committed[commit] {
+			return false, ""
+		}
+		from := amended[commit]
+		for committed[from] && amended[from] != "" {
+			from = amended[from]
+		}
+		if from == "" || committed[from] {
+			return true, ""
+		}
+		if _, err := g.run(ctx, dir, nil, nil, "merge-base", "--is-ancestor", from, snap.Head); err == nil {
+			return true, ""
+		}
+		if out, err := g.run(ctx, dir, nil, nil, "log", "-1", "--format=%at", from, "--"); err != nil {
+			return true, ""
+		} else if at, _ := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64); at >= since.Unix() {
+			return true, ""
+		}
+		return true, from
+	}
+	return g.carry(ctx, dir, snap, to, made)
+}
+
+func (g Git) carry(ctx context.Context, dir string, snap Snapshot, to string, made madeSince) (Snapshot, error) {
+	commit, parents, merge, err := g.elsewhere(ctx, dir, to, snap.Head, made)
+	if err != nil || commit == "" {
+		return snap, err
+	}
+	if !merge {
+		return g.merge(ctx, dir, snap.Head, commit, snap.Commit, commit)
+	}
+	under, err := g.carry(ctx, dir, snap, parents[0], made)
+	if err != nil {
+		return snap, err
+	}
+	in, err := g.incoming(ctx, dir, parents[1:], snap.Head, made, map[string]bool{})
+	if err != nil || len(in) == 0 {
+		return under, err
+	}
+	var once []string
+	for _, commit := range in {
+		if !slices.Contains(once, commit) {
+			once = append(once, commit)
+		}
+	}
+	return g.mergeIn(ctx, dir, under, once)
+}
+
+// madeSince is whether a commit, by its hash and author date, was made in the time Carry leaves out, and if it is an
+// amend of a commit from elsewhere, that commit.
+type madeSince func(commit string, at int64) (made bool, from string)
+
+// elsewhere is the newest commit on to's first parents, back to not, that wasn't made since, or a merge that was;
+// "" when there is none.
+func (g Git) elsewhere(ctx context.Context, dir, to, not string, made madeSince) (commit string, parents []string, merge bool, err error) {
+	out, err := g.run(ctx, dir, nil, nil, "log", "--first-parent", "--format=%H %at %P", to, "--not", not, "--")
+	if err != nil {
+		return "", nil, false, err
+	}
+	for line := range strings.Lines(string(out)) {
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		commit, parents := f[0], f[2:]
+		at, _ := strconv.ParseInt(f[1], 10, 64)
+		made, from := made(commit, at)
+		if !made {
+			return commit, parents, false, nil
+		}
+		if from != "" {
+			return from, nil, false, nil
+		}
+		if len(parents) > 1 {
+			return commit, parents, true, nil
+		}
+	}
+	return "", nil, false, nil
+}
+
+// incoming is the newest commits from elsewhere under tips, back to not, past the commits and merges made since; the
+// tips in seen, already walked, are left out.
+func (g Git) incoming(ctx context.Context, dir string, tips []string, not string, made madeSince, seen map[string]bool) ([]string, error) {
+	var in []string
+	for _, tip := range tips {
+		if seen[tip] {
+			continue
+		}
+		seen[tip] = true
+		commit, parents, merge, err := g.elsewhere(ctx, dir, tip, not, made)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case merge:
+			under, err := g.incoming(ctx, dir, parents, not, made, seen)
+			if err != nil {
+				return nil, err
+			}
+			in = append(in, under...)
+		case commit != "":
+			in = append(in, commit)
+		}
+	}
+	return in, nil
+}
+
+// committed is the commits HEAD's log in dir says were committed, amended, cherry-picked or reverted from since on,
+// and the commit each amend among them replaced; none when it keeps no log.
+func (g Git) committed(ctx context.Context, dir string, since time.Time) (map[string]bool, map[string]string, error) {
+	out, err := g.run(ctx, dir, nil, nil, "log", "--walk-reflogs", "--date=unix", "--format=%H %gd %gs", "HEAD", "--")
+	if err != nil {
+		return nil, nil, err
+	}
+	committed, amended := map[string]bool{}, map[string]string{}
+	var amend string
+	for line := range strings.Lines(string(out)) {
+		f := strings.SplitN(strings.TrimSpace(line), " ", 3)
+		if len(f) < 3 {
+			continue
+		}
+		if amend != "" {
+			amended[amend], amend = f[0], ""
+		}
+		at, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(f[1], "HEAD@{"), "}"), 10, 64)
+		if at < since.Unix() {
+			break
+		}
+		if strings.HasPrefix(f[2], "commit") || strings.HasPrefix(f[2], "cherry-pick") || strings.HasPrefix(f[2], "revert") {
+			committed[f[0]] = true
+		}
+		if strings.HasPrefix(f[2], "commit (amend):") {
+			amend = f[0]
+		}
+	}
+	return committed, amended, nil
+}
+
+// merge is theirs's changes from base put on ours, as a commit on head, or ErrConflict.
+func (g Git) merge(ctx context.Context, dir, base, ours, theirs, head string) (Snapshot, error) {
+	tree, err := g.mergeTree(ctx, dir, "--merge-base="+base, ours, theirs)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	commit, err := g.commitTree(ctx, dir, tree, head)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return Snapshot{Commit: commit, Head: head}, nil
+}
+
+// mergeIn is under with what each of others brought in, as a commit on under's HEAD and others that is its own Head,
+// or ErrConflict.
+func (g Git) mergeIn(ctx context.Context, dir string, under Snapshot, others []string) (Snapshot, error) {
+	ours := under.Commit
+	for i, other := range others {
+		tree, err := g.mergeTree(ctx, dir, ours, other)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		if ours, err = g.commitTree(ctx, dir, tree, append([]string{under.Head}, others[:i+1]...)...); err != nil {
+			return Snapshot{}, err
+		}
+	}
+	return Snapshot{Commit: ours, Head: ours}, nil
+}
+
+// mergeTree is the tree git merge-tree writes for args, or ErrConflict.
+func (g Git) mergeTree(ctx context.Context, dir string, args ...string) (string, error) {
+	out, err := g.run(ctx, dir, nil, nil, append([]string{"merge-tree", "--write-tree", "--no-messages"}, args...)...)
+	if failed := (*Failed)(nil); errors.As(err, &failed) && failed.Code == 1 {
+		return "", ErrConflict
+	}
+	if err != nil {
+		return "", err
+	}
+	tree, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	return tree, nil
+}
+
+// commitTree is a new commit of tree on parents.
+func (g Git) commitTree(ctx context.Context, dir, tree string, parents ...string) (string, error) {
+	args := []string{"commit-tree", tree, "-m", "Zoes checkpoint: before a prompt, on the commits its turn brought in"}
+	for _, p := range parents {
+		args = append(args, "-p", p)
+	}
+	out, err := g.run(ctx, dir, identity, nil, args...)
+	return strings.TrimSpace(string(out)), err
+}
+
 // Resolve is the commit ref names; "" when there is none.
 func (g Git) Resolve(ctx context.Context, dir, ref string) string {
 	out, err := g.run(ctx, dir, nil, nil, "rev-parse", "--verify", "-q", ref+"^{commit}")

@@ -381,3 +381,67 @@ func TestPruneDropsTheRefsOfSessionsTheStoreForgot(t *testing.T) {
 		t.Fatalf("%+v", turns)
 	}
 }
+
+// upstream is a branch from main, in a worktree of its own, with a commit made before the test that writes b and adds
+// c: what origin/main holds that the chat's branch doesn't.
+func (w *world) upstream() {
+	w.t.Helper()
+	wt := filepath.Join(w.t.TempDir(), "upstream")
+	sh(w.t, w.dir, "worktree", "add", "-q", "-b", "upstream", wt, "main")
+	write(w.t, wt, "b", "b1\nfrom upstream\n")
+	write(w.t, wt, "c", "c\n")
+	sh(w.t, wt, "add", ".")
+	sh(w.t, wt, "commit", "-q", "--date=2026-01-01T00:00:00", "-m", "from elsewhere")
+}
+
+func TestATurnThatSwitchesToNewerCommitsCountsOnlyWhatItChanged(t *testing.T) {
+	w := newWorld(t)
+	w.upstream()
+	a, d := w.chat("s1")
+	write(t, w.dir, "notes", "uncommitted before the turn\n")
+	w.turn(a, d, "switch and edit", func() {
+		sh(t, w.dir, "switch", "-q", "-c", "test", "--no-track", "upstream")
+		write(t, w.dir, "a", "a1\na2\n")
+	})
+	turns, err := w.tr.List("s1")
+	if err != nil || len(turns) != 1 {
+		t.Fatalf("%v %+v", err, turns)
+	}
+	got := turns[0]
+	if got.Files != 1 || got.Added != 1 || got.Removed != 0 {
+		t.Fatalf("the turn counts the commits it switched to: %+v", got)
+	}
+	if names := sh(t, w.dir, "diff", "--name-only", got.Start, got.End); names != "a" {
+		t.Fatalf("the Turns diff reads %q", names)
+	}
+}
+
+func TestATurnThatPullsKeepsItsOwnCommitsAndRewindsOnlyThem(t *testing.T) {
+	w := newWorld(t)
+	w.upstream()
+	a, d := w.chat("s1")
+	seq := w.turn(a, d, "commit, pull, edit", func() {
+		write(t, w.dir, "own", "own\n")
+		sh(t, w.dir, "add", "own")
+		sh(t, w.dir, "commit", "-qm", "made in the turn")
+		sh(t, w.dir, "merge", "-q", "--no-edit", "upstream")
+		write(t, w.dir, "a", "a1\na2\n")
+	})
+	turns, _ := w.tr.List("s1")
+	if len(turns) != 1 || turns[0].Files != 2 {
+		t.Fatalf("%+v", turns)
+	}
+	pv, err := w.tr.Preview(context.Background(), "s1", seq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pv.Files || !slices.Equal(pv.Paths, []string{"a", "own"}) || pv.Commits != 2 {
+		t.Fatalf("%+v", pv)
+	}
+	if _, err := w.tr.Rewind(context.Background(), "s1", seq, true); err != nil {
+		t.Fatal(err)
+	}
+	if read(w.dir, "a") != "a1\n" || read(w.dir, "own") != "<missing>" || read(w.dir, "b") != "b1\nfrom upstream\n" || read(w.dir, "c") != "c\n" {
+		t.Fatalf("a=%q own=%q b=%q c=%q", read(w.dir, "a"), read(w.dir, "own"), read(w.dir, "b"), read(w.dir, "c"))
+	}
+}

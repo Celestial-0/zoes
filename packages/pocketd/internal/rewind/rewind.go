@@ -30,6 +30,9 @@ const CaptureWait = 3 * time.Second
 // EndWait bounds an end capture.
 const EndWait = 10 * time.Second
 
+// carryWait bounds carrying a turn's start, within EndWait, leaving the rest to store the start as captured.
+const carryWait = EndWait / 2
+
 // StopWait is how long a rewind waits for a turn it stopped to end.
 const StopWait = 5 * time.Second
 
@@ -241,16 +244,20 @@ func (t *Tracker) record(session string, p started, end checkpoint.Snapshot, cap
 	defer t.ended(session, p)
 	ctx, cancel := context.WithTimeout(context.Background(), EndWait)
 	defer cancel()
-	if err := t.Git.SetRef(ctx, p.top, checkpoint.Ref(session, prompt.Seq, false), p.snap.Commit); err != nil {
+	start, head := p.snap.Commit, p.snap.Head
+	if captured {
+		start, head = t.carried(ctx, session, p, end)
+	}
+	if err := t.Git.SetRef(ctx, p.top, checkpoint.Ref(session, prompt.Seq, false), start); err != nil {
 		log.Printf("checkpoint: start ref of %.8s: %v", session, err)
 		return
 	}
-	c := orch.Checkpoint{Session: session, ItemSeq: prompt.Seq, Top: p.top, GitDir: p.gitDir, Start: p.snap.Commit, Head: p.snap.Head,
+	c := orch.Checkpoint{Session: session, ItemSeq: prompt.Seq, Top: p.top, GitDir: p.gitDir, Start: start, Head: head,
 		Branch: p.snap.Branch, Point: p.point, Skipped: p.snap.Skipped, Status: orch.CheckpointPartial, At: p.at}
 	if captured {
 		if err := t.Git.SetRef(ctx, p.top, checkpoint.Ref(session, prompt.Seq, true), end.Commit); err != nil {
 			log.Printf("checkpoint: end ref of %.8s: %v", session, err)
-		} else if changes, err := t.Git.Changes(ctx, p.top, p.snap.Commit, end.Commit); err == nil {
+		} else if changes, err := t.Git.Changes(ctx, p.top, start, end.Commit); err == nil {
 			c.End, c.Status = end.Commit, orch.CheckpointCaptured
 			c.Skipped = union(c.Skipped, end.Skipped)
 			for _, ch := range changes {
@@ -270,6 +277,22 @@ func (t *Tracker) record(session string, p started, end checkpoint.Snapshot, cap
 	if t.Publish != nil {
 		t.Publish(proto.NewCheckpointUpdate(session, wire(c)))
 	}
+}
+
+// carried is the start of the turn p began, and the HEAD under it, as they would read had the commits HEAD came to
+// stand on from elsewhere during the turn been there before it: a pull, a branch switch or a rebase. Their changes
+// are then no part of what the turn changed, for its count, its diff and a rewind alike; the commits the agent made
+// in the turn stay part of it. The start as captured when nothing came from elsewhere, or when it conflicts with what
+// came.
+func (t *Tracker) carried(ctx context.Context, session string, p started, end checkpoint.Snapshot) (start, head string) {
+	ctx, cancel := context.WithTimeout(ctx, carryWait)
+	defer cancel()
+	carried, err := t.Git.Carry(ctx, p.top, p.snap, end.Head, time.UnixMilli(p.at))
+	if err != nil {
+		log.Printf("checkpoint: the start of %.8s stays as captured: %v", session, err)
+		return p.snap.Commit, p.snap.Head
+	}
+	return carried.Commit, carried.Head
 }
 
 // promptAfter is the first prompt of the user's that a's timeline shows after seq.
