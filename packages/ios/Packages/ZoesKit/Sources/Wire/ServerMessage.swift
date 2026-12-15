@@ -39,6 +39,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case botAttachmentDone(BotAttachmentDone)
     case botLibrary(BotLibrary)
     case botsStopped(BotsStopped)
+    case botProof(BotProof)
+    case botNotice(BotNotice)
     case botMarks(BotMarks)
     case draftList(DraftList)
     case templateList(TemplateList)
@@ -144,6 +146,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "bot.attachment.done": self = .botAttachmentDone(try BotAttachmentDone(from: decoder))
         case "bot.library": self = .botLibrary(try BotLibrary(from: decoder))
         case "bots.stopped": self = .botsStopped(try BotsStopped(from: decoder))
+        case "bot.proof": self = .botProof(try BotProof(from: decoder))
+        case "bot.notice": self = .botNotice(try BotNotice(from: decoder))
         case "bot.marks": self = .botMarks(try BotMarks(from: decoder))
         case "draft.list": self = .draftList(try DraftList(from: decoder))
         case "template.list": self = .templateList(try TemplateList(from: decoder))
@@ -252,6 +256,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botAttachmentDone(let m): try m.encode(to: encoder)
         case .botLibrary(let m): try m.encode(to: encoder)
         case .botsStopped(let m): try m.encode(to: encoder)
+        case .botProof(let m): try m.encode(to: encoder)
+        case .botNotice(let m): try m.encode(to: encoder)
         case .botMarks(let m): try m.encode(to: encoder)
         case .draftList(let m): try m.encode(to: encoder)
         case .templateList(let m): try m.encode(to: encoder)
@@ -357,6 +363,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botAttachmentDone: "bot.attachment.done"
         case .botLibrary: "bot.library"
         case .botsStopped: "bots.stopped"
+        case .botProof: "bot.proof"
+        case .botNotice: "bot.notice"
         case .botMarks: "bot.marks"
         case .draftList: "draft.list"
         case .templateList: "template.list"

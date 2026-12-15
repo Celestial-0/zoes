@@ -48,6 +48,7 @@ type ClientMessage struct {
 	AutomationID      string
 	Ticket            *Ticket
 	TicketID          string
+	TaskID            string
 	CommentFiles      []CommentFileUpload
 	CommentFileID     int64
 	Column            string

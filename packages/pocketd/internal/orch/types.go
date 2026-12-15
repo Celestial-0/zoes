@@ -41,6 +41,8 @@ const (
 	CmdDelegateStarted = "delegation.started"
 	CmdDelegateFailed  = "delegation.launch_failed"
 	CmdDelegateSettle  = "delegation.settle"
+	// CmdDelegateStart lets a task its owner held start: it queues for a slot like any other.
+	CmdDelegateStart   = "delegation.start"
 	CmdDelegateFollow  = "delegation.follow_up"
 	CmdDelegateCancel  = "delegation.cancel"
 	CmdDelegateWake    = "delegation.wake_policy"
@@ -218,6 +220,10 @@ type Delegation struct {
 	CreatedAt int64       `json:"createdAt"`
 	SettledAt int64       `json:"settledAt,omitempty"`
 	PR        proto.PRRef `json:"pr,omitzero"`
+	// Diff is what the worker changed on its branch, once settled.
+	Diff proto.WorkDiff `json:"diff,omitzero"`
+	// AwaitsStart holds a queued task back until its owner says Start.
+	AwaitsStart bool `json:"awaitsStart,omitempty"`
 }
 
 func (d Delegation) Terminal() bool {
@@ -307,6 +313,11 @@ type Hop struct {
 	// "" for a bot of no project (it must name one) and for a session that is no bot. The bot's own Home chat runs in
 	// its folder, so the session's project never says where its code work goes.
 	Project string
+	// Projects are all the calling bot's projects, by the same paths; its workers go to none other. Empty for a bot of
+	// no project, which may name any.
+	Projects []string
+	// AskStart says the bot's owner starts each new worker themselves.
+	AskStart bool
 	// Workers are the harnesses the calling bot's workers may run on; none for a session that is no bot.
 	Workers []string
 }

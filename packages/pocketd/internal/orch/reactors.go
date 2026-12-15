@@ -141,6 +141,9 @@ func (e *Engine) settleChild(c TurnChange) {
 }
 
 func (e *Engine) settleTask(t Delegation, p TaskPayload) {
+	if e.Diff != nil && t.Isolation == "worktree" && t.Environment == "" {
+		p.Diff = e.Diff(t.ChildID)
+	}
 	if e.FinishTask != nil {
 		branch, err := e.FinishTask(e.ctx, t)
 		p.ResultBranch = branch

@@ -45,6 +45,17 @@ public struct Delegation: Codable, Hashable, Sendable, Identifiable {
     public var machineName: String?
     public var placedAuto: Bool?
     public var resultBranch: String?
+    /// The worker's latest steps, at most 5, oldest first. `earlier` came before them; of `total`, those left after them are still to do.
+    public var steps: [WorkStep]?
+    public var earlier: Int?
+    public var total: Int?
+    public var branch: String?
+    /// What the worker changed on its branch, once its task settled.
+    public var diff: WorkDiff?
+    /// Why a queued task waits: "slot" for a free one, "start" for the owner to say Start.
+    public var queuedFor: String?
+    /// The permission the worker waits on, answered with `permission.resolve`.
+    public var ask: WorkAsk?
 
     public var id: String { taskId }
 
@@ -70,6 +81,47 @@ public struct Delegation: Codable, Hashable, Sendable, Identifiable {
     self.machineName = nil
     self.placedAuto = nil
     self.resultBranch = nil
+    }
+}
+
+/// An entry of a worker's task list, or a tool it ran when it keeps none.
+public struct WorkStep: Codable, Hashable, Sendable {
+    public struct State: OpenString {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public static let done: Self = "done"
+        public static let cur: Self = "cur"
+        public static let todo: Self = "todo"
+        public static let fail: Self = "fail"
+    }
+
+    public var text: String
+    public var state: State
+    public init(text: String, state: State) {
+        self.text = text
+        self.state = state
+    }
+}
+
+public struct WorkDiff: Codable, Hashable, Sendable {
+    public var additions: Int
+    public var deletions: Int
+    public var files: Int
+    public init(additions: Int, deletions: Int, files: Int) {
+        self.additions = additions
+        self.deletions = deletions
+        self.files = files
+    }
+}
+
+public struct WorkAsk: Codable, Hashable, Sendable {
+    public var requestId: String
+    public var agentId: String
+    public var command: String
+    public init(requestId: String, agentId: String, command: String) {
+        self.requestId = requestId
+        self.agentId = agentId
+        self.command = command
     }
 }
 

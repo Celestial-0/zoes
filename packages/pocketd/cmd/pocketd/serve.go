@@ -257,18 +257,24 @@ func serve(sock, handed string) error {
 		return fmt.Errorf("orchestrator.db: %w", err)
 	}
 	keepBotChats(botStore, o.store, o.sink, o.engine)
+	d.Broker.Bot = botAsking(botStore)
+	if err := o.store.DropAsks(); err != nil {
+		log.Printf("orch: asks left open: %v", err)
+	}
 	d.Broker.OnAsk = func(req proto.PermissionRequest) {
 		notifier.Ask(req)
 		// A member's request shows on its chain root, but the orchestrator tracks it on the member that asked.
 		asked := req
 		asked.AgentID = broker.Asker(req)
 		o.ask(asked)
+		o.host.RecordAsk(req, "")
 		botStore.Touch()
 	}
-	d.Broker.OnClose = func(req proto.PermissionRequest) {
+	d.Broker.OnClose = func(req proto.PermissionRequest, answer string) {
 		asked := req
 		asked.AgentID = broker.Asker(req)
 		o.asked(asked)
+		o.host.RecordAsk(req, answer)
 		botStore.Touch()
 	}
 	// A bot run's permission request shows on its chain root, for the person it answers to.
@@ -495,7 +501,7 @@ func serve(sock, handed string) error {
 	writer.Saved = o.saved
 	ws := &wsserver.Server{Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Bots: botStore, WakeBot: func(bot, key, text string) error { _, err := o.host.WakeBot(bot, key, text); return err }, Secrets: secretStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
 	ws.Switched = o.host.SwitchHarness
-	ws.StopBot = o.host.StopBot
+	ws.StopBot, ws.StopTask, ws.Proof = o.host.StopBot, o.host.StopTask, o.host.Proof
 	ws.Moved, ws.HostError, ws.Lent = o.host.MoveHome, remote.HostError, lent
 	l.Remote = remote
 	ws.Wake = func(bot string) {
@@ -558,7 +564,7 @@ func serve(sock, handed string) error {
 			defer cancel()
 			hm.TaskLinked(call, p.MachineID)
 		}
-		ws.BotWork, hm.BotsWork = hm.BotWork, botStore.Touch
+		ws.BotWork, ws.AskingBot, hm.BotsWork = hm.BotWork, hm.AskingBot, botStore.Touch
 		hm.Start(ctx)
 		go remote.watch(ctx)
 	}
@@ -594,8 +600,10 @@ func serve(sock, handed string) error {
 		ws.Workspace.HostDelete, ws.Workspace.HostInspect = ws.Hosts.Manager.DeleteWorktree, ws.Hosts.Manager.InspectWorktree
 	}
 	gh := github.New(func(dir string) []string { return d.GhEnv(d.LoginEnv(), dir) }, reg)
-	ws.GitHub, o.host.PRs = gh, gh.Cached
+	ws.GitHub, o.host.PRs, o.host.ReadProof = gh, gh.Cached, gh.Proof
 	o.engine.PR = func(session string) proto.PRRef { return workerPR(o.store, gh, session) }
+	git := gitview.New(d.LoginEnv)
+	o.engine.Diff = func(session string) proto.WorkDiff { return workerDiff(o.store, git, session) }
 	boardScheduler.Merged = func(ctx context.Context, tree string) bool {
 		pr, _ := ws.GitHub.PR(ctx, tree)
 		return pr != nil && pr.State == "MERGED"

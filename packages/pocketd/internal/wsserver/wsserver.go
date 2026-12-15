@@ -196,9 +196,13 @@ type Server struct {
 	byDevice map[string]map[*conn]bool
 
 	// StopBot stops a bot's turns and workers; BotWork is what a linked host runs of a bot of this computer, and its
-	// open asks. nil in a pocketd without them.
-	StopBot func(ctx context.Context, bot string) (orchhost.Stopped, error)
-	BotWork func(host, bot string) ([]proto.AgentSummary, []proto.PermissionRequest)
+	// open asks; AskingBot is the bot behind one of those asks. nil in a pocketd without them.
+	StopBot   func(ctx context.Context, bot string) (orchhost.Stopped, error)
+	BotWork   func(host, bot string) ([]proto.AgentSummary, []proto.PermissionRequest)
+	AskingBot func(request string) string
+	// StopTask and Proof serve bot.worker.stop and bot.proof; nil serves neither.
+	StopTask func(ctx context.Context, bot, task string) error
+	Proof    func(ctx context.Context, bot, task string) (proto.BotProof, error)
 	// marking keeps two clients' marks apart: a reaction is read then written, and a pin is kept in two stores.
 	marking sync.Mutex
 	// botFeeds are the conns the bots feed serves.
@@ -880,6 +884,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.botLibrary(m)
 	case "bot.stop", "bots.stop":
 		return c.botStop(m)
+	case "bot.worker.stop", "bot.proof":
+		return c.botTask(m)
 	case "bot.ticket.hand":
 		return c.handTicket(m)
 	case "bot.host.open", "bot.host.pull":

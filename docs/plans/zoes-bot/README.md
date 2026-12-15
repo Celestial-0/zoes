@@ -31,7 +31,7 @@ Branch `zoes-bot-module` (draft PR #738). These plans follow on from `docs/plans
 |---|---|---|---|
 | 1 | [Data model: protocol and store](p1-data-model.md) (done) | — | M |
 | 2 | [Chat backend](p2-chat-backend.md): reactions, pins, replies, images, stops, unread, Library, Stop all (done) | 1 | L |
-| 3 | [Work backend](p3-work-backend.md): worker steps, asks, Always for this bot, hand-offs, merge checks | 1 | L |
+| 3 | [Work backend](p3-work-backend.md) (done but 3.8): worker steps, asks, Always for this bot, hand-offs, merge checks | 1 | L |
 | 4 | [Desktop: sidebar, title and sheets around the chat](p4-desktop-shell.md) | 1 (some tasks none) | M |
 | 5 | [Desktop: messages and composer](p5-desktop-messages.md) | 2 (some tasks none) | L |
 | 6 | [Desktop: cards](p6-desktop-cards.md) | 3 (some tasks none) | L |

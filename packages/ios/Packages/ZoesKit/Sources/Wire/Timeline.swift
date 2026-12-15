@@ -217,6 +217,10 @@ public enum TimelineBody: Hashable, Sendable {
     case hostLink(HostLink)
     case connectorRequest(ConnectorRequest)
     case file(SentFile)
+    case ask(BotAsk)
+    case handoff(BotHandoff)
+    /// What a bot this one handed work to sent back; the item's `via` says which.
+    case report(text: String)
     case unknown(kind: String)
 
     public var kind: String {
@@ -234,8 +238,55 @@ public enum TimelineBody: Hashable, Sendable {
         case .hostLink: "host_link"
         case .connectorRequest: "connector_request"
         case .file: "file"
+        case .ask: "ask"
+        case .handoff: "handoff"
+        case .report: "report"
         case .unknown(let kind): kind
         }
+    }
+}
+
+/// A permission a bot asks its owner for, answered with `permission.resolve` while `answer` is nil.
+public struct BotAsk: Codable, Hashable, Sendable {
+    /// `n` of the `total` asks open in the chat.
+    public struct Place: Codable, Hashable, Sendable {
+        public var n: Int
+        public var total: Int
+        public init(n: Int, total: Int) {
+            self.n = n
+            self.total = total
+        }
+    }
+
+    public var requestId: String
+    public var toolName: String
+    public var detail: ToolDetail
+    /// once, always, denied, or gone when nobody answered in time.
+    public var answer: String?
+    public var of: Place?
+    public init(requestId: String, toolName: String, detail: ToolDetail, answer: String? = nil, of: Place? = nil) {
+        self.requestId = requestId
+        self.toolName = toolName
+        self.detail = detail
+        self.answer = answer
+        self.of = of
+    }
+}
+
+/// Work a bot handed to bot `to`, stopped with `bot.worker.stop`. `state` is working, done, failed or stopped.
+public struct BotHandoff: Codable, Hashable, Sendable {
+    public var taskId: String
+    public var to: String
+    public var brief: String
+    public var state: String
+    /// Unix milliseconds.
+    public var startedAt: Int
+    public init(taskId: String, to: String, brief: String, state: String, startedAt: Int) {
+        self.taskId = taskId
+        self.to = to
+        self.brief = brief
+        self.state = state
+        self.startedAt = startedAt
     }
 }
 
@@ -257,11 +308,13 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
     public var files: [File]?
     /// On a bot's result item: who stopped the turn.
     public var stopped: Stopped?
+    /// The bot whose chat this item came from.
+    public var via: Via?
     public var body: TimelineBody
 
     public init(
         id: String, seq: Int, ts: Int, parentToolUseId: String? = nil, origin: String? = nil, from: String? = nil, replyTo: ReplyTo? = nil,
-        files: [File]? = nil, stopped: Stopped? = nil, body: TimelineBody
+        files: [File]? = nil, stopped: Stopped? = nil, via: Via? = nil, body: TimelineBody
     ) {
         self.id = id
         self.seq = seq
@@ -272,6 +325,7 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         self.replyTo = replyTo
         self.files = files
         self.stopped = stopped
+        self.via = via
         self.body = body
     }
 
@@ -309,6 +363,21 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         public init(by: String) { self.by = by }
     }
 
+    /// `kind` is handoff, on the user item it started, or report, on what came back; `from` is the bot's id.
+    public struct Via: Codable, Hashable, Sendable {
+        public var kind: String
+        public var from: String
+        /// The hand-off's task.
+        public var taskId: String?
+        public var brief: String?
+        public init(kind: String, from: String, taskId: String? = nil, brief: String? = nil) {
+            self.kind = kind
+            self.from = from
+            self.taskId = taskId
+            self.brief = brief
+        }
+    }
+
     enum Keys: String, CodingKey {
         case kind, id, seq, ts, parentToolUseId, origin, from, replyTo, files, stopped, text, call, items, trigger, ok, durationMs, error, usage
         case taskIds, childIds, titles, agents, outcome, question
@@ -316,6 +385,7 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         case prs, name, botId, fileId, size
         case switched = "switch"
         case created
+        case via
     }
 
     public init(from decoder: any Decoder) throws {
@@ -329,6 +399,7 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         replyTo = try c.decodeIfPresent(ReplyTo.self, forKey: .replyTo)
         files = try c.decodeIfPresent([File].self, forKey: .files)
         stopped = try c.decodeIfPresent(Stopped.self, forKey: .stopped)
+        via = try c.decodeIfPresent(Via.self, forKey: .via)
         let kind = try c.decode(String.self, forKey: .kind)
         let text = { try c.decode(String.self, forKey: .text) }
         switch kind {
@@ -375,6 +446,9 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
                     fileId: try c.decode(String.self, forKey: .fileId),
                     name: try c.decode(String.self, forKey: .name),
                     size: try c.decode(Int.self, forKey: .size)))
+        case "ask": body = .ask(try BotAsk(from: decoder))
+        case "handoff": body = .handoff(try BotHandoff(from: decoder))
+        case "report": body = .report(text: try text())
         default: body = .unknown(kind: kind)
         }
     }
@@ -391,8 +465,9 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         try c.encodeIfPresent(replyTo, forKey: .replyTo)
         try c.encodeIfPresent(files, forKey: .files)
         try c.encodeIfPresent(stopped, forKey: .stopped)
+        try c.encodeIfPresent(via, forKey: .via)
         switch body {
-        case .user(let text), .assistant(let text), .thinking(let text), .plan(let text):
+        case .user(let text), .assistant(let text), .thinking(let text), .plan(let text), .report(let text):
             try c.encode(text, forKey: .text)
         case .tool(let call): try c.encode(call, forKey: .call)
         case .tasks(let items): try c.encode(items, forKey: .items)
@@ -427,6 +502,8 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
             try c.encode(f.fileId, forKey: .fileId)
             try c.encode(f.name, forKey: .name)
             try c.encode(f.size, forKey: .size)
+        case .ask(let a): try a.encode(to: encoder)
+        case .handoff(let h): try h.encode(to: encoder)
         case .unknown: break
         }
     }

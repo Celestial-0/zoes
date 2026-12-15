@@ -1,0 +1,5 @@
+{
+  "type": "bot.notice",
+  "botId": "bot-1",
+  "text": "Saved to Scout's settings"
+}

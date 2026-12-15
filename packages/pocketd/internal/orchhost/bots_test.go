@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -400,6 +401,9 @@ func TestAHandOffOpensTheTargetsHomeAndItsItemNamesTheSender(t *testing.T) {
 	if it.Origin != orch.OriginHandoff || it.From != "PM" {
 		t.Fatalf("the hand-off's item: origin %q, from %q", it.Origin, it.From)
 	}
+	if it.Via == nil || it.Via.Kind != proto.ViaHandoff || it.Via.From != f.pm.ID || it.Via.Brief != "Test the login form on feature/login." {
+		t.Fatalf("the hand-off's item: via %+v", it.Via)
+	}
 }
 
 func TestABotsTicketGoesToTheProjectItsRunIsInElseItsOwn(t *testing.T) {
@@ -464,5 +468,8 @@ func TestAHomeChatsWorkerGoesToTheBotsProject(t *testing.T) {
 	h := &Host{Projects: reg, Bots: s}
 	if got := h.Hop("agent-ci", "").Project; got != own {
 		t.Errorf("a worker goes to %q, want the bot's project %q", got, own)
+	}
+	if got := h.Hop("agent-ci", "").Projects; !slices.Equal(got, []string{own}) {
+		t.Errorf("its workers may go to %q, want only %q", got, own)
 	}
 }

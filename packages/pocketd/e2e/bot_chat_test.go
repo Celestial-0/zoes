@@ -41,6 +41,7 @@ func botNow(h *Harness, id string) proto.BotInfo {
 	return waitBot(h.Owner(proto.CapBotsV2), "the bot list on hello", id, func(proto.BotInfo) bool { return true })
 }
 
+// createBot is a bot whose workers start at once.
 func createBot(p *Phone, h *Harness, name string) string {
 	p.Send(map[string]any{"type": "bot.create", "id": "bc-" + name, "name": name, "project": h.Repo, "job": "Help."})
 	var id string
@@ -52,6 +53,8 @@ func createBot(p *Phone, h *Harness, name string) string {
 		}
 		return id != ""
 	})
+	p.Send(map[string]any{"type": "bot.update", "id": "bn-" + name, "botId": id, "patch": map[string]any{"newWork": "now"}})
+	waitBot(p, "new work to start at once", id, func(b proto.BotInfo) bool { return b.NewWork == "now" })
 	return id
 }
 
@@ -271,16 +274,20 @@ func TestStoppingABotCancelsTheWorkersItsTurnStarted(t *testing.T) {
 	}
 }
 
-// fakeGh answers for every branch with pull request 7 of acme/site.
+// fakeGh answers for every branch with pull request 7 of acme/site, two commits behind main, and writes what it merges
+// to merged.
 func fakeGh(h *Harness) {
 	bin := filepath.Join(h.Home, "bin")
 	os.MkdirAll(bin, 0o755)
 	os.WriteFile(filepath.Join(bin, "gh"), []byte(`#!/bin/sh
-if [ "$1 $2" = "pr view" ]; then
-	echo '{"number":7,"title":"Fix","url":"https://github.com/acme/site/pull/7","state":"OPEN"}'
-else
-	echo '{}'
-fi
+case "$*" in
+"pr view"*) echo '{"number":7,"title":"Fix","url":"https://github.com/acme/site/pull/7","state":"OPEN","baseRefName":"main","headRefOid":"abc","mergeable":"MERGEABLE","additions":3,"deletions":1}' ;;
+*/compare/*) echo 2 ;;
+*/pulls/7/files*) printf '%s\n' '[{"filename":"api/a_test.go","patch":"@@ -1 +1,2 @@ func TestA(t *testing.T) {\n+\tt.Skip()"},{"filename":"web/b.ts"}]' ;;
+*/pulls/7*) echo abc main ;;
+"pr merge"*) echo "$*" >> "`+h.Home+`/merged" ;;
+*) echo '{}' ;;
+esac
 `), 0o755)
 	for _, rc := range []string{".zshenv", ".bash_profile", ".profile"} {
 		f, err := os.OpenFile(filepath.Join(h.Home, rc), os.O_APPEND|os.O_WRONLY, 0o644)

@@ -225,20 +225,20 @@ func (h *Host) waitIdle(ctx context.Context, id string) {
 }
 
 // handoffFrom is the name of the bot that sent the hand-off turn p starts: the bot its task's parent session runs as.
-// "" for any other turn, and for a hand-off from a session that is no bot.
-func (h *Host) handoffFrom(p orch.TurnPayload) string {
+// "" for any other turn, and for a hand-off from a session that is no bot. via says the same to the chat's clients.
+func (h *Host) handoffFrom(p orch.TurnPayload) (name string, via *proto.Via) {
 	if p.Origin != orch.OriginHandoff || len(p.Refs) == 0 || h.engine == nil || h.Bots == nil {
-		return ""
+		return "", nil
 	}
 	ts, err := h.engine.Store().Delegations(`task_id = ?`, p.Refs[0])
 	if err != nil || len(ts) == 0 {
-		return ""
+		return "", nil
 	}
 	run, err := h.Bots.RunOfAgent(ts[0].ParentID)
 	if err != nil {
-		return ""
+		return "", nil
 	}
-	return h.botName(run.BotID)
+	return h.botName(run.BotID), &proto.Via{Kind: proto.ViaHandoff, From: run.BotID, TaskID: ts[0].TaskID, Brief: ts[0].Brief}
 }
 
 // WakeBot queues text as a wake turn in bot botID's Home chat, opening one when it has none, and says where the turn

@@ -1,0 +1,39 @@
+{
+  "type": "bot.proof",
+  "id": "pf",
+  "botId": "bot-1",
+  "taskId": "task1",
+  "tree": "/w/fix",
+  "pr": {
+    "repo": "acme/site",
+    "number": 809,
+    "title": "Retry uploads",
+    "url": "https://github.com/acme/site/pull/809",
+    "base": "main",
+    "head": "fix/retry"
+  },
+  "checks": {
+    "passed": 11,
+    "failed": 1,
+    "pending": 0
+  },
+  "mergeable": "MERGEABLE",
+  "behind": 2,
+  "diff": {
+    "additions": 48,
+    "deletions": 12,
+    "files": 3
+  },
+  "flags": [
+    {
+      "kind": "skipped-test",
+      "text": "retries twice"
+    },
+    {
+      "kind": "outside-folders",
+      "paths": [
+        "README.md"
+      ]
+    }
+  ]
+}

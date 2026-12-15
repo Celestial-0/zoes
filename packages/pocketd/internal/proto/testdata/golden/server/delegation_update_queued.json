@@ -1,0 +1,13 @@
+{
+  "type": "delegation.update",
+  "agentId": "a1",
+  "delegation": {
+    "taskId": "task1",
+    "parentId": "a1",
+    "title": "Retry uploads",
+    "agent": "claude",
+    "status": "queued",
+    "createdAt": 1,
+    "queuedFor": "start"
+  }
+}

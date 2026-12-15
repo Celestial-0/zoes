@@ -84,3 +84,54 @@ type BotsStopped struct {
 func NewBotsStopped(id string, turns, workers, queued int) BotsStopped {
 	return BotsStopped{"bots.stopped", id, turns, workers, queued}
 }
+
+const (
+	FlagSkippedTest    = "skipped-test"
+	FlagOutsideFolders = "outside-folders"
+)
+
+// ProofFlag is something to look at before merging: a test the PR skips, or the files outside the bot's folders.
+type ProofFlag struct {
+	Kind  string   `json:"kind"`
+	Text  string   `json:"text,omitempty"`
+	Paths []string `json:"paths,omitempty"`
+}
+
+type ProofPR struct {
+	PRRef
+	Title string `json:"title"`
+	URL   string `json:"url"`
+	Base  string `json:"base"`
+	Head  string `json:"head"`
+}
+
+// BotProof answers bot.proof: what to check before merging the worker's PR, with gh.pr.merge on Tree. With a Problem
+// (missing, signedOut, noRemote, noPR or failed) only the PR is known, if that.
+type BotProof struct {
+	Type      string      `json:"type"`
+	ID        string      `json:"id"`
+	BotID     string      `json:"botId"`
+	TaskID    string      `json:"taskId"`
+	Tree      string      `json:"tree,omitempty"`
+	Problem   string      `json:"problem,omitempty"`
+	PR        *ProofPR    `json:"pr,omitempty"`
+	Checks    *Checks     `json:"checks,omitempty"`
+	Mergeable string      `json:"mergeable,omitempty"`
+	Behind    int         `json:"behind"`
+	Diff      *WorkDiff   `json:"diff,omitempty"`
+	Flags     []ProofFlag `json:"flags"`
+}
+
+func NewBotProof(id, botID, taskID string, p BotProof) BotProof {
+	p.Type, p.ID, p.BotID, p.TaskID, p.Flags = "bot.proof", id, botID, taskID, orEmpty(p.Flags)
+	return p
+}
+
+// BotNotice tells the owner what pocketd did for a bot beside the answer they gave, as saving a command it may run.
+type BotNotice struct {
+	Type  string `json:"type"`
+	BotID string `json:"botId"`
+	Text  string `json:"text"`
+}
+
+func NewBotNotice(botID, text string) BotNotice { return BotNotice{"bot.notice", botID, text} }

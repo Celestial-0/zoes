@@ -299,6 +299,16 @@ func setAllow(q querier, id string, old, rules []string, now int64) error {
 	return nil
 }
 
+// AllowCommand adds rule to the commands bot id runs without asking; one it has stays as it is.
+func (s *Store) AllowCommand(id, rule string) error {
+	return s.change(func() error {
+		if _, err := s.Bot(id); err != nil {
+			return err
+		}
+		return setAllow(s.db, id, nil, []string{rule}, time.Now().UnixMilli())
+	})
+}
+
 // distinctText says l holds no blank and no repeat.
 func distinctText(l []string) bool {
 	seen := map[string]bool{}

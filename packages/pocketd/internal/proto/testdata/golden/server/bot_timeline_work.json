@@ -1,0 +1,81 @@
+{
+  "type": "bot.timeline",
+  "id": "tl",
+  "botId": "bot-1",
+  "chats": [
+    {
+      "agentId": "a2",
+      "startedAt": 5,
+      "items": [
+        {
+          "kind": "ask",
+          "id": "i1",
+          "seq": 1,
+          "ts": 6,
+          "requestId": "r1",
+          "toolName": "Bash",
+          "detail": {
+            "kind": "shell",
+            "command": "make deploy"
+          },
+          "of": {
+            "n": 1,
+            "total": 2
+          }
+        },
+        {
+          "kind": "ask",
+          "id": "i2",
+          "seq": 2,
+          "ts": 7,
+          "requestId": "r0",
+          "toolName": "Bash",
+          "detail": {
+            "kind": "shell",
+            "command": "git status"
+          },
+          "answer": "always"
+        },
+        {
+          "kind": "handoff",
+          "id": "i3",
+          "seq": 3,
+          "ts": 8,
+          "taskId": "task2",
+          "to": "bot-2",
+          "brief": "Review PR 809",
+          "state": "done",
+          "startedAt": 8
+        },
+        {
+          "kind": "report",
+          "id": "i4",
+          "seq": 4,
+          "ts": 9,
+          "via": {
+            "kind": "report",
+            "from": "bot-2",
+            "taskId": "task2"
+          },
+          "text": "Looks good."
+        },
+        {
+          "kind": "user",
+          "id": "i5",
+          "seq": 5,
+          "ts": 10,
+          "origin": "handoff",
+          "from": "Reviewer",
+          "via": {
+            "kind": "handoff",
+            "from": "bot-2",
+            "taskId": "task3",
+            "brief": "Check the sitemap"
+          },
+          "text": "Check the sitemap"
+        }
+      ]
+    }
+  ],
+  "hasOlder": false
+}

@@ -458,7 +458,10 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	if t.SteppedDown != "" {
 		warnings = append(warnings, fmt.Sprintf("%s doesn't offer %s access, so the child runs with %s.", agent, c.Caller.Access, t.SteppedDown))
 	}
-	if t.Status == orch.TaskQueued {
+	switch {
+	case t.AwaitsStart:
+		warnings = append(warnings, "Your owner starts new work: they were asked to start this one. End your turn; you are told when it settles or they say not now.")
+	case t.Status == orch.TaskQueued:
 		warnings = append(warnings, "The concurrency limit is reached; the task starts when a running one settles.")
 	}
 	if t.Mode != "wait" {

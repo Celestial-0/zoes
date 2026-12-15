@@ -50,6 +50,26 @@ func WireDelegation(e *orch.Engine, t orch.Delegation) proto.Delegation {
 			}
 		}
 	}
+	d.Steps, d.Earlier, d.Total = e.Store().Work(t)
+	if t.Diff != (proto.WorkDiff{}) {
+		d.Diff = &t.Diff
+	}
+	if t.Status == orch.TaskQueued {
+		d.QueuedFor = proto.QueuedForSlot
+		if t.AwaitsStart {
+			d.QueuedFor = proto.QueuedForStart
+		}
+	}
+	// A hand-off's child is another bot's chat, which holds its own asks and is on no branch of the task's.
+	if t.ChildID == "" || t.Home() {
+		return d
+	}
+	if child, err := e.Store().Session(t.ChildID); err == nil && child != nil {
+		d.Branch = child.Branch
+	}
+	if t.Running() {
+		d.Ask = e.Store().AskOf(t.ChildID)
+	}
 	return d
 }
 
@@ -141,11 +161,18 @@ func failureReply(err error) error {
 }
 
 func (c *conn) resolve(e *orch.Engine, m proto.ClientMessage) error {
-	agentID := c.asker(m.RequestID)
+	ask, open := c.ask(m.RequestID)
 	gone := errors.New("Permission request is no longer open")
-	if agentID == "" {
+	if !open {
 		return gone
 	}
+	always := m.Decision == "allow" && m.Option == proto.OptionBotAlways
+	if always {
+		if err := c.maySave(ask); err != nil {
+			return err
+		}
+	}
+	agentID := ask.session
 	p := orch.RequestPayload{RequestID: m.RequestID, Decision: m.Decision, Option: m.Option, Message: m.Message, Answers: m.Answers, User: true}
 	if _, err := e.DispatchWait(orch.NewCommand("", orch.CmdRequestAnswer, agentID, p), promptWait); err != nil {
 		if orch.AsFailure(err).Code == orch.CodeNotFound {
@@ -154,6 +181,9 @@ func (c *conn) resolve(e *orch.Engine, m proto.ClientMessage) error {
 		return failureReply(err)
 	}
 	c.s.Events.Emit(events.Event{Kind: "answer", Agent: agentID, Principal: c.principal(), Decision: m.Decision})
+	if always {
+		return c.saveAlways(ask)
+	}
 	return nil
 }
 

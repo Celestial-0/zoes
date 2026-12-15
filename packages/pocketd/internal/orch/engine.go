@@ -65,6 +65,8 @@ type Engine struct {
 	Asleep func(session string) bool
 	// PR is the pull request open on the branch of session's worktree, asked of GitHub now.
 	PR func(session string) proto.PRRef
+	// Diff is what session changed on its worktree's branch.
+	Diff func(session string) proto.WorkDiff
 }
 
 func NewEngine(s *Store, eff Effector) *Engine {
@@ -419,12 +421,13 @@ func (e *Engine) apply(tx *Tx, cmd Command, d Decision) ([]Effect, []Effect, err
 }
 
 func putDelegation(tx *Tx, t Delegation) error {
-	_, err := tx.Exec(`INSERT INTO delegations (task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, bot, bot_id, depth, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := tx.Exec(`INSERT INTO delegations (task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, bot, bot_id, depth, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, awaits_start, additions, deletions, files)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (task_id) DO UPDATE SET child_id = excluded.child_id, title = excluded.title, status = excluded.status, work_state = excluded.work_state, summary = excluded.summary,
-			error = excluded.error, completion_wake = excluded.completion_wake, delivery = excluded.delivery, pending_question = excluded.pending_question, settled_at = excluded.settled_at, pr_repo = excluded.pr_repo, pr_number = excluded.pr_number, access=excluded.access, environment_id=excluded.environment_id, machine_name=excluded.machine_name, placed_auto=excluded.placed_auto, result_branch=excluded.result_branch`,
+			error = excluded.error, completion_wake = excluded.completion_wake, delivery = excluded.delivery, pending_question = excluded.pending_question, settled_at = excluded.settled_at, pr_repo = excluded.pr_repo, pr_number = excluded.pr_number, access=excluded.access, environment_id=excluded.environment_id, machine_name=excluded.machine_name, placed_auto=excluded.placed_auto, result_branch=excluded.result_branch,
+			awaits_start = excluded.awaits_start, additions = excluded.additions, deletions = excluded.deletions, files = excluded.files`,
 		t.TaskID, t.ParentID, t.ParentTurn, t.ChildID, t.Title, t.Role, t.Agent, t.Model, t.Effort, t.Brief, t.Isolation, t.Mode, t.Status, t.WorkState, t.Summary, t.Error, t.Access, t.SteppedDown,
-		t.CompletionWake, t.Delivery, t.PendingQuestion, t.ClientRequestID, t.Environment, t.HostProject, t.Bot, t.BotID, t.Depth, t.CreatedAt, t.SettledAt, t.PR.Repo, t.PR.Number, t.MachineName, t.PlacedAuto, t.ResultBranch)
+		t.CompletionWake, t.Delivery, t.PendingQuestion, t.ClientRequestID, t.Environment, t.HostProject, t.Bot, t.BotID, t.Depth, t.CreatedAt, t.SettledAt, t.PR.Repo, t.PR.Number, t.MachineName, t.PlacedAuto, t.ResultBranch, t.AwaitsStart, t.Diff.Additions, t.Diff.Deletions, t.Diff.Files)
 	return err
 }
 
@@ -479,7 +482,7 @@ func (e *Engine) load(tx *Tx, cmd Command) (State, error) {
 	if e.Asleep != nil && cmd.Session != "" {
 		st.Asleep = e.Asleep(cmd.Session)
 	}
-	if cmd.Kind == CmdDelegate && e.Bots != nil {
+	if (cmd.Kind == CmdDelegate || cmd.Kind == CmdDelegatePump) && e.Bots != nil {
 		st.Hop = e.Bots(cmd.Session, p.Bot)
 	}
 	if cmd.Kind == CmdDelegate {
@@ -692,7 +695,7 @@ func loadQueue(q querier, session string, liveOnly bool) ([]QueueEntry, error) {
 	return out, rows.Err()
 }
 
-const delegationCols = `task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, bot, bot_id, depth, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch`
+const delegationCols = `task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, bot, bot_id, depth, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, awaits_start, additions, deletions, files`
 
 func loadDelegations(q querier, where string, args ...any) ([]Delegation, error) {
 	rows, err := q.Query(`SELECT `+delegationCols+` FROM delegations WHERE `+where, args...)
@@ -704,7 +707,7 @@ func loadDelegations(q querier, where string, args ...any) ([]Delegation, error)
 	for rows.Next() {
 		var t Delegation
 		if err := rows.Scan(&t.TaskID, &t.ParentID, &t.ParentTurn, &t.ChildID, &t.Title, &t.Role, &t.Agent, &t.Model, &t.Effort, &t.Brief, &t.Isolation, &t.Mode, &t.Status, &t.WorkState, &t.Summary,
-			&t.Error, &t.Access, &t.SteppedDown, &t.CompletionWake, &t.Delivery, &t.PendingQuestion, &t.ClientRequestID, &t.Environment, &t.HostProject, &t.Bot, &t.BotID, &t.Depth, &t.CreatedAt, &t.SettledAt, &t.PR.Repo, &t.PR.Number, &t.MachineName, &t.PlacedAuto, &t.ResultBranch); err != nil {
+			&t.Error, &t.Access, &t.SteppedDown, &t.CompletionWake, &t.Delivery, &t.PendingQuestion, &t.ClientRequestID, &t.Environment, &t.HostProject, &t.Bot, &t.BotID, &t.Depth, &t.CreatedAt, &t.SettledAt, &t.PR.Repo, &t.PR.Number, &t.MachineName, &t.PlacedAuto, &t.ResultBranch, &t.AwaitsStart, &t.Diff.Additions, &t.Diff.Deletions, &t.Diff.Files); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -782,6 +785,16 @@ func (s *Store) Delegations(where string, args ...any) ([]Delegation, error) {
 // Queue reads session's entries; liveOnly leaves out sent and cancelled ones.
 func (s *Store) Queue(session string, liveOnly bool) ([]QueueEntry, error) {
 	return loadQueue(s.db, session, liveOnly)
+}
+
+// OpenRequest is the ask id while it is open.
+func (s *Store) OpenRequest(id string) (Request, error) {
+	var r Request
+	var payload string
+	err := s.db.QueryRow(`SELECT id, session_id, kind, payload, state, created_at FROM requests WHERE id = ? AND state = 'open'`, id).
+		Scan(&r.ID, &r.Session, &r.Kind, &payload, &r.State, &r.CreatedAt)
+	r.Payload = json.RawMessage(payload)
+	return r, err
 }
 
 // Requests reads session's requests in state.

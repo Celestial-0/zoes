@@ -25,6 +25,7 @@ import (
 	"pocketd/internal/broker"
 	"pocketd/internal/catalog"
 	"pocketd/internal/gitcmd"
+	"pocketd/internal/github"
 	"pocketd/internal/hostlink"
 	"pocketd/internal/hosts"
 	"pocketd/internal/launch"
@@ -69,6 +70,8 @@ type Host struct {
 	Envs  mcp.Environments
 	// PRs is the pull request of each tree's branch, as gh last told; nil tells none.
 	PRs func(ctx context.Context, tree string) *proto.PR
+	// ReadProof reads what Proof checks of the PR of tree's branch from GitHub.
+	ReadProof func(ctx context.Context, tree string) (github.Proof, github.Problem)
 	// CloseTerminal ends a terminal here and its processes; nil leaves terminals be.
 	CloseTerminal func(id string)
 	// Bots is the bot store, read for hand-offs; nil on a host with no bots.
@@ -81,6 +84,7 @@ type Host struct {
 	Checkpoints *rewind.Tracker
 
 	engine      *orch.Engine
+	work        botWork
 	models      sync.Map // kind -> func() listing
 	taskCancels sync.Map
 	linkLocks   sync.Map
@@ -278,7 +282,8 @@ func (h *Host) prompt(ctx context.Context, a *agent.Agent, p orch.TurnPayload) (
 		text = h.spoken(a.ID(), p.Text, note)
 		a.Timeline.ExpectNote(text, timeline.Note{Text: p.Text, ReplyTo: note.ReplyTo, Files: note.Files})
 	} else if p.Origin != "" && p.Origin != orch.OriginUser {
-		a.Timeline.ExpectFrom(text, p.Origin, h.handoffFrom(p))
+		from, via := h.handoffFrom(p)
+		a.Timeline.ExpectFrom(text, p.Origin, from, via)
 	} else {
 		marked = false
 	}
@@ -355,7 +360,10 @@ func (h *Host) forward(ctx context.Context, e orch.Effect) error {
 		var p orch.RequestPayload
 		json.Unmarshal(e.Payload, &p)
 		_, request := hosts.Untag(p.RequestID)
-		msg = map[string]any{"type": "permission.resolve", "requestId": request, "decision": cmp.Or(p.Decision, "allow"), "answers": p.Answers}
+		msg = map[string]any{"type": "permission.resolve", "requestId": request, "decision": cmp.Or(p.Decision, "allow"), "option": p.Option}
+		if p.Answers != nil {
+			msg["answers"] = p.Answers
+		}
 	case orch.EffClose:
 		msg = map[string]any{"type": "agent.close", "agentId": theirs}
 	default:
@@ -465,7 +473,7 @@ func (h *Host) Hop(session, name string) orch.Hop {
 			hop.From = h.botName(run.BotID)
 			hop.Project = h.BotProject(*run)
 			if b, err := h.Bots.Bot(run.BotID); err == nil {
-				hop.Workers = b.WorkerHarnesses()
+				hop.Workers, hop.AskStart, hop.Projects = b.WorkerHarnesses(), b.NewWork == botstore.NewWorkAsk, h.checkouts(b.Projects)
 			}
 		}
 	}
@@ -534,16 +542,25 @@ func (h *Host) botProject(run botstore.Run) string {
 			id = b.Project
 		}
 	}
-	if id == "" || h.Projects == nil {
-		return ""
-	}
-	f := h.Projects.Load()
-	for _, p := range f.Projects {
-		if f.Repos[p].ID == id {
-			return p
-		}
+	if at := h.checkouts([]string{id}); len(at) > 0 {
+		return at[0]
 	}
 	return ""
+}
+
+// checkouts are the main checkouts of the projects ids name that this Mac lists.
+func (h *Host) checkouts(ids []string) []string {
+	if h.Projects == nil {
+		return nil
+	}
+	var at []string
+	f := h.Projects.Load()
+	for _, p := range f.Projects {
+		if id := f.Repos[p].ID; id != "" && slices.Contains(ids, id) {
+			at = append(at, p)
+		}
+	}
+	return at
 }
 
 // botName is a bot's name for a message; its id when the store has no such bot.

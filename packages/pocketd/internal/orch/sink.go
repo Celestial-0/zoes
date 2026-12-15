@@ -25,6 +25,8 @@ type Sink struct {
 	// OnSaid hears each session that wrote an item ending a turn or a card, after it commits. A turn's items land after
 	// its status says it ended, so this, not OnTurn, is when its reply can be read.
 	OnSaid func(session string)
+	// OnWork hears each session that wrote a tool call or its task list, after it commits.
+	OnWork func(session string)
 	// Mirrored says a session id belongs to a host's pocketd; such a session may have finished while pocketd was down.
 	Mirrored func(id string) bool
 
@@ -177,16 +179,31 @@ func (k *Sink) run() {
 		for _, d := range dones {
 			close(d)
 		}
-		if k.OnSaid != nil && err == nil {
-			for _, op := range batch {
-				if op.item != nil && op.item.ParentToolUseID == "" && slices.Contains([]string{"result", "delivery", "host_link", "connector_request", "file"}, op.item.Kind) {
-					k.OnSaid(op.session)
-				}
-			}
+		if err == nil {
+			k.tell(batch)
 		}
 		if k.OnTurn != nil {
 			for _, c := range changes {
 				k.OnTurn(c)
+			}
+		}
+	}
+}
+
+// tell has OnSaid and OnWork hear of batch's items, now written.
+func (k *Sink) tell(batch []sinkOp) {
+	for _, op := range batch {
+		if op.item == nil || op.item.ParentToolUseID != "" {
+			continue
+		}
+		switch op.item.Kind {
+		case "result", "delivery", "host_link", "connector_request", "file", "report", "ask":
+			if k.OnSaid != nil {
+				k.OnSaid(op.session)
+			}
+		case "tool", "tasks":
+			if k.OnWork != nil {
+				k.OnWork(op.session)
 			}
 		}
 	}
@@ -425,7 +442,7 @@ func putItem(tx *Tx, session string, epoch int64, it proto.Item) error {
 
 func itemText(it proto.Item) string {
 	switch it.Kind {
-	case "user", "assistant", "plan":
+	case "user", "assistant", "plan", "report":
 		return it.Text
 	case "result":
 		return it.Error

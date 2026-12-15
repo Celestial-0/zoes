@@ -1,6 +1,6 @@
 import { MachineRequest } from "./machine-policy.js";
 import { Schema } from "effect";
-import { ConnectorRequestBody, DelegationRef, DeliveryBody, SentFileBody } from "./orchestrator.js";
+import { ConnectorRequestBody, DelegationRef, DeliveryBody, HandoffBody, SentFileBody } from "./orchestrator.js";
 import { HostLinkBody } from "./hosts.js";
 import { Recap } from "./delivery.js";
 
@@ -111,6 +111,19 @@ export const TimelineBody = Schema.Union(
   HostLinkBody,
   ConnectorRequestBody,
   SentFileBody,
+  HandoffBody,
+  /** What a bot this one handed work to sent back; `via` says which. */
+  Schema.Struct({ kind: Schema.Literal("report"), text: Schema.String }),
+  /** A permission a bot asks its owner for, answered with permission.resolve while `answer` is absent. "gone" is one nobody answered in time. */
+  Schema.Struct({
+    kind: Schema.Literal("ask"),
+    requestId: Schema.String,
+    toolName: Schema.String,
+    detail: ToolDetail,
+    answer: Schema.optional(Schema.Literal("once", "always", "denied", "gone")),
+    /** Its place among the asks open in the chat, when several are. */
+    of: Schema.optional(Schema.Struct({ n: Schema.Number, total: Schema.Number })),
+  }),
 );
 export type TimelineBody = typeof TimelineBody.Type;
 
@@ -142,6 +155,8 @@ export const TimelineItem = Schema.extend(
     ),
     /** On a bot's result item: who stopped the turn, "owner" or a bot's id. */
     stopped: Schema.optional(Schema.Struct({ by: Schema.String })),
+    /** The bot (`from`, its id) whose chat this item came from: the hand-off that started a user item, or a report back. */
+    via: Schema.optional(Schema.Struct({ kind: Schema.Literal("handoff", "report"), from: Schema.String, taskId: Schema.optional(Schema.String), brief: Schema.optional(Schema.String) })),
   }),
 );
 export type TimelineItem = typeof TimelineItem.Type;

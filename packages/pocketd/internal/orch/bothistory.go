@@ -36,9 +36,14 @@ func (s *Store) ForgetBot(bot string) error {
 
 // IsHome says whether session is a bot's Home chat.
 func (s *Store) IsHome(session string) bool {
-	var yes bool
-	s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ? AND bot_id != '')`, session).Scan(&yes)
-	return yes
+	return s.HomeOf(session) != ""
+}
+
+// HomeOf is the bot session is a Home chat of; "" when it is none.
+func (s *Store) HomeOf(session string) string {
+	var bot string
+	s.db.QueryRow(`SELECT bot_id FROM sessions WHERE id = ?`, session).Scan(&bot)
+	return bot
 }
 
 // Unread is the divider of what a bot's chat holds past item seq of Home chat agent ("" for none read): the first item
@@ -95,13 +100,15 @@ func (s *Store) LastSaid(bot string) (session string, seq int64, err error) {
 // unreadAs says whether the divider may sit above it, and whether it alone makes the chat unread.
 func unreadAs(it proto.Item) (divides, says bool) {
 	switch it.Kind {
-	case "assistant", "plan", "delivery", "host_link", "connector_request", "file":
+	case "assistant", "plan", "delivery", "host_link", "connector_request", "file", "report":
 		return true, true
 	case "result":
 		return it.Error != "", it.Error != ""
 	case "user":
 		return it.Origin != "", false
-	case "thinking", "compact":
+	case "ask":
+		return it.Ask != nil && it.Ask.Answer == "", it.Ask != nil && it.Ask.Answer == ""
+	case "thinking", "compact", "handoff":
 		return false, false
 	}
 	return true, false

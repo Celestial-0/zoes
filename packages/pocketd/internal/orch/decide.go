@@ -128,18 +128,19 @@ type (
 		Project string `json:"project,omitempty"`
 	}
 	TaskPayload struct {
-		Access         string `json:"access,omitempty"`
-		Environment    string `json:"environmentId,omitempty"`
-		MachineName    string `json:"machineName,omitempty"`
-		ResultBranch   string `json:"resultBranch,omitempty"`
-		TaskID         string `json:"taskId"`
-		ChildID        string `json:"childId,omitempty"`
-		Status         string `json:"status,omitempty"`
-		Summary        string `json:"summary,omitempty"`
-		Error          string `json:"error,omitempty"`
-		CompletionWake string `json:"completionWake,omitempty"`
-		WorkState      string `json:"workState,omitempty"`
-		Stopped        bool   `json:"stopped,omitempty"`
+		Access         string         `json:"access,omitempty"`
+		Environment    string         `json:"environmentId,omitempty"`
+		MachineName    string         `json:"machineName,omitempty"`
+		ResultBranch   string         `json:"resultBranch,omitempty"`
+		Diff           proto.WorkDiff `json:"diff,omitzero"`
+		TaskID         string         `json:"taskId"`
+		ChildID        string         `json:"childId,omitempty"`
+		Status         string         `json:"status,omitempty"`
+		Summary        string         `json:"summary,omitempty"`
+		Error          string         `json:"error,omitempty"`
+		CompletionWake string         `json:"completionWake,omitempty"`
+		WorkState      string         `json:"workState,omitempty"`
+		Stopped        bool           `json:"stopped,omitempty"`
 		// Turn is the child's turn whose end settles the task.
 		Turn int64 `json:"turn,omitempty"`
 		// Brief is the prompt a follow-up opens with.
@@ -317,7 +318,7 @@ func decide(st State, cmd Command) (Decision, error) {
 			return Decision{}, err
 		}
 		return delegate(st, cmd, p, &ids)
-	case CmdDelegateStarted, CmdDelegateFailed, CmdDelegateSettle, CmdDelegateFollow, CmdDelegateCancel, CmdDelegateWake, CmdDelegateWaited:
+	case CmdDelegateStart, CmdDelegateStarted, CmdDelegateFailed, CmdDelegateSettle, CmdDelegateFollow, CmdDelegateCancel, CmdDelegateWake, CmdDelegateWaited:
 		var p TaskPayload
 		if err := decode(cmd, &p); err != nil {
 			return Decision{}, err
@@ -729,7 +730,12 @@ func request(st State, cmd Command, p RequestPayload) (Decision, error) {
 	case CmdRequestOpen:
 		r := Request{ID: p.RequestID, Session: cmd.Session, Kind: p.Kind, Payload: p.Payload, State: "open", CreatedAt: st.Now}
 		d := Decision{Requests: []Request{r}, Events: []Event{{cmd.Session, "request.opened", map[string]string{"id": r.ID, "kind": r.Kind}}}}
-		if p.Kind != "question" || st.Task == nil || st.Task.Terminal() {
+		if st.Task == nil || st.Task.Terminal() {
+			return d, nil
+		}
+		if p.Kind != "question" {
+			// The task is unchanged, but its clients show the ask on it.
+			d.Delegations = []Delegation{*st.Task}
 			return d, nil
 		}
 		a := blocked(*st.Task, p.RequestID, p.Payload)
@@ -742,11 +748,15 @@ func request(st State, cmd Command, p RequestPayload) (Decision, error) {
 			r.State = "closed"
 			d.Requests = append(d.Requests, r)
 		}
-		if st.Task != nil && st.Task.PendingQuestion == p.RequestID {
+		switch {
+		case st.Task == nil:
+		case st.Task.PendingQuestion == p.RequestID:
 			t := *st.Task
 			t.PendingQuestion = ""
 			d.Delegations = append(d.Delegations, t)
 			d.Follow = append(d.Follow, NewCommand("", CmdQueueCancelRefs, t.ParentID, EntryPayload{Ref: p.RequestID}))
+		case st.Request != nil && st.Request.Kind != "question":
+			d.Delegations = append(d.Delegations, *st.Task)
 		}
 		return d, nil
 	}
@@ -862,6 +872,9 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	if st.Hop.Caller != nil && !handoff && project == "" {
 		return Decision{}, refuse(CodeInvalid, "You are in no project: name the repo the work runs in with project")
 	}
+	if st.Hop.Caller != nil && !handoff && len(st.Hop.Projects) > 0 && !slices.Contains(st.Hop.Projects, project) {
+		return Decision{}, refuse(CodeInvalid, project+" is none of your projects; your workers run in "+strings.Join(st.Hop.Projects, " or "))
+	}
 	isolation := p.Isolation
 	if isolation == "" {
 		isolation = "worktree"
@@ -916,6 +929,9 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 		// It starts no session of its own, so no limit holds it back: a busy Home chat queues it.
 		t.Status = TaskStarting
 		d.Effects = append(d.Effects, handoffEffect(t, parent, cmp.Or(st.Hop.From, "a session of your owner's"), st.Hop.Group))
+	case botWorker && st.Hop.AskStart:
+		// Nothing to wait for in this turn: the owner may take hours to answer.
+		t.AwaitsStart, t.Mode = true, "async"
 	case running < st.Limits.PerSession && st.Running < st.Limits.PerMac:
 		t.Status = TaskStarting
 		d.Effects = append(d.Effects, launchEffect(t, parent, st.Hop.Caller != nil))
@@ -1007,6 +1023,12 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 	}
 	t := *st.Task
 	switch cmd.Kind {
+	case CmdDelegateStart:
+		if t.Status != TaskQueued || !t.AwaitsStart {
+			return Decision{}, nil
+		}
+		t.AwaitsStart = false
+		return Decision{Delegations: []Delegation{t}, Follow: []Command{{Kind: CmdDelegatePump, Session: t.ParentID}}}, nil
 	case CmdDelegateStarted:
 		if t.Home() {
 			return handedOff(t, p)
@@ -1050,7 +1072,7 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 		if p.Access != "" {
 			t.Access = p.Access
 		}
-		t.ResultBranch = p.ResultBranch
+		t.ResultBranch, t.Diff = p.ResultBranch, p.Diff
 		return settle(st, t, p.Status, p.Summary, p.Error, p.Stopped)
 	case CmdDelegateFollow:
 		if !t.Terminal() {
@@ -1058,7 +1080,7 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 		}
 		f := t
 		f.TaskID, f.Brief, f.Mode, f.Status, f.WorkState, f.Summary, f.Error = ids.next("task"), p.Brief, "async", TaskWorking, "", "", ""
-		f.Delivery, f.PendingQuestion, f.ClientRequestID, f.ParentTurn, f.CreatedAt, f.SettledAt = DeliverNone, "", "", 0, st.Now, 0
+		f.Delivery, f.PendingQuestion, f.ClientRequestID, f.ParentTurn, f.CreatedAt, f.SettledAt, f.Diff = DeliverNone, "", "", 0, st.Now, 0, proto.WorkDiff{}
 		return Decision{Delegations: []Delegation{f}, Events: []Event{{t.ParentID, "delegation.requested", f.TaskID}}}, nil
 	case CmdDelegateWake:
 		if p.CompletionWake != "settled_only" && p.CompletionWake != "always" {
@@ -1087,6 +1109,10 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 		}
 		return d, nil
 	case CmdDelegateCancel:
+		if p.Stopped && t.Status == TaskQueued && t.AwaitsStart {
+			// The bot was told it would hear of this one, so its owner's no wakes it.
+			return settle(st, t, TaskCancelled, "", p.Error, true)
+		}
 		var d Decision
 		for _, x := range st.Subtree {
 			if x.Terminal() {
@@ -1221,14 +1247,14 @@ func pump(st State, cmd Command) (Decision, error) {
 	var d Decision
 	mac := st.Running
 	for _, c := range st.Children {
-		if c.Status != TaskQueued || c.Home() || running >= st.Limits.PerSession || mac >= st.Limits.PerMac {
+		if c.Status != TaskQueued || c.AwaitsStart || c.Home() || running >= st.Limits.PerSession || mac >= st.Limits.PerMac {
 			continue
 		}
 		c.Status = TaskStarting
 		running++
 		mac++
 		d.Delegations = append(d.Delegations, c)
-		d.Effects = append(d.Effects, launchEffect(c, *st.Session, st.Session.Bot != ""))
+		d.Effects = append(d.Effects, launchEffect(c, *st.Session, st.Hop.Caller != nil))
 	}
 	return d, nil
 }

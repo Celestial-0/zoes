@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,10 +14,12 @@ import (
 	"time"
 
 	"pocketd/internal/botstore"
+	"pocketd/internal/broker"
 	"pocketd/internal/config"
 	"pocketd/internal/daemon"
 	"pocketd/internal/ghapp"
 	"pocketd/internal/github"
+	"pocketd/internal/gitview"
 	"pocketd/internal/orch"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
@@ -217,14 +218,28 @@ func openPRRef(pr *proto.PR, problem github.Problem) proto.PRRef {
 	if pr == nil || problem != "" || pr.State != "OPEN" {
 		return proto.PRRef{}
 	}
-	u, err := url.Parse(pr.URL)
+	return github.Ref(pr.URL, pr.Number)
+}
+
+func workerDiff(chats *orch.Store, git *gitview.Service, session string) proto.WorkDiff {
+	s, err := chats.Session(session)
+	if err != nil || s == nil || s.Cwd == "" {
+		return proto.WorkDiff{}
+	}
+	d, err := git.WorkDiff(s.Cwd)
 	if err != nil {
-		return proto.PRRef{}
+		log.Printf("bots: changes of %s: %v", session, err)
 	}
-	owner, rest, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
-	name, _, _ := strings.Cut(rest, "/")
-	if owner == "" || name == "" {
-		return proto.PRRef{}
+	return d
+}
+
+func botAsking(store *botstore.Store) func(session string) (broker.Bot, bool) {
+	return func(session string) (broker.Bot, bool) {
+		run, err := store.RunOfAgent(session)
+		if err != nil {
+			return broker.Bot{}, false
+		}
+		b, err := store.Bot(run.BotID)
+		return broker.Bot{Name: b.Name, Allow: b.Allow}, err == nil
 	}
-	return proto.PRRef{Repo: owner + "/" + name, Number: pr.Number}
 }

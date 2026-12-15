@@ -625,6 +625,76 @@ public struct BotsStopped: Codable, Hashable, Sendable {
     }
 }
 
+/// The answer to `bot.proof`; `tree` is where `gh.pr.merge` merges it. With a `problem` only `pr` is known, if that.
+public struct BotProof: Codable, Hashable, Sendable {
+    public struct PR: Codable, Hashable, Sendable {
+        public var repo: String
+        public var number: Int
+        public var title: String
+        public var url: String
+        public var base: String
+        public var head: String
+        public init(repo: String, number: Int, title: String, url: String, base: String, head: String) {
+            self.repo = repo
+            self.number = number
+            self.title = title
+            self.url = url
+            self.base = base
+            self.head = head
+        }
+    }
+
+    /// `kind` is skipped-test, with `text`, or outside-folders, with `paths`.
+    public struct Flag: Codable, Hashable, Sendable {
+        public var kind: String
+        public var text: String?
+        public var paths: [String]?
+        public init(kind: String, text: String? = nil, paths: [String]? = nil) {
+            self.kind = kind
+            self.text = text
+            self.paths = paths
+        }
+    }
+
+    public var botId: String
+    public var taskId: String
+    public var tree: String?
+    /// missing, signedOut, noRemote, noPR or failed.
+    public var problem: String?
+    public var pr: PR?
+    public var checks: Checks?
+    public var mergeable: String?
+    /// Commits its base has and it hasn't.
+    public var behind: Int
+    public var diff: WorkDiff?
+    public var flags: [Flag]
+    public init(
+        botId: String, taskId: String, tree: String? = nil, problem: String? = nil, pr: PR? = nil, checks: Checks? = nil, mergeable: String? = nil,
+        behind: Int = 0, diff: WorkDiff? = nil, flags: [Flag] = []
+    ) {
+        self.botId = botId
+        self.taskId = taskId
+        self.tree = tree
+        self.problem = problem
+        self.pr = pr
+        self.checks = checks
+        self.mergeable = mergeable
+        self.behind = behind
+        self.diff = diff
+        self.flags = flags
+    }
+}
+
+/// What pocketd did for a bot beside the answer its owner gave, as saving a command it may run.
+public struct BotNotice: Codable, Hashable, Sendable {
+    public var botId: String
+    public var text: String
+    public init(botId: String, text: String) {
+        self.botId = botId
+        self.text = text
+    }
+}
+
 public struct BotTimeline: Codable, Hashable, Sendable {
     public var botId: String
     public var chats: [BotChat]
@@ -892,6 +962,16 @@ extension ClientMessage {
         public init(botId: String, ticketId: String) {
             self.botId = botId
             self.ticketId = ticketId
+        }
+    }
+
+    /// One of a bot's workers or hand-offs.
+    public struct WorkerRef: Codable, Hashable, Sendable {
+        public var botId: String
+        public var taskId: String
+        public init(botId: String, taskId: String) {
+            self.botId = botId
+            self.taskId = taskId
         }
     }
 

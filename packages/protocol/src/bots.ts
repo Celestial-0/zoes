@@ -1,4 +1,4 @@
-import { PRRef } from "./orchestrator.js";
+import { PRRef, WorkDiff } from "./orchestrator.js";
 import { Schema } from "effect";
 import { PhoneAccess } from "./launch.js";
 import { TimelineItem } from "./timeline.js";
@@ -464,6 +464,10 @@ export const BotClient = [
   /** Stops the bot's turns and workers and cancels its queued workers; bots.stop does so for every bot. Both are answered with bots.stopped. */
   Schema.Struct({ type: Schema.Literal("bot.stop"), ...BotRef }),
   Schema.Struct({ type: Schema.Literal("bots.stop"), id: Schema.String }),
+  /** Cancels one of the bot's workers or hand-offs, running or queued. */
+  Schema.Struct({ type: Schema.Literal("bot.worker.stop"), ...BotRef, taskId: Schema.String }),
+  /** Asks what to check before merging the PR of one of the bot's workers. */
+  Schema.Struct({ type: Schema.Literal("bot.proof"), ...BotRef, taskId: Schema.String }),
   /** The owner read the bot's chat up to item `seq` of Home chat `agentId`; a mark already past it stays. With `unread`
    * (Mark as unread), the mark moves back to just before the bot's latest message instead. */
   Schema.Struct({ type: Schema.Literal("bot.read"), ...BotRef, agentId: Schema.String, seq: Schema.Number, unread: Schema.optional(Schema.Literal(true)) }),
@@ -523,6 +527,38 @@ export const BotServer = [
   Schema.Struct({ type: Schema.Literal("bot.library"), id: Schema.String, botId: Schema.String, entries: Schema.Array(LibraryEntry), hasMore: Schema.Boolean }),
   /** The answer to bot.stop and bots.stop: the turns and workers stopped, and the queued workers cancelled. */
   Schema.Struct({ type: Schema.Literal("bots.stopped"), id: Schema.String, turns: Schema.Number, workers: Schema.Number, queued: Schema.Number }),
+  /** The answer to bot.proof; `tree` is where gh.pr.merge merges it. With a `problem` only `pr` is known, if that. */
+  Schema.Struct({
+    type: Schema.Literal("bot.proof"),
+    id: Schema.String,
+    botId: Schema.String,
+    taskId: Schema.String,
+    tree: Schema.optional(Schema.String),
+    problem: Schema.optional(Schema.Literal("missing", "signedOut", "noRemote", "noPR", "failed")),
+    pr: Schema.optional(
+      Schema.Struct({
+        repo: Schema.String,
+        number: Schema.Number,
+        title: Schema.String,
+        url: Schema.String,
+        base: Schema.String,
+        head: Schema.String,
+      }),
+    ),
+    checks: Schema.optional(Schema.Struct({ passed: Schema.Number, failed: Schema.Number, pending: Schema.Number })),
+    mergeable: Schema.optional(Schema.String),
+    /** Commits its base has and it hasn't. */
+    behind: Schema.Number,
+    diff: Schema.optional(WorkDiff),
+    flags: Schema.Array(
+      Schema.Union(
+        Schema.Struct({ kind: Schema.Literal("skipped-test"), text: Schema.String }),
+        Schema.Struct({ kind: Schema.Literal("outside-folders"), paths: Schema.Array(Schema.String) }),
+      ),
+    ),
+  }),
+  /** Tells the owner what pocketd did for a bot beside the answer they gave, as saving a command it may run. */
+  Schema.Struct({ type: Schema.Literal("bot.notice"), botId: Schema.String, text: Schema.String }),
   /** The answer to bot.timeline: the bot's Home chats oldest first; item ids and seqs are each chat's own. */
   Schema.Struct({
     type: Schema.Literal("bot.timeline"),

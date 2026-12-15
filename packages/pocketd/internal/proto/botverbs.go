@@ -43,6 +43,8 @@ var botVerbs = map[string]verbDecoder{
 	"bot.memory":           botRef,
 	"bot.activity":         botRef,
 	"bot.stop":             botRef,
+	"bot.worker.stop":      workerRef,
+	"bot.proof":            workerRef,
 	"bots.stop":            func(fields, *ClientMessage) bool { return true },
 	"bot.react": func(f fields, m *ClientMessage) bool {
 		return botRef(f, m) && itemRef(f, m) && f.get("emoji", &m.Emoji) && slices.Contains(botstore.Reactions, m.Emoji)
@@ -132,7 +134,11 @@ func (f fields) promptNote(m *ClientMessage) bool {
 	return f.optionalList("files", &m.FileIDs) && distinct(m.FileIDs)
 }
 
-func botRef(f fields, m *ClientMessage) bool   { return f.text("botId", &m.BotID) }
+func botRef(f fields, m *ClientMessage) bool { return f.text("botId", &m.BotID) }
+func workerRef(f fields, m *ClientMessage) bool {
+	return botRef(f, m) && f.text("taskId", &m.TaskID)
+}
+
 func groupRef(f fields, m *ClientMessage) bool { return f.text("groupId", &m.GroupID) }
 func draftRef(f fields, m *ClientMessage) bool { return f.text("draftId", &m.DraftID) }
 

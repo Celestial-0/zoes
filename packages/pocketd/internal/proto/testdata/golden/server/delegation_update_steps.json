@@ -1,0 +1,35 @@
+{
+  "type": "delegation.update",
+  "agentId": "a1",
+  "delegation": {
+    "taskId": "task1",
+    "parentId": "a1",
+    "childId": "a2",
+    "title": "Retry uploads",
+    "agent": "claude",
+    "status": "working",
+    "createdAt": 1,
+    "steps": [
+      {
+        "text": "Read the uploader",
+        "state": "done"
+      },
+      {
+        "text": "Add the retry",
+        "state": "cur"
+      },
+      {
+        "text": "Run the tests",
+        "state": "todo"
+      }
+    ],
+    "earlier": 2,
+    "total": 6,
+    "branch": "fix/retry",
+    "ask": {
+      "requestId": "r1",
+      "agentId": "a2",
+      "command": "pnpm vitest run apps/web"
+    }
+  }
+}

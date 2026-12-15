@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"pocketd/internal/botstore"
+	"pocketd/internal/broker"
 	"pocketd/internal/proto"
 )
 
@@ -406,6 +407,9 @@ func (r *remote) page(theirs string) bool {
 		if _, err := json.Marshal(it); err != nil {
 			continue
 		}
+		if it.Ask != nil {
+			it.Ask.RequestID = Tag(r.host, it.Ask.RequestID)
+		}
 		r.m.Mirror.Item(Tag(r.host, theirs), t.Epoch, it)
 		if it.Kind == "result" && it.ParentToolUseID == "" {
 			r.ended[theirs] = true
@@ -628,6 +632,36 @@ func (m *Manager) StopBot(ctx context.Context, id, botID string) (proto.BotsStop
 	return s, json.Unmarshal(raw, &s)
 }
 
+// StopBotTask stops one worker or hand-off of bot botID on host id.
+func (m *Manager) StopBotTask(ctx context.Context, id, botID, taskID string) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	_, c, err := m.botConn(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	_, err = c.Call(ctx, "ack", map[string]any{"type": "bot.worker.stop", "botId": botID, "taskId": taskID})
+	return err
+}
+
+// BotProof is what to check before merging the PR of a worker of bot botID on host id.
+func (m *Manager) BotProof(ctx context.Context, id, botID, taskID string) (proto.BotProof, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	_, c, err := m.botConn(ctx, id)
+	if err != nil {
+		return proto.BotProof{}, err
+	}
+	defer c.Close()
+	raw, err := c.Call(ctx, "bot.proof", map[string]any{"type": "bot.proof", "botId": botID, "taskId": taskID})
+	if err != nil {
+		return proto.BotProof{}, err
+	}
+	var p proto.BotProof
+	return p, json.Unmarshal(raw, &p)
+}
+
 // hear keeps what a frame says of the host's sessions and open asks, for BotWork.
 func (r *remote) hear(kind string, raw []byte) {
 	changed := false
@@ -686,6 +720,28 @@ func (m *Manager) BotWork(id, botID string) ([]proto.AgentSummary, []proto.Permi
 		}
 	}
 	return own, slices.Clone(r.asking)
+}
+
+// AskingBot is the bot whose session asked tagged request id, "" for none: a member's ask shows in its chain root's chat.
+func (m *Manager) AskingBot(id string) string {
+	host, request := Untag(id)
+	m.mu.Lock()
+	r := m.remotes[host]
+	m.mu.Unlock()
+	if r == nil {
+		return ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, req := range r.asking {
+		if req.RequestID != request {
+			continue
+		}
+		if b := r.sessions[broker.Asker(req)].Bot; b != nil {
+			return b.ID
+		}
+	}
+	return ""
 }
 
 func (m *Manager) Send(ctx context.Context, id string, msg map[string]any) error {

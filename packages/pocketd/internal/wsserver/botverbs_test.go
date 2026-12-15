@@ -158,7 +158,7 @@ func (h *botsHost) ask(id string, msg map[string]any) map[string]any {
 		h.t.Fatal(err)
 	}
 	h.p.send(string(raw))
-	for range 20 {
+	for range 100 {
 		if m := h.p.recv(); m["id"] == id {
 			return m
 		}

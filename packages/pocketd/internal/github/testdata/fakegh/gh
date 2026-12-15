@@ -5,6 +5,9 @@
 #   auth             what gh auth status prints; auth.fail makes it exit 1
 #   view.json        what gh pr view prints; view.err is printed to stderr with exit 1 instead
 #   threads.json     what the reviewThreads query prints
+#   behind           what the compare API prints as behind_by
+#   ends             what the PR API prints as its head and base
+#   files.json       what the PR files API prints
 #   created          what gh pr create prints
 #   fail             printed to stderr with exit 1 by every verb that acts
 #   unauthorized     the next call fails with HTTP 401 and removes it
@@ -48,6 +51,18 @@ case "$1 $2" in
 		echo '{"data":{}}'
 		;;
 	esac
+	;;
+"api repos/"*"/compare/"*)
+	act
+	cat "$d/behind"
+	;;
+"api repos/"*"/pulls/"*)
+	act
+	cat "$d/ends"
+	;;
+"api --paginate")
+	act
+	cat "$d/files.json"
 	;;
 "pr create")
 	act

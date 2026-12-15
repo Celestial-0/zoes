@@ -3,6 +3,7 @@ package timeline
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,6 +45,10 @@ type Event struct {
 
 	ConnectorRequest *proto.ConnectorRequest
 	File             *proto.SentFile
+	Ask              *proto.Ask
+	Handoff          *proto.Handoff
+	// Via is a report's: the bot that sent it.
+	Via *proto.Via
 	// Limit marks a result that the account's usage limit ended.
 	Limit bool
 	// Run is the workflow run a Workflow call's tool_background launched.
@@ -376,6 +381,7 @@ func (t *Timeline) Unanswered() bool {
 // mark is who wrote a message pocketd is sending: its origin, and for a hand-off the bot that handed it over.
 type mark struct {
 	origin, from string
+	via          *proto.Via
 	note         *Note
 }
 
@@ -423,10 +429,10 @@ func (t *Timeline) takeStopper() *proto.Stopped {
 }
 
 // Expect marks the next user item that will say text as pocketd's own, of origin. An empty origin takes the newest mark back.
-func (t *Timeline) Expect(text, origin string) { t.ExpectFrom(text, origin, "") }
+func (t *Timeline) Expect(text, origin string) { t.ExpectFrom(text, origin, "", nil) }
 
-// ExpectFrom is Expect for a message another bot (from) wrote, as a hand-off's turn.
-func (t *Timeline) ExpectFrom(text, origin, from string) {
+// ExpectFrom is Expect for a message another bot (from, and via for its client) wrote, as a hand-off's turn.
+func (t *Timeline) ExpectFrom(text, origin, from string, via *proto.Via) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if origin == "" {
@@ -434,7 +440,7 @@ func (t *Timeline) ExpectFrom(text, origin, from string) {
 		t.unexpect(text, len(t.expected[text])-1)
 		return
 	}
-	t.expect(text, mark{origin: origin, from: from})
+	t.expect(text, mark{origin: origin, from: from, via: via})
 }
 
 func (t *Timeline) expect(text string, m mark) {
@@ -489,7 +495,7 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 			}
 			t.early = false
 		}
-		it := proto.Item{Kind: "user", Text: e.Text, Origin: m.origin, From: m.from}
+		it := proto.Item{Kind: "user", Text: e.Text, Origin: m.origin, From: m.from, Via: m.via}
 		if m.note != nil {
 			it.Text, it.ReplyTo, it.Files = m.note.Text, m.note.ReplyTo, m.note.Files
 		}
@@ -729,6 +735,37 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 
 	case "file":
 		return t.append(proto.Item{Kind: "file", File: e.File}, "", ts), true
+
+	case "ask":
+		n := slices.IndexFunc(t.items, func(it proto.Item) bool { return it.Ask != nil && it.Ask.RequestID == e.Ask.RequestID })
+		if n < 0 {
+			return t.append(proto.Item{Kind: "ask", Ask: e.Ask}, "", ts), true
+		}
+		changed := !reflect.DeepEqual(t.items[n].Ask, e.Ask)
+		t.items[n].Ask = e.Ask
+		return t.items[n], changed
+
+	case "handoff":
+		n := slices.IndexFunc(t.items, func(it proto.Item) bool { return it.Handoff != nil && it.Handoff.TaskID == e.Handoff.TaskID })
+		if n < 0 {
+			// One that had ended before it ever showed is from before hand-offs had an item.
+			if e.Handoff.State != proto.HandoffWorking {
+				return proto.Item{}, false
+			}
+			return t.append(proto.Item{Kind: "handoff", Handoff: e.Handoff}, "", ts), true
+		}
+		// Changes are heard after they commit, so a late one may say it still works.
+		if t.items[n].Handoff.State != proto.HandoffWorking || *t.items[n].Handoff == *e.Handoff {
+			return proto.Item{}, false
+		}
+		t.items[n].Handoff = e.Handoff
+		return t.items[n], true
+
+	case "report":
+		if slices.ContainsFunc(t.items, func(it proto.Item) bool { return it.Kind == "report" && it.Via != nil && it.Via.TaskID == e.Via.TaskID }) {
+			return proto.Item{}, false
+		}
+		return t.append(proto.Item{Kind: "report", Text: e.Text, Via: e.Via}, "", ts), true
 
 	case "compacted":
 		return t.append(proto.Item{Kind: "compact", Trigger: e.Trigger}, e.ParentToolUseID, ts), true

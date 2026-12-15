@@ -368,6 +368,9 @@ func (d *Daemon) decide(ctx context.Context, pr *presence, in hookInput) *hookDe
 	defer context.AfterFunc(pr.ctx, cancel)()
 	ag := pr.a
 	req := proto.PermissionRequest{AgentID: ag.ID(), ToolName: in.ToolName, Detail: timeline.Detail(in.ToolName, in.ToolInput), Options: in.options(), Feedback: true}
+	if d.Broker.Allowed(req) {
+		return &hookDecision{Behavior: "allow"}
+	}
 	key := permissionKey(ag.ID(), in.ToolName, in.ToolInput)
 	timeout := broker.Timeout
 	var root *agent.Agent

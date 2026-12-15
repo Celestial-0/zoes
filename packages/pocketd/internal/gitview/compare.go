@@ -110,3 +110,29 @@ func Range(ref string) (from, to string, ok bool) {
 	}
 	return from, to, true
 }
+
+// WorkDiff is how much tree's branch changed since it left its base, with what isn't committed yet. Zero on a branch
+// with no base. Files git doesn't track aren't in it.
+func (s *Service) WorkDiff(tree string) (proto.WorkDiff, error) {
+	branch, _ := s.text(tree, "symbolic-ref", "-q", "--short", "HEAD")
+	upstream, _ := s.text(tree, "rev-parse", "--abbrev-ref", "@{u}")
+	base := s.baseFor(tree, branch, upstream)
+	if base == "" {
+		return proto.WorkDiff{}, nil
+	}
+	fork, err := s.text(tree, "merge-base", base, "HEAD")
+	if err != nil {
+		return proto.WorkDiff{}, err
+	}
+	out, err := s.git(tree, nil, readTimeout, []string{"diff", "--numstat", "-z", "-M", fork})
+	if err != nil {
+		return proto.WorkDiff{}, err
+	}
+	var d proto.WorkDiff
+	for _, n := range parseNumstat(out) {
+		d.Files++
+		d.Additions += n.added
+		d.Deletions += n.removed
+	}
+	return d, nil
+}

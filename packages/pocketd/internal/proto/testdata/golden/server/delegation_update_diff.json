@@ -1,0 +1,27 @@
+{
+  "type": "delegation.update",
+  "agentId": "a1",
+  "delegation": {
+    "taskId": "task1",
+    "parentId": "a1",
+    "childId": "a2",
+    "title": "Retry uploads",
+    "agent": "claude",
+    "status": "failed",
+    "createdAt": 1,
+    "settledAt": 2,
+    "steps": [
+      {
+        "text": "Run the tests",
+        "state": "fail"
+      }
+    ],
+    "total": 1,
+    "branch": "fix/retry",
+    "diff": {
+      "additions": 48,
+      "deletions": 12,
+      "files": 3
+    }
+  }
+}

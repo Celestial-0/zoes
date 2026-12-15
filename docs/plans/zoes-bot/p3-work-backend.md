@@ -1,5 +1,7 @@
 # Phase 3: work backend
 
+> **Status: done** (2026-12-15), tasks 3.1–3.7 and 3.9. 3.8 waits for an answer to README question 4.
+
 > **UI changes: none.** This phase is pocketd only. It unlocks:
 > - the ask card and the waiting tray (6.1, 6.2);
 > - worker rows with steps (6.4);
@@ -86,6 +88,24 @@ Where the code is:
 ### 3.9 Stop one worker
 - `bot.worker.stop {id, botId, taskId}` cancels a delegation, unless the orchestrator already has a verb the desktop can use.
 - **Design:** `system` ("Stop Sprout's worker"), `handoff` (Stop) and `workerlog` (Stop worker).
+
+## As built
+
+Where the code differs from the tasks above, or a desktop phase needs to know:
+- **Always** is offered only on a shell command that a rule can name: not on edits or other tools, nor on a command that ends in `*`. The rest of a command a `*` rule covers may hold no `;`, `&`, `|`, `<`, `>`, `$`, backtick, parenthesis or line break.
+- **A worker the owner must start** is `queued` with `queuedFor: "start"`, and its card is asked again after pocketd restarts. A bot with no projects may name any.
+- **`via`** also carries `taskId`, and `bot.proof` also carries `tree`, the worktree to give `gh.pr.merge`.
+- **`diff`** on a delegation is set once the worker ends on its own, not when it is stopped, and leaves out files git doesn't track.
+- **`ask` items** hold permissions only, not questions, and only the Home chat's own; a worker's ask is on its delegation.
+- **Stopping a worker still held for Start** counts as Not now: the bot is told. One whose chat doesn't come back from a restart is cancelled, as nothing could start it.
+- **Stopping a hand-off** withdraws it, but a turn the other bot already started for it goes on.
+- **Closing or replacing a bot's chat** cancels what it had under way, as before, so its hand-offs there read `stopped`.
+- **`skipped-test`** reads the changes GitHub sends. It sends none for a very large file, so a skip in one isn't flagged. It lists at most 3000 files, so a bigger PR answers `problem: failed`.
+- **A bot on a linked host:**
+  - its `ask` and `handoff` items show here as they first were, and aren't updated in place;
+  - Always is saved only when answered on its owner's computer; the host refuses it;
+  - a hand-off to it has no `via` on the message in its chat;
+  - the `tree` in its `bot.proof` is on the host, so `gh.pr.merge` can't merge from here.
 
 ## Checks
 

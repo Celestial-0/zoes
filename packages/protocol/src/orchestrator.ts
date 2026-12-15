@@ -20,6 +20,16 @@ export const PRRef = Schema.Struct({
 });
 export type PRRef = typeof PRRef.Type;
 
+/** An entry of a worker's task list, or a tool it ran when it keeps none. */
+export const WorkStep = Schema.Struct({
+  text: Schema.String,
+  state: Schema.Literal("done", "cur", "todo", "fail"),
+});
+export type WorkStep = typeof WorkStep.Type;
+
+export const WorkDiff = Schema.Struct({ additions: Schema.Number, deletions: Schema.Number, files: Schema.Number });
+export type WorkDiff = typeof WorkDiff.Type;
+
 export const Delegation = Schema.Struct({
   taskId: Schema.String,
   parentId: Schema.String,
@@ -37,6 +47,17 @@ export const Delegation = Schema.Struct({
   environmentId: Schema.optional(Schema.String),
   /** The pull request a worker had opened when its task completed. */
   pr: Schema.optional(PRRef),
+  /** The worker's latest steps, at most 5, oldest first. `earlier` came before them; of `total`, those left after them are still to do. */
+  steps: Schema.optional(Schema.Array(WorkStep)),
+  earlier: Schema.optional(Schema.Number),
+  total: Schema.optional(Schema.Number),
+  branch: Schema.optional(Schema.String),
+  /** What the worker changed on its branch, once its task settled. */
+  diff: Schema.optional(WorkDiff),
+  /** Why a queued task waits: for a free slot, or for the owner to say Start. */
+  queuedFor: Schema.optional(Schema.Literal("slot", "start")),
+  /** The permission the worker waits on, answered with permission.resolve. */
+  ask: Schema.optional(Schema.Struct({ requestId: Schema.String, agentId: Schema.String, command: Schema.String })),
  machineName: Schema.optional(Schema.String),
  placedAuto: Schema.optional(Schema.Boolean),
  resultBranch: Schema.optional(Schema.String),
@@ -70,6 +91,16 @@ export const SentFileBody = Schema.Struct({
   fileId: Schema.String,
   name: Schema.String,
   size: Schema.Number,
+});
+
+/** A timeline item: work a bot handed to bot `to`, stopped with bot.worker.stop. */
+export const HandoffBody = Schema.Struct({
+  kind: Schema.Literal("handoff"),
+  taskId: Schema.String,
+  to: Schema.String,
+  brief: Schema.String,
+  state: Schema.Literal("working", "done", "failed", "stopped"),
+  startedAt: Schema.Number,
 });
 
 /** A message waiting for its session's turn to end. */

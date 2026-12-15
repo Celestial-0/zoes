@@ -97,6 +97,21 @@ func TestAHostsOpenAsksOutliveTheListThatFollowsThem(t *testing.T) {
 	}
 }
 
+func TestAMembersAskShownInAnotherBotsChatIsTheMembers(t *testing.T) {
+	m := &Manager{}
+	r := newRemote(m, "devbox", nil)
+	m.remotes = map[string]*remote{"devbox": r}
+	r.hear("agent.list", []byte(`{"agents":[{"id":"home","bot":{"botId":"bot_a"}},{"id":"member","bot":{"botId":"bot_b"}},{"id":"plain"}]}`))
+	r.hear("permission.request", []byte(`{"request":{"requestId":"r1","agentId":"home"}}`))
+	r.hear("permission.request", []byte(`{"request":{"requestId":"r2","agentId":"home","fromAgentId":"member"}}`))
+	r.hear("permission.request", []byte(`{"request":{"requestId":"r3","agentId":"plain"}}`))
+	for id, want := range map[string]string{"devbox/r1": "bot_a", "devbox/r2": "bot_b", "devbox/r3": "", "devbox/r9": "", "gone/r1": ""} {
+		if got := m.AskingBot(id); got != want {
+			t.Errorf("%s: %q, want %q", id, got, want)
+		}
+	}
+}
+
 type asks struct {
 	Mirror
 	asked, answered []string

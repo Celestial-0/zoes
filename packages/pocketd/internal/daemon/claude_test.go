@@ -1922,7 +1922,7 @@ func TestTurnPrefixHearsTheTurnsOrigin(t *testing.T) {
 		heard = append(heard, origin)
 		return ""
 	}
-	pr.a.Timeline.ExpectFrom("Test the login form", "handoff", "PM")
+	pr.a.Timeline.ExpectFrom("Test the login form", "handoff", "PM", nil)
 	for _, text := range []string{"Test the login form", "fix the login"} {
 		if err := pr.a.Driver().Prompt(text); err != nil {
 			t.Fatal(err)

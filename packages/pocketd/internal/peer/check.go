@@ -155,6 +155,8 @@ var Needs = map[string]Scope{
 	"ws:bot.library":             Own,
 	"ws:bot.attachment.put":      Own,
 	"ws:bot.stop":                Own,
+	"ws:bot.worker.stop":         Own,
+	"ws:bot.proof":               Own,
 	"ws:bots.stop":               Own,
 	"ws:bot.host.open":           Own,
 	"ws:bot.host.pull":           Own,

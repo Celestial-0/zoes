@@ -180,6 +180,11 @@ type Item struct {
 	Files []ItemFile
 	// Stopped says who stopped the turn this result ends.
 	Stopped *Stopped
+	// Via is the bot another bot's chat sent this item from.
+	Via *Via
+
+	Ask     *Ask
+	Handoff *Handoff
 }
 
 // The kinds of ItemFile.
@@ -223,10 +228,11 @@ func (it Item) MarshalJSON() ([]byte, error) {
 		ReplyTo         *ReplyTo   `json:"replyTo,omitempty"`
 		Files           []ItemFile `json:"files,omitempty"`
 		Stopped         *Stopped   `json:"stopped,omitempty"`
+		Via             *Via       `json:"via,omitempty"`
 	}
-	h := head{it.Kind, it.ID, it.Seq, it.Ts, it.ParentToolUseID, it.Origin, it.From, it.ReplyTo, it.Files, it.Stopped}
+	h := head{it.Kind, it.ID, it.Seq, it.Ts, it.ParentToolUseID, it.Origin, it.From, it.ReplyTo, it.Files, it.Stopped, it.Via}
 	switch it.Kind {
-	case "user", "assistant", "thinking", "plan":
+	case "user", "assistant", "thinking", "plan", "report":
 		return json.Marshal(struct {
 			head
 			Text string `json:"text"`
@@ -302,6 +308,24 @@ func (it Item) MarshalJSON() ([]byte, error) {
 			head
 			*SentFile
 		}{h, sent})
+	case "ask":
+		ask := it.Ask
+		if ask == nil {
+			ask = &Ask{}
+		}
+		return json.Marshal(struct {
+			head
+			*Ask
+		}{h, ask})
+	case "handoff":
+		handoff := it.Handoff
+		if handoff == nil {
+			handoff = &Handoff{}
+		}
+		return json.Marshal(struct {
+			head
+			*Handoff
+		}{h, handoff})
 	}
 	return nil, errors.New("proto: unknown item kind " + it.Kind)
 }
@@ -318,6 +342,7 @@ func (it *Item) UnmarshalJSON(b []byte) error {
 		ReplyTo         *ReplyTo   `json:"replyTo"`
 		Files           []ItemFile `json:"files"`
 		Stopped         *Stopped   `json:"stopped"`
+		Via             *Via       `json:"via"`
 		Text            string     `json:"text"`
 		Call            *ToolCall  `json:"call"`
 		Items           []TaskItem `json:"items"`
@@ -334,7 +359,7 @@ func (it *Item) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*it = Item{ID: w.ID, Seq: w.Seq, Ts: w.Ts, Kind: w.Kind, Text: w.Text, Call: w.Call, Tasks: w.Items, Trigger: w.Trigger,
-		OK: w.OK, DurationMs: w.DurationMs, Error: w.Error, Usage: w.Usage, ParentToolUseID: w.ParentToolUseID, Origin: w.Origin, From: w.From, ReplyTo: w.ReplyTo, Files: w.Files, Stopped: w.Stopped, Switch: w.Switch, Created: w.Created}
+		OK: w.OK, DurationMs: w.DurationMs, Error: w.Error, Usage: w.Usage, ParentToolUseID: w.ParentToolUseID, Origin: w.Origin, From: w.From, ReplyTo: w.ReplyTo, Files: w.Files, Stopped: w.Stopped, Via: w.Via, Switch: w.Switch, Created: w.Created}
 	switch w.Kind {
 	case "delivery":
 		it.Delivery = &Delivery{}
@@ -348,6 +373,12 @@ func (it *Item) UnmarshalJSON(b []byte) error {
 	case "file":
 		it.File = &SentFile{}
 		return json.Unmarshal(b, it.File)
+	case "ask":
+		it.Ask = &Ask{}
+		return json.Unmarshal(b, it.Ask)
+	case "handoff":
+		it.Handoff = &Handoff{}
+		return json.Unmarshal(b, it.Handoff)
 	}
 	return nil
 }
@@ -456,7 +487,12 @@ type PermissionRequest struct {
 	// member that asked; FromBot is that member's bot name.
 	FromAgentID string `json:"fromAgentId,omitempty"`
 	FromBot     string `json:"fromBot,omitempty"`
+	// OwnerOnly is a question no bot may answer for its owner.
+	OwnerOnly bool `json:"-"`
 }
+
+// OptionBotAlways allows a bot's command from now on: it becomes one the bot runs without asking.
+const OptionBotAlways = "bot-always"
 
 // PermissionOption is an allow variant offered beside plain allow and deny.
 type PermissionOption struct {
