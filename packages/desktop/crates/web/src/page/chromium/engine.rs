@@ -246,6 +246,11 @@ pub(super) fn context(reach: &crate::Reach) -> Result<RequestContext, String> {
     Ok(context)
 }
 
+/// A profile of the page's own, in memory: it shares no cookies or storage with other pages and goes with the page.
+pub(super) fn private_context() -> Result<RequestContext, String> {
+    request_context_create_context(Some(&RequestContextSettings::default()), None).ok_or_else(|| "Chromium didn't make a private profile".into())
+}
+
 /// Points the open pages of `host` at its new SOCKS port, or at none.
 pub fn set_reach(host: &str, socks: Option<u16>) {
     PORTS.with_borrow_mut(|all| match socks {

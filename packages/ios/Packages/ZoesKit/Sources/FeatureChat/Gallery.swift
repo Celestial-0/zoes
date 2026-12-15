@@ -127,7 +127,19 @@ public enum ChatGallery {
                 .environment(\.frozenNow, Sample.now))
             }
         }
-        return design + chats + narrow + subAgents + viewing
+        // An HTML file the agent wrote, as its own row: the page drawn in the reply, opening full screen at Preview or Source.
+        let writing = [false, true].map { dark in
+            GalleryScene(dark ? "chat-html-file-dark" : "chat-html-file", dark: dark) {
+                AnyView(NavigationStack {
+                    ChatScreen(
+                        store: once("html-file") { store(Sample.chatItems(htmlFile)) }, machine: "Mingo's MacBook Pro",
+                        host: once("html-file/host") { HostModel.offline(hello: Sample.hello, messages: []) }, openLink: { _ in }, live: false)
+                }
+                .environment(\.pageText, { _ in builtOnlyByYou })
+                .environment(\.frozenNow, Sample.now))
+            }
+        }
+        return design + chats + narrow + subAgents + viewing + writing
     }
 
     /// A pixel icon's PNG by the name a fixture gives it, as `assets/rocket.png`.
@@ -154,6 +166,35 @@ public enum ChatGallery {
 
     /// Images of files in the reply, then pages: a chart, one taller than the reply lets it grow, and one sized by its viewport.
     static let imagesAndPages = ###"[{"id":"u1","kind":"user","text":"Look at the rocket and the books, then chart Q3 sales."},{"id":"a1","kind":"assistant","text":"Both read well at small sizes:\n\n![rocket](assets/rocket.png) ![books](assets/books.png)\n\nI'll chart the sales as a page."},{"id":"t1","kind":"tool","call":{"toolUseId":"tu-t1","name":"mcp__zoes__html_render","detail":{"kind":"other","name":"mcp__zoes__html_render","input":{"title":"Q3 sales by region","html":"<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>Q3 sales</title>\n<style>body{font:15px system-ui;margin:24px;color:#222}.bar{height:22px;background:#3e8ef7;margin:6px 0;border-radius:4px;color:#fff;padding-left:8px}</style></head>\n<body><h1>Q3 sales by region</h1>\n<div class=\"bar\" style=\"width:80%\">North 80</div><div class=\"bar\" style=\"width:55%\">South 55</div><div class=\"bar\" style=\"width:30%\">West 30</div>\n</body></html>\n"}},"status":"ok","output":"{\"path\": \"/Users/mingo/.zoes/state/pages/3fa1c2.html\", \"title\": \"Q3 sales by region\"}","durationMs":30}},{"id":"a2","kind":"assistant","text":"Done: the page above charts Q3 sales by region."},{"id":"t2","kind":"tool","call":{"toolUseId":"tu-t2","name":"mcp__zoes__html_render","detail":{"kind":"other","name":"mcp__zoes__html_render","input":{"title":"Tall README","html":"<!doctype html><html><head><meta charset='utf-8'><style>body{font:15px system-ui;margin:20px}</style></head><body><h1>Tall README</h1><p>Row 0: the quick brown fox jumps over the lazy dog.</p><p>Row 1: the quick brown fox jumps over the lazy dog.</p><p>Row 2: the quick brown fox jumps over the lazy dog.</p><p>Row 3: the quick brown fox jumps over the lazy dog.</p><p>Row 4: the quick brown fox jumps over the lazy dog.</p><p>Row 5: the quick brown fox jumps over the lazy dog.</p><p>Row 6: the quick brown fox jumps over the lazy dog.</p><p>Row 7: the quick brown fox jumps over the lazy dog.</p><p>Row 8: the quick brown fox jumps over the lazy dog.</p><p>Row 9: the quick brown fox jumps over the lazy dog.</p><p>Row 10: the quick brown fox jumps over the lazy dog.</p><p>Row 11: the quick brown fox jumps over the lazy dog.</p><p>Row 12: the quick brown fox jumps over the lazy dog.</p><p>Row 13: the quick brown fox jumps over the lazy dog.</p><p>Row 14: the quick brown fox jumps over the lazy dog.</p><p>Row 15: the quick brown fox jumps over the lazy dog.</p><p>Row 16: the quick brown fox jumps over the lazy dog.</p><p>Row 17: the quick brown fox jumps over the lazy dog.</p><p>Row 18: the quick brown fox jumps over the lazy dog.</p><p>Row 19: the quick brown fox jumps over the lazy dog.</p><p>Row 20: the quick brown fox jumps over the lazy dog.</p><p>Row 21: the quick brown fox jumps over the lazy dog.</p><p>Row 22: the quick brown fox jumps over the lazy dog.</p><p>Row 23: the quick brown fox jumps over the lazy dog.</p><p>Row 24: the quick brown fox jumps over the lazy dog.</p><p>Row 25: the quick brown fox jumps over the lazy dog.</p><p>Row 26: the quick brown fox jumps over the lazy dog.</p><p>Row 27: the quick brown fox jumps over the lazy dog.</p><p>Row 28: the quick brown fox jumps over the lazy dog.</p><p>Row 29: the quick brown fox jumps over the lazy dog.</p><p>Row 30: the quick brown fox jumps over the lazy dog.</p><p>Row 31: the quick brown fox jumps over the lazy dog.</p><p>Row 32: the quick brown fox jumps over the lazy dog.</p><p>Row 33: the quick brown fox jumps over the lazy dog.</p><p>Row 34: the quick brown fox jumps over the lazy dog.</p><p>Row 35: the quick brown fox jumps over the lazy dog.</p><p>Row 36: the quick brown fox jumps over the lazy dog.</p><p>Row 37: the quick brown fox jumps over the lazy dog.</p><p>Row 38: the quick brown fox jumps over the lazy dog.</p><p>Row 39: the quick brown fox jumps over the lazy dog.</p><p>Row 40: the quick brown fox jumps over the lazy dog.</p><p>Row 41: the quick brown fox jumps over the lazy dog.</p><p>Row 42: the quick brown fox jumps over the lazy dog.</p><p>Row 43: the quick brown fox jumps over the lazy dog.</p><p>Row 44: the quick brown fox jumps over the lazy dog.</p><p>Row 45: the quick brown fox jumps over the lazy dog.</p><p>Row 46: the quick brown fox jumps over the lazy dog.</p><p>Row 47: the quick brown fox jumps over the lazy dog.</p><p>Row 48: the quick brown fox jumps over the lazy dog.</p><p>Row 49: the quick brown fox jumps over the lazy dog.</p><p>Row 50: the quick brown fox jumps over the lazy dog.</p><p>Row 51: the quick brown fox jumps over the lazy dog.</p><p>Row 52: the quick brown fox jumps over the lazy dog.</p><p>Row 53: the quick brown fox jumps over the lazy dog.</p><p>Row 54: the quick brown fox jumps over the lazy dog.</p><p>Row 55: the quick brown fox jumps over the lazy dog.</p><p>Row 56: the quick brown fox jumps over the lazy dog.</p><p>Row 57: the quick brown fox jumps over the lazy dog.</p><p>Row 58: the quick brown fox jumps over the lazy dog.</p><p>Row 59: the quick brown fox jumps over the lazy dog.</p></body></html>"}},"status":"ok","output":"{\"path\": \"/Users/mingo/.zoes/state/pages/2.html\", \"title\": \"Tall README\"}","durationMs":30}},{"id":"t3","kind":"tool","call":{"toolUseId":"tu-t3","name":"mcp__zoes__html_render","detail":{"kind":"other","name":"mcp__zoes__html_render","input":{"title":"Hero 100vh","html":"<!doctype html><html><head><meta charset='utf-8'><style>body{margin:0}.hero{height:100vh;background:#f8e590;padding:16px;font:15px system-ui}</style></head><body><div class='hero'><h1>Hero 100vh</h1><p>Fills the viewport.</p></div></body></html>"}},"status":"ok","output":"{\"path\": \"/Users/mingo/.zoes/state/pages/3.html\", \"title\": \"Hero 100vh\"}","durationMs":30}},{"id":"a3","kind":"assistant","text":"Two more pages: a long one and a hero."},{"id":"r1","kind":"result","ok":true,"durationMs":4200}]"###
+
+    /// An HTML file the agent wrote, then the reply about it.
+    static let htmlFile = ###"[{"id": "u1", "kind": "user", "text": "hey bro, let's generate an html page for me (anything)"}, {"id": "a1", "kind": "assistant", "text": "Sure, a small HTML page coming up."}, {"id": "t1", "kind": "tool", "call": {"toolUseId": "tu-t1", "name": "Write", "detail": {"kind": "write", "path": "/Users/mingo/dev/site/build-only-you.html", "diff": {"lines": [{"number": 1, "kind": "add", "text": "<!doctype html>"}], "additions": 24, "deletions": 0, "contentOnly": true}}, "status": "ok", "durationMs": 9}}, {"id": "a2", "kind": "assistant", "text": "The page above takes the line \"build things that only you can build\": a gradient title and a \"Give me an idea\" button that picks an idea to ship today."}, {"id": "r1", "kind": "result", "ok": true, "durationMs": 5200}]"###
+
+    /// The page that file holds.
+    static let builtOnlyByYou = #"""
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Build things only you can build</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 30% 20%,#2b2462,#0b0a1f 70%);font:15px system-ui,sans-serif;color:#cfd0e6}
+  .card{max-width:460px;text-align:center;padding:40px 28px;border-radius:18px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)}
+  .kicker{letter-spacing:.2em;font-size:11px;color:#9a9cc4}
+  h1{font-size:34px;line-height:1.15;margin:14px 0;background:linear-gradient(90deg,#8b7bff,#ffb86b);-webkit-background-clip:text;background-clip:text;color:transparent}
+  button{margin-top:22px;border:0;border-radius:999px;padding:11px 22px;font:600 14px system-ui;color:#fff;background:linear-gradient(90deg,#7c6bff,#ff6bb5);cursor:pointer}
+  #idea{margin-top:16px;min-height:20px;color:#fff}
+</style></head>
+<body><div class="card">
+  <div class="kicker">MINGO_LABS · DAILY SHIPPING</div>
+  <h1>Build things that only you can build.</h1>
+  <p>Light, fast, open source. Agents on every machine, reviewed from a phone.</p>
+  <button id="go" onclick="next()">Give me an idea</button>
+  <div id="idea"></div>
+</div>
+<script>
+  const ideas = ["Ship a tiny CLI today", "Write the README first", "Delete one feature"];
+  let n = 0;
+  function next() { document.getElementById('idea').textContent = ideas[n++ % ideas.length]; }
+</script></body></html>
+"""#
 
     static let walletCwd = "/Users/mingo/dev/wallet"
 

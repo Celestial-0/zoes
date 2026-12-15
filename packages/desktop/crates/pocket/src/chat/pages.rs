@@ -200,8 +200,8 @@ pub(super) fn embed(id: &str, title: &str, path: &str, opener: &Opener) -> Optio
     };
     let name = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_string();
     let open_whole = {
-        let (opener, path) = (opener.clone(), path.clone());
-        move |_: &ClickEvent, _: &mut Window, cx: &mut App| opener.open_link(&path, cx)
+        let (opener, page) = (opener.clone(), chat::Preview { title: title.to_string(), path: path.clone() });
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| opener.preview_page(page.clone(), cx)
     };
     let head = div()
         .id(SharedString::from(format!("page-head-{id}")))

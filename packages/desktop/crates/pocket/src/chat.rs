@@ -442,6 +442,7 @@ impl Desktop {
             SendFix(checks, threads) => self.send_fix(checks, threads, false, cx),
             Scrolled(away) => self.delegated_scrolled(agent, *away, window, cx),
             ReachedTop => self.outbox.older(agent),
+            PreviewPage(page) => self.preview_page(page.clone(), agent, window, cx),
         }
     }
 

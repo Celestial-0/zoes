@@ -1,5 +1,4 @@
 use super::files::Files;
-use super::markdown::Press;
 use super::pages::Embeds;
 use super::transcript::{View, ViewEvent};
 use crate::lightbox::{Gallery, Lightbox, Loaded, Picture, size_of};
@@ -43,8 +42,8 @@ impl Opener {
         self.view.clone()
     }
 
-    pub(crate) fn open_link(&self, at: &str, cx: &mut App) {
-        _ = self.view.update(cx, |_, cx| cx.emit(ViewEvent::Open(at.to_string(), Press::Follow)));
+    pub(crate) fn preview_page(&self, page: chat::Preview, cx: &mut App) {
+        _ = self.view.update(cx, |_, cx| cx.emit(ViewEvent::PreviewPage(page)));
     }
 
     /// `child` drawn as picture `at` of `group`, a click on it previewing `pictures` from there.

@@ -324,7 +324,7 @@ impl Desktop {
                 self.select_tab(pane, i, window, cx);
                 cx.notify();
             }
-            None => self.open_browser_reaching(Place::Pane(None), Some(url), reach, window, cx),
+            None => self.open_browser_reaching(Place::Pane(None), Some(url), reach, false, window, cx),
         }
     }
 

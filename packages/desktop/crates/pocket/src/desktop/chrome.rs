@@ -74,6 +74,8 @@ pub enum Overlay {
     Handoff,
     Boat,
     AddTo,
+    /// The preview of an HTML page the agent left.
+    Preview,
 }
 
 #[derive(Clone)]

@@ -134,10 +134,46 @@ public func isWork(_ b: Block) -> Bool {
     }
 }
 
-/// Whether `c` showed a page: one rendering or that failed stays a step of the work.
+/// Whether `c` showed a page, or wrote an HTML file, which the user will want to open: one being made or that failed
+/// stays a step of the work. An edit to a page stays a step too, as a reply may edit one many times.
 public func shownPage(_ c: Call) -> Bool {
-    guard c.status == .ok, case .page(_, let html, let path) = c.kind else { return false }
-    return !html.isEmpty || !path.isEmpty
+    guard c.status == .ok else { return false }
+    switch c.kind {
+    case .page(_, let html, let path): return !html.isEmpty || !path.isEmpty
+    case .write(let path, _): return isHTML(path)
+    default: return false
+    }
+}
+
+/// The last call that wrote or edited `path` and went well, so a page read from that file reads it again once it changes.
+/// `file` names the file a path means, so a path relative to the tree and the same one in full match. With `assets`, a
+/// write to any stylesheet or script counts too, as the page may load it.
+public func lastWrite(to path: String, in t: Transcript, assets: Bool = false, file: (String) -> String = { $0 }) -> String? {
+    let target = file(path)
+    var last: String?
+    for turn in t.turns {
+        for case .tool(let c) in turn.blocks where c.status == .ok {
+            switch c.kind {
+            case .write(let p, _), .edit(let p, _): if file(p) == target || (assets && isAsset(p)) { last = c.id }
+            default: break
+            }
+        }
+    }
+    return last
+}
+
+/// Whether `path` names a stylesheet or script, by its extension.
+func isAsset(_ path: String) -> Bool {
+    let ext = path.split(separator: ".").last.map { $0.lowercased() } ?? ""
+    return path.contains(".") && ["css", "js", "mjs"].contains(ext)
+}
+
+/// Whether `path` names an HTML file, by its extension.
+public func isHTML(_ path: String) -> Bool {
+    let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
+    guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return false }
+    let ext = name[name.index(after: dot)...].lowercased()
+    return ext == "html" || ext == "htm"
 }
 
 func workEnd(_ turn: Turn) -> Int {

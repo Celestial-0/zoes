@@ -34,6 +34,7 @@ mod modals;
 mod models;
 mod notch;
 mod open_in;
+mod page_preview;
 mod palette;
 mod panels;
 mod pick_menu;

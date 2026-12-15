@@ -10,6 +10,7 @@ use crate::desktop::chrome::{Confirm, Overlay, Screen};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui_kit::*;
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -43,6 +44,11 @@ pub(crate) struct Browser {
     pub(crate) menu: Option<web::Menu>,
     /// The host whose `localhost` the page is; none for this machine's. Fixed for the tab's life.
     pub(crate) reach: Option<web::Reach>,
+    /// Whether the page preview holds the tab, read as each event is sent: one sent before the tab moves to the
+    /// workspace keeps the preview's rules.
+    pub(crate) previewing: Rc<Cell<bool>>,
+    /// Whether the page keeps a profile of its own, as a page an agent wrote does; fixed once the page is built.
+    pub(crate) private: bool,
 }
 
 impl Browser {
@@ -62,20 +68,22 @@ pub struct Browsers {
     pub(crate) focus: FocusHandle,
     /// The tabs whose pages may be placed: a page draws over GPUI, so it is parked under any menu or sheet.
     pub(crate) shown: HashSet<u64>,
-    events: UnboundedSender<(u64, web::Event)>,
+    events: UnboundedSender<(u64, web::Event, bool)>,
     shots: UnboundedSender<(u64, Option<Vec<u8>>)>,
     /// The Simulator's page, once pocketd has given it.
     sim_url: Option<String>,
     /// Whether GPUI content covered the panes at the last sync, so a new cover is seen as it begins.
     covered: bool,
+    /// The page preview, whose page a tab no workspace holds draws.
+    pub(crate) preview: crate::page_preview::PagePreview,
 }
 
 impl Browsers {
     pub fn new(window: &mut Window, cx: &mut Context<Desktop>) -> Self {
         let (events, mut rx) = unbounded();
         cx.spawn_in(window, async move |this, cx| {
-            while let Some((id, ev)) = rx.next().await {
-                if this.update_in(cx, |d: &mut Desktop, window, cx| d.on_page(id, ev, window, cx)).is_err() {
+            while let Some((id, ev, previewed)) = rx.next().await {
+                if this.update_in(cx, |d: &mut Desktop, window, cx| d.on_page(id, ev, previewed, window, cx)).is_err() {
                     break;
                 }
             }
@@ -112,19 +120,21 @@ impl Browsers {
             shots,
             sim_url: None,
             covered: false,
+            preview: Default::default(),
         }
     }
 
-    fn open(&mut self) -> u64 {
+    pub(crate) fn open(&mut self) -> u64 {
         let id = self.next;
         self.next += 1;
         self.tabs.insert(id, Browser::default());
         id
     }
 
-    /// Drops the tabs no workspace holds any more, and parks every page but `shown`'s.
+    /// Drops the tabs no workspace or preview holds any more, and parks every page but `shown`'s.
     fn show(&mut self, shown: &[u64], live: &HashSet<u64>) {
-        self.tabs.retain(|id, _| live.contains(id));
+        let preview = self.preview.tab;
+        self.tabs.retain(|id, _| live.contains(id) || preview == Some(*id));
         for (_, b) in self.tabs.iter().filter(|(id, _)| !shown.contains(id)) {
             if let Some(page) = &b.page {
                 page.park();
@@ -167,8 +177,12 @@ impl Desktop {
         if web::OFFSCREEN {
             return false;
         }
-        self.overlay.is_some_and(|o| o != Overlay::More)
-            || self.host_finder.read(cx).is_open()
+        self.overlay.is_some_and(|o| o != Overlay::More) || self.covers_under_overlay(cx)
+    }
+
+    /// GPUI content other than an overlay that covers the panes, and so the page preview too.
+    fn covers_under_overlay(&self, cx: &App) -> bool {
+        self.host_finder.read(cx).is_open()
             || self.menu_open(cx)
             || self.sidebar.read(cx).menu_at.is_some()
             || self.shown_create(cx).is_some()
@@ -178,6 +192,13 @@ impl Desktop {
     }
 
     pub(crate) fn sync_browser(&mut self, window: &mut Window, cx: &App) {
+        // However the preview went, its page goes with it.
+        if self.overlay != Some(Overlay::Preview) {
+            self.browsers.preview.shown = None;
+            if let Some(id) = self.browsers.preview.tab.take() {
+                self.browsers.tabs.remove(&id);
+            }
+        }
         let cover = self.covers_pages(cx);
         let began = cover && !self.browsers.covered;
         self.browsers.covered = cover;
@@ -189,7 +210,15 @@ impl Desktop {
             self.freeze_pages(window, cx);
         }
         let covered = self.covers_pages_but_more(cx);
+        let previewing = self.overlay == Some(Overlay::Preview);
+        let preview = crate::page_preview::placed(
+            self.browsers.preview.tab,
+            previewing,
+            self.browsers.preview.source(),
+            !web::OFFSCREEN && self.covers_under_overlay(cx),
+        );
         let shown: Vec<u64> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
+            _ if previewing => preview.into_iter().collect(),
             Some(w) if !covered => w.shown().into_iter().filter_map(|(_, t)| web(t)).collect(),
             _ => Vec::new(),
         };
@@ -236,11 +265,20 @@ impl Desktop {
 
     /// `open_browser`, its tab at `place`.
     pub(crate) fn open_browser_at(&mut self, place: Place, url: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_browser_reaching(place, url, None, window, cx);
+        self.open_browser_reaching(place, url, None, false, window, cx);
     }
 
     /// `open_browser_at`, the page's `localhost` being `reach`'s host's.
-    pub(crate) fn open_browser_reaching(&mut self, place: Place, url: Option<String>, reach: Option<web::Reach>, window: &mut Window, cx: &mut Context<Self>) {
+    /// `private` gives the tab's page a profile of its own, as the page that opened it had.
+    pub(crate) fn open_browser_reaching(
+        &mut self,
+        place: Place,
+        url: Option<String>,
+        reach: Option<web::Reach>,
+        private: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let dev_url = self.project.as_ref().and_then(|p| self.store.repos.get(p)).map(|r| r.dev_url.as_str()).unwrap_or_default();
         let url = url.or_else(|| self.store.browser.home_page(dev_url).map(|u| web::resolve(&u, self.store.browser.search_url())));
         // Where pages can't open in the app, the system browser takes the link, worktree on screen or not.
@@ -255,6 +293,7 @@ impl Desktop {
         let id = self.browsers.open();
         if let Some(b) = self.browsers.tabs.get_mut(&id) {
             b.reach = reach;
+            b.private = private;
         }
         self.workspace(&tree, cx, |w| w.open_web(id, place));
         self.screen = Screen::Sessions;
@@ -267,7 +306,7 @@ impl Desktop {
         cx.notify();
     }
 
-    fn browse(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn browse(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
         let events = self.browsers.events.clone();
         let Some(b) = self.browsers.tabs.get_mut(&id) else { return };
         b.url = url.clone();
@@ -276,10 +315,17 @@ impl Desktop {
                 page.load(&url);
                 page.take_keys();
             }
-            None => match web::Page::new(&url, &*window, b.reach.as_ref(), move |ev| {
-                let _ = events.unbounded_send((id, ev));
+            None => match web::Page::new(&url, &*window, b.reach.as_ref(), b.private, {
+                let previewing = b.previewing.clone();
+                move |ev| {
+                    let _ = events.unbounded_send((id, ev, previewing.get()));
+                }
             }) {
-                Ok(page) => b.page = Some(Rc::new(Surface::new(page))),
+                Ok(page) => {
+                    // Before the page runs at all: a private page saves no downloads, from its first load on.
+                    page.set_downloads(!b.private);
+                    b.page = Some(Rc::new(Surface::new(page)));
+                }
                 Err(e) => self.fail(format!("Couldn't open the page: {e}"), cx),
             },
         }
@@ -287,10 +333,15 @@ impl Desktop {
         cx.notify();
     }
 
-    fn on_page(&mut self, id: u64, ev: web::Event, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_page(&mut self, id: u64, ev: web::Event, previewed: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(b) = self.browsers.tabs.get_mut(&id) else { return };
         match ev {
-            web::Event::Started(url) => (b.loading, b.url) = (true, url),
+            web::Event::Started(url) => {
+                if self.browsers.preview.tab == Some(id) {
+                    self.browsers.preview.followed(&url);
+                }
+                (b.loading, b.url) = (true, url);
+            }
             web::Event::Finished(url) => {
                 (b.loading, b.url) = (false, url);
                 if let Some(page) = &b.page {
@@ -303,10 +354,16 @@ impl Desktop {
                     b.url = url;
                 }
             }
+            // The preview keeps to its one page: a new window's page takes its place.
+            web::Event::Open(url) if previewed => {
+                if let Some(page) = &b.page {
+                    page.load(&url);
+                }
+            }
             // A host's page opening another stays on that host, never reaching this machine's `localhost`.
             web::Event::Open(url) => {
-                let reach = b.reach.clone();
-                self.open_browser_reaching(Place::Pane(None), Some(url), reach, window, cx);
+                let (reach, private) = (b.reach.clone(), b.private);
+                self.open_browser_reaching(Place::Pane(None), Some(url), reach, private, window, cx);
             }
             // wry reports frame and script navigations too, so a page could launch apps unasked, or swap out a sheet the user is answering.
             web::Event::External(url) => {
@@ -337,6 +394,12 @@ impl Desktop {
             web::Event::Menu(menu) => b.menu = Some(menu),
             web::Event::Download(d) => self.downloaded(d, cx),
             web::Event::Copied(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
+            // The preview closes on Esc, as any overlay does, though its page holds the keys.
+            web::Event::Escape if self.browsers.preview.tab == Some(id) && self.overlay == Some(Overlay::Preview) => {
+                self.close_overlay(window, cx);
+                return;
+            }
+            web::Event::Escape => {}
             web::Event::Pressed => {
                 let focused = self.place(cx).is_some_and(|tree| {
                     self.workspaces.update(cx, |all, _| {

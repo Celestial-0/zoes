@@ -65,6 +65,41 @@ func aPageShownStandsApartFromTheWorkWhileOneRenderingOrFailedStaysAStep() {
     #expect(rows(one([call(.page(title: "Q3", html: "", path: ""), .ok)]), pending: 0, sending: false)[2] == .phase(turn: 0, blocks: 0..<1), "nothing to show")
 }
 
+@Test("an HTML file written stands apart like a page, but an edit to one stays a step")
+func anHTMLFileWrittenStandsApartLikeAPageButAnEditToOneStaysAStep() {
+    let t = one([shell(), call(.write(path: "/r/site.html", diff: nil), .ok), shell()])
+    #expect(Array(rows(t, pending: 0, sending: false)[2..<5]) == [.phase(turn: 0, blocks: 0..<1), .page(turn: 0, block: 1), .phase(turn: 0, blocks: 2..<3)])
+    for step in [call(.write(path: "/r/site.css", diff: nil), .ok), call(.edit(path: "/r/site.html", diff: nil), .ok), call(.write(path: "/r/site.html", diff: nil), .running)] {
+        #expect(rows(one([shell(), step, shell()]), pending: 0, sending: false)[2] == .phase(turn: 0, blocks: 0..<3))
+    }
+}
+
+@Test("a page's file is last written by the latest write or edit that went well")
+func aPagesFileIsLastWrittenByTheLatestWriteOrEditThatWentWell() {
+    let write = { (id: String, kind: ToolKind, status: CallStatus) in Block.tool(Call(id: id, name: "", kind: kind, status: status)) }
+    let t = Transcript(turns: [
+        turn("u1", [write("w", .write(path: "/r/a.html", diff: nil), .ok), write("o", .edit(path: "/r/b.html", diff: nil), .ok)], done),
+        turn("u2", [write("e", .edit(path: "/r/a.html", diff: nil), .ok), write("x", .edit(path: "/r/a.html", diff: nil), .failed)], done),
+    ])
+    #expect(lastWrite(to: "/r/a.html", in: t) == "e", "the failed edit changed nothing")
+    #expect(lastWrite(to: "/r/b.html", in: t) == "o")
+    #expect(lastWrite(to: "/r/c.html", in: t) == nil)
+    let relative = Transcript(turns: [turn("u", [write("w", .write(path: "site/a.html", diff: nil), .ok), write("e", .edit(path: "/r/site/a.html", diff: nil), .ok)], done)])
+    let inTree = { (p: String) in p.hasPrefix("/r/") ? String(p.dropFirst(3)) : p }
+    #expect(lastWrite(to: "site/a.html", in: relative, file: inTree) == "e", "the same file in full")
+    #expect(lastWrite(to: "a.html", in: relative, file: inTree) == nil, "another file of the same name")
+    #expect(lastWrite(to: "site/a.html", in: relative) == "w", "by its path alone")
+    let styled = Transcript(turns: [turn("u", [write("w", .write(path: "/r/a.html", diff: nil), .ok), write("s", .edit(path: "/r/lib/a.css", diff: nil), .ok)], done)])
+    #expect(lastWrite(to: "/r/a.html", in: styled, assets: true) == "s", "a stylesheet the page may load")
+    #expect(lastWrite(to: "/r/a.html", in: styled) == "w")
+}
+
+@Test("HTML is told by its extension in any case")
+func htmlIsToldByItsExtensionInAnyCase() {
+    #expect(isHTML("/r/site/index.html") && isHTML("page.HTM") && isHTML("C:\\out\\Report.Html"))
+    #expect(!isHTML("/r/notes.md") && !isHTML("/r/html") && !isHTML("/r/.html") && !isHTML("/r/page.html.bak"))
+}
+
 @Test("a turn the agent begins itself heads its own reply")
 func aTurnTheAgentBeginsItselfHeadsItsOwnReply() {
     let t = Transcript(turns: [

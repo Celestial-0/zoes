@@ -1,4 +1,5 @@
 mod cursor;
+mod escape;
 mod press;
 mod snapshot;
 
@@ -70,12 +71,14 @@ impl Drop for Frame {
 pub(super) struct Glue {
     cursor: cursor::Watch,
     _press: Option<press::Monitor>,
+    _escape: Option<escape::Monitor>,
     pub(super) frame: Frame,
 }
 
 impl Glue {
-    pub(super) fn new(frame: Frame, pressed: impl Fn() + 'static) -> Self {
-        Self { cursor: cursor::Watch::new(&frame.0), _press: press::Monitor::new(&frame.0, pressed), frame }
+    pub(super) fn new(frame: Frame, pressed: impl Fn() + 'static, escaped: impl Fn() + 'static) -> Self {
+        let (_press, _escape) = (press::Monitor::new(&frame.0, pressed), escape::Monitor::new(&frame.0, escaped));
+        Self { cursor: cursor::Watch::new(&frame.0), _press, _escape, frame }
     }
 
     pub(super) fn parked(&self) {

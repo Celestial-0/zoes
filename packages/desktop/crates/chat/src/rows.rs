@@ -288,9 +288,10 @@ pub fn is_work(b: &Block) -> bool {
     }
 }
 
-/// A page the agent rendered; one still rendering, or that failed, is a step like any other.
+/// A page the agent rendered, or an HTML file it wrote, which the user will want to open; one still being made, or that
+/// failed, is a step like any other. An edit to a page stays a step, as a reply may edit one many times.
 fn shown_page(c: &ToolCall) -> bool {
-    matches!(&c.kind, ToolKind::Page { path, .. } if !path.is_empty()) && c.status == ToolStatus::Ok
+    matches!(&c.kind, ToolKind::Page { .. } | ToolKind::Write { .. }) && crate::preview(c).is_some()
 }
 
 fn work_end(turn: &Turn) -> usize {
@@ -732,6 +733,18 @@ mod tests {
         assert_eq!(rows(&t, 0, false)[2..5], [Row::Phase { turn: 0, blocks: 0..1 }, Row::Page { turn: 0, block: 1 }, Row::Phase { turn: 0, blocks: 2..3 }]);
         for status in [ToolStatus::Running, ToolStatus::Failed] {
             let t = one(vec![shell(), page(status), shell()]);
+            assert_eq!(rows(&t, 0, false)[2], Row::Phase { turn: 0, blocks: 0..3 });
+        }
+    }
+
+    #[test]
+    fn an_html_file_written_stands_apart_like_a_page_but_an_edit_to_one_stays_a_step() {
+        let write = |path: &str| call(ToolKind::Write { path: path.into(), diff: None }, ToolStatus::Ok);
+        let t = one(vec![shell(), write("/r/site.html"), shell()]);
+        assert_eq!(rows(&t, 0, false)[2..5], [Row::Phase { turn: 0, blocks: 0..1 }, Row::Page { turn: 0, block: 1 }, Row::Phase { turn: 0, blocks: 2..3 }]);
+        let edit = call(ToolKind::Edit { path: "/r/site.html".into(), diff: None }, ToolStatus::Ok);
+        for step in [write("/r/site.css"), edit] {
+            let t = one(vec![shell(), step, shell()]);
             assert_eq!(rows(&t, 0, false)[2], Row::Phase { turn: 0, blocks: 0..3 });
         }
     }

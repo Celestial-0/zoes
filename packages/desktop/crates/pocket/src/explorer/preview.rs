@@ -606,9 +606,9 @@ impl FileView {
                     }
                 };
                 let page = match parent {
-                    Some(parent) => {
-                        web::Page::new(&web::file_url(&path), &parent, None, sink).map(|p| Rc::new(crate::browser::Surface::new(p))).map_err(|e| e.to_string())
-                    }
+                    Some(parent) => web::Page::new(&web::file_url(&path), &parent, None, false, sink)
+                        .map(|p| Rc::new(crate::browser::Surface::new(p)))
+                        .map_err(|e| e.to_string()),
                     None => Err("the window has no handle".into()),
                 };
                 if web::OFFSCREEN {

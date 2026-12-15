@@ -434,7 +434,7 @@ wrap_download_handler! {
         /// Chromium would ask where to save in a window it doesn't have, and drop the file: each goes straight to
         /// Downloads, numbered beside one of the same name, and the app says when it lands.
         fn can_download(&self, _browser: Option<&mut Browser>, _url: Option<&CefString>, _request_method: Option<&CefString>) -> c_int {
-            1
+            self.shared.downloads.get().into()
         }
 
         fn on_before_download(
