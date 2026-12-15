@@ -93,6 +93,24 @@ var flavors = map[string]flavor{
 		elicits:    true,
 		childCalls: true,
 	},
+	// Copilot's modes are ACP's own URIs.
+	providers.Copilot.ID: {
+		planMode:  "https://agentclientprotocol.com/protocol/session-modes#plan",
+		buildMode: "https://agentclientprotocol.com/protocol/session-modes#agent",
+	},
+	// Kimi has no mode that accepts edits alone; pocketd answers for Edits.
+	providers.Kimi.ID: {
+		modes:     map[string]string{"ask": "default", "edits": "default", "auto": "yolo", "full": "auto"},
+		planMode:  "plan",
+		buildMode: "default",
+	},
+	providers.Cline.ID: {planMode: "plan", buildMode: "act"},
+	// Vibe's modes are its approval policies, none of them a plan mode.
+	providers.Vibe.ID: {
+		modes:    map[string]string{"ask": "ask", "edits": "accept-edits", "auto": "auto-approve", "full": "auto-approve"},
+		planMode: "ask",
+		heldPlan: true,
+	},
 }
 
 // grokAuth signs in headless, by the method grokMethod picks.

@@ -15,6 +15,10 @@ export const ProviderId = Schema.Literal(
   "fx",
   "hermes",
   "antigravity",
+  "copilot",
+  "kimi",
+  "cline",
+  "vibe",
 );
 export type ProviderId = typeof ProviderId.Type;
 

@@ -305,7 +305,7 @@ const HERMES_TUI_ONLY: &[&str] = &[
     "exit",
 ];
 
-pub const ALL: [Builtin; 10] = [
+pub const ALL: [Builtin; 14] = [
     Builtin {
         id: "claude",
         command: "claude",
@@ -477,6 +477,42 @@ pub const ALL: [Builtin; 10] = [
         install: Install { command: "curl -fsSL https://antigravity.google/cli/install.sh | bash", then: "run agy once to sign in" },
         ..CHAT_ONLY_DEFAULTS
     },
+    // Its ACP server lists no models, so only its default is offered.
+    Builtin {
+        id: "copilot",
+        command: "copilot",
+        plan: true,
+        prompt_args: "-i",
+        resume_args: "--resume",
+        install: Install { command: "npm i -g @github/copilot", then: "run copilot login" },
+        ..CHAT_ONLY_DEFAULTS
+    },
+    Builtin {
+        id: "kimi",
+        command: "kimi",
+        plan: true,
+        models: Catalog { args: &["acp"], ..ACP_MODELS },
+        resume_args: "-S",
+        install: Install { command: "npm i -g @moonshot-ai/kimi-code", then: "run kimi login" },
+        ..CHAT_ONLY_DEFAULTS
+    },
+    Builtin {
+        id: "cline",
+        command: "cline",
+        plan: true,
+        models: Catalog { args: &["--acp"], ..ACP_MODELS },
+        resume_args: "--id",
+        install: Install { command: "npm i -g cline", then: "run cline auth" },
+        ..CHAT_ONLY_DEFAULTS
+    },
+    Builtin {
+        id: "vibe",
+        command: "vibe",
+        plan: true,
+        resume_args: "--resume",
+        install: Install { command: "uv tool install mistral-vibe", then: "run vibe once to sign in" },
+        ..CHAT_ONLY_DEFAULTS
+    },
 ];
 
 const PI_MODELS: Catalog = Catalog { input: r#"{"type":"get_available_models"}"#, answer: Some(catalogs::pi_answered), parse: catalogs::pi, ..Catalog::NONE };
@@ -534,7 +570,7 @@ mod tests {
     #[test]
     fn each_agent_takes_the_efforts_and_plan_mode_pocketd_lists_for_it() {
         let thinking: &[&str] = &["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-        let expected: [(&str, &[&str], bool); 11] = [
+        let expected: [(&str, &[&str], bool); 15] = [
             ("claude", &["low", "medium", "high", "xhigh", "max"], true),
             ("codex", &[], false),
             ("cursor", &[], true),
@@ -545,6 +581,10 @@ mod tests {
             ("fx", &[], true),
             ("hermes", &[], true),
             ("antigravity", &[], true),
+            ("copilot", &[], true),
+            ("kimi", &[], true),
+            ("cline", &[], true),
+            ("vibe", &[], true),
             ("gemini", &[], false),
         ];
         for (id, efforts, plan) in expected {
@@ -577,7 +617,7 @@ mod tests {
     #[test]
     fn claude_comes_first_so_an_unknown_pick_starts_it() {
         assert_eq!(known("gemini").id, "claude");
-        assert_eq!(IDS, ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity"]);
+        assert_eq!(IDS, ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"]);
     }
 
     #[test]
@@ -590,6 +630,10 @@ mod tests {
         assert_eq!(args("pi"), ("--", "--session", "--fork {sessionId}"));
         assert_eq!(args("omp"), ("", "--resume", ""));
         assert_eq!(args("hermes"), ("-q", "chat --resume", ""));
+        assert_eq!(args("copilot"), ("-i", "--resume", ""));
+        assert_eq!(args("kimi"), ("", "-S", ""));
+        assert_eq!(args("cline"), ("", "--id", ""));
+        assert_eq!(args("vibe"), ("", "--resume", ""));
         for id in ["grok", "fx", "antigravity"] {
             assert_eq!(args(id), ("", "", ""), "{id}");
         }
@@ -671,7 +715,7 @@ mod tests {
     #[test]
     fn a_server_s_catalog_says_which_line_answers_and_a_cli_that_exits_does_not() {
         let servers: Vec<&str> = ALL.iter().filter(|b| b.models.answer.is_some()).map(|b| b.id).collect();
-        assert_eq!(servers, ["cursor", "opencode", "pi", "omp", "hermes", "antigravity"]);
+        assert_eq!(servers, ["cursor", "opencode", "pi", "omp", "hermes", "antigravity", "kimi", "cline"]);
         let models = &known("pi").models;
         let answer =
             r#"{"type":"response","command":"get_available_models","success":true,"data":{"models":[{"id":"m","name":"M","provider":"p","reasoning":false}]}}"#;

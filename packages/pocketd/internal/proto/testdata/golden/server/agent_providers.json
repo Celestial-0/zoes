@@ -160,6 +160,58 @@
         "subAgents": true,
         "sendNow": false
       }
+    },
+    {
+      "id": "copilot",
+      "available": true,
+      "efforts": [],
+      "plan": true,
+      "chat": {
+        "interrupt": true,
+        "compact": false,
+        "sendWhileWorking": true,
+        "subAgents": false,
+        "sendNow": false
+      }
+    },
+    {
+      "id": "kimi",
+      "available": true,
+      "efforts": [],
+      "plan": true,
+      "chat": {
+        "interrupt": true,
+        "compact": false,
+        "sendWhileWorking": true,
+        "subAgents": false,
+        "sendNow": false
+      }
+    },
+    {
+      "id": "cline",
+      "available": true,
+      "efforts": [],
+      "plan": true,
+      "chat": {
+        "interrupt": true,
+        "compact": false,
+        "sendWhileWorking": true,
+        "subAgents": false,
+        "sendNow": false
+      }
+    },
+    {
+      "id": "vibe",
+      "available": true,
+      "efforts": [],
+      "plan": true,
+      "chat": {
+        "interrupt": true,
+        "compact": false,
+        "sendWhileWorking": true,
+        "subAgents": false,
+        "sendNow": false
+      }
     }
   ],
   "maxAccess": "full",

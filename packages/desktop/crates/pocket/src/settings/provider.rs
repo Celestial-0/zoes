@@ -35,7 +35,7 @@ macro_rules! pages {
         pub(super) const MENU_IDS: [&str; providers::COUNT] = [$(concat!($id, "-menu")),*];
     };
 }
-pages!(0 "claude", 1 "codex", 2 "cursor", 3 "grok", 4 "opencode", 5 "pi", 6 "omp", 7 "fx", 8 "hermes", 9 "antigravity");
+pages!(0 "claude", 1 "codex", 2 "cursor", 3 "grok", 4 "opencode", 5 "pi", 6 "omp", 7 "fx", 8 "hermes", 9 "antigravity", 10 "copilot", 11 "kimi", 12 "cline", 13 "vibe");
 
 /// The id of the `i`th provider's model menu.
 pub(crate) fn model_menu(i: usize) -> &'static str {

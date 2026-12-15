@@ -90,6 +90,7 @@ func resumeCmd(saved state.Terminal, args config.AgentArgs, b Bots, shell, exe s
 	}
 	argv[0] = path
 	if saved.Chat {
+		argv[0] = serverExe(saved.Provider, path)
 		argv = Piped(exe, append(argv, mcp...))
 	}
 	var bot *bots.Bot

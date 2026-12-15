@@ -168,7 +168,7 @@ func withoutPocketdsCapsPisRpcDoesWhatPocketdSaysAndAnAcpAgentOnlyWhatEveryOneCa
     for provider in ["pi", "omp"] {
         #expect(Adapter.for(provider, nil).capabilities == Capabilities(interrupt: true, compact: true, sendWhileWorking: true, subAgents: true), "\(provider)")
     }
-    for provider in ["cursor", "grok", "opencode", "fx", "hermes", "antigravity"] {
+    for provider in ["cursor", "grok", "opencode", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"] {
         #expect(Adapter.for(provider, nil).capabilities == Capabilities(interrupt: true, sendWhileWorking: true), "\(provider)")
     }
 }

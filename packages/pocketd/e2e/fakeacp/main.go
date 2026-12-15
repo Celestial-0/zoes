@@ -1,6 +1,6 @@
 // Command fakeacp stands in for the agents Pocket's chat drives over ACP in
-// e2e tests: hermes, opencode, cursor-agent, grok, fx and agy, whichever
-// name it is built under. It speaks JSON-RPC on stdio, one session,
+// e2e tests: hermes, opencode, cursor-agent, grok, fx, agy, copilot, kimi,
+// cline and vibe-acp, whichever name it is built under. It speaks JSON-RPC on stdio, one session,
 // with notes on stderr, which is the Terminal's screen. Sessions are kept
 // under $HOME/.acp-fake, so a restarted one loads. Prompts:
 //
@@ -100,7 +100,7 @@ func main() {
 		return
 	}
 	fmt.Fprintf(os.Stderr, "fake %s ready %s\r\n", name, strings.Join(args, " "))
-	if !slices.Contains(args, "acp") && !slices.Contains(args, "stdio") {
+	if !slices.Contains(args, "acp") && !slices.Contains(args, "--acp") && !slices.Contains(args, "stdio") && name != "vibe-acp" {
 		in := bufio.NewScanner(os.Stdin)
 		for in.Scan() {
 			fmt.Printf("typed: %s\r\n", in.Text())

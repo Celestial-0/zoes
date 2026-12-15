@@ -115,7 +115,7 @@ private enum Ferry {
     }
 
     static let providers = AgentProviders(
-        providers: ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity"].map { id in
+        providers: ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"].map { id in
             let efforts: [String] =
                 switch id {
                 case "claude", "codex": ["low", "medium", "high", "xhigh"]

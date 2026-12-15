@@ -273,7 +273,7 @@ const sessions = [
         <h2>Questions</h2>
         <div class="faq-list">
           <details open><summary>What is Zoes?</summary><p>A native desktop app for watching and driving many coding agents in one window. The window is Rust on GPUI, and a small Go daemon runs the agents. It runs on macOS 13 or later, with builds for Linux and Windows too.</p></details>
-          <details><summary>Which coding agents does it support?</summary><p>Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent and Antigravity. Zoes runs the CLIs you already installed and signed in to.</p></details>
+          <details><summary>Which coding agents does it support?</summary><p>Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent, Antigravity, GitHub Copilot CLI, Kimi Code CLI, Cline and Mistral Vibe. Zoes runs the CLIs you already installed and signed in to.</p></details>
           <details><summary>Can I run multiple Claude Code or Codex agents at once?</summary><p>Yes. Sessions are grouped by project and git worktree. Each one is Working, Needs you, Done, Failed or Idle, and Needs you, Failed and Done show in the sidebar, the inbox, the Dock badge and notifications. Activity shows every session across projects in columns by status.</p></details>
           <details><summary>Can one agent hand work to other agents?</summary><p>Yes. Zoes's orchestrator gives each chat tools over MCP to start delegated sessions, wait for them and read their results. Each delegated session gets its own worktree, can run on another machine, and wakes its parent when it settles.</p></details>
           <details><summary>Can I move a session to another machine or another agent?</summary><p>Yes. Hand a session to a connected host and Zoes moves its branch, uncommitted files and Claude Code or Codex conversation there. A chat can also fork itself onto another agent, such as Claude Code onto Codex, with its conversation as context.</p></details>
@@ -365,7 +365,7 @@ const sessions = [
         ]
       },
       "featureList": [
-        "Runs Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent and Antigravity",
+        "Runs Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent, Antigravity, GitHub Copilot CLI, Kimi Code CLI, Cline and Mistral Vibe",
         "Sessions grouped by project and git worktree",
         "Session status: Working, Needs you, Done, Failed, Idle",
         "Diffs, commits and a pull request card beside the session",
@@ -400,7 +400,7 @@ const sessions = [
           "name": "Which coding agents does it support?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent and Antigravity. Zoes runs the CLIs you already installed and signed in to."
+            "text": "Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent, Antigravity, GitHub Copilot CLI, Kimi Code CLI, Cline and Mistral Vibe. Zoes runs the CLIs you already installed and signed in to."
           }
         },
         {

@@ -54,7 +54,7 @@ func TestTheTitleAndPlaceNameTheSessionAndWhereItRuns(t *testing.T) {
 		t.Fatal("outside a project")
 	}
 	for provider, want := range map[string]string{"codex": "Codex", "cursor": "Cursor CLI (Grok Build)", "grok": "Grok Build", "opencode": "OpenCode", "pi": "Pi", "omp": "omp",
-		"fx": "fx", "hermes": "Hermes Agent", "antigravity": "Antigravity"} {
+		"fx": "fx", "hermes": "Hermes Agent", "antigravity": "Antigravity", "copilot": "GitHub Copilot CLI", "kimi": "Kimi Code CLI", "cline": "Cline", "vibe": "Mistral Vibe"} {
 		if got := Title(proto.AgentSummary{Provider: provider}); got != want {
 			t.Errorf("%s: titled %q", provider, got)
 		}

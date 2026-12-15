@@ -64,6 +64,7 @@ public enum Palette {
     public static let agentClaude = Token.fixed(0xD97757FF)
     public static let agentOmp = Token.fixed(0x9362F4FF)
     public static let agentAntigravity = Token.fixed(0x3186FFFF)
+    public static let agentKimi = Token.fixed(0x2389FFFF)
 
     public static let syntaxKeyword = Token(0x8A3FB8FF, 0xC792EAFF)
     public static let syntaxString = Token(0x1D7F45FF, 0x8BD49CFF)

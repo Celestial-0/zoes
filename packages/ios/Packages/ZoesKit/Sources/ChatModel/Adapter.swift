@@ -55,7 +55,7 @@ public struct Adapter: Hashable, Sendable {
         case .claude: .claude
         case .codex: .codex
         case .pi, .omp: .pi
-        case .cursor, .grok, .opencode, .fx, .hermes, .antigravity: .acp
+        case .cursor, .grok, .opencode, .fx, .hermes, .antigravity, .copilot, .kimi, .cline, .vibe: .acp
         case nil: .other
         }
     }
@@ -187,7 +187,7 @@ public struct Adapter: Hashable, Sendable {
         case .pi: Self.piTuiOnly
         case .opencode: Self.opencodeTuiOnly
         case .hermes: Self.hermesTuiOnly
-        case .claude, .codex, .cursor, .grok, .omp, .fx, .antigravity, nil: []
+        case .claude, .codex, .cursor, .grok, .omp, .fx, .antigravity, .copilot, .kimi, .cline, .vibe, nil: []
         }
     }
 

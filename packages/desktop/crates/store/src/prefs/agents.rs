@@ -292,7 +292,10 @@ mod tests {
     #[test]
     fn every_agent_is_on_until_turned_off_and_the_last_one_installed_cannot_be() {
         let mut a = Agents::default();
-        assert_eq!(a.enabled(), ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity"]);
+        assert_eq!(
+            a.enabled(),
+            ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"]
+        );
         let live = pocketd(&[("claude", true), ("codex", false), ("pi", true), ("hermes", true)]);
         for p in LaunchPick::PROVIDERS {
             a.disable(p, &live);
@@ -516,7 +519,22 @@ mod tests {
         });
         assert_eq!(
             chats,
-            [(false, false), (false, false), (true, true), (true, true), (true, true), (true, true), (true, true), (true, true), (true, true), (true, true)]
+            [
+                (false, false),
+                (false, false),
+                (true, true),
+                (true, true),
+                (true, true),
+                (true, true),
+                (true, true),
+                (true, true),
+                (true, true),
+                (true, true),
+                (true, true),
+                (true, true),
+                (true, true),
+                (true, true),
+            ]
         );
         let mut tui = json!({"provider": "hermes", "chat": false});
         a.launch(&mut tui, &agents::Agents::default(), &[]);

@@ -439,7 +439,7 @@ impl Composer {
 }
 
 pub(crate) fn model_rail<V: 'static>(viewed: &str, tabs: &[RailTab], scroll: &ScrollHandle, view: View<V>, cx: &mut Context<V>) -> Div {
-    let tab = |id: &'static str, glyph: Svg, name: String, cx: &mut Context<V>| {
+    let tab = |id: &'static str, glyph: AnyElement, name: String, cx: &mut Context<V>| {
         let (over, hover, click) = (id != viewed, view.clone(), view.clone());
         div()
             .id(id)
@@ -461,7 +461,7 @@ pub(crate) fn model_rail<V: 'static>(viewed: &str, tabs: &[RailTab], scroll: &Sc
             }))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| click(this, id, cx)))
     };
-    let favorites = tab(FAVORITES, icon("star", 16., TEXT_2), "Favorites and recent".into(), cx);
+    let favorites = tab(FAVORITES, icon("star", 16., TEXT_2).into_any_element(), "Favorites and recent".into(), cx);
     let agents: Vec<_> = tabs.iter().map(|t| tab(t.id, provider_icon(t.id, 16., TEXT), t.name.clone(), cx).when(t.dim, |d| d.opacity(0.4))).collect();
     let extent = rail_extent(agents.len() + 1);
     // The rail's height is fixed, so how far it scrolls is known before its first layout.

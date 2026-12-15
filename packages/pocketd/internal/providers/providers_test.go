@@ -25,7 +25,7 @@ func TestProvidersAreListedInTheOrderClientsShowThem(t *testing.T) {
 	for _, p := range All {
 		ids = append(ids, p.ID)
 	}
-	want := []string{"claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity"}
+	want := []string{"claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"}
 	if !slices.Equal(ids, want) {
 		t.Fatalf("got %v", ids)
 	}

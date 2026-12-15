@@ -2,6 +2,7 @@ package launch
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -26,10 +27,23 @@ func acpArgv(p *providers.Spec, l state.Launch, argv []string) []string {
 		argv = append(flags(p, l, append(plan(p, l, argv), "agent", "--no-leader")), "stdio")
 	case &providers.Fx:
 		argv = flags(p, l, append(argv, "acp"))
+	case &providers.Copilot, &providers.Cline:
+		argv = append(argv, "--acp")
+	case &providers.Vibe:
+		// serverExe runs its server, which takes no subcommand.
 	default:
 		argv = append(argv, "acp")
 	}
 	return argv
+}
+
+// serverExe is what runs provider's chat: the ACP server beside exe, its
+// command, for one whose server is a program of its own.
+func serverExe(provider, exe string) string {
+	if p := providers.Get(provider); p != nil && p.ACPCommand != "" {
+		return filepath.Join(filepath.Dir(exe), p.ACPCommand)
+	}
+	return exe
 }
 
 // piArgv adds what runs argv's command for pi's RPC on stdio. Planning is

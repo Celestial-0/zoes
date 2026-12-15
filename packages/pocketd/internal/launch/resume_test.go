@@ -296,3 +296,13 @@ func TestAChatRewoundToBeforeItsFirstPromptStartsANewConversation(t *testing.T) 
 		t.Fatalf("got  %q\nwant %q", argv, want)
 	}
 }
+
+func TestAChatVibeResumesOnTheACPServerBesideItsCommand(t *testing.T) {
+	s := saved("vibe", state.Launch{Access: "ask"})
+	s.Chat = true
+	found := func(string) (string, bool) { return "/opt/vibe/bin/vibe", true }
+	_, args, reason := resumeCmd(s, config.DefaultArgs("vibe"), Bots{}, "/bin/zsh", "/pd", nil, nil, found)
+	if reason != "" || !strings.Contains(strings.Join(args, " "), "/pd pipe /opt/vibe/bin/vibe-acp --pocketd --access ask") {
+		t.Fatalf("resumeCmd = %q %q", args, reason)
+	}
+}

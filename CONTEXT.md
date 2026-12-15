@@ -45,7 +45,7 @@ What the session list shows as one card: one agent, from launch to exit. Running
 _Avoid_: card, workspace, tab
 
 **Agent**:
-A coding agent's process running in a terminal, from launch to exit: a claude, codex, cursor, grok, opencode, pi, omp, fx, hermes or antigravity. A terminal runs at most one agent at a time and can run several over its life.
+A coding agent's process running in a terminal, from launch to exit: a claude, codex, cursor, grok, opencode, pi, omp, fx, hermes, antigravity, copilot, kimi, cline or vibe. A terminal runs at most one agent at a time and can run several over its life.
 _Avoid_: provider session, thread
 
 **Attached**:

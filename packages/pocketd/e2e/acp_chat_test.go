@@ -26,6 +26,9 @@ func buildFakeACP(dir string) {
 	for _, p := range providers.All {
 		if p.Transport == providers.ACP {
 			names = append(names, p.Cmd())
+			if p.ACPCommand != "" {
+				names = append(names, p.ACPCommand)
+			}
 		}
 	}
 	if out, err := exec.Command("go", "build", "-o", filepath.Join(dir, names[0]), "./fakeacp").CombinedOutput(); err != nil {
@@ -55,7 +58,11 @@ func chatACP(t *testing.T, provider string, extra map[string]any, opts ...func(*
 		t.Fatalf("got %s", done.Raw)
 	}
 	term, agent = done.TerminalID, done.AgentID
-	h.WaitScreen(term, "fake "+providers.Get(provider).Cmd()+" ready")
+	server := providers.Get(provider).Cmd()
+	if acp := providers.Get(provider).ACPCommand; acp != "" {
+		server = acp
+	}
+	h.WaitScreen(term, "fake "+server+" ready")
 	h.WaitScreen(term, "session: ")
 	return h, phone, term, agent
 }
@@ -116,6 +123,16 @@ func TestAChatHermesStreamsItsReplyAndEndsItsTurn(t *testing.T) {
 		func(m Message) bool { return working && statusOf(id, "done")(m) },
 		func(m Message) bool { return m.Type == "agent.update" && m.Agent.ID == id && m.Agent.Title == "hello" },
 	)
+}
+
+func TestEachNewACPAgentRunsItsServerAndEndsATurn(t *testing.T) {
+	for _, provider := range []string{"copilot", "kimi", "cline", "vibe"} {
+		t.Run(provider, func(t *testing.T) {
+			_, phone, _, id := chatACP(t, provider, nil)
+			phone.Prompt(id, "hello")
+			phone.WaitAll("the turn", streamOf(id, "assistant", "echo: hello"), statusOf(id, "done"))
+		})
+	}
 }
 
 func TestACreatedChatHermesGetsItsPromptAsTheFirstMessage(t *testing.T) {

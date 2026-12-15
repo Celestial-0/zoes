@@ -73,6 +73,10 @@ func TestEachNewAgentRunsForTheChatOnItsTransportAndCarriesItsLaunch(t *testing.
 		{"hermes", "full", false, "openai-codex:gpt-6-sol", "", "hermes acp --pocketd --access full --model openai-codex:gpt-6-sol"},
 		{"fx", "ask", true, "", "", "fx acp --pocketd --access ask --plan"},
 		{"hermes", "edits", true, "", "", "hermes acp --pocketd --access edits --plan"},
+		{"copilot", "full", true, "gpt-6", "", "copilot --acp --pocketd --access full --plan --model gpt-6"},
+		{"kimi", "auto", true, "k2", "", "kimi acp --pocketd --access auto --plan --model k2"},
+		{"cline", "edits", false, "", "", "cline --acp --pocketd --access edits"},
+		{"vibe", "ask", true, "", "", "vibe --pocketd --access ask --plan"},
 	} {
 		s := spec(c.provider, c.access, c.plan)
 		s.Model, s.Effort, s.Prompt, s.Chat = c.model, c.effort, "fix it", true
@@ -263,7 +267,7 @@ func TestAChatResumeRunsTheAgentBehindAPipe(t *testing.T) {
 func TestSignInRunsTheCommandEachCLISignsInWith(t *testing.T) {
 	for provider, want := range map[string]string{
 		"claude": "x auth login", "codex": "x login --device-auth", "cursor": "x login", "grok": "x login", "opencode": "x auth login",
-		"fx": "x login", "hermes": "x model", "antigravity": "x", "pi": "", "omp": "",
+		"fx": "x login", "hermes": "x model", "antigravity": "x", "copilot": "x login", "kimi": "x login", "cline": "x auth", "vibe": "x --setup", "pi": "", "omp": "",
 	} {
 		if got := strings.Join(loginArgv(provider, "x"), " "); got != want {
 			t.Errorf("%s: got %q, want %q", provider, got, want)
@@ -377,5 +381,15 @@ func TestACreateOfAnAgentThatNeverAttachesEndsOnceItRuns(t *testing.T) {
 		if !clis[provider].attaches(s) {
 			t.Errorf("%s's chat doesn't attach", provider)
 		}
+	}
+}
+
+func TestAChatOfVibeRunsTheACPServerBesideItsCommand(t *testing.T) {
+	bin := filepath.Join("/opt", "vibe", "bin")
+	if got := serverExe("vibe", filepath.Join(bin, "vibe")); got != filepath.Join(bin, "vibe-acp") {
+		t.Errorf("vibe: %s", got)
+	}
+	if got := serverExe("hermes", filepath.Join(bin, "hermes")); got != filepath.Join(bin, "hermes") {
+		t.Errorf("hermes: %s", got)
 	}
 }

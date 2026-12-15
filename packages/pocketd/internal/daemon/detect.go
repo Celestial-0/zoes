@@ -69,6 +69,9 @@ func pipedProvider(argv []string) string {
 	if p := providers.ByCmd(named(inner)); p != nil && len(inner) > 1 && kindOf[p.ID].serves(inner[1]) {
 		return p.ID
 	}
+	if p := providers.ByACPCmd(named(inner)); p != nil {
+		return p.ID
+	}
 	return Provider(inner)
 }
 

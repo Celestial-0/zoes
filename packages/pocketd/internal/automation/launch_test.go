@@ -14,7 +14,7 @@ func TestAnAutomationWithoutAccessOrWorktreeRunsInItsFolderOnTheAgentsSettings(t
 }
 
 func TestAnAutomationOfAnAgentFollowedOnlyInItsChatStartsAsOne(t *testing.T) {
-	for provider, chat := range map[string]bool{"claude": false, "codex": false, "cursor": true, "grok": true, "opencode": true, "pi": true, "omp": true, "fx": true, "hermes": true, "antigravity": true} {
+	for provider, chat := range map[string]bool{"claude": false, "codex": false, "cursor": true, "grok": true, "opencode": true, "pi": true, "omp": true, "fx": true, "hermes": true, "antigravity": true, "copilot": true, "kimi": true, "cline": true, "vibe": true} {
 		if s := Spec(proto.Automation{Folder: "/r", Provider: provider, Prompt: "p"}, "abcdef12-3456"); s.Chat != chat {
 			t.Errorf("%s: chat %v", provider, s.Chat)
 		}

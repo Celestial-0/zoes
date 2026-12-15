@@ -1,6 +1,6 @@
 /// The agents this build knows: what each is called and what it calls its effort.
 public enum AgentName: String, CaseIterable, Sendable {
-    case claude, codex, cursor, grok, opencode, pi, omp, fx, hermes, antigravity
+    case claude, codex, cursor, grok, opencode, pi, omp, fx, hermes, antigravity, copilot, kimi, cline, vibe
 
     struct Text {
         let full: String
@@ -20,6 +20,10 @@ public enum AgentName: String, CaseIterable, Sendable {
         case .fx: Text(full: "fx", short: "fx", effort: "Effort")
         case .hermes: Text(full: "Hermes Agent", short: "Hermes", effort: "Effort")
         case .antigravity: Text(full: "Antigravity", short: "Antigravity", effort: "Effort")
+        case .copilot: Text(full: "GitHub Copilot CLI", short: "Copilot", effort: "Effort")
+        case .kimi: Text(full: "Kimi Code CLI", short: "Kimi", effort: "Effort")
+        case .cline: Text(full: "Cline", short: "Cline", effort: "Effort")
+        case .vibe: Text(full: "Mistral Vibe", short: "Vibe", effort: "Effort")
         }
     }
 

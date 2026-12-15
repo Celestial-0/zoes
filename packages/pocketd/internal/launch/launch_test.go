@@ -181,7 +181,7 @@ func TestProvidersShowWhatIsInstalled(t *testing.T) {
 		}
 	}
 	// A file named after an id isn't its command.
-	if strings.Join(ids, " ") != "claude codex cursor grok opencode pi omp fx hermes antigravity" || strings.Join(available, " ") != "claude pi antigravity" {
+	if strings.Join(ids, " ") != "claude codex cursor grok opencode pi omp fx hermes antigravity copilot kimi cline vibe" || strings.Join(available, " ") != "claude pi antigravity" {
 		t.Fatalf("got %v, available %v", ids, available)
 	}
 	if !list[0].Available || list[1].Available || len(list[0].Efforts) != 5 || !list[0].Plan || list[1].Plan {

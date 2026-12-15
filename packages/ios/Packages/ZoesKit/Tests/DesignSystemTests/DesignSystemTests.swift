@@ -16,7 +16,7 @@ struct DesignSystemTests {
 
     @Test("each agent has a mark, MonoCode's inside the margin it draws them with")
     func agentMarks() {
-        #expect(AgentName.allCases.map(\.rawValue) == ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity"])
+        #expect(AgentName.allCases.map(\.rawValue) == ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"])
         for agent in AgentName.allCases.dropFirst(2) {
             let box = Mark.of(agent).shape.boundingRect
             #expect(box.minX >= 0 && box.minY >= 0 && box.maxX <= 24 && box.maxY <= 24, "\(agent)")

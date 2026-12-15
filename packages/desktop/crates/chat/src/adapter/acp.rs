@@ -2,7 +2,7 @@ use crate::adapter::{Backend, Capabilities};
 use crate::commands::{Builtin, Kind, Local};
 use crate::{Ask, Fold, Transcript, Turn};
 
-/// An agent pocketd drives over the Agent Client Protocol: Cursor, Grok Build, OpenCode, fx, Hermes and Antigravity.
+/// An agent pocketd drives over the Agent Client Protocol: Cursor, Grok Build, OpenCode, fx, Hermes, Antigravity, Copilot, Kimi, Cline and Vibe.
 /// Each lists its own commands and takes them as prompts, so only what the chat itself picks stays local.
 pub struct Acp {
     /// The agent's `providers::Builtin::tui_only`.

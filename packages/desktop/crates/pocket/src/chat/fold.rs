@@ -47,7 +47,7 @@ pub(crate) fn settled_label(who: &str, ms: u64) -> String {
     format!("{who} worked for {}", format_elapsed((ms / 1000) as i64))
 }
 
-fn glyph(provider: &str) -> Svg {
+fn glyph(provider: &str) -> AnyElement {
     provider_icon(provider, 14., provider_color(provider))
 }
 
@@ -71,7 +71,7 @@ pub(super) fn live(id: &str, label: String, reduce_motion: bool) -> Div {
 
 /// The line heading a settled reply; it opens the work behind the answer.
 pub(super) fn settled(id: &str, provider: &str, label: String, open: bool, on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
-    let mark = if open { icon("chevron-down", 14., TEXT_4) } else { glyph(provider) };
+    let mark = if open { icon("chevron-down", 14., TEXT_4).into_any_element() } else { glyph(provider) };
     line().child(
         div()
             .id(SharedString::from(format!("fold-{id}")))

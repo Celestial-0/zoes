@@ -63,7 +63,7 @@ type acpKind struct{ tuiKind }
 
 // serves the subcommand most run their ACP server as. Grok's comes after
 // flags, which detect.go reads without it.
-func (acpKind) serves(arg string) bool { return arg == "acp" }
+func (acpKind) serves(arg string) bool { return arg == "acp" || arg == "--acp" }
 
 func (acpKind) pipe(d *Daemon, pr *presence) pipeChat { return newACPChat(d, pr) }
 

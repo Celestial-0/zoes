@@ -32,6 +32,8 @@ type Spec struct {
 	// alone do it; with neither, no one command signs it in.
 	SignIn     []string
 	SignInBare bool
+	// ACPCommand runs its ACP server, beside Command, when that is a program of its own.
+	ACPCommand string
 }
 
 // Flags name what a launch asks for on a provider's command line; "" where it has no flag for it.
@@ -66,7 +68,7 @@ type Chat struct {
 }
 
 // All is every provider, in the order clients list them.
-var All = []*Spec{&Claude, &Codex, &Cursor, &Grok, &OpenCode, &Pi, &Omp, &Fx, &Hermes, &Antigravity}
+var All = []*Spec{&Claude, &Codex, &Cursor, &Grok, &OpenCode, &Pi, &Omp, &Fx, &Hermes, &Antigravity, &Copilot, &Kimi, &Cline, &Vibe}
 
 // Get is the provider named id, or nil.
 func Get(id string) *Spec {
@@ -82,6 +84,16 @@ func Get(id string) *Spec {
 func ByCmd(name string) *Spec {
 	for _, p := range All {
 		if p.Cmd() == name {
+			return p
+		}
+	}
+	return nil
+}
+
+// ByACPCmd is the provider whose ACP server is the program name, or nil.
+func ByACPCmd(name string) *Spec {
+	for _, p := range All {
+		if p.ACPCommand != "" && p.ACPCommand == name {
 			return p
 		}
 	}
