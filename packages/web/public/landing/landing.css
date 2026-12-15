@@ -304,7 +304,7 @@ main:has(> .hero) { container-type: inline-size; }
 	[data-demo="cli"] .l-term { min-height: 300px; }
 }
 @media (max-width: 700px) {
-	.l-picker { grid-template-columns: repeat(2, 1fr); }
+	.l-picker { display: flex; flex-wrap: wrap; }
 }
 
 /* Download */
@@ -345,12 +345,14 @@ main:has(> .hero) { container-type: inline-size; }
 		--site-device-height: 704px;
 	}
 
-	.s-btn, .l-agent, .l-docs a, .l-demo .z-ibtn,
+	.l-docs a, .l-demo .z-ibtn,
 	:is(.hero, .l-demo) :is([role="button"], [role="switch"], [role="option"], .z-send) {
 		min-width: var(--site-tap);
 		min-height: var(--site-tap);
 	}
-	.s-btn, .l-agent { border-radius: calc(var(--site-tap) / 2); }
+	/* Drawn smaller than a fingertip; the ::after keeps the hit area at --site-tap. */
+	.s-btn, .l-agent { position: relative; min-width: var(--site-tap); }
+	.s-btn::after, .l-agent::after { content: ""; position: absolute; inset: calc((100% - var(--site-tap)) / 2) 0; }
 	.l-docs, .l-os p, .s-footer-base { font-size: var(--site-text-sm); }
 	.l-docs { gap: 0; }
 	:where(#download, .faq) a:not(.s-btn) {
@@ -401,6 +403,34 @@ main:has(> .hero) { container-type: inline-size; }
 	.z-iask { padding: 0 var(--site-space-2) var(--site-space-2); margin-top: 0; }
 	.z-ibtn { flex: none; padding-inline: var(--site-space-3); }
 	.z-itabs { bottom: var(--site-space-3); }
+}
+
+/* On a phone a demo is a miniature of the desktop, not a reflow at finger size: its frames keep their desktop layout,
+   zoomed down and cropped at the screen's right edge, and swipe sideways. Nothing inside them scrolls, so vertical swipes stay with the page. */
+@media (max-width: 759px) {
+	body:has(.hero) {
+		--site-phone: 393px;
+		--site-device-height: 852px;
+	}
+	.l-demo .l-frames {
+		flex-wrap: nowrap;
+		justify-content: flex-start;
+		align-items: flex-start;
+		margin-inline: calc(-1 * var(--site-gutter));
+		padding: 0 var(--site-gutter);
+		overflow: auto hidden;
+		overscroll-behavior-x: contain;
+		scrollbar-width: none;
+		mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent);
+	}
+	.l-demo .l-frames::-webkit-scrollbar { display: none; }
+	.l-demo .l-frame { flex: none !important; width: calc(var(--fw) * 1px); max-width: none !important; zoom: 0.8; }
+	.l-demo .l-frame::before, .l-demo .l-frame::after { content: none; }
+	.l-demo .l-phoneframe { zoom: 0.62; }
+	.l-demo .l-frame :is(.z-ibtn, [role="button"], [role="switch"], [role="option"], .z-send) { min-width: 0; min-height: 0; }
+	.l-demo .l-frame .z-split { height: 32px; }
+	.l-demo .l-frame .z-toggle { border-block-width: 7px; }
+	.z-phone .z-iscreen, .l-demo :is(.z-diff-body, .z-files, .l-bottom, .l-autos) { overflow: hidden; }
 }
 
 @media (max-height: 500px) {

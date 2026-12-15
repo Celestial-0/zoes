@@ -3,42 +3,145 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="../public/style.css">
-<link rel="stylesheet" href="../public/demo/desktop.css">
-<script src="../public/demo/icons.js" defer></script>
-<script src="../public/demo/kit.js" defer></script>
-<script src="../public/demo/desktop.js" defer></script>
-<script src="../public/demo/screens/sessions.js" defer></script>
-<script src="../public/demo/screens/review.js" defer></script>
-<link rel="stylesheet" href="../public/demo/screens/review.css">
+<link rel="stylesheet" href="../public/ui/kit.css">
+<link rel="stylesheet" href="../public/landing/closing.css">
 <style>
-  html, body { width: 1200px; height: 630px; overflow: hidden; }
-  .glow { inset: 45% -10% -30% 0; }
-  .copy { position: absolute; left: 72px; top: 40px; z-index: 2; }
-  .brand { display: flex; align-items: center; gap: 12px; font: 600 26px/1 Geist, sans-serif; letter-spacing: -0.02em; }
-  .brand img { width: 40px; height: 40px; }
-  h1 { margin-top: 32px; font-size: 58px; line-height: 1.05; letter-spacing: -0.035em; }
-  p { margin: 20px 0 0; color: var(--text-2); font-size: 21px; line-height: 1.4; }
-  .scene { position: absolute; left: 60px; top: 440px; perspective: 1600px; }
-  .window.desktop {
-    width: 1650px;
-    transform: rotateX(42deg) rotateZ(-15deg);
-    transform-origin: 0 0;
-    box-shadow: 0 0 0 1px rgba(235, 235, 235, 0.14), 0 -20px 90px rgba(0, 0, 0, 0.6), 0 0 120px rgba(124, 133, 227, 0.16);
+  @font-face { font-family: "Geist"; src: url("../public/fonts/geist.woff2"); font-weight: 100 900; }
+  @font-face { font-family: "Geist Mono"; src: url("../public/fonts/geist-mono.woff2"); font-weight: 100 900; }
+
+  body {
+    position: relative;
+    width: 1200px;
+    height: 630px;
+    margin: 0;
+    overflow: hidden;
+    background: var(--site-bg);
+    color: var(--site-ink);
+    font: 600 38px/1 var(--site-font);
+    letter-spacing: var(--site-display-track);
+    text-align: center;
   }
-  .window.desktop * { animation-play-state: paused !important; }
+  canvas { position: absolute; inset: 0; width: 100%; image-rendering: pixelated; }
+  header { position: relative; padding-top: 35px; }
+  .brand { display: flex; align-items: center; justify-content: center; gap: 10px; }
+  h1 { margin: 7px 0 0; font-size: 58px; font-weight: 600; letter-spacing: var(--site-display-track); font-feature-settings: var(--site-heads); }
+  h1 span { background: var(--site-work); background-clip: text; color: transparent; }
+
+  .closing-orbit { inset: 156px 36px 34px; }
+  .track { position: absolute; inset: 0; overflow: visible; filter: drop-shadow(0 0 4px var(--z-indigo)); }
+  /* One ring, split at its widest: the far half passes behind the window, the near half in front of it. */
+  .track.far { clip-path: inset(-8px -8px 50% -8px); mask-image: linear-gradient(transparent, #000 26%); }
+  .track.near { clip-path: inset(50% -8px -8px -8px); }
+  .closing-agent { animation: none; }
+  .closing-agent > span { box-sizing: border-box; border-color: var(--site-selection); }
+  .closing-agent.far { opacity: 0.82; }
+  .closing-agent.near > span { box-shadow: inset 0 1px 0 var(--site-fill), 0 18px 36px #000a, 0 4px 10px #0006; }
+  .desktop { position: absolute; top: 176px; left: 50%; translate: -50% 0; }
+  .desktop::before {
+    content: ""; position: absolute; z-index: -1; inset: -48px -96px;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--z-work-2) 30%, transparent), transparent);
+  }
+  .z-window { outline: 1px solid var(--site-selection); box-shadow: 0 0 0 1px #000, 0 30px 80px #000c, 0 0 120px color-mix(in srgb, var(--z-indigo) 30%, transparent); }
+  .z-truncate { line-height: 18px; }
+  /* The kit's sidebar-right SVG omits the size of its outer rectangle. */
+  .z-strip-btn rect:not([width]) { width: 18px; height: 18px; }
+  .dock { margin-top: auto; padding: 0 24px 16px; }
 </style>
 </head>
 <body>
-  <div class="copy">
-    <div class="brand"><img src="../public/assets/icon.png" alt="">Zoes</div>
-    <h1>One chat. Every agent.<br><span class="grad">Every machine.</span></h1>
-    <p>Claude Code, Codex and more in one native app. Free and open source.</p>
+  <canvas width="600" height="315"></canvas>
+  <header>
+    <div class="brand"><img src="../public/assets/icon.png" width="54" height="54" alt="">Zoes</div>
+    <h1>Every coding agent. <span>One window.</span></h1>
+  </header>
+  <svg width="0" height="0">
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="var(--z-work-2)" stop-opacity=".35"/>
+      <stop offset="1" stop-color="var(--z-work-3)"/>
+    </linearGradient>
+  </svg>
+  <div class="closing-orbit">
+    <svg class="track far" width="100%" height="100%"><ellipse cx="50%" cy="50%" rx="50%" ry="50%" fill="none" stroke="url(#light)" stroke-width="2"/></svg>
   </div>
-  <div class="glow"></div>
-  <div class="scene">
-    <figure class="window desktop" data-screen="review"><span class="lights"><i></i><i></i><i></i></span></figure>
+  <div class="desktop z-offscreen"></div>
+  <div class="closing-orbit tiles">
+    <svg class="track near" width="100%" height="100%"><ellipse cx="50%" cy="50%" rx="50%" ry="50%" fill="none" stroke="url(#light)" stroke-width="2"/></svg>
   </div>
+
+<script type="module">
+  import { appWindow, sidebar, tabStrip, transcript, composer, framed, providerIcon } from "../public/ui/kit.js";
+
+  const session = { title: "Add dark mode", state: "working", added: 42, removed: 17, selected: true };
+  const projects = [
+    { name: "web", rows: [
+      session,
+      { title: "Fix search results", state: "needs", added: 12, removed: 9 },
+      { title: "Update navigation", state: "done", added: 84, removed: 51 },
+    ] },
+    { name: "app-ios", rows: [
+      { title: "Sync preferences", state: "working", added: 33, removed: 4 },
+      { title: "Add haptics", state: "done", added: 21, removed: 2 },
+    ] },
+  ];
+  const size = { width: 784, height: 392 };
+  const main = tabStrip({ tabs: [session, { panel: "changes" }, { panel: "terminal" }] }) +
+    transcript([
+      { kind: "user", text: "Add dark mode to the dashboard.", time: "10:04" },
+      { kind: "phase", title: "Editing the theme", live: true, steps: [
+        { verb: "Edited", file: "theme.ts", added: 30, removed: 12 },
+        { verb: "Edited", file: "Dashboard.tsx", added: 12, removed: 5 },
+      ] },
+    ]) +
+    `<div class="dock">${composer({ state: "working", access: "Edits" })}</div>`;
+  const desktop = appWindow({ ...size, sidebar: sidebar({ width: 248, inbox: 1, projects }), main });
+  document.querySelector(".desktop").innerHTML = framed(desktop, { ...size, scale: 1.05 });
+
+  const orbit = document.querySelector(".tiles");
+  const agents = [
+    ["pi", "fx", -36, 56, 8],
+    ["antigravity", "opencode", -13, 62, -7],
+    ["cursor", "grok", 11, 66, 8],
+    ["hermes", "omp", 34, 70, -8],
+    ["claude", "codex", 64, 78, 7],
+  ];
+  for (const [left, right, degrees, size, tilt] of agents) {
+    const angle = degrees * Math.PI / 180;
+    for (const side of [-1, 1]) {
+      const tile = document.createElement("span");
+      tile.className = "closing-agent " + (degrees < 0 ? "far" : "near");
+      tile.style.cssText = `--x:${50 + side * 50 * Math.cos(angle)}%; --y:${50 + 50 * Math.sin(angle)}%;
+        --size:${size}px; --tilt:${side * tilt}deg`;
+      tile.innerHTML = `<span>${providerIcon(side < 0 ? left : right, size * 0.56, "text")}</span>`;
+      orbit.append(tile);
+    }
+  }
+
+  const canvas = document.querySelector("canvas");
+  const ctx = canvas.getContext("2d");
+  const tokens = getComputedStyle(canvas);
+  const ramp = ctx.createLinearGradient(0, 0, canvas.width, 0);
+  for (let i = 0; i < 5; i++) ramp.addColorStop(i / 4, tokens.getPropertyValue("--z-work-" + (i + 1)));
+  const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const indigo = tokens.getPropertyValue("--z-indigo");
+  for (let x = 0; x < canvas.width; x++) {
+    const ridge = 198 + 32 * Math.sin(x / 54) + 14 * Math.cos(x / 28);
+    for (let y = 0; y < canvas.height; y++) {
+      const distance = Math.abs(y - ridge) + Math.max(0, 110 - y);
+      const threshold = (bayer[(y % 4) * 4 + x % 4] + 0.5) / 16;
+      ctx.fillStyle = indigo;
+      ctx.globalAlpha = Math.floor(7 * Math.exp(-distance / 46) + threshold) / 16;
+      ctx.fillRect(x, y, 1, 1);
+      ctx.fillStyle = ramp;
+      ctx.globalAlpha = Math.floor(2.3 * Math.exp(-distance / 24) + threshold) / 3;
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  let seed = 37;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 360; i++) {
+    ctx.globalAlpha = random() ** 2;
+    ctx.fillRect(Math.floor(random() * canvas.width), Math.floor(random() * canvas.height), 1, 1);
+  }
+</script>
 </body>
 </html>

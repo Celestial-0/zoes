@@ -1,9 +1,5 @@
 /* The landing hero (src/components/Hero.astro): the copy, then the live window and iPhone (scene.js, hero.js). */
-.hero {
-	min-height: calc(100svh - var(--site-nav-h));
-	max-height: calc(100svh - var(--site-nav-h));
-	overflow-y: auto;
-}
+.hero { min-height: calc(100svh - var(--site-nav-h)); }
 .hero-layout {
 	--floor: clamp(32px, 10svh - 40px, 104px);
 	--inset: max(var(--site-gutter), (100% - var(--site-max)) / 2);
@@ -117,7 +113,7 @@
 	.hero-copy { max-width: 452px; margin-top: var(--site-space-8); }
 	.hero-stage { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; margin-top: calc(var(--site-sky) + var(--site-space-2)); }
 	.hero-window { width: min(100%, 440px); }
-	.hero-phone { width: min(100%, var(--site-phone)); }
+	.hero-phone { width: var(--site-phone); zoom: 0.62; }
 	.hero-hint { width: 100%; }
 }
 @media (max-width: 380px) {
@@ -129,6 +125,8 @@
 /* Keep the newest turn at the composer while allowing scrollback. */
 .hero .h-chat { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; }
 .hero .h-chat > * { flex: none; }
+/* A scroll area that fills a phone's screen would catch the page's swipes. */
+@media (max-width: 759px) { .hero :is(.h-chat, .z-side) { overflow: hidden; } }
 .hero .h-dock { flex: none; display: flex; justify-content: center; padding: 0 32px 16px; }
 .hero .h-dock-in { container-type: inline-size; width: 100%; max-width: 904px; }
 .hero .h-menu { position: absolute; z-index: 10; top: 38px; left: 104px; animation: h-menu-in 150ms var(--z-ease) backwards; }
@@ -245,5 +243,5 @@
 /* Offscreen or in a hidden tab, every loop stops (hero.js stops its clock too). */
 .hero[data-paused] *, .hero[data-paused] *::before, .hero[data-paused] *::after { animation-play-state: paused !important; }
 /* Scrolling stays, the bars don't: they read as page chrome inside a drawn window. */
-.hero, .hero :is(.z-side, .h-chat, .z-palette, .z-presults, .z-phone *) { scrollbar-width: none; }
-.hero::-webkit-scrollbar, .hero :is(.z-side, .h-chat, .z-palette, .z-presults, .z-phone *)::-webkit-scrollbar { display: none; }
+.hero :is(.z-side, .h-chat, .z-palette, .z-presults, .z-phone *) { scrollbar-width: none; }
+.hero :is(.z-side, .h-chat, .z-palette, .z-presults, .z-phone *)::-webkit-scrollbar { display: none; }

@@ -15,7 +15,7 @@ const controls = mod.controls?.(v) ?? "";
 	{mod.above && controls && <Fragment set:html={`<div class="l-controls">${controls}</div>`} />}
 	<div class="l-frames">
 		{mod.frames.map((f, i) => (
-			<div class:list={["l-frame", { "l-grow": f.grow, "l-phoneframe": f.phone }]} style={f.max && `max-width:${f.max}px`}>
+			<div class:list={["l-frame", { "l-grow": f.grow, "l-phoneframe": f.phone }]} style={`--fw:${f.w}` + (f.max ? `;max-width:${f.max}px` : "")}>
 				<Fragment set:html={framed(canvases[i], { width: f.w, height: f.h, scale: Math.min(1, 700 / f.w) })} />
 			</div>
 		))}
