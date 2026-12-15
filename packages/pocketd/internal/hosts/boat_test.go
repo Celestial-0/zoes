@@ -88,16 +88,15 @@ func (m *Manager) settle(t *testing.T) {
 	for _, s := range sups {
 		<-s.done
 	}
+	m.mu.Lock()
+	// A create still waiting to install gives up once its host is gone.
+	m.hosts = nil
+	m.notify()
+	m.mu.Unlock()
 	eventually(t, "installs to end", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		for id := range m.creating {
-			// One whose link found no pocketd is about to install.
-			if m.links[id].Failure == FailNotRunning {
-				return false
-			}
-		}
-		return len(m.work) == 0
+		return len(m.creating) == 0 && len(m.work) == 0
 	})
 }
 
