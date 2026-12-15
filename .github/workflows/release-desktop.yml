@@ -101,10 +101,10 @@ jobs:
           rustup target add x86_64-pc-windows-gnu
           cargo install --locked cargo-zigbuild
 
-      # Builds the setup .exe from scripts/zoes-setup.iss; the runner image has no Inno Setup.
+      # Builds the setup .exe from scripts/zoes-setup.iss. Pinned, and downgraded when the runner image ships a newer one.
       - name: Inno Setup
         run: |
-          choco install innosetup --version=6.5.4 --no-progress -y
+          choco install innosetup --version=6.5.4 --allow-downgrade --no-progress -y
           echo "C:\Program Files (x86)\Inno Setup 6" >> "$GITHUB_PATH"
 
       - name: Release
