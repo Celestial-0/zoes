@@ -245,6 +245,7 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::BotAttachment { .. }
         | Event::BotMarks { .. }
         | Event::BotProof(_)
+        | Event::BotLibrary(_)
         | Event::BotNotice { .. }
         | Event::BotDone(_)
         | Event::BotsStopped { .. }

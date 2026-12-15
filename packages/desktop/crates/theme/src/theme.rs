@@ -903,6 +903,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "grok",
     "hard-drive",
     "hermes",
+    "image",
     "image-off",
     "inbox",
     "info",

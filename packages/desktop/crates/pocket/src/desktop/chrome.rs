@@ -73,6 +73,8 @@ pub enum Overlay {
     PairPhone,
     Handoff,
     NewBot,
+    /// The settings sheet of a bot, by id.
+    BotSettings(String),
     /// By bot id.
     DeleteBot(String),
     StopAllBots,

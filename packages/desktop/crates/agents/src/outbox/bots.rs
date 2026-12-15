@@ -206,6 +206,19 @@ impl Outbox {
         self.bot_verb("bot.worker.stop", json!({"botId": bot_id, "taskId": task_id}))
     }
 
+    /// Asks for a page of the bot's Library: `filter` is all, images, links or files, `order` newest or oldest, and
+    /// `after` the id of the last entry of the page before.
+    pub fn bot_library(&self, bot_id: &str, filter: &str, query: &str, order: &str, after: Option<i64>) -> String {
+        let mut m = json!({"botId": bot_id, "filter": filter, "order": order});
+        if !query.is_empty() {
+            m["query"] = json!(query);
+        }
+        if let Some(after) = after {
+            m["before"] = json!(after);
+        }
+        self.bot_verb("bot.library", m)
+    }
+
     /// Asks what to check before merging the PR of the bot's worker `task_id`; pocketd answers with `bot.proof`.
     pub fn bot_proof(&self, bot_id: &str, task_id: &str) -> String {
         self.bot_verb("bot.proof", json!({"botId": bot_id, "taskId": task_id}))
@@ -254,6 +267,7 @@ mod tests {
             github_identity: Some("owner".into()),
             ack_own_login: true,
             automation_id: Some("auto-1".into()),
+            ..Default::default()
         };
         assert_eq!(
             sent(|o| o.bot_create(&full)),
@@ -306,6 +320,10 @@ mod tests {
             "bot_attachment_put" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_attachment_put.json"),
             "bot_worker_stop" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_worker_stop.json"),
             "bot_proof" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_proof.json"),
+            "bot_library" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_library.json"),
+            "bot_library_search" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_library_search.json"),
+            "bot_update_design" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_update_design.json"),
+            "bot_create_projects" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_create_projects.json"),
             "gh_pr_merge" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/gh_pr_merge.json"),
             _ => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_attachment.json"),
         };
@@ -326,6 +344,30 @@ mod tests {
         assert_eq!(newest, client("bot_timeline"));
         assert_eq!(sent(|o| o.bot_read("bot-1", "a1", 12)), client("bot_read"));
         assert_eq!(sent(|o| o.bot_attachment("bot-1", "F4K2")), client("bot_attachment"));
+    }
+
+    #[test]
+    fn the_library_and_the_designs_create_and_update_send_what_the_goldens_do() {
+        assert_eq!(sent(|o| o.bot_library("bot-1", "all", "", "newest", None)), client("bot_library"));
+        assert_eq!(sent(|o| o.bot_library("bot-1", "links", "rankings", "oldest", Some(40))), client("bot_library_search"));
+        let patch = BotPatch {
+            projects: Some(vec!["/Users/me/dev/zoes".into(), "/Users/me/dev/site".into()]),
+            pinned: Some(true),
+            job: Some("Finds pages that fell in search.".into()),
+            new_work: Some("now".into()),
+            folders: Some(vec!["apps/web/**".into()]),
+            allow: Some(vec!["pnpm vitest run apps/web".into()]),
+            ..Default::default()
+        };
+        assert_eq!(sent(|o| o.bot_update("bot-1", &patch)), client("bot_update_design"));
+        let new = NewBot {
+            name: "Scout".into(),
+            projects: vec!["/Users/me/dev/zoes".into(), "/Users/me/dev/site".into(), "/Users/me/dev/docs".into()],
+            job: Some("Finds pages that fell in search.".into()),
+            avatar: Some("mascot:cap:mint".into()),
+            ..Default::default()
+        };
+        assert_eq!(sent(|o| o.bot_create(&new)), client("bot_create_projects"));
     }
 
     #[test]

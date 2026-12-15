@@ -271,6 +271,8 @@ pub enum Event {
     },
     /// What to check before merging a worker's PR, answering `bot.proof`.
     BotProof(crate::bots::Proof),
+    /// A page of a bot's Library, answering `bot.library`.
+    BotLibrary(crate::bots::LibraryPage),
     /// What pocketd did for bot `bot` beside the owner's answer, as saving a command it may run.
     BotNotice {
         bot: String,

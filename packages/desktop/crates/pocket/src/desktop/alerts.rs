@@ -307,7 +307,9 @@ impl Desktop {
     /// Handles an event that answers one request or feeds one feature and changes nothing else; gives back the rest.
     fn on_agent_reply(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) -> Option<Event> {
         match ev {
+            ev @ Event::BotFile { .. } if self.instruct_new_bot(&ev) => {}
             ev @ (Event::BotFile { .. } | Event::BotError(_)) if self.soul_owns(&ev, cx) => self.on_soul_reply(ev, window, cx),
+            ev @ (Event::BotFile { .. } | Event::BotError(_)) if self.settings_sheet_owns(&ev, cx) => self.on_settings_sheet_reply(ev, window, cx),
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
             Event::Cloud(reply) => self.on_cloud(reply, cx),
             Event::Boat(reply) => self.on_boat(reply, window, cx),
@@ -318,6 +320,7 @@ impl Desktop {
             Event::BotDone(request) => self.on_bot_reply(&request, None, window, cx),
             Event::BotsStopped { turns, workers, queued, .. } => self.tell(crate::bots::stopped(turns, workers, queued), cx),
             Event::BotProof(p) => self.bot_proof_came(p, cx),
+            Event::BotLibrary(p) => self.library_page_came(&p, cx),
             Event::BotNotice { text, .. } => self.tell(text, cx),
             Event::BotAttachment { bot, file_id, name, data } => self.on_bot_attachment(&bot, &file_id, name, data, cx),
             Event::BotError(e) => {

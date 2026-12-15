@@ -306,7 +306,7 @@ impl Desktop {
         div().child(self.bot_screens.soul.clone())
     }
 
-    fn bot_computers(&self) -> Vec<Choice> {
+    pub(crate) fn bot_computers(&self) -> Vec<Choice> {
         let hosts = &self.fleet.hosts;
         computers(channel::this_machine!(), hosts.list.iter().map(|h| (Computer { id: h.id.clone(), name: self.host_name(&h.id) }, hosts.links.get(&h.id))))
     }

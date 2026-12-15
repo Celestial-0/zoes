@@ -549,6 +549,7 @@ impl Desktop {
         if let Some((bot, agent, item)) = self.bot_item(id) {
             self.outbox.local.bot_pin(&bot, &agent, &item, pin);
             self.bot_screens.chat.library |= pin;
+            self.bot_screens.pane.shelf.forget();
         }
         cx.notify();
     }

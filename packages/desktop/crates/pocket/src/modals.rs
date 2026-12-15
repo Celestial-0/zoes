@@ -1,6 +1,8 @@
 pub(crate) mod add_project;
 pub(crate) mod add_to_machine;
 pub(crate) mod boat;
+pub(crate) mod bot_fields;
+pub(crate) mod bot_settings;
 pub(crate) mod clone_project;
 pub(crate) mod confirm;
 pub(crate) mod form;
@@ -21,9 +23,13 @@ use std::time::Duration;
 pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
     match o {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
-        Overlay::NewBot | Overlay::DeleteBot(_) | Overlay::StopAllBots | Overlay::MergeBotPr(_) | Overlay::BotWelcome | Overlay::WakeEditor => {
-            agents.bots_v2_offered()
-        }
+        Overlay::NewBot
+        | Overlay::BotSettings(_)
+        | Overlay::DeleteBot(_)
+        | Overlay::StopAllBots
+        | Overlay::MergeBotPr(_)
+        | Overlay::BotWelcome
+        | Overlay::WakeEditor => agents.bots_v2_offered(),
         Overlay::Boat => agents.boat_offered(),
         Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo => true,
     }
@@ -37,6 +43,7 @@ pub(crate) fn dims(o: Overlay) -> bool {
         | Overlay::Clone
         | Overlay::Confirm
         | Overlay::NewBot
+        | Overlay::BotSettings(_)
         | Overlay::DeleteBot(_)
         | Overlay::StopAllBots
         | Overlay::MergeBotPr(_)
@@ -59,6 +66,7 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         | Overlay::Clone
         | Overlay::Confirm
         | Overlay::NewBot
+        | Overlay::BotSettings(_)
         | Overlay::DeleteBot(_)
         | Overlay::StopAllBots
         | Overlay::MergeBotPr(_)
@@ -90,6 +98,7 @@ impl Desktop {
             | Overlay::Confirm
             | Overlay::Handoff
             | Overlay::AddTo
+            | Overlay::BotSettings(_)
             | Overlay::DeleteBot(_)
             | Overlay::StopAllBots
             | Overlay::MergeBotPr(_)
@@ -134,6 +143,7 @@ impl Desktop {
             Overlay::PairPhone => self.pair_view(),
             Overlay::Handoff => self.handoff_view(cx),
             Overlay::NewBot => self.new_bot_view(cx),
+            Overlay::BotSettings(_) => self.bot_settings_view(),
             Overlay::DeleteBot(bot) => self.delete_bot_view(bot, cx),
             Overlay::StopAllBots => self.stop_all_bots_view(cx),
             Overlay::MergeBotPr(task) => self.merge_bot_pr_view(task, cx),

@@ -374,6 +374,7 @@ impl Agents {
             | Event::BotAttachment { .. }
             | Event::BotMarks { .. }
             | Event::BotProof(_)
+            | Event::BotLibrary(_)
             | Event::BotNotice { .. }
             | Event::BotDone(_)
             | Event::BotsStopped { .. }

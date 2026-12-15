@@ -7,7 +7,7 @@ mod list;
 pub(crate) mod memory;
 pub(crate) mod origin;
 mod page;
-mod panel;
+pub(crate) mod panel;
 mod setup;
 pub(crate) mod soul;
 pub(crate) mod status;
@@ -34,6 +34,7 @@ pub(crate) struct BotScreens {
     pub(crate) soul: Entity<SoulView>,
     pub(crate) memory: Entity<MemoryView>,
     pub(crate) new_bot: Entity<crate::modals::new_bot::NewBotForm>,
+    pub(crate) settings: Entity<crate::modals::bot_settings::BotSettingsForm>,
     pub(crate) selected: Option<String>,
     pub(crate) tab: Tab,
     /// The Activity panel as the owner left it; `None` shows it wherever it fits.
@@ -41,6 +42,7 @@ pub(crate) struct BotScreens {
     /// How open the panel is, 0 to 1, springing to where `panel` puts it; `None` until first drawn, so it doesn't open
     /// on arrival.
     pub(crate) panel_glide: Option<crate::glide::Glide>,
+    pub(crate) pane: panel::Panel,
     pub(crate) menu: bool,
     pub(crate) wake_editor: Entity<crate::modals::wake_editor::WakeEditor>,
     pub(crate) wake_menu: Option<wakes::Wake>,
@@ -49,8 +51,10 @@ pub(crate) struct BotScreens {
     marked: HashSet<String>,
     /// The home chat that last took the keys, so a bot newly shown hands them to its own chat once.
     focused: Option<String>,
-    /// A create pocketd acked: the bot's name and the folder to move it into once it is listed.
-    awaited: Option<(String, Option<String>)>,
+    /// A create pocketd acked, held until `bot.list` holds the bot it made.
+    awaited: Option<crate::modals::new_bot::draft::Submitted>,
+    /// A new bot's SOUL.md read asked for, by request id, with the instructions to put under its job.
+    instruct: HashMap<String, String>,
     /// A New folder asked for: the bot to put in it, and the folder ids there were before.
     pub(crate) folder_for: Option<(String, Vec<String>)>,
     /// The New bot sheet's creates not yet answered, by request id.
@@ -88,9 +92,11 @@ impl BotScreens {
         let soul = cx.new(|cx| SoulView::new(window, cx));
         let memory = cx.new(|cx| MemoryView::new(window, cx));
         let new_bot = cx.new(|cx| crate::modals::new_bot::NewBotForm::new(window, cx));
+        let settings = cx.new(|cx| crate::modals::bot_settings::BotSettingsForm::new(window, cx));
         let wake_editor = cx.new(|cx| crate::modals::wake_editor::WakeEditor::new(window, cx));
         let connectors = cx.new(|cx| connectors::ConnectorsView::new(window, cx));
         let (chat, chat_subs) = crate::bot_chat::BotChat::new(window, cx);
+        let (pane, pane_subs) = panel::Panel::new(window, cx);
         let mut subs = vec![
             cx.subscribe_in(&connectors, window, Desktop::on_connector_event),
             cx.observe(&connectors, |_, _, cx| cx.notify()),
@@ -99,6 +105,7 @@ impl BotScreens {
             cx.subscribe_in(&memory, window, Desktop::on_memory_event),
             cx.observe(&memory, |_, _, cx| cx.notify()),
             cx.subscribe_in(&new_bot, window, Desktop::on_new_bot_event),
+            cx.subscribe_in(&settings, window, Desktop::on_bot_settings_event),
             cx.subscribe_in(&wake_editor, window, Desktop::on_wake_editor_event),
             cx.observe(&soul, |_, _, cx| cx.notify()),
         ];
@@ -108,10 +115,12 @@ impl BotScreens {
             soul,
             memory,
             new_bot,
+            settings,
             selected: None,
             tab: Tab::Chat,
             panel: None,
             panel_glide: None,
+            pane,
             menu: false,
             wake_editor,
             wake_menu: None,
@@ -121,6 +130,7 @@ impl BotScreens {
             awaited: None,
             folder_for: None,
             creating: HashMap::new(),
+            instruct: HashMap::new(),
             memory_for: None,
             activity_for: None,
             history: Default::default(),
@@ -130,7 +140,13 @@ impl BotScreens {
             dismissed: HashSet::new(),
         };
         subs.extend(chat_subs);
+        subs.extend(pane_subs);
         (screens, subs)
+    }
+
+    /// A settings change sent as `request`: its ack says it was saved to bot `name`'s settings.
+    pub(crate) fn note_saving(&mut self, request: String, name: String) {
+        self.saving.insert(request, name);
     }
 
     pub(crate) fn list_failed(&self) -> bool {
@@ -210,6 +226,7 @@ impl Desktop {
             self.bot_screens.soul.update(cx, |s, cx| s.leave(cx));
             self.forget_bot_divider();
             self.bot_screens.chat.leave();
+            self.bot_screens.pane.reset(window, cx);
         }
         self.bot_screens.selected = Some(bot.to_string());
         self.change_tab(Tab::Chat, cx);
@@ -427,6 +444,15 @@ impl Desktop {
         cx.notify();
     }
 
+    /// A new bot's SOUL.md came: its instructions go under its job. A refused write shows as a toast.
+    pub(crate) fn instruct_new_bot(&mut self, ev: &agents::Event) -> bool {
+        let agents::Event::BotFile { request, file } = ev else { return false };
+        let Some(text) = self.bot_screens.instruct.remove(request) else { return false };
+        let soul = crate::modals::bot_fields::soul_with_instructions(&file.content, &text);
+        self.outbox.local.bot_file_write(&file.bot_id, &file.path, &soul, &file.revision);
+        true
+    }
+
     /// Whether `ev` answers a request of the file the soul pages have open.
     pub(crate) fn soul_owns(&self, ev: &agents::Event, cx: &App) -> bool {
         let s = self.bot_screens.soul.read(cx);
@@ -451,6 +477,10 @@ impl Desktop {
         if self.new_bot_reply(request, error, window, cx) {
             return;
         }
+        if error.is_some() && self.bot_screens.pane.shelf.refused(request) {
+            self.fail("Couldn\u{2019}t load the Library", cx);
+            return cx.notify();
+        }
         if self.bot_proof_reply(request, error.is_some(), cx) {
             if let Some(e) = error {
                 self.fail(reply_message(e), cx);
@@ -470,8 +500,8 @@ impl Desktop {
     }
 
     /// A create was acked: the bot is selected, and moved into its folder, once `bot.list` holds it.
-    pub(crate) fn await_created_bot(&mut self, name: String, folder: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.bot_screens.awaited = Some((name, folder));
+    pub(crate) fn await_created_bot(&mut self, submitted: crate::modals::new_bot::draft::Submitted, window: &mut Window, cx: &mut Context<Self>) {
+        self.bot_screens.awaited = Some(submitted);
         self.on_bot_list(window, cx);
     }
 
@@ -488,11 +518,18 @@ impl Desktop {
             let id = made.id.clone();
             self.bot_screens.list.update(cx, |l, cx| l.rename_folder(&id, window, cx));
         }
-        let Some((name, folder)) = self.bot_screens.awaited.clone() else { return };
-        let Some(id) = crate::modals::new_bot::draft::created(&self.agents.bots.bots, &name).map(|b| b.id.clone()) else { return };
+        let Some(made) = self.bot_screens.awaited.clone() else { return };
+        let Some(id) = crate::modals::new_bot::draft::created(&self.agents.bots.bots, &made.name).map(|b| b.id.clone()) else { return };
         self.bot_screens.awaited = None;
-        if let Some(folder) = folder {
+        if let Some(folder) = made.folder {
             self.outbox.local.group_move(&id, Some(&folder));
+        }
+        if made.new_work.is_some() || made.host.is_some() {
+            self.outbox.local.bot_update(&id, &BotPatch { new_work: made.new_work, host: made.host, ..Default::default() });
+        }
+        if let Some(text) = made.instructions {
+            let request = self.outbox.local.bot_file_read(&id, "SOUL.md");
+            self.bot_screens.instruct.insert(request, text);
         }
         self.open_bot(&id, window, cx);
         if self.screen != Screen::Bots {

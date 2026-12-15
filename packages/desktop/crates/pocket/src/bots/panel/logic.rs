@@ -1,12 +1,25 @@
-//! The Activity panel over plain data: which of a bot's activity is happening now, up next or done, how each reads,
-//! and where a row goes when pressed.
+//! The bot panel over plain data: which of a bot's activity is happening now, up next, this week or earlier, how
+//! each reads and where a row goes when pressed; what its Library shows and asks pocketd for; and whether the panel
+//! shows its home or a worker's log.
 
-use agents::bots::ActivityEntry;
+use agents::bots::{ActivityEntry, LibraryEntry, LibraryPage};
+use ui::StepMark;
 
 /// Below this window width the panel hides; ⌥⌘0 still opens it over the chat.
 pub(crate) const FITS_FROM: f32 = 1180.;
-/// How many done entries the panel lists.
-pub(crate) const DONE_SHOWN: usize = 8;
+/// How many of the Earlier lines show before Show more.
+pub(crate) const EARLIER_SHOWN: usize = 3;
+const MINUTE_MS: i64 = 60_000;
+const DAY_MS: i64 = 1440 * MINUTE_MS;
+const WEEK_MS: i64 = 7 * DAY_MS;
+
+/// What the panel shows: its home with the two tabs, or the log of one of the bot's workers, by task id.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum View {
+    #[default]
+    Home,
+    Worker(String),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Section {
@@ -41,6 +54,7 @@ pub(crate) struct Line {
     pub open: Option<Open>,
     /// A worker's pull request: `owner/name` and number.
     pub pr: Option<(String, u32)>,
+    pub at: i64,
 }
 
 pub(crate) fn word(e: &ActivityEntry) -> (&'static str, Tone) {
@@ -101,17 +115,154 @@ fn line(e: &ActivityEntry) -> Line {
         _ => None,
     };
     let title = if e.title.trim().is_empty() { word.to_string() } else { e.title.clone() };
-    Line { id: e.id.clone(), title, word, tone, open, pr: e.pr.as_ref().map(|p| (p.repo.clone(), p.number)) }
+    Line { id: e.id.clone(), title, word, tone, open, pr: e.pr.as_ref().map(|p| (p.repo.clone(), p.number)), at: e.at }
 }
 
-/// The entries of `section`, newest first; Done keeps only the latest few.
+/// The entries of `section`, newest first.
 pub(crate) fn lines(entries: &[ActivityEntry], of: Section) -> Vec<Line> {
     let mut picked: Vec<&ActivityEntry> = entries.iter().filter(|e| section(e) == Some(of)).collect();
     picked.sort_by_key(|e| std::cmp::Reverse(e.at));
-    if of == Section::Done {
-        picked.truncate(DONE_SHOWN);
-    }
     picked.into_iter().map(line).collect()
+}
+
+/// The done lines of the last seven days, and those before them, each newest first.
+pub(crate) fn done_by_week(entries: &[ActivityEntry], now_ms: i64) -> (Vec<Line>, Vec<Line>) {
+    lines(entries, Section::Done).into_iter().partition(|l| l.at > now_ms - WEEK_MS)
+}
+
+/// How long ago `at` was, in its largest whole unit: "now", "5m", "3h", "2d" or "1w".
+pub(crate) fn age(at: i64, now_ms: i64) -> String {
+    let ago = (now_ms - at).max(0);
+    match ago {
+        a if a < MINUTE_MS => "now".into(),
+        a if a < 60 * MINUTE_MS => format!("{}m", a / MINUTE_MS),
+        a if a < DAY_MS => format!("{}h", a / (60 * MINUTE_MS)),
+        a if a < WEEK_MS => format!("{}d", a / DAY_MS),
+        a => format!("{}w", a / WEEK_MS),
+    }
+}
+
+/// A line's mark, as the chat's worker steps draw it; none for work under way, which spins.
+pub(crate) fn mark(tone: Tone) -> Option<StepMark> {
+    match tone {
+        Tone::Working => None,
+        Tone::Needs => Some(StepMark::Look),
+        Tone::Failed => Some(StepMark::Failed),
+        Tone::Done => Some(StepMark::Done),
+        Tone::Quiet => Some(StepMark::Next),
+    }
+}
+
+/// The Library's segmented control: everything, or only its images, links or files. Pins show under All only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Filter {
+    #[default]
+    All,
+    Images,
+    Links,
+    Files,
+}
+
+impl Filter {
+    pub(crate) const ALL: [Filter; 4] = [Filter::All, Filter::Images, Filter::Links, Filter::Files];
+
+    pub(crate) fn wire(self) -> &'static str {
+        match self {
+            Filter::All => "all",
+            Filter::Images => "images",
+            Filter::Links => "links",
+            Filter::Files => "files",
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Filter::All => "All",
+            Filter::Images => "Images",
+            Filter::Links => "Links",
+            Filter::Files => "Files",
+        }
+    }
+}
+
+/// What the Library asks for: one bot's entries of one filter and search, in one order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Query {
+    pub(crate) bot: String,
+    pub(crate) filter: Filter,
+    pub(crate) search: String,
+    pub(crate) oldest_first: bool,
+}
+
+impl Query {
+    pub(crate) fn order(&self) -> &'static str {
+        if self.oldest_first { "oldest" } else { "newest" }
+    }
+}
+
+/// The Library as pocketd paged it in: the entries of `query` so far, and the request whose page it waits on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Shelf {
+    pub(crate) query: Query,
+    pub(crate) entries: Vec<LibraryEntry>,
+    pub(crate) more: bool,
+    asked: Option<String>,
+    /// Whether `entries` answer `query` yet; until then the Library shows the last answer's, or nothing.
+    pub(crate) loaded: bool,
+}
+
+impl Shelf {
+    /// Whether the Library must ask afresh to show `query`: it shows another bot, filter, search or order.
+    pub(crate) fn stale(&self, query: &Query) -> bool {
+        self.query != *query || (!self.loaded && self.asked.is_none())
+    }
+
+    /// Starts over on `query`, waiting on request `asked` for its first page.
+    pub(crate) fn restart(&mut self, query: Query, asked: String) {
+        if query.bot != self.query.bot {
+            self.entries.clear();
+        }
+        *self = Self { query, entries: std::mem::take(&mut self.entries), more: false, asked: Some(asked), loaded: false };
+    }
+
+    /// The entry the next page starts after, while more follow and no page is asked for.
+    pub(crate) fn next_after(&self) -> Option<i64> {
+        (self.loaded && self.more && self.asked.is_none()).then(|| self.entries.last().map(|e| e.id)).flatten()
+    }
+
+    pub(crate) fn asking(&mut self, request: String) {
+        self.asked = Some(request);
+    }
+
+    /// Takes a page if it answers the request the shelf waits on; an older one, for a query since changed, is dropped.
+    pub(crate) fn apply(&mut self, page: &LibraryPage) -> bool {
+        if self.asked.as_deref() != Some(page.id.as_str()) {
+            return false;
+        }
+        if self.loaded {
+            self.entries.extend(page.entries.iter().cloned());
+        } else {
+            self.entries = page.entries.clone();
+        }
+        (self.more, self.asked, self.loaded) = (page.has_more, None, true);
+        true
+    }
+
+    /// Asks afresh next time the Library shows, as pocketd keeps what the chat adds without saying so.
+    pub(crate) fn forget(&mut self) {
+        (self.asked, self.loaded) = (None, false);
+    }
+
+    /// A refused request lets the next scroll or change ask again.
+    pub(crate) fn refused(&mut self, request: &str) -> bool {
+        let mine = self.asked.as_deref() == Some(request);
+        if mine {
+            self.asked = None;
+            self.more = false;
+            self.loaded = true;
+        }
+        mine
+    }
 }
 
 /// Whether the panel shows: the owner's choice, and only where it fits beside the chat unless they opened it there.
@@ -151,11 +302,87 @@ mod tests {
     }
 
     #[test]
-    fn done_lists_only_the_latest_few() {
-        let entries: Vec<_> = (0..20).map(|i| entry(&format!("r{i}"), "run", "done", i)).collect();
-        let done = lines(&entries, Section::Done);
-        assert_eq!(done.len(), DONE_SHOWN);
-        assert_eq!(done[0].id, "r19");
+    fn done_work_splits_into_this_week_and_earlier_and_keeps_it_all() {
+        let day = DAY_MS;
+        let now = 100 * day;
+        let entries: Vec<_> = (0..20).map(|i| entry(&format!("r{i}"), "run", "done", now - i * day - 1)).collect();
+        let (week, earlier) = done_by_week(&entries, now);
+        assert_eq!(week.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["r0", "r1", "r2", "r3", "r4", "r5", "r6"]);
+        assert_eq!((earlier.len(), earlier[0].id.as_str()), (13, "r7"));
+    }
+
+    #[test]
+    fn an_age_reads_in_its_largest_whole_unit() {
+        let now = 1_000 * WEEK_MS;
+        let ago = |ms: i64| age(now - ms, now);
+        assert_eq!([ago(30_000), ago(5 * MINUTE_MS), ago(3 * 60 * MINUTE_MS), ago(2 * DAY_MS), ago(15 * DAY_MS)], ["now", "5m", "3h", "2d", "2w"]);
+        assert_eq!(age(now + 5_000, now), "now");
+    }
+
+    #[test]
+    fn each_tone_has_the_mark_a_worker_step_of_its_state_has() {
+        assert_eq!(mark(Tone::Done), Some(StepMark::Done));
+        assert_eq!(mark(Tone::Failed), Some(StepMark::Failed));
+        assert_eq!(mark(Tone::Needs), Some(StepMark::Look));
+        assert_eq!(mark(Tone::Working), None);
+    }
+
+    fn page(id: &str, ids: &[i64], has_more: bool) -> LibraryPage {
+        let entries = ids.iter().map(|&i| LibraryEntry { id: i, kind: "link".into(), ..Default::default() }).collect();
+        LibraryPage { id: id.into(), bot_id: "b".into(), entries, has_more }
+    }
+
+    fn query(bot: &str, filter: Filter, search: &str) -> Query {
+        Query { bot: bot.into(), filter, search: search.into(), oldest_first: false }
+    }
+
+    #[test]
+    fn the_library_pages_in_after_its_last_entry_until_none_follow() {
+        let mut shelf = Shelf::default();
+        let all = query("b", Filter::All, "");
+        assert!(shelf.stale(&all));
+        shelf.restart(all.clone(), "r1".into());
+        assert_eq!(shelf.next_after(), None);
+        assert!(shelf.apply(&page("r1", &[9, 8, 7], true)));
+        assert!(!shelf.stale(&all));
+        assert_eq!(shelf.next_after(), Some(7));
+        shelf.asking("r2".into());
+        assert_eq!(shelf.next_after(), None);
+        assert!(shelf.apply(&page("r2", &[6], false)));
+        assert_eq!(shelf.entries.iter().map(|e| e.id).collect::<Vec<_>>(), [9, 8, 7, 6]);
+        assert_eq!(shelf.next_after(), None);
+    }
+
+    #[test]
+    fn a_page_for_a_search_since_changed_is_dropped_and_a_new_search_starts_over() {
+        let mut shelf = Shelf::default();
+        shelf.restart(query("b", Filter::All, "rank"), "r1".into());
+        let links = query("b", Filter::Links, "rank");
+        assert!(shelf.stale(&links));
+        shelf.restart(links, "r2".into());
+        assert!(!shelf.apply(&page("r1", &[1], false)));
+        assert!(shelf.apply(&page("r2", &[2], false)));
+        assert_eq!(shelf.entries.iter().map(|e| e.id).collect::<Vec<_>>(), [2]);
+    }
+
+    #[test]
+    fn another_bots_library_never_shows_the_last_ones_entries() {
+        let mut shelf = Shelf::default();
+        shelf.restart(query("a", Filter::All, ""), "r1".into());
+        shelf.apply(&page("r1", &[1], false));
+        shelf.restart(query("b", Filter::All, ""), "r2".into());
+        assert!(shelf.entries.is_empty());
+    }
+
+    #[test]
+    fn a_refused_page_stops_paging_without_a_new_query_asking_again() {
+        let mut shelf = Shelf::default();
+        let all = query("b", Filter::All, "");
+        shelf.restart(all.clone(), "r1".into());
+        assert!(!shelf.refused("other"));
+        assert!(shelf.refused("r1"));
+        assert!(!shelf.stale(&all));
+        assert_eq!(shelf.next_after(), None);
     }
 
     #[test]

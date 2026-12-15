@@ -105,6 +105,14 @@ pub struct BotInfo {
     pub running: u32,
     /// What it waits on its owner for; empty when nothing.
     pub needs: String,
+    /// The projects it works in, by path, in order; `project` is the first.
+    pub projects: Vec<String>,
+    /// How its new work starts: `now`, or `ask` (an older pocketd sends none).
+    pub new_work: String,
+    /// Globs, relative to a project, that its edits keep to; empty is anywhere.
+    pub folders: Vec<String>,
+    /// The commands it runs without asking, a trailing `*` covering the rest of the line.
+    pub allow: Vec<String>,
 }
 
 /// A pull request a worker opened, as pocketd names it.
@@ -190,6 +198,9 @@ impl BotInfo {
         }
         if self.open_at_once == 0 {
             self.open_at_once = 3;
+        }
+        if self.new_work.is_empty() {
+            self.new_work = "ask".into();
         }
         self
     }
@@ -393,6 +404,10 @@ pub struct NewBot {
     /// The automation the bot is made from: it becomes the bot's wake.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub automation_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<String>,
 }
 
 /// The fields of a bot a `bot.update` changes; a field left `None` stays.
@@ -437,6 +452,44 @@ pub struct BotPatch {
     pub host: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned: Option<bool>,
+    /// Replaces the list whole; the first becomes `project`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub projects: Option<Vec<String>>,
+    /// Rewrites only SOUL.md's first paragraph.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_work: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow: Option<Vec<String>>,
+}
+
+/// Something kept from a bot's chat, as `bot.library` lists it: an image, link, file or pinned message of item
+/// `item_id` of home chat `agent_id`. `id` names the entry the next page starts after.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LibraryEntry {
+    pub id: i64,
+    /// image, link, file or pin.
+    pub kind: String,
+    pub title: String,
+    pub url: String,
+    pub file_id: String,
+    pub at: i64,
+    pub agent_id: String,
+    pub item_id: String,
+}
+
+/// A page of a bot's Library, answering the `bot.library` of request `id`.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LibraryPage {
+    pub id: String,
+    pub bot_id: String,
+    pub entries: Vec<LibraryEntry>,
+    pub has_more: bool,
 }
 
 /// The owner's reactions on item `item_id` of home chat `agent_id`, and whether it is pinned to the Library.
@@ -576,6 +629,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
             | "bots.stopped"
             | "bot.marks"
             | "bot.proof"
+            | "bot.library"
             | "bot.notice"
             | "ack"
             | "error"
@@ -584,6 +638,9 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
     }
     if kind == "bot.proof" {
         return serde_json::from_str(raw).ok().map(Event::BotProof);
+    }
+    if kind == "bot.library" {
+        return serde_json::from_str(raw).ok().map(Event::BotLibrary);
     }
     let f: Frame = serde_json::from_str(raw).ok()?;
     match kind {
@@ -780,6 +837,27 @@ mod tests {
         };
         let b = &bots[0];
         assert_eq!((b.pinned, b.pinned_at, b.job.as_str(), b.running, b.needs.as_str()), (true, 7, "Reviews PRs.", 2, "Wants to run the migration"));
+    }
+
+    #[test]
+    fn a_bot_of_the_design_carries_its_projects_new_work_folders_and_rules_and_an_older_one_asks() {
+        let Some(Event::BotList(bots)) = decoded(golden_text!("server/bot_list_design.json")) else { panic!("no bots") };
+        let b = &bots[0];
+        assert_eq!(b.projects, ["/Users/me/dev/zoes", "/Users/me/dev/site", "/Users/me/dev/docs"]);
+        assert_eq!((b.new_work.as_str(), b.folders.as_slice(), b.allow.len()), ("now", ["apps/web/**".to_string()].as_slice(), 2));
+        let Some(Event::BotList(bots)) = decoded(golden_text!("server/bot_list.json")) else { panic!("no bots") };
+        assert_eq!(bots[0].new_work, "ask");
+    }
+
+    #[test]
+    fn a_library_page_carries_its_entries_and_whether_more_follow() {
+        let Some(Event::BotLibrary(p)) = decoded(golden_text!("server/bot_library.json")) else { panic!("no library") };
+        assert_eq!((p.id.as_str(), p.bot_id.as_str(), p.has_more), ("lb", "bot-1", true));
+        let kinds: Vec<_> = p.entries.iter().map(|e| (e.id, e.kind.as_str())).collect();
+        assert_eq!(kinds, [(9, "pin"), (8, "link"), (7, "image")]);
+        assert_eq!((p.entries[1].url.as_str(), p.entries[2].file_id.as_str()), ("https://example.com/rankings", "f4k2"));
+        let Some(Event::BotLibrary(p)) = decoded(golden_text!("server/bot_library_empty.json")) else { panic!("no library") };
+        assert!(p.entries.is_empty() && !p.has_more);
     }
 
     #[test]

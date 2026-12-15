@@ -17,6 +17,8 @@ mod text;
 mod tray;
 mod workers;
 
+pub(crate) use workers::{step_list as worker_steps, tag as worker_tag};
+
 use crate::desktop::Desktop;
 use crate::lightbox::Gallery as _;
 use agents::bots::thread::{self, Entry, Kind};
@@ -48,14 +50,6 @@ pub(crate) enum Menu {
     React { id: String, at: Point<Pixels> },
     /// The composer's +.
     Plus { at: Point<Pixels> },
-}
-
-/// A message pinned to the Library: its id and the text the Library lists.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Pin {
-    pub id: String,
-    pub text: String,
-    pub who: String,
 }
 
 pub(crate) struct BotChat {
@@ -197,22 +191,6 @@ impl BotChat {
 
     pub(crate) fn pinned(&self, id: &str) -> bool {
         self.marks.get(id).is_some_and(|m| m.pinned)
-    }
-
-    /// The shown bot's pinned messages, oldest first, as the Library lists them.
-    pub(crate) fn pins(&self, bot: &str, live: Option<&str>) -> Vec<Pin> {
-        if self.marks_from.as_ref().map(|(_, l)| l.as_deref()) != Some(live) {
-            return Vec::new();
-        }
-        self.entries
-            .iter()
-            .filter(|e| self.pinned(&e.id))
-            .map(|e| match &e.kind {
-                Kind::Owner { text, .. } => Pin { id: e.id.clone(), text: logic::excerpt(text, 80), who: "You".into() },
-                Kind::Bot { text, .. } => Pin { id: e.id.clone(), text: logic::excerpt(text, 80), who: bot.to_string() },
-                _ => Pin { id: e.id.clone(), text: String::new(), who: bot.to_string() },
-            })
-            .collect()
     }
 
     /// Rebuilds the marks by message id when the bot's `bot.marks` or its live chat changed.

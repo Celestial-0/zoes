@@ -943,7 +943,7 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::go_to_file))
                 .on_action(cx.listener(Self::search_in_files))
                 .on_action(cx.listener(Self::new_worktree))
-                .on_action(cx.listener(Self::open_settings))
+                .on_action(cx.listener(Self::settings_key))
                 .on_action(cx.listener(Self::focus_settings_search))
                 .on_action(cx.listener(Self::settings_up))
                 .map(|root| pages::on_actions(root, cx))

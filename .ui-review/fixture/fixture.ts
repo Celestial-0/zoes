@@ -2241,6 +2241,45 @@ if (BOT_P6) {
   ]);
 }
 const P6_PROOF = { type: "bot.proof", botId: "bot_zoe", taskId: "p6done", tree: "/tmp/wt/fix-flaky-checkout", pr: { repo: "acme/zoes", number: 809, title: "Use the cart mock in the checkout test", url: "https://github.com/acme/zoes/pull/809", base: "main", head: "fix-flaky-checkout" }, checks: { passed: 11, failed: 0, pending: 0 }, mergeable: "MERGEABLE", behind: 0, diff: { additions: 6, deletions: 9, files: 2 }, flags: [{ kind: "skipped-test", text: "applies coupon on yearly plan" }, { kind: "outside-folders", paths: ["apps/api"] }] };
+// FIXTURE_BOT_P7=1 (with FIXTURE_BOT_P6): phase 7's panel. Zoe works in three projects, starts new work right away, keeps
+// to two folders and runs two commands without asking; her activity has done work this week and earlier; her Library
+// answers bot.library with images, links, files and a pin, filtered, searched, sorted and paged two at a time.
+const BOT_P7 = BOT_P6 && !!process.env.FIXTURE_BOT_P7;
+if (BOT_P7) {
+  const zoe = repoPath("app-android");
+  BOT_LIST = BOT_LIST.map((b) => (b.id === "bot_zoe" ? { ...b, job: "Keeps main green and ships the fixes", projects: [zoe, repoPath("app-ios"), repoPath("marketing")], newWork: "now", folders: ["apps/web/**", "packages/ui/**"], allow: ["pnpm vitest run apps/web", "git status*"], agent: "claude", workers: ["codex"] } : b));
+  AUTOMATIONS.push({ id: "pa4", name: "Review queue sweep", prompt: "Do your job: Review queue sweep.", provider: "claude", folder: zoe, schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "14:00" }, timeZone: "UTC", resultsTo: "home", enabled: false, botId: "bot_zoe" } as (typeof AUTOMATIONS)[number]);
+}
+const P7_DAY = 1440;
+const P7_ACTIVITY = () => [
+  activity("worker", "p7a", 2 * P7_DAY, "Fixed the coupon rounding", "completed", { agentId: "zoe-w5", bucket: "done", pr: { repo: "acme/zoes", number: 806 } }),
+  activity("handoff", "p7b", 3 * P7_DAY, "Handed #809 to Specs", "answered", { bucket: "done" }),
+  activity("worker", "p7c", 4 * P7_DAY, "Bump Go to 1.25", "failed", { bucket: "done" }),
+  ...["Release notes 0.1.88", "Triage new issues", "Clean stale worktrees", "Draft the ADR", "Fix iOS launch crash", "Rename the plugin"].map((t, i) =>
+    activity("run", `p7e${i}`, (i + 1) * 7 * P7_DAY + 60, t, "done", { bucket: "done" })),
+];
+const P7_LIBRARY = [
+  { id: 1, kind: "file", title: "flaky-runs.csv", fileId: "f7a", at: now - 3 * P7_DAY * MIN, agentId: "zoe-home", itemId: "w2" },
+  { id: 2, kind: "link", title: "github.com/acme/zoes/pull/809", url: "https://github.com/acme/zoes/pull/809", at: now - 2 * P7_DAY * MIN, agentId: "zoe-home", itemId: "w4" },
+  { id: 3, kind: "pin", title: "Started five workers on last night's failures.", at: now - 60 * MIN, agentId: "zoe-home", itemId: "w2" },
+  { id: 4, kind: "image", title: "checkout-error.png", fileId: "f7b", at: now - 30 * MIN, agentId: "zoe-home", itemId: "a5" },
+  { id: 5, kind: "link", title: "sentry.io/acme/zoes/issues/4417", url: "https://sentry.io/acme/zoes/issues/4417", at: now - 10 * MIN, agentId: "zoe-home", itemId: "a5" },
+];
+const p7Verb = (ws: { send(s: string): unknown }, f: any): boolean => {
+  if (!BOT_P7 || f.botId !== "bot_zoe") return false;
+  if (f.type === "bot.attachment" && f.fileId === "f7b") {
+    ws.send(JSON.stringify({ type: "bot.attachment", id: f.id, botId: f.botId, fileId: f.fileId, name: "checkout-error.png", data: P5_PNG }));
+    return true;
+  }
+  if (f.type === "bot.activity") return ws.send(JSON.stringify({ type: "bot.activity", id: f.id, botId: f.botId, entries: P7_ACTIVITY() })), true;
+  if (f.type !== "bot.library") return false;
+  const of: Record<string, string> = { images: "image", links: "link", files: "file" };
+  let list = P7_LIBRARY.filter((e) => (f.filter === "all" || e.kind === of[f.filter]) && (!f.query || e.title.toLowerCase().includes(String(f.query).toLowerCase())));
+  list = list.sort((a, b) => (f.order === "oldest" ? a.at - b.at : b.at - a.at));
+  const from = f.before ? list.findIndex((e) => e.id === f.before) + 1 : 0;
+  const page = list.slice(from, from + 3);
+  return ws.send(JSON.stringify({ type: "bot.library", id: f.id, botId: f.botId, entries: page, hasMore: from + 3 < list.length })), true;
+};
 const p6Verb = (ws: { send(s: string): unknown }, f: any): boolean => {
   if (!BOT_P6) return false;
   // FIXTURE_P6_PROOF=slow holds the answer back so the skeleton shows; =fail answers with a problem.
@@ -2643,6 +2682,7 @@ Bun.serve({
       else if (f.type.startsWith("host.")) hostVerb(ws, f);
       if (f.type.startsWith("board.")) boardVerb(ws, f);
       if (p5Verb(ws, f)) return;
+      if (p7Verb(ws, f)) return;
       if (p6Verb(ws, f)) return;
       if (BOTS_V2 && !botFile(ws, f) && !botSkillVerb(ws, f) && !botMemoryVerb(ws, f) && !botActivityVerb(ws, f) && !((BOT_P4 || process.env.FIXTURE_BOT_HOST) && botChatVerb(ws, f)) && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
       if (process.env.FIXTURE_REGISTRY && registryVerb(f)) {

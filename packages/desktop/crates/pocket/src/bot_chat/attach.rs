@@ -73,7 +73,7 @@ impl Gallery for Desktop {
 
 impl Desktop {
     /// Bot `bot`'s image `file_id`'s state, asking pocketd for its bytes the first time it is drawn.
-    fn bot_image(&mut self, bot: &str, file_id: &str) -> Loaded {
+    pub(crate) fn bot_image(&mut self, bot: &str, file_id: &str) -> Loaded {
         let loaded = &mut self.bot_screens.chat.images.loaded;
         if let Some(l) = loaded.get(&image_key(bot, file_id)) {
             return l.clone();

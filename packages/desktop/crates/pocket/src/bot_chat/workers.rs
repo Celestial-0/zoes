@@ -128,12 +128,10 @@ impl Desktop {
                     }
                     cx.notify();
                 }));
-            let log = (!first.child_id.is_empty()).then(|| {
-                let child = first.child_id.clone();
-                small(format!("workers-{}-log", first.task_id), Variant::Ghost, None, "Open log")
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.delegated_open(&child, window, cx)))
-            });
-            actions().child(stop).children(log)
+            let task = first.task_id.clone();
+            let log = small(format!("workers-{}-log", first.task_id), Variant::Ghost, None, "Open log")
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_worker_log(&task, cx)));
+            actions().child(stop).child(log)
         });
         div()
             .w_full()
@@ -153,7 +151,7 @@ impl Desktop {
         let activity = child.map(|c| c.activity.clone()).unwrap_or_default();
         let queued = d.status == "queued";
         let time = if queued { "\u{2014}".to_string() } else { elapsed(d.elapsed_ms(now)) };
-        let child_id = d.child_id.clone();
+        let task = d.task_id.clone();
         let under = match under(d) {
             Some(Under::Ask) => d.ask.as_ref().map(|a| {
                 let body = self.bot_ask_body(bot, &format!("worker-{}", d.task_id), &a.request_id, &a.command, cx);
@@ -175,13 +173,12 @@ impl Desktop {
             ),
             None => None,
         };
-        let foot = (d.phase().settled() && !d.child_id.is_empty()).then(|| {
-            let open = child_id.clone();
-            let log =
-                small(format!("worker-{}-log", d.task_id), Variant::Ghost, None, "Open log").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.delegated_open(&open, window, cx);
-                }));
+        let foot = d.phase().settled().then(|| {
+            let open = task.clone();
+            let log = small(format!("worker-{}-log", d.task_id), Variant::Ghost, None, "Open log").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.open_worker_log(&open, cx);
+            }));
             div()
                 .pt(px(8.))
                 .flex()
@@ -202,11 +199,9 @@ impl Desktop {
             .items_start()
             .gap(px(10.))
             .when(i > 0, |r| r.border_t(px(0.5)).border_color(HAIRLINE))
-            .when(!d.child_id.is_empty(), |r| {
-                r.cursor_pointer()
-                    .hover(|s| s.bg(FILL_1))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.delegated_open(&child_id, window, cx)))
-            })
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_1))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_worker_log(&task, cx)))
             .child(agent_dot(&d.agent).mt(px(5.)))
             .child(
                 div()

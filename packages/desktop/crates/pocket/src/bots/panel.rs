@@ -1,19 +1,84 @@
-//! The Activity panel beside a bot's chat: the bot itself, what it does now, what is up next, its automations, what it
-//! finished lately and the computer it runs on. Each row goes to the chat or the Board.
+//! The panel beside a bot's chat: the bot itself, then Activity (what it does now, what is up next, its automations,
+//! what it did this week and before, and the computer it runs on) or Library (the images, links, files and pins from
+//! its chat). Opening a worker shows its log in place of all that.
 
+mod library;
 pub(crate) mod logic;
+mod worker_log;
 
 use super::soul::settings::link_word;
 use super::tab::Tab;
 use crate::desktop::Desktop;
 use agents::bots::BotInfo;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use logic::{Line, Open, Section, Tone};
+use logic::{EARLIER_SHOWN, Line, Open, Section, Shelf, Tone, View};
+use std::time::Duration;
 use theme::*;
 use ui::{Look, Mood};
 
 pub(crate) const WIDTH: f32 = 288.;
+/// How long the Library's search waits for typing to stop before asking pocketd.
+const SEARCH_AFTER: Duration = Duration::from_millis(250);
+
+/// The panel's own state: what it shows, how far Earlier is unfolded, and the Library's search and pages.
+pub(crate) struct Panel {
+    pub(crate) view: View,
+    pub(crate) earlier_open: bool,
+    pub(crate) search: Entity<InputState>,
+    /// The search as typed when it last settled; the Library asks for this, not each keystroke.
+    pub(crate) searched: String,
+    pub(crate) filter: logic::Filter,
+    pub(crate) oldest_first: bool,
+    pub(crate) shelf: Shelf,
+    pub(crate) scroll: ScrollHandle,
+    typed: u64,
+}
+
+impl Panel {
+    /// Back to the home, Earlier folded and no search: how a newly shown bot's panel starts.
+    pub(crate) fn reset(&mut self, window: &mut Window, cx: &mut App) {
+        self.view = View::Home;
+        self.earlier_open = false;
+        self.searched.clear();
+        self.search.update(cx, |s, cx| s.set_value("", window, cx));
+    }
+
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Desktop>) -> (Self, Vec<Subscription>) {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search this chat"));
+        let subs = vec![cx.subscribe(&search, |this: &mut Desktop, s, ev: &InputEvent, cx| {
+            if !matches!(ev, InputEvent::Change) {
+                return;
+            }
+            let text = s.read(cx).value().trim().to_string();
+            this.bot_screens.pane.typed += 1;
+            let typed = this.bot_screens.pane.typed;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SEARCH_AFTER).await;
+                this.update(cx, |d, cx| {
+                    if d.bot_screens.pane.typed == typed {
+                        d.bot_screens.pane.searched = text;
+                        cx.notify();
+                    }
+                })
+            })
+            .detach();
+        })];
+        let panel = Self {
+            view: View::Home,
+            earlier_open: false,
+            search,
+            searched: String::new(),
+            filter: logic::Filter::All,
+            oldest_first: false,
+            shelf: Shelf::default(),
+            scroll: ScrollHandle::new(),
+            typed: 0,
+        };
+        (panel, subs)
+    }
+}
 
 fn tone_color(tone: Tone) -> Token {
     match tone {
@@ -70,7 +135,7 @@ fn arow(id: SharedString, lead: AnyElement, title: String, sub: String, end: Opt
 }
 
 /// A one-line row, as the prototype's `trow`: its state's mark, the title, and a word at the end.
-fn trow(id: SharedString, lead: AnyElement, title: String, meta: String, past: bool) -> Stateful<Div> {
+fn trow(id: SharedString, lead: AnyElement, title: String, meta: String) -> Stateful<Div> {
     div()
         .id(id)
         .h(px(34.))
@@ -80,26 +145,30 @@ fn trow(id: SharedString, lead: AnyElement, title: String, meta: String, past: b
         .gap(px(8.))
         .rounded(px(10.))
         .hover(|s| s.bg(FILL_2))
-        .child(div().w(px(14.)).flex_none().flex().justify_center().child(lead))
-        .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(if past { TEXT_3 } else { TEXT_BODY }).child(title))
+        .child(div().min_w(px(14.)).flex_none().flex().justify_center().child(lead))
+        .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(TEXT_BODY).child(title))
         .child(div().flex_none().text_size(px(11.5)).text_color(TEXT_4).child(meta))
 }
 
 fn mark(tone: Tone, id: SharedString) -> AnyElement {
-    match tone {
-        Tone::Working => spinner(id, 13., TEXT_3).into_any_element(),
-        Tone::Done => icon("check", 13., SUCCESS_TEXT).into_any_element(),
-        Tone::Quiet => icon("status-todo", 13., TEXT_3).into_any_element(),
-        tone => ui::dot(7., tone_color(tone)).into_any_element(),
+    match logic::mark(tone) {
+        Some(m) => ui::step_mark(m, 14.).into_any_element(),
+        None => spinner(id, 13., tone_color(tone)).into_any_element(),
     }
 }
 
 impl Desktop {
     pub(crate) fn bot_panel(&mut self, bot: &BotInfo, mood: Mood, line: String, cx: &mut Context<Self>) -> Div {
+        let shell = |content: AnyElement| div().w(px(WIDTH)).flex_none().h_full().bg(SIDE).border_l(px(0.5)).border_color(SEPARATOR).child(content);
+        if let View::Worker(task) = self.bot_screens.pane.view.clone()
+            && let Some(log) = self.bot_worker_log(bot, &task, mood, cx)
+        {
+            return shell(log);
+        }
         let round = |id: &'static str, glyph: &str| {
             div().id(id).size(px(32.)).rounded_full().flex().items_center().justify_center().bg(FILL_2).hover(|s| s.bg(FILL_4)).child(icon(glyph, 16., TEXT_2))
         };
-        let settings = round("bot-panel-settings", "settings").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.change_tab(Tab::Settings, cx)));
+        let settings = round("bot-panel-settings", "settings").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_bot_settings(window, cx)));
         let close = round("bot-panel-close", "x").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
             this.bot_screens.panel = Some(false);
             cx.notify();
@@ -133,12 +202,15 @@ impl Desktop {
             vec![(false, "Activity"), (true, "Library")],
             library,
             |this: &mut Self, v, cx| {
+                if v {
+                    this.bot_screens.pane.shelf.forget();
+                }
                 this.bot_screens.chat.library = v;
                 cx.notify();
             },
             cx,
         ));
-        let groups = if library { self.bot_library(bot, cx) } else { self.bot_activity(bot, cx) };
+        let (lead, groups) = if library { (Some(self.library_bar(cx)), self.bot_library(bot, cx)) } else { (None, self.bot_activity(bot, cx)) };
         let body = if groups.is_empty() {
             div()
                 .pt(px(30.))
@@ -147,18 +219,27 @@ impl Desktop {
                 .items_center()
                 .gap(px(8.))
                 .child(ui::mascot(look, 40., Mood::Asleep))
-                .child(div().text_size(px(13.)).text_color(TEXT_3).child("Nothing yet"))
+                .child(div().text_size(px(13.)).text_color(TEXT_3).child(if library { "Nothing kept yet" } else { "Nothing yet" }))
         } else {
             div().flex().flex_col().gap(px(18.)).children(groups)
         };
-        div()
-            .w(px(WIDTH))
-            .flex_none()
-            .h_full()
-            .bg(SIDE)
-            .border_l(px(0.5))
-            .border_color(SEPARATOR)
-            .child(div().id("bot-panel").size_full().overflow_y_scroll().px(px(14.)).pb(px(28.)).child(top).child(hero).child(seg).child(body))
+        let scroll = self.bot_screens.pane.scroll.clone();
+        shell(
+            div()
+                .id("bot-panel")
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&scroll)
+                .px(px(14.))
+                .pb(px(28.))
+                .when(library, |d| d.on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| this.library_scrolled(cx))))
+                .child(top)
+                .child(hero)
+                .child(seg)
+                .children(lead)
+                .child(body)
+                .into_any_element(),
+        )
     }
 
     fn bot_activity(&mut self, bot: &BotInfo, cx: &mut Context<Self>) -> Vec<Div> {
@@ -167,28 +248,27 @@ impl Desktop {
         let mut now: Vec<AnyElement> = Vec::new();
         if let Some(home) = self.live_chat(bot) {
             for (i, d) in self.agents.delegations.of(&home).iter().filter(|d| !d.phase().settled()).enumerate() {
-                let tone = if d.phase() == agents::delegations::Phase::Asking { Tone::Needs } else { Tone::Working };
-                let child = d.child_id.clone();
-                let secs = d.elapsed_ms(now_ms) / 1000;
+                let tone = match d.phase() {
+                    agents::delegations::Phase::Asking => Tone::Needs,
+                    agents::delegations::Phase::Starting if d.status == "queued" => Tone::Quiet,
+                    _ => Tone::Working,
+                };
+                let task = d.task_id.clone();
+                let word = crate::bot_chat::worker_tag(d).0.to_lowercase();
+                let meta = if d.created_at > 0 { format!("{word} · {}", logic::age(d.created_at, now_ms)) } else { word };
                 now.push(
-                    trow(
-                        SharedString::from(format!("bot-now-w-{i}")),
-                        mark(tone, SharedString::from(format!("bot-now-spin-{i}"))),
-                        d.title.clone(),
-                        format!("{}m", secs / 60),
-                        false,
-                    )
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.delegated_open(&child, window, cx)))
-                    .into_any_element(),
+                    trow(SharedString::from(format!("bot-now-w-{i}")), mark(tone, SharedString::from(format!("bot-now-spin-{i}"))), d.title.clone(), meta)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_worker_log(&task, cx)))
+                        .into_any_element(),
                 );
             }
         }
         let lines = |of: Section| logic::lines(&entries, of);
         for (i, l) in lines(Section::Now).into_iter().enumerate() {
-            now.push(self.panel_row(Section::Now, i, l, cx).into_any_element());
+            now.push(self.panel_row(Section::Now, i, l, now_ms, cx).into_any_element());
         }
         let next: Vec<AnyElement> =
-            lines(Section::UpNext).into_iter().enumerate().map(|(i, l)| self.panel_row(Section::UpNext, i, l, cx).into_any_element()).collect();
+            lines(Section::UpNext).into_iter().enumerate().map(|(i, l)| self.panel_row(Section::UpNext, i, l, now_ms, cx).into_any_element()).collect();
         let autos: Vec<AnyElement> = self
             .agents
             .automations
@@ -250,71 +330,63 @@ impl Desktop {
             )
             .child(thumb)
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.change_tab(Tab::Settings, cx)));
-        [group("Now", None, now), group("Up next", None, next), group("Automations", None, autos), group("Computer", None, vec![comp.into_any_element()])]
+        let (week, earlier) = logic::done_by_week(&entries, now_ms);
+        let week: Vec<AnyElement> = week.into_iter().enumerate().map(|(i, l)| self.panel_row(Section::Done, i, l, now_ms, cx).into_any_element()).collect();
+        let open = self.bot_screens.pane.earlier_open;
+        let folded = earlier.len() > EARLIER_SHOWN && !open;
+        let mut before: Vec<AnyElement> = earlier
             .into_iter()
-            .flatten()
-            .collect()
+            .take(if open { usize::MAX } else { EARLIER_SHOWN })
+            .enumerate()
+            .map(|(i, l)| self.panel_row(Section::Done, week.len() + i, l, now_ms, cx).into_any_element())
+            .collect();
+        if folded {
+            let more = div().py(px(2.)).flex().justify_center().child(ui::button("bot-panel-more", ui::Variant::Ghost, None, "Show more").h(px(26.)).on_click(
+                cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.bot_screens.pane.earlier_open = true;
+                    cx.notify();
+                }),
+            ));
+            before.push(more.into_any_element());
+        }
+        [
+            group("Now", None, now),
+            group("Up next", None, next),
+            group("Automations", None, autos),
+            group("This week", None, week),
+            group("Earlier", None, before),
+            group("Computer", None, vec![comp.into_any_element()]),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
-    fn bot_library(&mut self, bot: &BotInfo, cx: &mut Context<Self>) -> Vec<Div> {
-        let live = self.live_chat(bot);
-        let pins = self.bot_screens.chat.pins(&bot.name, live.as_deref());
-        let pinned: Vec<AnyElement> = pins
-            .into_iter()
-            .enumerate()
-            .map(|(i, p)| {
-                let id = p.id.clone();
-                trow(SharedString::from(format!("bot-pin-{i}")), icon("pin", 13., TEXT_3).into_any_element(), p.text, p.who, false)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_jump(&id, cx)))
-                    .into_any_element()
-            })
-            .collect();
-        let lib = |id: &'static str, glyph: &str, title: &str, sub: String, tab: Tab, cx: &mut Context<Self>| {
-            arow(id.into(), icon(glyph, 15., TEXT_3).into_any_element(), title.to_string(), sub, Some(icon("chevron-right", 12., TEXT_4).into_any_element()))
-                .hover(|s| s.bg(FILL_2))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_tab(tab, cx)))
-                .into_any_element()
-        };
-        let memory = vec![
-            lib("bot-lib-soul", "file", "soul.md", "Who it is and how it works".into(), Tab::Memory, cx),
-            lib("bot-lib-memory", "memory-stick", "MEMORY.md", "What it has learned".into(), Tab::Memory, cx),
-        ];
-        let conns = if bot.connectors.is_empty() { "None yet".to_string() } else { bot.connectors.join(", ") };
-        let abilities = vec![
-            lib("bot-lib-skills", "sparkle", "Skills and tools", "What it can do".into(), Tab::Abilities, cx),
-            lib("bot-lib-connectors", "link", "Connectors", conns, Tab::Connectors, cx),
-        ];
-        let entries = self.agents.bots.activity.get(&bot.id).cloned().unwrap_or_default();
-        let history: Vec<AnyElement> = logic::lines(&entries, Section::Done)
-            .into_iter()
-            .take(8)
-            .enumerate()
-            .map(|(i, l)| self.panel_row(Section::Done, i, l, cx).into_any_element())
-            .collect();
-        [group("Pinned", None, pinned), group("Memory", None, memory), group("Abilities", None, abilities), group("History", None, history)]
-            .into_iter()
-            .flatten()
-            .collect()
-    }
-
-    fn panel_row(&mut self, of: Section, i: usize, l: Line, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn panel_row(&mut self, of: Section, i: usize, l: Line, now_ms: i64, cx: &mut Context<Self>) -> Stateful<Div> {
         let open = l.open.clone();
-        let meta = match &l.pr {
-            Some((_, n)) => format!("#{n} · {}", l.word),
-            None => l.word.to_string(),
+        let when = match (of, l.at > 0) {
+            (Section::Done, _) => logic::age(l.at, now_ms),
+            (_, true) => format!("{} · {}", l.word.to_lowercase(), logic::age(l.at, now_ms)),
+            (_, false) => l.word.to_lowercase(),
         };
-        trow(
-            SharedString::from(format!("bot-panel-{of:?}-{i}")),
-            mark(l.tone, SharedString::from(format!("bot-panel-spin-{of:?}-{i}"))),
-            l.title,
-            meta,
-            of == Section::Done,
-        )
-        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match &open {
-            Some(Open::Ticket(id)) => this.show_ticket_on_board(id, window, cx),
-            Some(Open::Chat(agent)) => this.open_bot_session(agent, window, cx),
-            None => {}
-        }))
+        let meta = match &l.pr {
+            Some((_, n)) => format!("#{n} · {when}"),
+            None => when,
+        };
+        trow(SharedString::from(format!("bot-panel-{of:?}-{i}")), mark(l.tone, SharedString::from(format!("bot-panel-spin-{of:?}-{i}"))), l.title, meta)
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match &open {
+                Some(Open::Ticket(id)) => this.show_ticket_on_board(id, window, cx),
+                Some(Open::Chat(agent)) => this.open_bot_session(agent, window, cx),
+                None => {}
+            }))
+    }
+
+    /// Shows worker `task`'s log in the panel, opening the panel if it was shut; the chat keeps its place.
+    pub(crate) fn open_worker_log(&mut self, task: &str, cx: &mut Context<Self>) {
+        self.bot_screens.pane.view = View::Worker(task.to_string());
+        self.bot_screens.panel = Some(true);
+        self.bot_screens.pane.scroll.set_offset(point(px(0.), px(0.)));
+        cx.notify();
     }
 
     /// A run or hand-off's session: the bot's own chat shows here; any other opens where it lives.

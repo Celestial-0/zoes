@@ -42,7 +42,7 @@ fn command(text: &str) -> Div {
 impl Desktop {
     /// The command and its buttons while the ask is open; Always shows only where pocketd offers it, which it doesn't
     /// for a bot on a linked host or a command no rule can name.
-    pub(super) fn bot_ask_body(&mut self, bot: &BotInfo, key: &str, request: &str, cmd: &str, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn bot_ask_body(&mut self, bot: &BotInfo, key: &str, request: &str, cmd: &str, cx: &mut Context<Self>) -> Div {
         let always = self.agents.pending.iter().find(|p| p.request_id == request).is_some_and(|p| p.options.iter().any(|o| o.id == BOT_ALWAYS));
         let answer = |decision: Option<Decision>| {
             let request = request.to_string();
