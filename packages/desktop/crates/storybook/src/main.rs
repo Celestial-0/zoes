@@ -324,7 +324,7 @@ fn main() {
             titlebar: Some(TitlebarOptions { title: Some("Storybook".into()), ..Default::default() }),
             ..Default::default()
         };
-        cx.open_window(opts, |_, cx| cx.new(|_| Storybook { tab: Tab::Sessions, mode: Mode::Unified })).expect("open window");
+        cx.open_window(opts, |_, cx| cx.new(|_| Storybook { tab: Tab::Sessions, mode: Mode::Unified })).detach_and_log_err(cx);
         cx.activate(true);
     });
 }

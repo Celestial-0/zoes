@@ -19,7 +19,7 @@ impl WheelRows {
             self.rest = 0.;
         }
         let y = match delta {
-            ScrollDelta::Lines(l) => l.y,
+            ScrollDelta::Lines(l) | ScrollDelta::Pages(l) => l.y,
             ScrollDelta::Pixels(p) => f32::from(p.y) / line,
         };
         let total = self.rest + y;

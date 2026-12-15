@@ -1,6 +1,5 @@
 use super::pane::{PaneEvent, TerminalPane};
 use gpui_kit::*;
-use std::sync::Arc;
 use term::{Cell, Frame, Pointer, WIDE_SPACER_TAIL};
 use theme::{ON_TEXT, SELECTION, SYMBOLS, TEXT};
 
@@ -22,8 +21,8 @@ impl Metrics {
 
 /// `family` with ligatures off unless asked: in some fonts a merged `--` collapses two cells into one.
 pub(crate) fn term_font(family: &str, ligatures: bool) -> Font {
-    let off = if ligatures { Vec::new() } else { ["liga", "calt", "dlig"].map(|tag| (tag.to_string(), 0)).to_vec() };
-    Font { features: FontFeatures(Arc::new(off)), ..font(family.to_string()) }
+    let off = if ligatures { Vec::new() } else { [*b"liga", *b"calt", *b"dlig"].map(|tag| (FontFeatureTag::expect_valid(tag), 0)).to_vec() };
+    Font { features: FontFeatures::new(off), ..font(family.to_string()) }
 }
 
 /// The advance of one terminal cell in `f` at `size`.
@@ -292,7 +291,7 @@ mod tests {
         let font = term_font("Geist Mono", false);
         let features = font.features.tag_value_list();
         for tag in ["liga", "calt", "dlig"] {
-            assert!(features.contains(&(tag.to_string(), 0)), "{tag}");
+            assert!(features.contains(&(tag.parse().unwrap(), 0)), "{tag}");
         }
         assert!(term_font("Geist Mono", true).features.tag_value_list().is_empty());
     }

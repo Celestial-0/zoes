@@ -15,7 +15,7 @@ use crate::{
     fast::layers::{COMPILED, Layer, policy::Decision},
     fast::splice::view_entity,
 };
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
@@ -163,9 +163,10 @@ pub(crate) fn decide(window: &mut Window, id: &GlobalElementId, decision: Decisi
 /// Called by [`Window::dispatch_event`] once it has taken in the event's
 /// position.
 pub(crate) fn before_dispatch(window: &mut Window, cx: &mut App, event: &PlatformInput) {
-    if matches!(event, PlatformInput::Scroll(_)) {
-        crate::fast::layers::hover_freeze::note_wheel(window, cx);
+    if let PlatformInput::Scroll(event) = event {
+        crate::fast::layers::hover_freeze::note_wheel(window, cx, event);
     }
+    crate::fast::layers::hover_freeze::note_pointer(window, event);
     crate::fast::layers::wheel::begin_dispatch(window, cx, event);
     if !COMPILED || window.fast_layers.layers.is_empty() {
         return;

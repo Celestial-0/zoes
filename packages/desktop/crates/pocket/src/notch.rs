@@ -208,7 +208,7 @@ impl Desktop {
                         Answer::Questions(answers) => self.outbox.answer(&request, &answers),
                     }
                 }
-                cx.dismiss_system_notification(&agent);
+                cx.dismiss_system_notification(&agent).detach();
             }
             Said::Open(agent) => {
                 crate::desktop::close::show(cx);

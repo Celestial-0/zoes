@@ -128,14 +128,6 @@ pub(super) fn below(top: f32, child: impl IntoElement) -> Below {
     Below { top: px(top), child: child.into_any_element() }
 }
 
-impl IntoElement for Below {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for Below {
     type RequestLayoutState = ();
     type PrepaintState = ();

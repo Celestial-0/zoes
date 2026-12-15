@@ -42,11 +42,16 @@ cc = "1"
 # Chromium for the in-app browser where the platform has no webview of its own (Linux); the version pins the CEF build it downloads.
 cef = { version = "=158.1.0", default-features = false }
 # GPUI's renderer's, for textures the app hands it.
-wgpu = { version = "30.0.1", default-features = false }
-gpui-fast-wgpu = "0.1.13"
+wgpu = { version = "31.0.1", default-features = false }
+gpui-fast-wgpu = "0.1.23"
+# wgpu-hal's, for importing Chromium's DMA-BUF frames.
+ash = "=0.38.0"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 futures = "0.3"
-gpui-kit = { version = "=0.9.0", features = [
+# Default features would also build official GPUI (`gpui-pre`), which nothing here uses.
+gpui-kit = { version = "=1.0.0", default-features = false, features = [
+    "assets",
+    "component",
     "gpui-fast",
     "tree-sitter-astro",
     "tree-sitter-bash",
@@ -74,6 +79,7 @@ gpui-kit = { version = "=0.9.0", features = [
     "tree-sitter-tsx",
     "tree-sitter-typescript",
     "tree-sitter-yaml",
+    "x11",
 ] }
 ignore = "0.4"
 image = { version = "0.25", default-features = false }
@@ -116,7 +122,7 @@ wry = { version = "0.57", default-features = false, features = ["devtools"] }
 zstd = "0.13"
 
 [patch.crates-io]
-# gpui-fast 0.1.13 with `List` keeping item heights as hints on a width change instead of re-measuring every item; drop once upstream does.
+# gpui-fast 0.1.23 with `List` keeping item heights as hints on a width change instead of re-measuring every item; drop once upstream does.
 # It also gives `img` its picture's ratio only when a side is auto, so a portrait picture stays inside a sized box; drop once upstream does.
 # It also adds `Window::set_zoom`, drawing the whole window larger as a browser zooms; upstream has no equivalent.
 # It also adds `ListState::height_from`, so the chat can size the room under a sent prompt; upstream has no equivalent.
@@ -133,33 +139,28 @@ zstd = "0.13"
 # It also has `ListState::measure_all` measure for a few milliseconds a frame until done, where the first frame measured every item; upstream has no equivalent.
 # It also adds `Window::set_traffic_lights_hidden`, so a collapsed sidebar can take the traffic lights with it; upstream has no equivalent.
 # It also adds `StyledImage::dithered`, using the polychrome sprite's padding word as a flag so other renderers keep the same layout, and hashes it so a toggle redraws its tile.
-# It also always embeds its Windows manifest: the `windows-manifest-provided-by-host` host is gpui-pre, which is no longer linked.
-# It pins gpui-fast-macros to =0.1.13, which nothing else holds.
+# It pins gpui-fast-macros to =0.1.23, which nothing else holds.
 # It also paints a texture the app made for the renderer (`Window::paint_texture`, a `PaintSurface` off Apple), for the in-app browser's frames; upstream has no equivalent.
 # It also draws a scroll layer holding a surface into the frame, since a tile would keep the surface's old pixels.
 # It also adds `Styled::fade_bottom`, which fades each glyph and quad in a band at an element's bottom by its height there, so clipped text fades out over glass, which no overlay colour matches; upstream has no equivalent.
 gpui-fast = { path = "vendor/gpui-fast" }
-# gpui-fast-macos 0.1.13 giving prompts the app icon explicitly, since macOS 26 sheet alerts drop the default one; drop once upstream does.
+# gpui-fast-macos 0.1.23 giving prompts the app icon explicitly, since macOS 26 sheet alerts drop the default one; drop once upstream does.
 # It also asks for the Badge permission, without which macOS hides the Dock badge; upstream has no equivalent.
-# It also keeps an attached CAMetalDisplayLink on window activation (no synchronous draw, no restart when the window turns visible), since invalidating it crashes QuartzCore; drop once upstream fixes zed-industries/zed#66980.
 # It also hides the traffic lights for `set_traffic_lights_hidden`; upstream has no equivalent.
 gpui-fast-macos = { path = "vendor/gpui-fast-macos" }
-# gpui-fast-apple 0.1.13 blurring what lies behind a `backdrop_blur` element, for frosted popovers, inside rounded clips too; upstream has no equivalent.
+# gpui-fast-apple 0.1.23 blurring what lies behind a `backdrop_blur` element, for frosted popovers, inside rounded clips too; upstream has no equivalent.
 # Reading the drawable back makes every layer `framebufferOnly = false`, where only debug test builds were.
 # It also applies ordered dithering in Metal to sprites marked by `StyledImage::dithered`, and noise to the blur so its ramps don't band.
 gpui-fast-apple = { path = "vendor/gpui-fast-apple" }
-# gpui-fast-windows 0.1.13 drawing its frames under the window's child windows rather than over them, or a web page (a video, the browser) laid over the window stays hidden; gpui-fast HEAD does this, so drop it at the next upgrade.
-# It also applies ordered dithering in HLSL to sprites marked by `StyledImage::dithered`.
-gpui-fast-windows = { path = "vendor/gpui-fast-windows" }
-# gpui-base 0.9.0 clipping editor text to the right of the gutter instead of hiding it under an opaque gutter, so the editor can be glass, and painting range highlights rounded with a halo; drop once upstream does.
+# gpui-fast-d3d11 0.1.23 applying ordered dithering in HLSL to sprites marked by `StyledImage::dithered`; upstream has no equivalent.
+gpui-fast-d3d11 = { path = "vendor/gpui-fast-d3d11" }
+# gpui-base 1.0.0 painting range highlights rounded with a halo, and the active line under the gutter mask so the gutter isn't tinted twice; drop once upstream does.
 # It also renders markdown like pluk-inc/markdown-preview: its block spacing, code blocks, lists, tables, GitHub alerts and footnotes; upstream has no equivalent.
 # It also keeps the scrollbar of a table too wide to fit showing, so it reads as scrollable; upstream has no equivalent.
 # It also types the paths of files dropped on an editable input, with `on_drop_paths` to take some first and `drop_paths` for a box around it; upstream has no equivalent.
 # It also stops an input's caret blinking while the window is inactive, where it draws no caret but redrew the window twice a second.
 # It also scrolls a textarea to the end of a paste once the pasted text is laid out, where it clamped to the pre-paste height; drop once upstream does.
 # It also selects a table in reading order, cell by cell, when a drag starts outside it; drop once upstream does.
-# It also wraps a long inline code span only once a line is full, where padding counted per word or glyph broke it every few characters; drop once upstream does.
-# It also builds a paragraph's highlights in one pass over its inline children, where combining them per child was quadratic in its marks and a streaming reply paid it every frame; drop once upstream does.
 # It also loads a document's relative and `file:` images from disk once given an `image_base`, where only `data:` images showed; upstream has no equivalent.
 # It also highlights code blocks in the background parser, with `TextViewState::shared_code_block_highlighter` and a public `set_markdown_extensions` to give it what the view will; upstream has no equivalent.
 # It also passes a right-click on a link to `on_link_click` while text is selected, so a link menu can open over a selection; upstream has no equivalent.
@@ -167,9 +168,8 @@ gpui-fast-windows = { path = "vendor/gpui-fast-windows" }
 # It also keeps the text-selection scope stacks in a `RefCell` inside their global, since writing the global in every draw marks each view that reads it changed; upstream has no equivalent.
 # It also lets gpui-fast retain Markdown text per layout node, so closing a split restores the original line breaks; drop once upstream does.
 gpui-base = { path = "vendor/gpui-base" }
-# gpui-fast-wgpu 0.1.13 drawing a texture the app hands over (`Window::paint_texture`, a surface on Linux), inside rounded
-# clips too, and sharing its device, which asks for Vulkan's DMA-BUF import where the GPU has it, so the in-app browser's
-# Chromium frames stay on the GPU; upstream has no equivalent.
+# gpui-fast-wgpu 0.1.23 drawing a texture the app hands over (`Window::paint_texture`, a surface on Linux), inside rounded
+# clips too, and sharing its device, so the in-app browser's Chromium frames stay on the GPU; upstream has no equivalent.
 gpui-fast-wgpu = { path = "vendor/gpui-fast-wgpu" }
 
 # macOS's default "unpacked" leaves every build's .o files in target/debug/deps, which Cargo never removes.

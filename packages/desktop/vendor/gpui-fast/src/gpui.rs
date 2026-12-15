@@ -1,6 +1,13 @@
 // Modified by Longbridge for gpui-fast.
 #![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
+#![cfg_attr(
+    test,
+    expect(
+        unreachable_pub,
+        reason = "actions! generates public actions in private test modules"
+    )
+)]
 #![allow(clippy::type_complexity)] // Not useful, GPUI makes heavy use of callbacks
 
 pub extern crate accesskit;
@@ -47,6 +54,7 @@ mod interactive;
 mod key_dispatch;
 mod keymap;
 mod path_builder;
+mod path_winding;
 mod platform;
 /// A log of scroll hitches.
 pub mod hitch;
@@ -58,7 +66,9 @@ mod style;
 mod styled;
 mod subscription;
 mod svg_renderer;
+#[path = "fast/tab_stop.rs"]
 mod tab_stop;
+#[path = "fast/taffy.rs"]
 mod taffy;
 mod text_system;
 mod util;
@@ -72,14 +82,6 @@ pub use debug_overlay::*;
 
 #[cfg(gpui_hot_reload)]
 mod hot_reload;
-#[cfg(any(
-    test,
-    target_os = "windows",
-    target_os = "linux",
-    target_family = "wasm",
-    feature = "test-support",
-    feature = "bench-support"
-))]
 pub mod queue;
 
 #[cfg(any(test, feature = "bench-support"))]
@@ -97,15 +99,12 @@ pub mod test;
 #[cfg(any(test, feature = "test-support"))]
 pub use test::*;
 
-#[cfg(doc)]
-pub mod _accessibility;
-#[cfg(doc)]
-pub mod _ownership_and_data_flow;
-
 /// Do not touch, here be dragons for use by gpui_macros and such.
 #[doc(hidden)]
 pub mod private {
     pub use anyhow;
+    #[cfg(feature = "bench-support")]
+    pub use criterion;
     pub use inventory;
     pub use rand;
     pub use schemars;
@@ -113,7 +112,6 @@ pub mod private {
     pub use serde_json;
 }
 
-#[cfg(any(target_os = "windows", target_os = "linux", target_family = "wasm"))]
 pub use queue::{PriorityQueueReceiver, PriorityQueueSender};
 
 pub use accesskit::{Action as AccessibleAction, Orientation, Role, Toggled};
@@ -126,14 +124,21 @@ pub use color::*;
 pub use element::*;
 pub use elements::*;
 pub use executor::*;
+#[doc(hidden)]
+pub use fast::app_borrow::app_is_borrowed;
+#[doc(hidden)]
+pub use fast::beyond_window::{AnchoredPlacement, PlatformPopupHost, PopupFrame};
 pub use fast::composition::{
     ComposedScene, ComposedSceneLayer, CompositionSurfaceId, CompositionSurfaceKind,
     PlatformCompositionSurface, PlatformCompositionSurfaceContent, PlatformSurfaceAttachment,
     WindowComposition, WindowCompositionSurface,
 };
+pub use fast::dynamic_textures::{
+    DynamicTexture, DynamicTextureId, DynamicTexturePlatform, set_dynamic_texture_platform,
+};
 pub use fast::layers::scene::{
     LAYER_TILE_TEXTURE_BASE, LayerContent, LayerFrame, LayerKey, SceneLayers, TileCoord,
-    decode_layer_tile, layer_tile_id, layer_tile_texture_id,
+    decode_layer_tile, layer_tile_id, layer_tile_texture_id, painted_path_key,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use fast::stats::LayoutStats;
@@ -150,6 +155,7 @@ pub use inspector::*;
 pub use interactive::*;
 pub use keymap::*;
 pub use path_builder::*;
+pub(crate) use path_winding::*;
 pub use platform::*;
 pub use profiler::*;
 pub use refineable::*;
@@ -207,6 +213,7 @@ pub trait AppContext {
     ) -> Entity<T>;
 
     /// Update a entity in the app context.
+    #[track_caller]
     fn update_entity<T, R>(
         &mut self,
         handle: &Entity<T>,

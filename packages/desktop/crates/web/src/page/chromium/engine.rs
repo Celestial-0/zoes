@@ -1,6 +1,8 @@
 //! CEF's one engine per process: started by the first page, pumped from the app's own loop (CEF's
 //! `external_message_pump`), and the subprocesses it runs this same binary as.
 
+#[cfg(target_os = "linux")]
+use super::dmabuf::imports;
 use cef::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -104,7 +106,13 @@ pub(super) fn gpu() -> Option<Gpu> {
     if NO_TEXTURES.get() || std::env::var_os("DISPLAY").is_none() {
         return None;
     }
-    GPU.get().and_then(|source| source()).filter(|(device, _)| device.features().contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF))
+    GPU.get().and_then(|source| source()).filter(|(device, _)| imports(device))
+}
+
+/// GPUI draws with Metal on macOS, so frames come as pixels there.
+#[cfg(target_os = "macos")]
+fn imports(_: &wgpu::Device) -> bool {
+    false
 }
 
 /// What wakes the app's loop to call [`pump`] sooner than it said; it runs on any thread.

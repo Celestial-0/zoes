@@ -16,6 +16,15 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 #[cfg(target_os = "linux")]
+use super::dmabuf::import;
+
+/// GPUI draws with Metal on macOS, so pages there never share frames ([`super::engine::gpu`] is `None`).
+#[cfg(target_os = "macos")]
+unsafe fn import(_: &AcceleratedPaintInfo, _: &wgpu::Device, _: &wgpu::Queue) -> Result<wgpu::Texture, String> {
+    Err("frames come as pixels on macOS".into())
+}
+
+#[cfg(target_os = "linux")]
 type NativeCursor = std::os::raw::c_ulong;
 #[cfg(target_os = "macos")]
 type NativeCursor = *mut u8;
@@ -139,7 +148,7 @@ wrap_render_handler! {
             let (Some(info), Some((device, queue))) = (info, shared.gpu.borrow().clone()) else { return };
             // SAFETY: called inside CEF's callback for this frame, which keeps the DMA-BUF valid until it returns; the
             // device is the app's, and the import waits for its copy to finish.
-            match unsafe { osr_texture_import::SharedTextureHandle::new(info).import_texture(&device, &queue) } {
+            match unsafe { import(info, &device, &queue) } {
                 Ok(texture) => shared.show_texture(type_ == PaintElementType::POPUP, super::Texture { texture, device }),
                 Err(e) => {
                     eprintln!("chromium: a frame didn't reach the app's GPU ({e}); pages draw through memory from now on");

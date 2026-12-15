@@ -15,16 +15,17 @@ required-features = ["cef"]
 # Opens pages in Chromium (CEF), drawn offscreen by the app, on Linux and macOS. Its build downloads CEF (or takes
 # CEF_PATH) and needs cmake and ninja; on macOS the app also needs CEF's framework and helpers bundled
 # (scripts/bundle-dev.sh --cef).
-cef = ["dep:cef", "dep:libc", "dep:wgpu"]
+cef = ["dep:cef", "dep:libc", "dep:wgpu", "dep:ash"]
 
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# accelerated_osr imports Chromium's frames, on the GPU, into the app's wgpu device.
-cef = { workspace = true, optional = true, features = ["accelerated_osr"] }
-wgpu = { workspace = true, optional = true }
+cef = { workspace = true, optional = true }
+# `vulkan`: nothing else turns it on when web builds alone, and the frame import needs it.
+wgpu = { workspace = true, optional = true, features = ["vulkan"] }
+ash = { workspace = true, optional = true }
 # Loads libcef.so when the first page opens (page/chromium/library.rs).
 libc = { workspace = true, optional = true }
 
@@ -32,8 +33,8 @@ libc = { workspace = true, optional = true }
 wry.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+cef = { workspace = true, optional = true }
 # Only for the shared code to build: GPUI draws with Metal, so frames still come as pixels.
-cef = { workspace = true, optional = true, features = ["accelerated_osr"] }
 wgpu = { workspace = true, optional = true }
 # Who holds Chromium's profile lock (page/chromium/engine.rs).
 libc = { workspace = true, optional = true }

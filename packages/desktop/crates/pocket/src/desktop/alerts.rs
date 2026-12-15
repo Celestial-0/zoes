@@ -452,7 +452,7 @@ impl Desktop {
         if let Some(ask) = self.alerts.answerable(agent, &self.agents.pending) {
             self.outbox.resolve(ask, decision);
         }
-        cx.dismiss_system_notification(agent);
+        cx.dismiss_system_notification(agent).detach();
     }
 
     /// The agent's pending permission a card can answer: a question needs its dialog, and observing answers nothing.

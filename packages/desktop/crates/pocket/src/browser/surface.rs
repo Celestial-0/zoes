@@ -53,7 +53,7 @@ impl Surface {
         }
         #[cfg(all(target_os = "linux", feature = "cef"))]
         if let Some((page, popup)) = self.page.textures() {
-            let texture = |t: web::Texture| Arc::new(gpui_wgpu::ExternalTexture { texture: t.texture, device: t.device });
+            let texture = |t: web::Texture| Arc::new(gpui_renderer_wgpu::ExternalTexture { texture: t.texture, device: t.device });
             window.paint_texture(bounds, texture(page));
             if let Some((t, at)) = popup {
                 let origin = bounds.origin + point(px(at.x), px(at.y));
@@ -181,7 +181,7 @@ pub(crate) fn canvas(
                 }
                 // A wheel notch scrolls 40px, as Chromium's own Linux port counts it.
                 let (dx, dy) = match e.delta {
-                    ScrollDelta::Lines(l) => (l.x * 40., l.y * 40.),
+                    ScrollDelta::Lines(l) | ScrollDelta::Pages(l) => (l.x * 40., l.y * 40.),
                     ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
                 };
                 let (x, y) = at(e.position);

@@ -8,6 +8,8 @@
 //! the binary or in `cef/` beside it, where the binary's rpath finds it. On macOS it is the app bundle's
 //! `Chromium Embedded Framework.framework`, with CEF's subprocesses in its helper apps.
 
+#[cfg(target_os = "linux")]
+mod dmabuf;
 mod engine;
 #[cfg(target_os = "macos")]
 mod framework;

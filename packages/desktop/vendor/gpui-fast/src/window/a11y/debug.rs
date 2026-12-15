@@ -7,23 +7,22 @@
 //! we capture extra info.
 
 use accesskit::{Action, NodeId, TreeUpdate};
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 
 use crate::{Pixels, SharedString, Size};
 
 #[derive(Default)]
 pub(crate) struct FrameDebugInfo {
-    pub viewport_size: Size<Pixels>,
-    pub scale_factor: f32,
-    pub tab_stop_count: usize,
+    // pub(crate) for fast::a11y, which counts tab stops only for a dump.
+    pub(crate) viewport_size: Size<Pixels>,
+    pub(crate) scale_factor: f32,
 }
 
 struct CapturedFrame {
-    rendered_at: String,
+    rendered_at: crate::fast::a11y::CapturedAt,
     frame_number: u64,
     window_title: Option<SharedString>,
     node_count: usize,
-    tab_stop_count: usize,
     viewport_size: Size<Pixels>,
     scale_factor: f32,
 }
@@ -34,24 +33,24 @@ pub(crate) struct NodeDebugInfo {
     /// Whether the node was synthesized via
     /// [`crate::Element::a11y_synthetic_children`] rather than created from a
     /// real element with a role and ID.
-    pub synthetic: bool,
+    pub(crate) synthetic: bool,
     /// The type name of the `Render` view that was rendering when the node was
     /// created.
-    pub view: Option<&'static str>,
+    pub(crate) view: Option<&'static str>,
     /// The [`ElementId`](crate::ElementId) of the creating element (the leaf of
     /// its `GlobalElementId`, not the full path). For a synthetic node, this is
     /// the real element whose `a11y_synthetic_children` produced it.
-    pub element_id: Option<String>,
+    pub(crate) element_id: Option<String>,
     /// Source location where the creating element was constructed.
-    pub source_location: Option<&'static core::panic::Location<'static>>,
+    pub(crate) source_location: Option<&'static core::panic::Location<'static>>,
 }
 
 #[cfg(debug_assertions)]
 #[derive(Clone, Default)]
 pub(crate) struct NodeCreator {
-    pub view: Option<&'static str>,
-    pub element_id: Option<String>,
-    pub source_location: Option<&'static core::panic::Location<'static>>,
+    pub(crate) view: Option<&'static str>,
+    pub(crate) element_id: Option<String>,
+    pub(crate) source_location: Option<&'static core::panic::Location<'static>>,
 }
 
 #[derive(Default)]
@@ -69,7 +68,7 @@ pub(crate) struct A11yDebug {
 }
 
 impl A11yDebug {
-    pub(crate) fn capture(
+    pub(super) fn capture(
         &mut self,
         update: &TreeUpdate,
         gpui_focus: Option<NodeId>,
@@ -82,11 +81,10 @@ impl A11yDebug {
         self.last_active_descendant = active_descendant;
         self.frame_number += 1;
         self.last_frame = Some(CapturedFrame {
-            rendered_at: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, false),
+            rendered_at: crate::fast::a11y::CapturedAt::now(),
             frame_number: self.frame_number,
             window_title: window_title.cloned(),
             node_count: update.nodes.len(),
-            tab_stop_count: frame.tab_stop_count,
             viewport_size: frame.viewport_size,
             scale_factor: frame.scale_factor,
         });
@@ -99,7 +97,7 @@ impl A11yDebug {
 
     /// Serialize the last tree update to a readable JSON string. Node ids are
     /// replaced with short ephemeral ids (`a`, `b`, ..., `z`, `aa`, ...).
-    pub(crate) fn to_json(&self) -> Option<String> {
+    pub(crate) fn to_json(&self, fast_tab_stop_count: Option<usize>) -> Option<String> {
         let update = self.last_tree_update.as_ref()?;
 
         let mut ephemeral: FxHashMap<NodeId, String> = FxHashMap::default();
@@ -134,11 +132,11 @@ impl A11yDebug {
 
         let frame = self.last_frame.as_ref().map(|frame| {
             serde_json::json!({
-                "rendered_at": frame.rendered_at,
+                "rendered_at": crate::fast::a11y::CapturedAt::to_rfc3339(&frame.rendered_at),
                 "frame_number": frame.frame_number,
                 "window_title": frame.window_title.as_ref().map(|title| title.to_string()),
                 "node_count": frame.node_count,
-                "tab_stop_count": frame.tab_stop_count,
+                "tab_stop_count": fast_tab_stop_count,
                 "viewport_size": {
                     "width": frame.viewport_size.width.0,
                     "height": frame.viewport_size.height.0,

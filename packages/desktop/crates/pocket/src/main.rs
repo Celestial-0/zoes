@@ -89,7 +89,7 @@ fn main() {
     web::set_profile(home.join("browser"));
     // Chromium's frames go straight to the GPU GPUI draws with.
     #[cfg(all(target_os = "linux", feature = "cef"))]
-    web::set_gpu(gpui_wgpu::shared_device);
+    web::set_gpu(gpui_renderer_wgpu::shared_device);
     let (outbox, mut agent_rx) = agents::connect_with(path, own.token.clone(), agents::Peer::ThisMac, links.clone());
     let moves = std::env::home_dir().map(|user| daemon::home::moved(&user)).unwrap_or_default();
     let mut store = Store::load(&home, |path| daemon::home::rehome(&moves, path));
@@ -165,90 +165,92 @@ fn main() {
         if capture.is_some() {
             capture::Capture::hide(&mut opts);
         }
-        let window = cx
-            .open_window(opts, move |window, cx| {
-                let view = cx.new(|cx| {
-                    cx.spawn_in(window, async move |this, cx| {
-                        while let Some(m) = rx.next().await {
-                            if this.update_in(cx, |d: &mut Desktop, window, cx| d.on_msg(m, window, cx)).is_err() {
-                                break;
-                            }
+        let window = cx.open_window(opts, move |window, cx| {
+            let view = cx.new(|cx| {
+                cx.spawn_in(window, async move |this, cx| {
+                    while let Some(m) = rx.next().await {
+                        if this.update_in(cx, |d: &mut Desktop, window, cx| d.on_msg(m, window, cx)).is_err() {
+                            break;
                         }
-                    })
-                    .detach();
-                    cx.spawn_in(window, async move |this, cx| {
-                        while let Some(ev) = agent_rx.next().await {
-                            let mut events = vec![ev];
-                            while let Ok(ev) = agent_rx.try_recv() {
-                                events.push(ev);
-                            }
-                            let events = agents::coalesce(events);
-                            if this.update_in(cx, |d: &mut Desktop, window, cx| events.into_iter().for_each(|ev| d.on_agents(ev, window, cx))).is_err() {
-                                break;
-                            }
-                        }
-                    })
-                    .detach();
-                    let poll = daemon.clone();
-                    cx.spawn(async move |this, cx| {
-                        for tick in 0u64.. {
-                            poll.send(json!({"op": "list"}));
-                            let refresh = |d: &mut Desktop, cx: &mut Context<Desktop>| {
-                                if d.git_refresh.done == d.git_refresh.run && !desktop::close::hidden() {
-                                    d.poll_git(tick, cx);
-                                }
-                                if tick % accounts::CHECK_EVERY == 0 {
-                                    d.refresh_accounts(cx);
-                                }
-                            };
-                            if this.update(cx, refresh).is_err() {
-                                break;
-                            }
-                            cx.background_executor().timer(Duration::from_secs(1)).await;
-                        }
-                    })
-                    .detach();
-                    cx.spawn_in(window, async move |this, cx| {
-                        while let Some(urls) = opened.next().await {
-                            let scheme = if channel::is_release() { "zoes" } else { "zoes-dev" };
-                            let open = |d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>| {
-                                cx.activate(true);
-                                for id in urls.iter().filter_map(|url| fleet::host_link(url, scheme)) {
-                                    d.open_host(id, window, cx);
-                                }
-                            };
-                            if this.update_in(cx, open).is_err() {
-                                break;
-                            }
-                        }
-                    })
-                    .detach();
-                    let handle = window.window_handle();
-                    let this = cx.weak_entity();
-                    cx.on_system_notification_response(move |r, cx| match r.action_id {
-                        Some(action) => {
-                            let _ = this.update(cx, |d, cx| d.answer_banner(&r.tag, &action, cx));
-                        }
-                        None => {
-                            desktop::close::show(cx);
-                            let _ = handle.update(cx, |_, window, cx| this.update(cx, |d, cx| d.focus_agent(&r.tag, window, cx)));
-                        }
-                    });
-                    let mut desktop = Desktop::new(daemon, hosts::session::Outboxes::new(outbox), links, store, themes::Themes::new(custom), window, cx);
-                    desktop.list_worktrees(cx);
-                    if !capturing {
-                        desktop.load_models(cx);
-                        desktop.apply_privacy(cx);
                     }
-                    desktop
+                })
+                .detach();
+                cx.spawn_in(window, async move |this, cx| {
+                    while let Some(ev) = agent_rx.next().await {
+                        let mut events = vec![ev];
+                        while let Ok(ev) = agent_rx.try_recv() {
+                            events.push(ev);
+                        }
+                        let events = agents::coalesce(events);
+                        if this.update_in(cx, |d: &mut Desktop, window, cx| events.into_iter().for_each(|ev| d.on_agents(ev, window, cx))).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+                let poll = daemon.clone();
+                cx.spawn(async move |this, cx| {
+                    for tick in 0u64.. {
+                        poll.send(json!({"op": "list"}));
+                        let refresh = |d: &mut Desktop, cx: &mut Context<Desktop>| {
+                            if d.git_refresh.done == d.git_refresh.run && !desktop::close::hidden() {
+                                d.poll_git(tick, cx);
+                            }
+                            if tick % accounts::CHECK_EVERY == 0 {
+                                d.refresh_accounts(cx);
+                            }
+                        };
+                        if this.update(cx, refresh).is_err() {
+                            break;
+                        }
+                        cx.background_executor().timer(Duration::from_secs(1)).await;
+                    }
+                })
+                .detach();
+                cx.spawn_in(window, async move |this, cx| {
+                    while let Some(urls) = opened.next().await {
+                        let scheme = if channel::is_release() { "zoes" } else { "zoes-dev" };
+                        let open = |d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>| {
+                            cx.activate(true);
+                            for id in urls.iter().filter_map(|url| fleet::host_link(url, scheme)) {
+                                d.open_host(id, window, cx);
+                            }
+                        };
+                        if this.update_in(cx, open).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+                let handle = window.window_handle();
+                let this = cx.weak_entity();
+                cx.on_system_notification_response(move |r, cx| match r.action_id {
+                    Some(action) => {
+                        let _ = this.update(cx, |d, cx| d.answer_banner(&r.tag, &action, cx));
+                    }
+                    None => {
+                        desktop::close::show(cx);
+                        let _ = handle.update(cx, |_, window, cx| this.update(cx, |d, cx| d.focus_agent(&r.tag, window, cx)));
+                    }
                 });
-                // Root paints gpui-kit's opaque background, which would hide the blurred desktop in dark.
-                cx.new(|cx| Root::new(view, window, cx).bg(transparent_black()))
+                let mut desktop = Desktop::new(daemon, hosts::session::Outboxes::new(outbox), links, store, themes::Themes::new(custom), window, cx);
+                desktop.list_worktrees(cx);
+                if !capturing {
+                    desktop.load_models(cx);
+                    desktop.apply_privacy(cx);
+                }
+                desktop
+            });
+            // Root paints gpui-kit's opaque background, which would hide the blurred desktop in dark.
+            cx.new(|cx| Root::new(view, window, cx).bg(transparent_black()))
+        });
+        cx.spawn(async move |cx| {
+            let window = window.await.expect("open window");
+            cx.update(|cx| match capture {
+                Some(c) => c.run(window, cx),
+                None => cx.activate(true),
             })
-            .expect("open window");
-        match capture {
-            Some(c) => c.run(window, cx),
-            None => cx.activate(true),
-        }
+        })
+        .detach();
     });
 }

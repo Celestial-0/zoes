@@ -24,14 +24,6 @@ impl Selectable {
     }
 }
 
-impl IntoElement for Selectable {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for Selectable {
     type RequestLayoutState = TextSelectionHandle;
     type PrepaintState = Hitbox;
