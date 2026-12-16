@@ -20,6 +20,7 @@ pub struct Session {
     pub folds: Folds,
     pub outgoing: Outgoing,
     revision: u64,
+    prefix: Option<Arc<()>>,
     fold: Fold,
     /// Indices of model changes in the folded history, updated only where it was refolded.
     handoffs: Vec<usize>,
@@ -33,14 +34,42 @@ pub struct Session {
 }
 
 impl Session {
+    /// Last timeline revision folded into this view.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// Refolds when `revision` moved, settles outgoing sends by the transcript and pocketd's status (`working`), and
     /// returns how the rows moved, if they did.
     pub fn update<B: Backend + ?Sized>(&mut self, backend: &B, revision: u64, items: &[B::Item], working: bool, now_ms: i64) -> Option<Change> {
+        self.prefix = None;
+        self.update_by(revision, working, now_ms, |fold, t| backend.refold(items, t, fold))
+    }
+
+    /// The desktop owns the ordered timeline and knows when a draft
+    /// changed in place. Any other source takes the normal comparison path.
+    pub fn update_agent(&mut self, agents: &agents::Agents, id: &str, provider: &str, working: bool, now_ms: i64) -> Option<Change> {
+        let revision = agents.revision(id);
+        let prefix = agents.timeline_prefixes.get(id);
+        let same = self.prefix.as_ref().zip(prefix).is_some_and(|(a, b)| Arc::ptr_eq(a, b));
+        if self.revision != revision {
+            self.prefix = prefix.cloned();
+        }
+        self.update_by(revision, working, now_ms, |fold, t| {
+            let items = agents.timelines.get(id).map_or(&[][..], Vec::as_slice);
+            if same && let Some(replaced) = fold.replace_last_text(items, t) {
+                return replaced;
+            }
+            crate::for_provider(provider).refold(items, t, fold)
+        })
+    }
+
+    fn update_by(&mut self, revision: u64, working: bool, now_ms: i64, refold: impl FnOnce(&mut Fold, &mut Transcript) -> Vec<Turn>) -> Option<Change> {
         let old = (revision != self.revision).then(|| {
             self.revision = revision;
             self.outgoing.moved();
             let turns = self.transcript.turns.len();
-            let replaced = backend.refold(items, Arc::make_mut(&mut self.transcript), &mut self.fold);
+            let replaced = refold(&mut self.fold, Arc::make_mut(&mut self.transcript));
             (turns - replaced.len(), replaced)
         });
         self.outgoing.settle(&self.transcript, working, now_ms);
@@ -72,6 +101,7 @@ impl Session {
         if transcript == *self.transcript {
             return None;
         }
+        self.prefix = None;
         self.fold = Fold::default();
         let old = std::mem::replace(&mut self.transcript, Arc::new(transcript));
         self.resplice(0, &old.turns)
@@ -454,8 +484,12 @@ mod tests {
     fn replay(updates: Vec<Value>) {
         let backend = for_provider("claude");
         let (mut s, mut items, mut shown) = (Session::default(), Vec::new(), Transcript::default());
+        let mut live = Session::default();
+        let mut agents = agents::Agents::default();
         for (n, v) in updates.into_iter().enumerate() {
-            upsert(&mut items, serde_json::from_value(v).unwrap());
+            let item: Item = serde_json::from_value(v).unwrap();
+            agents.apply(agents::Event::Items("a".into(), vec![item.clone()]));
+            upsert(&mut items, item);
             let splice = s.update(backend, n as u64 + 1, &items, false, 0);
             let full = backend.transcript(&items);
             let rows = rows(&full, 0, false);
@@ -463,7 +497,51 @@ mod tests {
             assert_eq!(s.rows, rows, "update {n}");
             assert_eq!(s.ids, rows.iter().map(|r| r.id(&full)).collect::<Vec<_>>(), "update {n}");
             assert_eq!(splice, full_splice(&shown, &full), "update {n}");
+            assert_eq!(live.update_agent(&agents, "a", "claude", false, 0), splice, "live splice at {n}");
+            assert_eq!(*live.transcript, full, "live transcript at {n}");
+            assert_eq!(live.rows, rows, "live rows at {n}");
+            assert_eq!(live.ids, s.ids, "live ids at {n}");
             shown = full;
+        }
+    }
+
+    #[test]
+    fn skipped_frames_and_replaced_pages_do_not_hide_earlier_edits() {
+        use agents::{Agents, Event};
+        let mut a = Agents::default();
+        let mut live = Session::default();
+        let mut normal = Session::default();
+        let event = |items| Event::Items("a".into(), items);
+        let text = |n, body: &str| item(n, json!({"kind":"assistant","text":body}));
+        let mut check = |a: &Agents| {
+            let new = live.update_agent(a, "a", "codex", true, 0);
+            let old = normal.update(for_provider("codex"), a.revision("a"), &a.timelines["a"], true, 0);
+            assert_eq!(new, old);
+            assert_eq!(live.transcript, normal.transcript);
+            assert_eq!(live.rows, normal.rows);
+            assert_eq!(live.ids, normal.ids);
+        };
+        a.apply(event(vec![text(1, "before"), text(2, "draft")]));
+        check(&a);
+        a.apply(event(vec![text(2, "a"), text(2, "b")]));
+        a.apply(event(vec![text(
+            2,
+            "é
+
+# 中文",
+        )]));
+        check(&a);
+        a.apply(event(vec![text(1, "changed")]));
+        a.apply(event(vec![text(2, "next")]));
+        check(&a);
+        a.apply(Event::Page { agent: "a".into(), items: vec![text(2, "page")], max_seq: 2 });
+        a.apply(event(vec![text(2, " ")]));
+        check(&a);
+        for kind in ["assistant", "plan", "thinking"] {
+            for body in ["", "hello", "hello world", "hello world", " "] {
+                a.apply(event(vec![item(2, json!({"kind":kind,"text":body}))]));
+                check(&a);
+            }
         }
     }
 

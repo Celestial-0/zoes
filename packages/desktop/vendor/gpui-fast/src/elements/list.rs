@@ -303,6 +303,7 @@ pub(crate) struct ListItemSummary {
     pub(crate) height: Pixels,
     has_focus_handles: bool,
     pub(crate) has_unknown_height: bool,
+    has_height_hint: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -790,7 +791,16 @@ impl ListState {
         let state = &*self.0.borrow();
         let mut cursor = state.items.cursor::<Count>(());
         cursor.seek(&Count(ix), Bias::Right);
-        cursor.fold(px(0.), |height, item| height + item.size_hint().map_or(px(0.), |size| size.height))
+        // Skip whole subtrees no row has measured. Add the remaining heights in
+        // row order: regrouping fractional pixels can move a scroll anchor.
+        let mut height = px(0.);
+        while let Some(item) = cursor.item() {
+            if let Some(size) = item.size_hint() {
+                height += size.height;
+            }
+            cursor.search_forward(|summary| summary.has_height_hint);
+        }
+        height
     }
 
     /// Whether the item at `ix` was ever laid out, though it may be being remeasured now.
@@ -1338,6 +1348,7 @@ impl StateInner {
         rendered_height += padding.bottom;
         let reached_end = scroll_top.item_ix + item_layouts.len() == old_items.summary().count;
 
+        let forward_time = start.elapsed();
         // Prepare to start walking upward from the item at the scroll top.
         cursor.seek(&Count(scroll_top.item_ix), Bias::Right);
 
@@ -1409,6 +1420,7 @@ impl StateInner {
             anchor.pending_end = !preserve_anchor && provisional;
         }
 
+        let filled_time = start.elapsed();
         // Measure items in the leading overdraw
         if !provisional {
             let mut leading_overdraw = scroll_top.offset_in_item;
@@ -1440,6 +1452,7 @@ impl StateInner {
             }
         }
 
+        let overdraw_time = start.elapsed();
         let measured_range = cursor.start().0..(cursor.start().0 + measured_items.len());
         self.items = replace_item_range(&old_items, measured_range, measured_items);
 
@@ -1487,16 +1500,21 @@ impl StateInner {
             }
         }
 
+        let elapsed = start.elapsed();
         crate::hitch::note(|| {
             format!(
-                "list of {} laid out {drawn} rows ({unmeasured} unmeasured, slowest #{} {}) in {} top {} -> {} of {:.1}{corrections}",
+                "list of {} laid out {drawn} rows ({unmeasured} unmeasured, slowest #{} {}) in {} top {} -> {} of {:.1}{corrections} forward={} backfill={} overdraw={} finish={}",
                 self.items.summary().count,
                 slowest.0,
                 crate::hitch::ms(slowest.1),
-                crate::hitch::ms(start.elapsed()),
+                crate::hitch::ms(elapsed),
                 self.describe_top(&top_before),
                 self.describe_top(&scroll_top),
                 self.items.summary().height.0,
+                crate::hitch::ms(forward_time),
+                crate::hitch::ms(filled_time - forward_time),
+                crate::hitch::ms(overdraw_time - filled_time),
+                crate::hitch::ms(elapsed - overdraw_time),
             )
         });
 
@@ -1993,6 +2011,7 @@ impl sum_tree::Item for ListItem {
                 },
                 has_focus_handles: focus_handle.is_some(),
                 has_unknown_height: size_hint.is_none(),
+                has_height_hint: size_hint.is_some(),
             },
             ListItem::Measured {
                 size, focus_handle, ..
@@ -2002,6 +2021,7 @@ impl sum_tree::Item for ListItem {
                 height: size.height,
                 has_focus_handles: focus_handle.is_some(),
                 has_unknown_height: false,
+                has_height_hint: true,
             },
         }
     }
@@ -2021,6 +2041,7 @@ impl sum_tree::ContextLessSummary for ListItemSummary {
         self.height += summary.height;
         self.has_focus_handles |= summary.has_focus_handles;
         self.has_unknown_height |= summary.has_unknown_height;
+        self.has_height_hint |= summary.has_height_hint;
     }
 }
 
@@ -2059,6 +2080,34 @@ mod test {
         Pixels, Render, Styled, TestAppContext, VisualTestContext, Window, canvas, div, list,
         point, px, size,
     };
+
+    #[test]
+    fn sparse_heights_preserve_fractional_pixels_and_remeasurement_hints() {
+        use super::ListItem;
+        let list = ListState::new(0, crate::ListAlignment::Top, px(0.));
+        let heights = (0..2048).map(|i| match i {
+            0 | 1 | 11 | 409 | 1000 | 2047 => Some(13.3),
+            37 | 1698 => Some(0.),
+            19 | 850 | 851 => Some(17001.125),
+            _ => None,
+        }).collect::<Vec<_>>();
+        list.0.borrow_mut().items = sum_tree::SumTree::from_iter(
+            heights.iter().enumerate().map(|(i, h)| {
+                let hint = h.map(|height| size(px(12.), px(height)));
+                match hint {
+                    Some(size) if i % 2 == 0 => ListItem::Measured { size, focus_handle: None },
+                    size_hint => ListItem::Unmeasured { size_hint, focus_handle: None },
+                }
+            }),
+            (),
+        );
+        for ix in 0..=heights.len() {
+            let expected = heights[ix..].iter().flatten().fold(px(0.), |h, value| h + px(*value));
+            assert_eq!(list.laid_out_height_from(ix), expected, "row {ix}");
+        }
+        list.splice(0..2048, 100);
+        assert_eq!(list.laid_out_height_from(0), px(0.));
+    }
 
     #[gpui::test]
     fn test_autoscroll_above_item_top_renders_items_above(cx: &mut TestAppContext) {

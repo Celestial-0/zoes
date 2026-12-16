@@ -49,6 +49,35 @@ pub struct Fold {
 }
 
 impl Fold {
+    /// A nonblank top-level text item always ends the last turn. When
+    /// only that item changed, every tool index and turn boundary survives.
+    pub(crate) fn replace_last_text(&mut self, items: &[Item], t: &mut Transcript) -> Option<Vec<Turn>> {
+        if self.items.len() != items.len() {
+            return None;
+        }
+        let old = self.items.last_mut()?;
+        let new = items.last()?;
+        if old == new {
+            return Some(Vec::new());
+        }
+        if old.id != new.id
+            || old.seq != new.seq
+            || old.kind != new.kind
+            || !matches!(new.kind.as_str(), "assistant" | "plan" | "thinking")
+            || parent(old).is_some()
+            || parent(new).is_some()
+            || old.text.trim().is_empty()
+        {
+            return None;
+        }
+        let next = block(new)?;
+        let turn = t.turns.last_mut()?;
+        let before = turn.clone();
+        *turn.blocks.last_mut()? = next;
+        old.clone_from(new);
+        Some(vec![before])
+    }
+
     /// Brings `t`, which holds this fold's last result, up to `fold(items)`, and returns the turns it replaced: `t`'s last ones.
     pub(crate) fn refold(&mut self, items: &[Item], t: &mut Transcript) -> Vec<Turn> {
         if !items.is_sorted_by_key(|i| i.seq) {

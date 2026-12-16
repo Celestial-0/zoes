@@ -83,7 +83,7 @@ impl Queues {
     }
 
     pub fn ask(&mut self, agent: &str) -> bool {
-        self.asked.insert(agent.to_string())
+        !self.asked.contains(agent) && self.asked.insert(agent.to_string())
     }
 
     /// A new connection to the pocketd that holds `source`'s sessions (this Mac's for `None`) has told nothing yet.

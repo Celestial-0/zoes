@@ -6,6 +6,7 @@ use crate::chat::{markdown, user_bubble};
 use chat::{Row, Transcript};
 use gpui_kit::base::text::{RangeHighlight, RenderedText, TextViewState};
 use gpui_kit::*;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -27,7 +28,7 @@ pub(super) struct Finding {
     /// Whether the current match stays still when it lands: typing that keeps it in the same row doesn't pop it.
     quiet: bool,
     /// Each searched row's text length, to place a match within its row.
-    lens: HashMap<usize, usize>,
+    lens: Vec<usize>,
     /// The ticks last placed, for the search and the chat height they were placed at.
     ticks: RefCell<Option<(u64, Pixels, Vec<f32>)>>,
 }
@@ -42,15 +43,15 @@ fn tick_at(row: usize, frac: f32, place: Option<(f32, f32)>, total: f32, rows: u
 }
 
 /// What `row` is searched in: a message's prose or code, or the text its prompt's bubble shows.
-pub(super) fn searched(t: &Transcript, row: &Row) -> Option<String> {
+fn searched<'a>(t: &'a Transcript, row: &Row) -> Option<Cow<'a, str>> {
     match row {
-        Row::Prompt { turn } => t.turns.get(*turn)?.prompt.as_ref().map(|p| user_bubble::shown_text(&p.text)),
+        Row::Prompt { turn } => t.turns.get(*turn)?.prompt.as_ref().map(|p| Cow::Owned(user_bubble::shown_text(&p.text))),
         Row::Text { turn, block, range } => {
             let text = message(t, *turn, *block)?.text.get(range.clone())?;
             match markdown::fence(text) {
                 Some(("mermaid", _)) => None,
-                Some((_, code)) => Some(code.into_owned()),
-                None => Some(text.to_string()),
+                Some((_, code)) => Some(code),
+                None => Some(Cow::Borrowed(text)),
             }
         }
         _ => None,
@@ -65,6 +66,23 @@ pub(super) fn shade(current: bool, pop: f32) -> Hsla {
     }
 }
 
+impl Finding {
+    /// The transcript keeps every row before `from` unchanged. Non-searchable rows
+    /// still occupy a slot so that the next match indexes its own length.
+    fn scan(&mut self, t: &Transcript, rows: &[Row], from: usize, query: Option<&str>) {
+        self.lens.truncate(from);
+        let texts = rows.iter().enumerate().skip(from).filter_map(|(i, row)| {
+            let text = searched(t, row);
+            self.lens.push(text.as_ref().map_or(0, |s| s.len()));
+            Some((i, text?))
+        });
+        match query {
+            Some(query) => self.find.search(query, texts),
+            None => self.find.research(from, texts),
+        }
+    }
+}
+
 impl View {
     /// Looks for `query` across the chat and goes to its first match.
     pub(crate) fn find(&mut self, query: &str, cx: &mut Context<Self>) {
@@ -72,24 +90,19 @@ impl View {
         if self.finding.as_ref().is_some_and(|f| f.find.holds(query)) {
             return;
         }
-        let t = &self.session.transcript;
-        let texts: Vec<(usize, String)> = self.session.rows.iter().enumerate().filter_map(|(i, r)| Some((i, searched(t, r)?))).collect();
         let f = self.finding.get_or_insert_default();
-        f.lens = texts.iter().map(|(i, s)| (*i, s.len())).collect();
         let was = f.find.current().map(|h| h.row);
-        f.find.search(query, texts.iter().map(|(i, s)| (*i, s.as_str())));
+        f.scan(&self.session.transcript, &self.session.rows, 0, Some(query));
         // While typing, the first match pops only when it lands in another row; otherwise each key would flash it.
         let quiet = f.find.current().map(|h| h.row) == was;
         self.go(quiet, cx);
     }
 
     /// Looks again for what the bar holds, after the rows changed under it.
-    pub(super) fn find_again(&mut self) {
-        let Some(f) = &mut self.finding else { return };
-        let t = &self.session.transcript;
-        let texts: Vec<(usize, String)> = self.session.rows.iter().enumerate().filter_map(|(i, r)| Some((i, searched(t, r)?))).collect();
-        f.lens = texts.iter().map(|(i, s)| (*i, s.len())).collect();
-        f.find.research(texts.iter().map(|(i, s)| (*i, s.as_str())));
+    pub(super) fn find_again(&mut self, from: usize) {
+        if let Some(f) = &mut self.finding {
+            f.scan(&self.session.transcript, &self.session.rows, from, None);
+        }
     }
 
     pub(crate) fn find_step(&mut self, down: bool, cx: &mut Context<Self>) {
@@ -123,14 +136,18 @@ impl View {
         let total = self.list.laid_out_height_from(0);
         let mut cache = f.ticks.borrow_mut();
         if cache.as_ref().is_none_or(|(version, at, _)| *version != f.find.version || *at != total) {
-            let mut places: HashMap<usize, Option<(f32, f32)>> = HashMap::new();
+            let mut previous = None;
             let ticks = f
                 .find
                 .hits
                 .iter()
                 .map(|h| {
-                    let place = *places.entry(h.row).or_insert_with(|| self.row_place(h.row, total));
-                    let frac = h.range.start as f32 / f.lens.get(&h.row).copied().unwrap_or(1).max(1) as f32;
+                    let place = match previous {
+                        Some((row, place)) if row == h.row => place,
+                        _ => self.row_place(h.row, total),
+                    };
+                    previous = Some((h.row, place));
+                    let frac = h.range.start as f32 / f.lens.get(h.row).copied().unwrap_or(1).max(1) as f32;
                     tick_at(h.row, frac, place, f32::from(total), self.session.rows.len())
                 })
                 .collect();
@@ -163,7 +180,7 @@ impl View {
         let Some(h) = f.find.current() else { return };
         let total = self.list.laid_out_height_from(0);
         let Some((top, height)) = self.row_place(row, total) else { return };
-        let frac = h.range.start as f32 / f.lens.get(&row).copied().unwrap_or(1).max(1) as f32;
+        let frac = h.range.start as f32 / f.lens.get(row).copied().unwrap_or(1).max(1) as f32;
         let half = f32::from(self.list.viewport_bounds().size.height) / 2.;
         let goal = (top + height * frac - half).max(0.);
         let top_of = |i: usize| f32::from(total - self.list.laid_out_height_from(i));
@@ -269,7 +286,45 @@ pub(super) fn rail(ticks: Vec<(f32, bool)>) -> Option<Div> {
 
 #[cfg(test)]
 mod tests {
-    use super::tick_at;
+    use super::{Finding, tick_at};
+
+    #[test]
+    fn streaming_code_replacing_a_page_and_rewinding_match_a_fresh_search() {
+        use agents::{Agents, Event, Item, checkpoints::Rewound};
+        let mut agents = Agents::default();
+        let mut session = chat::Session::default();
+        let mut live = Finding::default();
+        let item = |seq, kind: &str, text: &str| Item { seq, id: format!("i{seq}"), kind: kind.into(), text: text.into(), ..Default::default() };
+        let batch = |items| Event::Items("a".into(), items);
+        let page = |items| Event::Page { agent: "a".into(), items, max_seq: 4 };
+        live.scan(&session.transcript, &session.rows, 0, Some("key"));
+        for event in [
+            batch(vec![item(2, "user", "KEY"), item(3, "assistant", "a key")]),
+            batch(vec![item(3, "assistant", "a key\n\n~~~rust\n  Key")]),
+            batch(vec![item(3, "assistant", "a key\n\n~~~rust\n  Key\n~~~\n\n~~~mermaid\nkey\n~~~")]),
+            batch(vec![item(3, "assistant", "a key\n\n🔎KEY🔎"), item(4, "result", "")]),
+            page(vec![item(1, "user", "Earlier key"), item(2, "user", "KEY"), item(3, "assistant", "new key")]),
+            batch(vec![item(2, "user", "edited")]),
+            page(vec![item(1, "user", "trim")]),
+            Event::Rewound { agent: "a".into(), rewound: Ok(Rewound { agent_id: "a".into(), item_seq: 2, ..Default::default() }) },
+        ] {
+            if matches!(event, Event::Rewound { .. }) {
+                assert_eq!(live.find.hits.len(), 1);
+                let row = &session.rows[live.find.hits[0].row];
+                assert_eq!(super::searched(&session.transcript, row).as_deref(), Some("new key"));
+            }
+            agents.apply(event);
+            if let Some((changed, _, _)) = session.update_agent(&agents, "a", "claude", true, 0) {
+                live.scan(&session.transcript, &session.rows, changed.start, None);
+            }
+            let mut full = Finding::default();
+            full.scan(&session.transcript, &session.rows, 0, Some("key"));
+            assert_eq!(live.find.hits, full.find.hits);
+            assert_eq!(live.lens, full.lens);
+            assert_eq!(live.lens.len(), session.rows.len());
+        }
+        assert!(live.find.hits.is_empty(), "rewinding must remove the match in the deleted reply");
+    }
 
     #[test]
     fn two_matches_in_one_row_get_their_own_ticks() {

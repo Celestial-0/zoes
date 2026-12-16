@@ -76,6 +76,9 @@ pub struct Agents {
     pub machine_policies: HashMap<String, machine_policy::Policy>,
     pub list: Vec<Summary>,
     pub timelines: HashMap<String, Vec<Item>>,
+    /// Two observations with the same token have identical items before the last.
+    /// Each view keeps its own token, so skipped revisions are safe.
+    pub timeline_prefixes: HashMap<String, Arc<()>>,
     /// The agents whose newest page came: a timeline held with no page behind it holds only what streamed in.
     pub loaded: HashSet<String>,
     /// Bumped each time an agent's timeline takes items, so views refold only when it moved.
@@ -182,6 +185,7 @@ impl Agents {
         self.apply_from(Some(source), Event::Connected { scopes: Vec::new(), caps: Vec::new(), version: String::new() });
         self.apply_from(Some(source), Event::Projects(Vec::new()));
         self.host_providers.remove(source);
+        self.timeline_prefixes.retain(|id, _| id.split_once('/').map(|(h, _)| h) != Some(source));
         self.timelines.retain(|id, _| id.split_once('/').map(|(h, _)| h) != Some(source));
         self.loaded.retain(|id| id.split_once('/').map(|(h, _)| h) != Some(source));
         self.delegations.forget(source);
@@ -259,7 +263,21 @@ impl Agents {
                     None => self.list.push(*a),
                 }
             }
-            Event::Items(id, items) => self.upsert(id, items),
+            Event::Items(id, mut items) => {
+                // The link may coalesce several versions of the same draft.
+                // The final one wins, just as it does in upsert. Equal seq
+                // means the stable sort would leave the other items untouched.
+                if let Some(last) = self.timelines.get_mut(&id).and_then(|t| t.last_mut())
+                    && let Some(new) = items.last()
+                    && new.seq == last.seq
+                    && items.iter().all(|item| item.id == last.id)
+                {
+                    *last = items.pop().expect("nonempty batch");
+                    *self.revisions.entry(id).or_default() += 1;
+                } else {
+                    self.upsert(id, items);
+                }
+            }
             Event::Page { agent, items, max_seq } => {
                 // pocketd drops a link that fell behind, so what was held from before the page may have missed its updates.
                 let from = items.iter().map(|x| x.seq).min().unwrap_or(max_seq + 1);
@@ -378,6 +396,7 @@ impl Agents {
 
     fn upsert(&mut self, id: String, items: Vec<Item>) {
         *self.revisions.entry(id.clone()).or_default() += 1;
+        self.timeline_prefixes.insert(id.clone(), Arc::new(()));
         let t = self.timelines.entry(id).or_default();
         let mut order = Vec::new();
         let mut fresh: HashMap<String, Item> = HashMap::new();
@@ -407,6 +426,7 @@ impl Agents {
             if let Some(seq) = self.rewinding.remove(&a.id) {
                 return self.cut_items(&a.id, seq);
             }
+            self.timeline_prefixes.remove(&a.id);
             self.loaded.remove(&a.id);
             if self.timelines.remove(&a.id).is_some() {
                 *self.revisions.entry(a.id.clone()).or_default() += 1;
@@ -421,6 +441,7 @@ impl Agents {
 
     fn cut_items(&mut self, agent: &str, item_seq: i64) {
         if let Some(t) = self.timelines.get_mut(agent) {
+            self.timeline_prefixes.remove(agent);
             t.retain(|x| x.seq < item_seq);
             *self.revisions.entry(agent.to_string()).or_default() += 1;
         }

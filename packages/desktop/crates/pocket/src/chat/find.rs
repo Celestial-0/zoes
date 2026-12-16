@@ -28,19 +28,21 @@ pub(super) struct Find {
 
 impl Find {
     /// Looks for `query` in each row's text and makes the first match current.
-    pub(super) fn search<'a>(&mut self, query: &str, texts: impl IntoIterator<Item = (usize, &'a str)>) {
+    pub(super) fn search<S: AsRef<str>>(&mut self, query: &str, texts: impl IntoIterator<Item = (usize, S)>) {
         self.query = query.to_string();
-        let needle = query.trim();
-        self.hits = texts.into_iter().flat_map(|(row, text)| matches(text, needle).into_iter().map(move |range| Hit { row, range })).collect();
         self.current = 0;
         self.landed = None;
-        self.version += 1;
+        self.research(0, texts);
     }
 
-    /// Looks for the same query again in rows that changed, keeping the current match's place where it can.
-    pub(super) fn research<'a>(&mut self, texts: impl IntoIterator<Item = (usize, &'a str)>) {
-        let needle = self.query.trim().to_string();
-        self.hits = texts.into_iter().flat_map(|(row, text)| matches(text, &needle).into_iter().map(move |range| Hit { row, range })).collect();
+    /// Rows are searched in order. Keep the matches before the first changed row,
+    /// including their byte offsets, and keep the current ordinal where possible.
+    pub(super) fn research<S: AsRef<str>>(&mut self, from: usize, texts: impl IntoIterator<Item = (usize, S)>) {
+        self.hits.truncate(self.hits.partition_point(|hit| hit.row < from));
+        let needle = self.query.trim();
+        for (row, text) in texts {
+            self.hits.extend(matches(text.as_ref(), needle).into_iter().map(|range| Hit { row, range }));
+        }
         self.current = self.current.min(self.hits.len().saturating_sub(1));
         self.version += 1;
     }
@@ -68,7 +70,8 @@ impl Find {
     /// The matches in `row`, each with whether it's the current one.
     pub(super) fn in_row(&self, row: usize) -> impl Iterator<Item = (Range<usize>, bool)> + '_ {
         let current = self.current;
-        self.hits.iter().enumerate().filter(move |(_, h)| h.row == row).map(move |(i, h)| (h.range.clone(), i == current))
+        let start = self.hits.partition_point(|h| h.row < row);
+        self.hits[start..].iter().take_while(move |h| h.row == row).enumerate().map(move |(i, h)| (h.range.clone(), start + i == current))
     }
 
     /// "3 of 12", "No results" once something is typed, or nothing.
@@ -93,6 +96,17 @@ pub(super) fn matches(hay: &str, needle: &str) -> Vec<Range<usize>> {
         return out;
     }
     let mut at = 0;
+    if hay.is_ascii() && needle.is_ascii() {
+        while let Some(candidate) = hay.as_bytes().get(at..at + needle.len()) {
+            if candidate.eq_ignore_ascii_case(needle.as_bytes()) {
+                out.push(at..at + needle.len());
+                at += needle.len();
+            } else {
+                at += 1;
+            }
+        }
+        return out;
+    }
     while at < hay.len() {
         match starts_with_folded(&hay[at..], needle) {
             Some(len) => {
@@ -170,8 +184,34 @@ mod tests {
         let mut f = find("a", &["a a a"]);
         f.step(true);
         f.step(true);
-        f.research([(0, "a a")]);
+        f.research(0, [(0, "a a")]);
         assert_eq!(f.count().as_deref(), Some("2 of 2"));
+    }
+
+    #[test]
+    fn editing_inserting_and_removing_rows_keeps_the_same_matches_as_a_full_search() {
+        let mut live = find(" k ", &["K K", "empty", "ok", "k"]);
+        live.step(false);
+        for (from, rows) in [
+            (2, vec!["K K", "empty", "ok K", "🦀k"]),
+            (4, vec!["K K", "empty", "ok K", "🦀k", "kKK"]),
+            (2, vec!["K K", "empty"]),
+            (0, vec!["no hits"]),
+            (0, vec!["k", "K", "k"]),
+        ] {
+            let previous = live.current;
+            live.research(from, rows.iter().enumerate().skip(from));
+            let mut full = find(" k ", &rows);
+            full.current = previous.min(full.hits.len().saturating_sub(1));
+            assert_eq!(live.hits, full.hits);
+            assert_eq!(live.count(), full.count());
+            assert_eq!(live.current(), full.current());
+            for row in 0..=rows.len() {
+                let expected =
+                    full.hits.iter().enumerate().filter(|(_, h)| h.row == row).map(|(i, h)| (h.range.clone(), i == full.current)).collect::<Vec<_>>();
+                assert_eq!(live.in_row(row).collect::<Vec<_>>(), expected);
+            }
+        }
     }
 
     #[test]

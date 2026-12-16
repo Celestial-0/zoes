@@ -157,8 +157,16 @@ impl Rail {
     }
 }
 
-fn prompt_rows(rows: &[Row]) -> Vec<usize> {
-    rows.iter().enumerate().filter(|(_, r)| matches!(r, Row::Prompt { .. })).map(|(ix, _)| ix).collect()
+/// Row numbers for the rail, shared with its mouse handlers. Only a changed
+/// suffix containing an old or new prompt needs a new snapshot.
+pub(super) fn update_prompts(prompts: &mut Rc<Vec<usize>>, rows: &[Row], from: usize) {
+    let mut added = rows.iter().enumerate().skip(from).filter_map(|(ix, row)| matches!(row, Row::Prompt { .. }).then_some(ix)).peekable();
+    if prompts.last().is_none_or(|&ix| ix < from) && added.peek().is_none() {
+        return;
+    }
+    let prompts = Rc::make_mut(prompts);
+    prompts.truncate(prompts.partition_point(|&ix| ix < from));
+    prompts.extend(added);
 }
 
 /// Which of `prompts` is being read: the last that starts at or above `top`, the row at the list's top; at the list's
@@ -167,7 +175,7 @@ fn current(prompts: &[usize], top: usize, at_end: bool) -> usize {
     if at_end {
         return prompts.len().saturating_sub(1);
     }
-    prompts.iter().rposition(|&ix| ix <= top).unwrap_or(0)
+    prompts.partition_point(|&ix| ix <= top).saturating_sub(1)
 }
 
 /// A tick's width: longer by its `glow` from the prompt being read, and grown as the pointer nears it, `d` px away.
@@ -198,13 +206,13 @@ impl View {
         let (now, snap) = (Instant::now(), cx.reduce_motion() || self.side.capturing);
         let view = &mut *self;
         let s = &view.session;
-        let prompts = prompt_rows(&s.rows);
+        let prompts = &view.prompts;
         let viewport = view.list.viewport_bounds();
         let height = f32::from(viewport.size.height) - view.inset;
         let rail = Rail::new(prompts.len(), height)?;
         let top = view.inset + (height - rail.height()) / 2.;
         let origin = f32::from(viewport.top()) + top;
-        let active = rail.tick_of(current(&prompts, view.top_row().0, view.distance() <= 2.));
+        let active = rail.tick_of(current(prompts, view.top_row().0, view.distance() <= 2.));
         let lit = Lit::toward(view.lit, active, rail.ticks, now, snap);
         view.lit = Some(lit);
         if lit.moving(now) {
@@ -338,7 +346,7 @@ impl View {
 
 #[cfg(test)]
 mod tests {
-    use super::{CARD_EDGE, Lit, PITCH, Pointer, Rail, SLIDE, card_top, current, glow, label, prompt_rows, width};
+    use super::{CARD_EDGE, Lit, PITCH, Pointer, Rail, SLIDE, card_top, current, glow, label, update_prompts, width};
     use chat::Row;
     use std::time::{Duration, Instant};
 
@@ -374,10 +382,32 @@ mod tests {
     }
 
     #[test]
+    fn prompt_markers_follow_splices_without_changing_the_previous_frame() {
+        let mut positions = std::rc::Rc::default();
+        let mut rows = vec![Row::Prompt { turn: 0 }, Row::Working];
+        update_prompts(&mut positions, &rows, 0);
+        let old = positions.clone();
+        rows.push(Row::Pending(0));
+        update_prompts(&mut positions, &rows, 2);
+        assert!(std::rc::Rc::ptr_eq(&old, &positions));
+        rows[2] = Row::Prompt { turn: 1 };
+        update_prompts(&mut positions, &rows, 2);
+        assert_eq!(old.as_slice(), [0]);
+        assert_eq!(positions.as_slice(), [0, 2]);
+        rows.insert(0, Row::Working);
+        update_prompts(&mut positions, &rows, 0);
+        assert_eq!(positions.as_slice(), [1, 3]);
+        rows.truncate(2);
+        update_prompts(&mut positions, &rows, 2);
+        assert_eq!(positions.as_slice(), [1]);
+    }
+
+    #[test]
     fn the_prompt_being_read_is_the_last_one_at_or_above_the_top() {
         let rows = [Row::Working, Row::Prompt { turn: 0 }, Row::Fold { turn: 0 }, Row::Prompt { turn: 1 }, Row::Live { turn: 1 }, Row::Pending(0)];
-        let p = prompt_rows(&rows);
-        assert_eq!(p, [1, 3], "a send not yet echoed has no tick");
+        let mut p = Default::default();
+        update_prompts(&mut p, &rows, 0);
+        assert_eq!(p.as_slice(), [1, 3], "a send not yet echoed has no tick");
         assert_eq!(current(&p, 0, false), 0, "above the first prompt it's the first");
         assert_eq!(current(&p, 2, false), 0);
         assert_eq!(current(&p, 4, false), 1);

@@ -153,7 +153,7 @@ impl Checkpoints {
 
     /// Whether `agent`'s turns are to be asked for now: once a connection, for a chat on screen.
     pub fn ask(&mut self, agent: &str) -> bool {
-        self.asked.insert(agent.to_string())
+        !self.asked.contains(agent) && self.asked.insert(agent.to_string())
     }
 
     /// A pocketd that said hello again is asked anew for the turns of its chats, `source` being a host's id, `None` this Mac's.

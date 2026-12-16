@@ -127,6 +127,7 @@ zstd = "0.13"
 # gpui-fast 0.1.23 with `List` keeping item heights as hints on a width change instead of re-measuring every item; drop once upstream does.
 # It also gives `img` its picture's ratio only when a side is auto, so a portrait picture stays inside a sized box; drop once upstream does.
 # It also adds `Window::set_zoom`, drawing the whole window larger as a browser zooms; upstream has no equivalent.
+# It also skips never-measured subtrees in `ListState::laid_out_height_from`, keeping the original order for fractional pixel sums.
 # It also adds `ListState::height_from`, so the chat can size the room under a sent prompt; upstream has no equivalent.
 # It also asks for a frame when a `List`'s height changes, since its view rendered against the old height; upstream has no equivalent.
 # It also moves a `with_max_fps` animation in whole steps, waking at the start of each, where it drifted by however late each frame came.

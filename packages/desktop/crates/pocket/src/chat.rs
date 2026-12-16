@@ -365,16 +365,14 @@ impl Desktop {
                 view
             }
         };
-        let released = view.update(cx, |v, _| {
-            v.refresh(&agent, self.agents.revision(&id), self.agents.timelines.get(&id).map_or(&[][..], Vec::as_slice), self.agents.delegations.of(&id))
-        });
+        let released = view.update(cx, |v, _| v.refresh(&agent, &self.agents));
         self.release_sends(&id, &view, released, cx);
         let side = self.transcript_side(&agent, &view, cx);
         view.update(cx, |v, _| v.set_side(side));
         Some(view)
     }
 
-    fn release_sends(&mut self, id: &str, view: &Entity<transcript::View>, released: Vec<(u64, String)>, cx: &mut Context<Self>) {
+    fn release_sends(&self, id: &str, view: &Entity<transcript::View>, released: Vec<(u64, String)>, cx: &mut Context<Self>) {
         for (send, text) in released {
             if let Some(request) = self.outbox.prompt(id, &text) {
                 view.update(cx, |v, _| v.sent_as(send, request));
@@ -449,21 +447,27 @@ impl Desktop {
     /// Refolds every chat as its timeline moves, on screen or not, and sends each one's next queued send once its agent goes
     /// idle. A chat away from the screen streams its text in as it arrives, so it isn't let out again on return.
     pub(crate) fn refresh_chats(&mut self, cx: &mut Context<Self>) {
-        let views: Vec<(String, Entity<transcript::View>)> = self.chats.views.iter().map(|(id, v)| (id.clone(), v.clone())).collect();
-        for (id, view) in &views {
-            let Some(agent) = self.agents.get(id) else { continue };
-            let items = self.agents.timelines.get(id).map_or(&[][..], Vec::as_slice);
-            let released = view.update(cx, |v, _| v.refresh(agent, self.agents.revision(id), items, self.agents.delegations.of(id)));
+        // Keep the view order (including sends), but avoid repeatedly walking
+        // a long agent list. Like Agents::get, the first summary for an id wins.
+        let views = &self.chats.views;
+        let index = (views.len() >= 16).then(|| self.agents.list.iter().rev().map(|a| (a.id.as_str(), a)).collect::<HashMap<_, _>>());
+        for (id, view) in views {
+            let agent = match &index {
+                Some(index) => index.get(id.as_str()).copied(),
+                None => self.agents.get(id),
+            };
+            let Some(agent) = agent else { continue };
+            let released = view.update(cx, |v, _| v.refresh(agent, &self.agents));
             self.release_sends(id, view, released, cx);
         }
-        for id in self.chats.views.keys().filter(|id| self.agents.holds_queue(id)).cloned().collect::<Vec<_>>() {
-            if self.agents.queues.ask(&id) {
-                self.outbox.queue_list(&id);
+        for id in views.keys() {
+            if self.agents.holds_queue(id) && self.agents.queues.ask(id) {
+                self.outbox.queue_list(id);
             }
         }
-        for id in self.chats.views.keys().filter(|id| self.agents.rewinds(id)).cloned().collect::<Vec<_>>() {
-            if self.agents.checkpoints.ask(&id) {
-                self.outbox.checkpoints(&id);
+        for id in views.keys() {
+            if self.agents.rewinds(id) && self.agents.checkpoints.ask(id) {
+                self.outbox.checkpoints(id);
             }
         }
         self.chat_prune_dock(cx);

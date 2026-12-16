@@ -116,6 +116,7 @@ pub(crate) struct View {
     diagrams: Entity<Diagrams>,
     _subs: Vec<Subscription>,
     pub(super) session: Session,
+    pub(super) prompts: Rc<Vec<usize>>,
     pub(super) list: ListState,
     pub(super) tools: Entity<Tools>,
     jump: bool,
@@ -239,6 +240,7 @@ impl View {
             diagrams,
             _subs: subs,
             session: Session::default(),
+            prompts: Rc::default(),
             list,
             tools,
             jump: false,
@@ -462,20 +464,14 @@ impl View {
 
     /// Refolds the session when its timeline moved, or the sessions it delegated to did, and lays out what changed;
     /// returns the queued sends it let go.
-    pub(crate) fn refresh(
-        &mut self,
-        agent: &agents::Summary,
-        revision: u64,
-        items: &[agents::Item],
-        delegations: &[agents::delegations::Delegation],
-    ) -> Vec<(u64, String)> {
-        self.session.delegated(&crate::delegated::spans(delegations));
-        let before: HashMap<String, usize> = latest_texts(&self.session.transcript).map(|m| (m.id.clone(), m.text.len())).collect();
+    pub(crate) fn refresh(&mut self, agent: &agents::Summary, agents: &agents::Agents) -> Vec<(u64, String)> {
+        self.session.delegated(&crate::delegated::spans(agents.delegations.of(&agent.id)));
+        // A queue or status update can change the rows without touching the messages.
+        let lengths = |t: &Transcript| latest_texts(t).map(|m| (m.id.clone(), m.text.len())).collect::<HashMap<_, _>>();
+        let before = (self.session.revision() != agents.revision(&agent.id)).then(|| lengths(&self.session.transcript));
         let tail = self.session.live_tail().map(|f| self.session.transcript.turns[f].id.clone());
         self.session.outgoing.set_compacting(agent.compacting);
-        if let Some((changed, range, count)) =
-            self.session.update(chat::for_provider(&agent.provider), revision, items, super::composer::working(agent), now_ms())
-        {
+        if let Some((changed, range, count)) = self.session.update_agent(agents, &agent.id, &agent.provider, super::composer::working(agent), now_ms()) {
             if let Some(turn) = chat::settled_tail(tail.as_deref(), &self.session.transcript) {
                 self.settled = Some((format!("{turn}#fold"), Instant::now()));
             }
@@ -493,21 +489,26 @@ impl View {
                 };
             self.has_host_link =
                 self.has_host_link || self.session.rows.get(changed.clone()).is_some_and(|rows| rows.iter().any(|r| matches!(r, Row::HostLink { .. })));
-            self.pace(&before, Instant::now());
+            self.pace(&before.unwrap_or_else(|| lengths(&self.session.transcript)), Instant::now());
+            timeline::update_prompts(&mut self.prompts, &self.session.rows, changed.start);
             // Rows added above leave the list short of its top again.
             self.at_top.set(false);
             self.list.remeasure_items(changed.clone());
+            let removed = !range.is_empty();
             self.list.splice(range, count);
             // Rows kept above the change can show or hide as their reply settles; the list measured them as they were.
             let rows = &self.session.rows[..changed.start.min(self.session.rows.len())];
             if let Some(fold) = rows.iter().rposition(|r| matches!(r, Row::Fold { .. })) {
                 self.list.remeasure_items(fold..changed.start);
             }
-            let ids: HashSet<&str> = self.session.ids.iter().map(String::as_str).collect();
-            self.code.retain(|key| ids.contains(key.split('|').next().unwrap_or(key)));
-            // A group of reports keeps a document per report, keyed under its row's id.
-            self.docs.retain(|key| ids.contains(key.split('|').next().unwrap_or(key)));
-            self.find_again();
+            // Content changes and pure appends cannot orphan a cached row.
+            if removed {
+                let ids: HashSet<&str> = self.session.ids.iter().map(String::as_str).collect();
+                self.code.retain(|key| ids.contains(key.split('|').next().unwrap_or(key)));
+                // A group of reports keeps a document per report, keyed under its row's id.
+                self.docs.retain(|key| ids.contains(key.split('|').next().unwrap_or(key)));
+            }
+            self.find_again(changed.start);
         }
         self.session.outgoing.released()
     }
@@ -1044,7 +1045,19 @@ impl View {
         let provider =
             self.session.rows.get(ix).and_then(Row::turn).and_then(|turn| self.session.provider_at(turn)).unwrap_or(&self.side.agent.provider).to_owned();
         let side = self.side.clone();
-        let agent = self.agent.clone();
+        let view = &mut *self;
+        // Field by field, so the code highlights stay free to borrow mutably.
+        let s = &view.session;
+        let (Some(row), Some(id)) = (s.rows.get(ix).cloned(), s.ids.get(ix).cloned()) else { return div().into_any_element() };
+        let t = &s.transcript;
+        let fold = row.turn().and_then(|turn| chat::fold_of(t, turn));
+        let fold_id = fold.map(|f| format!("{}#fold", t.turns[f].id));
+        let fold_live = fold.is_some_and(|f| chat::at_work_on(t, chat::folded(t, f)));
+        let fold_open = fold_id.as_ref().is_none_or(|f| fold_live || s.open(f, false));
+        if !shown(t, &row, fold_open) {
+            return div().id(SharedString::from(id)).into_any_element();
+        }
+        let agent = view.agent.clone();
         let agent = agent.as_str();
         let model = crate::status::model_or_agent(&side.agent);
         let ask = side.ask;
@@ -1062,24 +1075,12 @@ impl View {
                 Rc::new(move |call: &str, _: &mut Window, cx: &mut App| _ = this.update(cx, |_, cx| cx.emit(ViewEvent::Pick(call.to_string()))))
             },
         };
-        let creates = self.creates.clone();
+        let creates = view.creates.clone();
         let this = cx.weak_entity();
-        let diagrams = self.diagrams.clone();
-        let files = self.files();
-        let pictures = Opener::new(cx, self.images.drawn.clone(), self.embeds.clone(), files.clone());
-        let view = &mut *self;
-        // Field by field, so the code highlights stay free to borrow mutably.
-        let s = &view.session;
-        let (Some(row), Some(id)) = (s.rows.get(ix).cloned(), s.ids.get(ix).cloned()) else { return div().into_any_element() };
-        let t = &s.transcript;
+        let diagrams = view.diagrams.clone();
+        let files = view.files();
+        let pictures = Opener::new(cx, view.images.drawn.clone(), view.embeds.clone(), files.clone());
         let who = fold::who(&provider);
-        let fold = row.turn().and_then(|turn| chat::fold_of(t, turn));
-        let fold_id = fold.map(|f| format!("{}#fold", t.turns[f].id));
-        let fold_live = fold.is_some_and(|f| chat::at_work_on(t, chat::folded(t, f)));
-        let fold_open = fold_id.as_ref().is_none_or(|f| fold_live || s.open(f, false));
-        if !shown(t, &row, fold_open) {
-            return div().id(SharedString::from(id)).into_any_element();
-        }
         let rail = in_fold(t, s.live_tail(), &row, fold_open);
         let last_on_rail =
             rail && !s.rows[ix + 1..].iter().find(|next| !same_message(&row, next)).is_some_and(|next| in_fold(t, s.live_tail(), next, fold_open));
@@ -1087,7 +1088,7 @@ impl View {
         let gap = if rail { 0. } else { chat::top_gap(ix.checked_sub(1).and_then(|i| s.rows.get(i)), &row) };
         let width = content_width(WIDTH);
 
-        let first = s.rows.iter().position(|r| matches!(r, Row::Prompt { .. } | Row::Pending(_))) == Some(ix);
+        let first = matches!(row, Row::Prompt { .. } | Row::Pending(_)) && !s.rows[..ix].iter().any(|r| matches!(r, Row::Prompt { .. } | Row::Pending(_)));
         let part = match row {
             Row::Prompt { .. } | Row::Pending(_) if first => Some(creating::BUBBLE),
             Row::Working => Some(creating::THINKING),

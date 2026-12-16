@@ -52,6 +52,9 @@ type Event struct {
 }
 
 type Timeline struct {
+	// Only Apply writes to the builder, under mu. Published strings keep
+	// their original length and bytes, even as the current draft grows.
+	growing  strings.Builder
 	mu       sync.Mutex
 	items    []proto.Item
 	preview  *contextCache
@@ -106,6 +109,7 @@ func (t *Timeline) closeDrafts() {
 }
 
 func (t *Timeline) reset() {
+	t.growing.Reset()
 	t.tools = map[string]int{}
 	t.folded = map[string]bool{}
 	t.openText = -1
@@ -199,6 +203,7 @@ func (t *Timeline) Continue(epoch, seq int64) {
 func (t *Timeline) Load(items []proto.Item) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.growing.Reset()
 	t.items = slices.Clone(items)
 	t.preview = nil
 	for i, it := range items {
@@ -331,6 +336,7 @@ func (t *Timeline) State() (epoch, maxSeq int64) {
 func (t *Timeline) append(it proto.Item, parent string, ts int64) proto.Item {
 	t.seq++
 	it.ID, it.Seq, it.Ts, it.ParentToolUseID = "i"+strconv.FormatInt(t.seq, 10), t.seq, ts, parent
+	t.growing.Reset()
 	t.items = append(t.items, it)
 	t.openText = -1
 	return it
@@ -391,6 +397,21 @@ func (t *Timeline) unexpect(text string, i int) {
 	}
 }
 
+// extendText appends without copying the entire prefix on every delta.
+// Switching between draft blocks, including those of a subagent, may
+// require reseeding the builder. Reset never overwrites a published string.
+func (t *Timeline) extendText(index int, delta string) proto.Item {
+	it := &t.items[index]
+	if t.growing.String() != it.Text {
+		t.growing.Reset()
+		t.growing.Grow(len(it.Text) + len(delta))
+		t.growing.WriteString(it.Text)
+	}
+	t.growing.WriteString(delta)
+	it.Text = t.growing.String()
+	return *it
+}
+
 // Apply returns the new or changed item, or false when nothing visible changed.
 func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 	t.mu.Lock()
@@ -421,8 +442,7 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 		kind := textKind(strings.TrimSuffix(e.Kind, "_draft"))
 		open := t.drafts[kind]
 		if n := len(open); n > 0 && t.draft[open[n-1]] == e.Draft {
-			t.items[open[n-1]].Text += e.Text
-			return t.items[open[n-1]], true
+			return t.extendText(open[n-1], e.Text), true
 		}
 		it := t.append(proto.Item{Kind: kind, Text: e.Text}, "", ts)
 		t.drafts[kind] = append(open, len(t.items)-1)
@@ -436,13 +456,13 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 			n := open[0]
 			t.drafts[kind] = open[1:]
 			delete(t.draft, n)
+			t.growing.Reset()
 			t.items[n].Text = e.Text
 			t.openText = -1
 			return t.items[n], true
 		}
 		if t.openText >= 0 && t.items[t.openText].Kind == kind && t.items[t.openText].ParentToolUseID == e.ParentToolUseID {
-			t.items[t.openText].Text += e.Text
-			return t.items[t.openText], true
+			return t.extendText(t.openText, e.Text), true
 		}
 		it := t.append(proto.Item{Kind: kind, Text: e.Text}, e.ParentToolUseID, ts)
 		t.openText = len(t.items) - 1
