@@ -15,7 +15,7 @@ public struct MacActivity: Codable, Hashable, Sendable {
         public var working: Int
         public var needsYou: Int
         public var unseen: Int
-        /// The session to show: the oldest Needs you, else the longest working, else the oldest Failed, else the oldest Done.
+        /// The session to show: the oldest Needs you, else the longest working, else the latest Failed, else the latest Done.
         public var top: Top?
 
         public init(working: Int, needsYou: Int, unseen: Int, top: Top? = nil) {

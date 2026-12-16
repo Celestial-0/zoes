@@ -47,9 +47,11 @@ func TestTheAsksVerbAndSubjectShowOnlyWithDetails(t *testing.T) {
 	}
 }
 
-func TestWithoutNeedsYouTheLongestWorkingThenFailedThenDoneIsOnTop(t *testing.T) {
+func TestWithoutNeedsYouTheLongestWorkingThenTheLatestFailedThenTheLatestDoneIsOnTop(t *testing.T) {
 	failed := agentAt("f", "done", 1000)
 	failed.Failed = true
+	laterFailed := agentAt("f2", "done", 2000)
+	laterFailed.Failed = true
 	for _, c := range []struct {
 		agents    []proto.AgentSummary
 		top       string
@@ -57,7 +59,8 @@ func TestWithoutNeedsYouTheLongestWorkingThenFailedThenDoneIsOnTop(t *testing.T)
 	}{
 		{[]proto.AgentSummary{agentAt("w1", "working", 3000), agentAt("w2", "working", 2000), failed}, "w2", 50},
 		{[]proto.AgentSummary{agentAt("d", "done", 500), failed}, "f", 75},
-		{[]proto.AgentSummary{agentAt("d2", "done", 900), agentAt("d1", "done", 500)}, "d1", 10},
+		{[]proto.AgentSummary{failed, laterFailed}, "f2", 75},
+		{[]proto.AgentSummary{agentAt("d2", "done", 900), agentAt("d1", "done", 500)}, "d2", 10},
 	} {
 		st := Build(c.agents, nil, false)
 		if st.Top == nil || st.Top.Slot != c.top || Relevance(st) != c.relevance {

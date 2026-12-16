@@ -48,7 +48,7 @@ func status(a proto.AgentSummary) string {
 }
 
 // Build is the state of agents and their open asks. Top is the oldest Needs
-// you, else the longest working, else the oldest Failed, else the oldest
+// you, else the longest working, else the latest Failed, else the latest
 // Done. With details the ask's verb and subject show; never otherwise.
 func Build(agents []proto.AgentSummary, asks []proto.PermissionRequest, details bool) State {
 	var st State
@@ -66,7 +66,7 @@ func Build(agents []proto.AgentSummary, asks []proto.PermissionRequest, details 
 		default:
 			st.Unseen++
 		}
-		if top == nil || cmp.Or(cmp.Compare(rank[s], rank[status(*top)]), cmp.Compare(a.UpdatedAt, top.UpdatedAt), cmp.Compare(a.ID, top.ID)) < 0 {
+		if top == nil || cmp.Or(cmp.Compare(rank[s], rank[status(*top)]), byAge(s, a.UpdatedAt, top.UpdatedAt), cmp.Compare(a.ID, top.ID)) < 0 {
 			top = &agents[i]
 		}
 	}
@@ -90,6 +90,15 @@ func Build(agents []proto.AgentSummary, asks []proto.PermissionRequest, details 
 		st.Top.Answerable, st.Top.Request = true, ask.RequestID
 	}
 	return st
+}
+
+// byAge orders two sessions of status s: the one waiting longest first, but the
+// one that ended last, since an old ending only lingers until it is seen.
+func byAge(s string, a, b int64) int {
+	if s == Failed || s == Done {
+		return cmp.Compare(b, a)
+	}
+	return cmp.Compare(a, b)
 }
 
 func cutTo(s string, n int) string {
