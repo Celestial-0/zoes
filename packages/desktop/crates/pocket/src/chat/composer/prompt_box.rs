@@ -60,7 +60,8 @@ impl ComposerState {
         let empty = typed.trim().is_empty() && !draft.is_some_and(crate::composer::Draft::sends_without_text);
         let typing = !empty || (held && self.input.read(cx).focus_handle(cx).is_focused(window));
         let action = chat::action(busy, stopping, empty);
-        let blocked = offline || !caps.allows(action) || (!empty && self.transfers.get(&agent.id).is_some_and(|h| busy || h.blocked()));
+        let transfer = self.transfers.get(&agent.id);
+        let blocked = offline || !caps.allows(action) || (!empty && transfer.is_some_and(|h| busy || h.blocked()));
         let press = |t: &str| {
             let t = t.to_string();
             cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatBoxEvent::Press { terminal: t.clone(), action }))
@@ -72,14 +73,22 @@ impl ComposerState {
         });
         let released = || cx.listener(|this, _: &MouseUpEvent, _, _| this.pressing_send = false);
         // The id names the action so the tooltip of the button a send was clicked on doesn't stay on the Stop that replaced it.
-        let send = (!view_only && shows_button(action, empty)).then(|| {
-            send_button::send_button(id(format!("chat-send:{terminal}:{action:?}")), action, empty, blocked)
-                .on_hover(left)
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.pressing_send = true))
-                .on_mouse_up(MouseButton::Left, released())
-                .on_mouse_up_out(MouseButton::Left, released())
-                .when(!blocked, |b| b.on_click(press(&terminal)))
-        });
+        let send = if view_only {
+            None
+        } else if transfer.is_some_and(|h| h.sending()) {
+            Some(send_button::transferring(id(format!("chat-handoff:{terminal}")), cx.reduce_motion()))
+        } else if shows_button(action, empty) {
+            Some(
+                send_button::send_button(id(format!("chat-send:{terminal}:{action:?}")), action, empty, blocked)
+                    .on_hover(left)
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.pressing_send = true))
+                    .on_mouse_up(MouseButton::Left, released())
+                    .on_mouse_up_out(MouseButton::Left, released())
+                    .when(!blocked, |b| b.on_click(press(&terminal))),
+            )
+        } else {
+            None
+        };
         let attach = (!view_only).then(|| {
             attachments::attach_button(
                 id(format!("chat-attach:{terminal}")),

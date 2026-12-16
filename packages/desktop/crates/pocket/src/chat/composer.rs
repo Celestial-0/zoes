@@ -898,7 +898,7 @@ impl Desktop {
         }
         let steer = busy && !self.chat_stopping(a, cx) && !queue;
         let (agent, provider, cwd, chat_only) = (a.id.clone(), a.provider.clone(), a.cwd.clone(), a.chat_only);
-        if self.chats.copying.contains(&agent) {
+        if self.chats.copying.contains(&agent) || self.chats.composer.read(cx).transfers.get(&agent).is_some_and(|h| h.sending()) {
             return;
         }
         self.chat_take_input(&agent, window, cx);

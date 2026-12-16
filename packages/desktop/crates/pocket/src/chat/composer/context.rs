@@ -7,6 +7,8 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::*;
 use theme::*;
 
+pub(super) const TRANSFERRING: &str = "Transferring context…";
+
 /// Lives alongside the draft, never in the transcript or the shared prompt input.
 pub(super) struct Transfer {
     source: String,
@@ -223,7 +225,7 @@ impl ComposerState {
         let h = self.transfers.get(agent)?;
         let action = |key: &str, label: &'static str| control(format!("handoff-{agent}-{key}"), label).px(px(6.)).text_color(TEXT_2).child(label);
         let status = if h.sending() {
-            "Transferring context…"
+            TRANSFERRING
         } else if h.loading.is_some() {
             "Preparing context…"
         } else if h.error.is_some() {
@@ -231,13 +233,21 @@ impl ComposerState {
         } else {
             "Context handoff pending"
         };
+        let mark = h.sending().then(|| {
+            if cx.reduce_motion() {
+                gradient_still(13.).into_any_element()
+            } else {
+                gradient_spinner(SharedString::from(format!("handoff-progress-{agent}")), 13.).into_any_element()
+            }
+        });
         let mut head = div()
             .flex()
             .items_center()
             .gap(px(6.))
             .text_size(px(12.))
             .text_color(TEXT_3)
-            .child(div().min_w_0().truncate().child(status))
+            .children(mark)
+            .child(div().min_w_0().truncate().text_color(if h.sending() { TEXT } else { TEXT_3 }).child(status))
             .child(provider_icon(&h.source, 14., TEXT_3))
             .child(div().min_w_0().truncate().child(h.from.clone()))
             .child("→")

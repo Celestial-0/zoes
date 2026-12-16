@@ -25,6 +25,11 @@ fn button(id: ElementId, tip: &'static str) -> Stateful<Div> {
         .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
 }
 
+pub(super) fn transferring(id: ElementId, reduce_motion: bool) -> Stateful<Div> {
+    let b = button(id, super::context::TRANSFERRING).bg(TEXT);
+    if reduce_motion { b.child(icon("spinner", 18., ON_TEXT)) } else { b.child(spinner("handoff-send", 18., ON_TEXT)) }
+}
+
 /// The box's Send / Steer / Queue / Stop: a working agent's empty box stops it, typing into it steers, and queues once it's stopping. `blocked` when the agent can't take it now.
 pub(crate) fn send_button(id: ElementId, action: Action, empty: bool, blocked: bool) -> Stateful<Div> {
     let b = match action {
