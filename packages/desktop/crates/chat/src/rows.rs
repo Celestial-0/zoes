@@ -246,7 +246,10 @@ pub(crate) fn rows_from(rows: &mut Vec<Row>, t: &Transcript, from: usize, pendin
         for (b, block) in turn.blocks.iter().enumerate().skip(work.max(lead)) {
             plain(rows, ix, b, block);
         }
-        if turn.end.is_some() {
+        let only_compacted = turn.prompt.is_none() && matches!(turn.blocks.as_slice(), [Block::Compacted { .. }]);
+        if let Some(end) = &turn.end
+            && (!only_compacted || matches!(end, End::Failed { .. }))
+        {
             rows.push(Row::End { turn: ix });
         }
     }
@@ -751,6 +754,16 @@ mod tests {
 
     fn todos(text: &str) -> Block {
         Block::Todos { id: text.into(), todos: vec![crate::Todo { text: text.into(), status: crate::TodoStatus::Pending }] }
+    }
+
+    #[test]
+    fn a_standalone_compaction_has_no_reply_footer_but_still_shows_errors() {
+        let compact = Turn { prompt: None, ..turn("c", vec![Block::Compacted { id: "c".into(), auto: false }], done()) };
+        let mut t = Transcript { turns: vec![compact] };
+        assert_eq!(ids_of(&t), ["c#0"]);
+
+        t.turns[0].end = Some(End::Failed { error: "failed".into(), duration_ms: 1 });
+        assert_eq!(ids_of(&t), ["c#0", "c#end"]);
     }
 
     #[test]
