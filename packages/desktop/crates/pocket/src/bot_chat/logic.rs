@@ -20,6 +20,8 @@ pub(crate) enum Row {
     Entry(Entry, Run),
     /// A message the owner sent that pocketd hasn't echoed yet.
     Sending(String, Run),
+    /// The bot's dots while it works, last.
+    Typing,
 }
 
 /// Where a message sits in a run from one side: after one from the same side, and before one.
@@ -38,6 +40,7 @@ impl Row {
             Row::NewMessages => "new-messages".into(),
             Row::Entry(e, _) => e.id.clone(),
             Row::Sending(t, _) => format!("sending-{t}"),
+            Row::Typing => "typing".into(),
         }
     }
 }
@@ -115,12 +118,6 @@ pub(crate) fn clock(ms: i64) -> String {
     local(ms).map(|t| t.format("%-H:%M").to_string()).unwrap_or_default()
 }
 
-/// "3m 07s".
-pub(crate) fn duration(ms: i64) -> String {
-    let s = (ms / 1000).max(0);
-    format!("{}m {:02}s", s / 60, s % 60)
-}
-
 /// "4m", "2h", "3d": how long ago `from` (ms) was at `now`.
 pub(crate) fn since(from: i64, now: i64) -> String {
     let s = ((now - from) / 1000).max(0);
@@ -130,11 +127,6 @@ pub(crate) fn since(from: i64, now: i64) -> String {
         s if s < 86_400 => format!("{}h", s / 3600),
         s => format!("{}d", s / 86_400),
     }
-}
-
-/// Whether a message is long enough to fold behind Show more.
-pub(crate) fn long(text: &str) -> bool {
-    text.lines().count() > 14 || text.chars().count() > 1400
 }
 
 pub(crate) fn size(bytes: u64) -> String {
@@ -450,13 +442,6 @@ mod tests {
         assert_eq!(runs(&r).len(), 4);
         assert!(!r.iter().any(|r| matches!(r, Row::Earlier(_))));
         assert!(!rows(&e[2..], &[], None, now, false).iter().any(|r| matches!(r, Row::Earlier(_))), "two days fold nothing");
-    }
-
-    #[test]
-    fn a_message_folds_past_fourteen_lines_or_1400_characters() {
-        assert!(!super::long(&"line\n".repeat(14)));
-        assert!(super::long(&"line\n".repeat(15)));
-        assert!(super::long(&"x".repeat(1401)));
     }
 
     #[test]

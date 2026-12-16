@@ -133,39 +133,37 @@ fn corners(d: Div, r: f32, run: Run, left: bool) -> Div {
     }
 }
 
-/// Long messages fold to this height until Show more.
-const FOLD_H: f32 = 300.;
 /// How long a reaction badge takes to pop in.
 const POP: Duration = Duration::from_millis(220);
 
-fn spinner(id: &str) -> AnyElement {
-    icon("spinner", 12., TEXT_3)
-        .with_animation(SharedString::from(format!("{id}-spin")), Animation::new(Duration::from_millis(1600)).repeat_synced().with_max_fps(20.), |s, t| {
-            s.with_transformation(Transformation::rotate(percentage(t)))
-        })
-        .into_any_element()
-}
-
-/// The bot's dots while it thinks, and what it's doing under them.
-fn typing(doing: Option<String>) -> Div {
+/// The bot's typing bubble while it works, as OpenBot's agent chat draws it: three 6px dots in a bot bubble, each
+/// rising 3px and dimming at the middle of a one-second beat, 0.15s after the one before.
+fn typing() -> Div {
     let dot = |i: usize| {
         div().size(px(6.)).rounded_full().bg(TEXT_3).with_animation(
             ("bot-typing-dot", i),
-            Animation::new(Duration::from_millis(1000)).repeat_synced().with_max_fps(30.),
-            move |d, t| d.opacity(0.35 + 0.65 * (1. - ((t - i as f32 * 0.15).rem_euclid(1.) * 2. - 1.).abs())),
+            Animation::new(Duration::from_millis(1000)).repeat_synced().with_max_fps(60.),
+            move |d, t| {
+                let phase = (t - i as f32 * 0.15).rem_euclid(1.);
+                let x = 1. - (phase * 2. - 1.).abs();
+                let k = x * x * (3. - 2. * x);
+                d.relative().top(px(-3. * k)).opacity(1. - 0.7 * k)
+            },
         )
     };
-    column(
+    div().flex().child(
         div()
-            .px(px(16.))
-            .pb(px(10.))
+            .px(px(14.))
+            .py(px(14.))
+            .rounded(px(18.))
+            .bg(BOT_BUBBLE)
+            .shadow(vec![ui::ring(SEPARATOR, 0.5)])
             .flex()
-            .flex_col()
+            .items_center()
             .gap(px(4.))
-            .child(div().py(px(8.)).flex().gap(px(4.)).child(dot(0)).child(dot(1)).child(dot(2)))
-            .children(
-                doing.map(|d| div().pl(px(2.)).flex().items_center().gap(px(7.)).text_size(px(12.5)).text_color(TEXT_3).child(spinner("bot-doing")).child(d)),
-            ),
+            .child(dot(0))
+            .child(dot(1))
+            .child(dot(2)),
     )
 }
 
@@ -184,12 +182,10 @@ impl Desktop {
             Row::Earlier(n) => self.bot_earlier(*n, cx),
             Row::NewMessages => new_messages(),
             Row::Sending(text, run) => self.bot_owner_message(&bot, &format!("sending-{ix}"), text, None, None, &[], *run, true, cx),
+            Row::Typing => column(typing()),
             Row::Entry(e, run) => self.bot_entry(&bot, e, *run, cx),
         };
         let last = ix + 1 == rows.len();
-        let working =
-            last.then(|| self.live_chat(&bot).and_then(|a| self.agents.get(&a).filter(|a| a.status == "working").map(|a| a.activity.clone()))).flatten();
-        let el = el.when_some(working, |d, doing| d.child(typing(Some(doing).filter(|d| !d.is_empty()))));
         let el = el.when(ix == 0, |d| d.pt(px(TOP))).when(last, |d| d.pb(px(self.bot_screens.chat.composer_h.get() - super::composer::TUCK + 16.)));
         div().w_full().flex().justify_center().child(div().w_full().max_w(self.bot_column()).child(el)).into_any_element()
     }
@@ -252,7 +248,6 @@ impl Desktop {
             Kind::Owner { text, reply, files } => self.bot_owner_message(bot, &e.id, text, Some(e.at), reply.as_ref(), files, run, false, cx),
             Kind::Bot { text, via, stopped, .. } => self.bot_message(bot, e, text, via.as_ref(), *stopped, run, cx),
             Kind::Act { icon, text } => act(icon, text),
-            Kind::Worked { ms } => act("clock", &format!("{} worked for {}", bot.name, logic::duration(*ms))),
             Kind::NewChat => day(&format!("New chat · {}", logic::day(e.at, crate::util::now_ms()))),
             Kind::StoppedBy { bot: by } => {
                 let (name, look) = self.bot_face(by).unwrap_or_else(|| ("A bot".into(), Look::decode("")));
@@ -269,7 +264,7 @@ impl Desktop {
         }
     }
 
-    /// The hover tools: time, React and Reply, then Copy for the owner's or Quote and Pin for the bot's, then More.
+    /// The hover tools: time, React and Reply, then Copy for the owner's or Quote for the bot's, then More.
     fn bot_tools(&self, bot: &BotInfo, id: &str, text: &str, at: Option<i64>, mine: bool, cx: &mut Context<Self>) -> Div {
         let group = SharedString::from(format!("bot-msg-{id}"));
         let button = |name: &str, glyph: &str| {
@@ -310,9 +305,7 @@ impl Desktop {
             );
         } else {
             let quote = Reply { quote: true, ..reply };
-            let pin = mid.clone();
             middle.push(button("quote", "quote").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.bot_set_reply(quote.clone(), window, cx))));
-            middle.push(button("pin", "pin").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_toggle_pin(&pin, cx))));
         }
         let showing_more = matches!(&self.bot_screens.chat.menu, Some(Menu::Message { id: m, .. }) if m == id);
         let more = ui::popover_trigger(
@@ -370,38 +363,6 @@ impl Desktop {
         Some(if left { row.left(px(-10.)) } else { row.right(px(-10.)) })
     }
 
-    /// A long message's body, cut to `FOLD_H` until its Show more is pressed, and that button.
-    fn bot_fold(&self, id: &str, text: &str, body: impl IntoElement, cx: &mut Context<Self>) -> (Div, Option<Stateful<Div>>) {
-        if !logic::long(text) {
-            return (div().child(body), None);
-        }
-        let open = self.bot_screens.chat.open.contains(id);
-        let key = id.to_string();
-        let more = div()
-            .id(SharedString::from(format!("{id}-more")))
-            .mt(px(4.))
-            .h(px(26.))
-            .px(px(10.))
-            .rounded(px(13.))
-            .flex()
-            .items_center()
-            .text_size(px(12.5))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(TEXT_2)
-            .bg(FILL_2)
-            .hover(|s| s.bg(FILL_3).text_color(TEXT))
-            .cursor_pointer()
-            .child(if open { "Show less" } else { "Show more" })
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                let open = &mut this.bot_screens.chat.open;
-                if !open.remove(&key) {
-                    open.insert(key.clone());
-                }
-                cx.notify();
-            }));
-        (div().when(!open, |d| d.max_h(px(FOLD_H)).overflow_hidden()).child(body), Some(more))
-    }
-
     /// The frame every message shares: hover group, the lit flash, right-click menu, and its tools; a message that hugs
     /// the one before sits close under it.
     fn bot_frame(&self, id: &str, tools: Div, col: Div, run: Run, cx: &mut Context<Self>) -> Div {
@@ -450,7 +411,7 @@ impl Desktop {
             None => quote.map(|q| replied(id, &q, None, cx)),
         };
         let mut badges = self.bot_badges(id, true, cx);
-        let (folded, more) = self.bot_fold(id, body, body.to_string(), cx);
+        let folded = div().child(body.to_string());
         let bubble = (!body.is_empty()).then(|| {
             corners(div().relative().max_w(relative(0.78)), 20., run, false)
                 .when(badges.is_some(), |d| d.mt(px(10.)))
@@ -463,12 +424,17 @@ impl Desktop {
                 .child(folded)
                 .children(badges.take())
         });
-        let state = sending.then(|| {
-            div().mt(px(4.)).flex().items_center().gap(px(4.)).text_size(px(11.5)).text_color(TEXT_3).child(icon("clock", 11., TEXT_3)).child(if bot.paused {
-                format!("Held until you wake {}", bot.name)
-            } else {
-                "Sending".to_string()
-            })
+        // No "Sending" line: pocketd echoes the message within a moment, and the line going would drop the chat a step.
+        let state = (sending && bot.paused).then(|| {
+            div()
+                .mt(px(4.))
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .text_size(px(11.5))
+                .text_color(TEXT_3)
+                .child(icon("clock", 11., TEXT_3))
+                .child(format!("Held until you wake {}", bot.name))
         });
         let col = div()
             .flex()
@@ -476,7 +442,6 @@ impl Desktop {
             .items_end()
             .children(pill)
             .children(bubble)
-            .children(more)
             .children((!files.is_empty()).then(|| {
                 let grid = self.bot_files(&bot.id, id, files, true, cx).relative();
                 // With no text there is no bubble, so the badges hang off the files instead.
@@ -493,7 +458,6 @@ impl Desktop {
     #[expect(clippy::too_many_arguments, reason = "a message's parts, each drawn once")]
     fn bot_message(&mut self, bot: &BotInfo, e: &Entry, text: &str, via: Option<&Via>, stopped: bool, run: Run, cx: &mut Context<Self>) -> Div {
         let id = e.id.clone();
-        let pinned = self.bot_screens.chat.pinned(&id);
         let head = match via {
             Some(Via::Wake(name)) => Some(div().flex().items_center().gap(px(4.)).text_color(TEXT_2).child(icon("clock", 12., TEXT_2)).child(name.clone())),
             Some(Via::HandOff(from)) => Some(
@@ -518,17 +482,11 @@ impl Desktop {
             }
             None => None,
         };
-        let head = (head.is_some() || pinned).then(|| {
-            div().min_h(px(18.)).flex().items_center().gap(px(7.)).text_size(px(12.)).children(head).when(pinned, |d| {
-                d.child(
-                    div().flex().items_center().gap(px(4.)).text_size(px(11.5)).text_color(WAITING_TEXT).child(icon("pin", 11., WAITING_TEXT)).child("Pinned"),
-                )
-            })
-        });
+        let head = head.map(|h| div().min_h(px(18.)).flex().items_center().gap(px(7.)).text_size(px(12.)).child(h));
         let ctx = self.bot_text_ctx(bot, cx);
         let body = self.bot_text(&id, text, &ctx, cx);
         let badges = self.bot_badges(&id, logic::badges_left(&e.kind), cx);
-        let (folded, more) = self.bot_fold(&id, text, body, cx);
+        let folded = div().child(body);
         let bubble = corners(div().relative().max_w_full(), 18., run, true)
             .when(badges.is_some(), |d| d.mt(px(10.)))
             .px(px(12.))
@@ -537,7 +495,7 @@ impl Desktop {
             .shadow(vec![ui::ring(SEPARATOR, 0.5)])
             .child(folded)
             .children(badges);
-        let col = div().flex().flex_col().items_start().gap(px(8.)).children(head).child(bubble).children(more).children(stopped.then(stopped_chip));
+        let col = div().flex().flex_col().items_start().gap(px(8.)).children(head).child(bubble).children(stopped.then(stopped_chip));
         let tools = self.bot_tools(bot, &id, text, Some(e.at), false, cx);
         self.bot_frame(&id, tools, col, run, cx)
     }
@@ -547,18 +505,6 @@ impl Desktop {
         self.bot_screens.chat.menu = None;
         if let Some((bot, agent, item)) = self.bot_item(id) {
             self.outbox.local.bot_react(&bot, &agent, &item, emoji);
-        }
-        cx.notify();
-    }
-
-    pub(super) fn bot_toggle_pin(&mut self, id: &str, cx: &mut Context<Self>) {
-        let chat = &mut self.bot_screens.chat;
-        chat.menu = None;
-        let pin = !chat.pinned(id);
-        if let Some((bot, agent, item)) = self.bot_item(id) {
-            self.outbox.local.bot_pin(&bot, &agent, &item, pin);
-            self.bot_screens.chat.library |= pin;
-            self.bot_screens.pane.shelf.forget();
         }
         cx.notify();
     }
@@ -610,8 +556,7 @@ impl Desktop {
                 let who = if mine { "You".to_string() } else { bot.name.clone() };
                 let reply = Reply { id: id.clone(), who, text: logic::excerpt(&text, 120), quote: false };
                 let quote = Reply { quote: true, ..reply.clone() };
-                let pinned = self.bot_screens.chat.pinned(&id);
-                let (t, link, pin) = (text.clone(), format!("zoes://bots/{}/{id}", bot.id), id.clone());
+                let (t, link) = (text.clone(), format!("zoes://bots/{}/{id}", bot.id));
                 let mut rows = vec![
                     ui::menu_row("bot-msg-reply", "reply", "Reply", None)
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.bot_set_reply(reply.clone(), window, cx)))
@@ -644,11 +589,6 @@ impl Desktop {
                             .into_any_element(),
                     );
                 }
-                rows.push(
-                    ui::menu_row("bot-msg-pin", "pin", if pinned { "Unpin" } else { "Pin" }, None)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_toggle_pin(&pin, cx)))
-                        .into_any_element(),
-                );
                 let list = ui::pop(div().occlude().w(px(200.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col()).children(rows).on_mouse_down_out(close);
                 (at, list.into_any_element())
             }

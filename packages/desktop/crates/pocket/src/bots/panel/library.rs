@@ -1,5 +1,5 @@
-//! The panel's Library tab: search, All / Images / Links / Files and the sort button over the images, links, files and
-//! pins pocketd keeps from the bot's chat, paged in as the list scrolls. Memory and Abilities stay at its foot.
+//! The panel's Library tab: search, All / Images / Links / Files and the sort button over the images, links and files
+//! pocketd keeps from the bot's chat, paged in as the list scrolls. Memory and Abilities stay at its foot.
 
 use super::logic::{Filter, Query};
 use super::{arow, group, trow};
@@ -20,7 +20,6 @@ fn glyph(kind: &str) -> &'static str {
     match kind {
         "image" => "image",
         "link" => "link",
-        "pin" => "pin",
         _ => "file",
     }
 }
@@ -84,7 +83,8 @@ impl Desktop {
         let live = self.live_chat(bot);
         let shelf = &self.bot_screens.pane.shelf;
         let mut groups: Vec<(String, Vec<AnyElement>)> = Vec::new();
-        for (i, e) in shelf.entries.clone().into_iter().enumerate() {
+        // Pins from before the bot chat dropped them stay in pocketd; the Library no longer lists them.
+        for (i, e) in shelf.entries.clone().into_iter().enumerate().filter(|(_, e)| e.kind != "pin") {
             let day = crate::bot_chat::logic::day(e.at, now_ms);
             let title = if now_ms - e.at < 7 * 86_400_000 { "This week" } else { "Earlier" };
             let row = self.library_row(&bot.id, i, e, day, live.clone(), cx).into_any_element();

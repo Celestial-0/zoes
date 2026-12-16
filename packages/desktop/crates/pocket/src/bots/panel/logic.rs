@@ -153,7 +153,7 @@ pub(crate) fn mark(tone: Tone) -> Option<StepMark> {
     }
 }
 
-/// The Library's segmented control: everything, or only its images, links or files. Pins show under All only.
+/// The Library's segmented control: everything, or only its images, links or files.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Filter {
     #[default]

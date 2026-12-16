@@ -1,7 +1,7 @@
 //! A bot's chat on the Bots page, built apart from the session chat: its conversation in a centred column (the owner's
 //! tinted bubbles on the right, the bot's card-colour bubbles, cards for workers, questions, reports and files, lines
 //! for what happened) over a pill composer with suggestion chips. Hover a message for its time and React, Reply, Quote,
-//! Pin and More; right-click it for the same.
+//! More; right-click it for the same.
 
 mod ask;
 mod attach;
@@ -52,21 +52,34 @@ pub(crate) enum Menu {
     Plus { at: Point<Pixels> },
 }
 
+type RowsKey = (String, u64, usize, Option<String>, usize, bool, bool);
+
 pub(crate) struct BotChat {
     pub(crate) input: Entity<TextareaState>,
     list: ListState,
     /// The list's width at its last layout, read before the list renders: its rows can't ask it while it lays them out.
     pane: Rc<Cell<f32>>,
-    /// The composer's height at its last paint: the list runs under it, so its last row leaves this much room.
+    /// The composer's height at its last paint, as its pill will end its glide: the list runs under it, so its last row
+    /// leaves this much room.
     pub(crate) composer_h: Rc<Cell<f32>>,
+    /// The composer's text field's height at its last paint, and whether its text sits over + and send.
+    input_h: Rc<Cell<f32>>,
+    /// The empty field's height: one line.
+    one_line_h: f32,
+    stacked: bool,
+    /// The composer pill's content height at its last paint, and the height the pill eases to it with.
+    pill_h: Rc<Cell<f32>>,
+    pill_glide: Option<crate::glide::Glide>,
+    /// The pill's content height with nothing typed: what a send returns it to.
+    rest_pill_h: f32,
     rows: Rc<Vec<Row>>,
-    /// The agent, revision, delegations, divider, unsent count and unfolding the rows were made from.
-    made: Option<(String, u64, usize, Option<String>, usize, bool)>,
+    /// The agent, revision, delegations, divider, unsent count, unfolding and working state the rows were made from.
+    made: Option<RowsKey>,
     entries: Rc<Vec<Entry>>,
     /// What the owner sent, with how many entries there were then, until pocketd echoes it.
     sent: Vec<(String, usize)>,
     pub(crate) reply: Option<Reply>,
-    /// The owner's reactions and pins by message id, made from the bot's `bot.marks` and the live chat they were for.
+    /// The owner's reactions by message id, made from the bot's `bot.marks` and the live chat they were for.
     marks: Rc<HashMap<String, Mark>>,
     marks_from: Option<(Arc<[Mark]>, Option<String>)>,
     /// Each joined item's entry, so a mark on it shows on the message it was joined into.
@@ -75,6 +88,10 @@ pub(crate) struct BotChat {
     unfold: bool,
     /// When the bot side's newest message was sent the last time the chat was at its end, for the "N new messages" pill.
     seen: i64,
+    /// The list showed its end at the last render.
+    at_end: bool,
+    /// The jump-down button fading in while the owner is scrolled up.
+    down: Option<crate::glide::Glide>,
     /// A message to jump to once the rows that hold it are made.
     jump: Option<String>,
     /// The long messages shown whole, and the hand-off lines opened to their brief, by id.
@@ -125,6 +142,12 @@ impl BotChat {
             list: ListState::new(0, ListAlignment::Bottom, px(600.)),
             pane: Rc::new(Cell::new(0.)),
             composer_h: Rc::new(Cell::new(44.)),
+            input_h: Rc::new(Cell::new(0.)),
+            one_line_h: 0.,
+            pill_h: Rc::new(Cell::new(0.)),
+            pill_glide: None,
+            rest_pill_h: 0.,
+            stacked: false,
             rows: Rc::new(Vec::new()),
             made: None,
             entries: Rc::new(Vec::new()),
@@ -135,6 +158,8 @@ impl BotChat {
             joined_into: HashMap::new(),
             unfold: false,
             seen: 0,
+            at_end: true,
+            down: None,
             jump: None,
             open: HashSet::new(),
             attached: Vec::new(),
@@ -189,10 +214,6 @@ impl BotChat {
         self.marks.get(id).map_or(&[], |m| m.reactions.as_slice())
     }
 
-    pub(crate) fn pinned(&self, id: &str) -> bool {
-        self.marks.get(id).is_some_and(|m| m.pinned)
-    }
-
     /// Rebuilds the marks by message id when the bot's `bot.marks` or its live chat changed.
     fn set_marks(&mut self, marks: Option<&Vec<Mark>>, live: Option<&str>) {
         let marks: Arc<[Mark]> = marks.map_or_else(|| Arc::from([]), |m| m.as_slice().into());
@@ -230,6 +251,7 @@ impl BotChat {
     fn unseen(&mut self) -> usize {
         // `is_scrolled_to_end` knows nothing while any row is unmeasured, which a long chat always has; the offset does.
         let at_end = self.list.max_offset_for_scrollbar().y + self.list.scroll_px_offset_for_scrollbar().y < px(2.);
+        self.at_end = at_end;
         if at_end {
             self.seen = logic::newest(&self.rows);
         }
@@ -269,8 +291,9 @@ impl Desktop {
         let divider = self.bot_divider(&bot.id);
         let live = self.live_chat(bot);
         self.bot_screens.chat.set_marks(self.agents.bots.marks.get(&bot.id), live.as_deref());
+        let working = agent.and_then(|a| self.agents.get(a)).is_some_and(|a| a.status == "working");
         let chat = &self.bot_screens.chat;
-        let key = (agent.unwrap_or_default().to_string(), revision, shape, divider.clone(), chat.sent.len(), chat.unfold);
+        let key = (agent.unwrap_or_default().to_string(), revision, shape, divider.clone(), chat.sent.len(), chat.unfold, working);
         if chat.made.as_ref() == Some(&key) {
             return;
         }
@@ -279,7 +302,11 @@ impl Desktop {
             None => agent.and_then(|a| self.agents.timelines.get(a)).map_or(&[][..], Vec::as_slice),
         };
         let mut entries = thread::fold(items, delegations);
-        if !agent.and_then(|a| self.agents.get(a)).is_some_and(|a| a.status == "working") {
+        if working {
+            // The reply still being written shows whole once the turn ends, as one step of the chat, not one per chunk;
+            // the status over the composer says the bot is at it meanwhile.
+            entries.retain(|e| !matches!(e.kind, Kind::Bot { live: true, .. }));
+        } else {
             for e in &mut entries {
                 if let Kind::Bot { live, .. } = &mut e.kind {
                     *live = false;
@@ -294,9 +321,12 @@ impl Desktop {
             chat.set_marks(self.agents.bots.marks.get(&bot.id), live.as_deref());
         }
         chat.sent.retain(|(t, from)| !entries.iter().skip(*from).any(|e| matches!(&e.kind, Kind::Owner { text, .. } if text.trim() == t.trim())));
-        let key = (key.0, key.1, key.2, key.3, chat.sent.len(), key.5);
+        let key = (key.0, key.1, key.2, key.3, chat.sent.len(), key.5, key.6);
         let sending = logic::unsent(&chat.sent, &entries);
-        let rows = logic::rows(&entries, &sending, divider.as_deref(), crate::util::now_ms(), chat.unfold);
+        let mut rows = logic::rows(&entries, &sending, divider.as_deref(), crate::util::now_ms(), chat.unfold);
+        if working {
+            rows.push(Row::Typing);
+        }
         chat.entries = Rc::new(entries);
         chat.set_rows(rows);
         chat.made = Some(key);
@@ -402,6 +432,11 @@ impl Desktop {
         chat.sent.push((text.clone(), chat.entries.len()));
         chat.made = None;
         chat.input.update(cx, |s, cx| s.set_value("", window, cx));
+        // The list lays out before the composer measures itself, so the new row's room under it would be the sent
+        // draft's for a frame and the chat would overshoot, then snap back.
+        if chat.rest_pill_h > 0. {
+            chat.composer_h.set(chat.composer_h.get() - chat.pill_h.get() + chat.rest_pill_h);
+        }
         chat.list.scroll_to_end();
         let queue = self.agents.get(&agent).is_some_and(|a| a.status == "working") && self.agents.holds_queue(&agent);
         if files {

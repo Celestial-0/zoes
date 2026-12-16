@@ -59,10 +59,6 @@ pub enum Kind {
         icon: &'static str,
         text: String,
     },
-    /// The bot worked this long on a turn with tool calls.
-    Worked {
-        ms: i64,
-    },
     /// Where one of its earlier home chats ends and the next starts.
     NewChat,
     /// The workers the bot started together, by task id.
@@ -141,8 +137,6 @@ pub enum Outcome {
 
 /// What pocketd's wake prompt says to open a reply with when it found nothing (automation.QuietAsk).
 const QUIET_ASK: &str = "starts with “Quiet:”";
-/// Shorter turns don't say how long the bot worked.
-const WORKED_FROM_MS: i64 = 10_000;
 
 /// The draft a proposal call made: its result's `draftId`, else the first `drf_` token in it.
 pub fn draft_id(output: &str) -> Option<String> {
@@ -175,7 +169,7 @@ fn asked(item: &Item) -> String {
 pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
     let mut tools: HashMap<String, usize> = HashMap::new();
-    let (mut via, mut prompt, mut busy, mut open) = (None::<Via>, String::new(), false, false);
+    let (mut via, mut prompt, mut open) = (None::<Via>, String::new(), false);
     let mut joinable = false;
     // Which entry each item shows in, so a reply finds the message it answers even when joined into one before it.
     let mut shown_in: HashMap<String, String> = HashMap::new();
@@ -186,10 +180,10 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
         match item.kind.as_str() {
             "chat_break" => {
                 out.push(entry(Kind::NewChat));
-                (via, busy, open) = (None, false, false);
+                (via, open) = (None, false);
             }
             "user" => {
-                (busy, open) = (false, true);
+                open = true;
                 prompt = item.text.clone();
                 via = None;
                 turn = out.len();
@@ -240,7 +234,6 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
                 }
             }
             "tool" => {
-                busy = true;
                 let Some(call) = &item.call else { continue };
                 let key = if call.tool_use_id.is_empty() { item.id.clone() } else { call.tool_use_id.clone() };
                 let kind = if call.name == "AskUserQuestion" {
@@ -321,10 +314,8 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
                     }
                 } else if !item.ok && !item.error.is_empty() {
                     out.push(entry(Kind::Failed { text: item.error.clone() }));
-                } else if busy && item.duration_ms >= WORKED_FROM_MS {
-                    out.push(entry(Kind::Worked { ms: item.duration_ms }));
                 }
-                (busy, open, via) = (false, false, None);
+                (open, via) = (false, None);
             }
             _ => {}
         }
@@ -398,12 +389,11 @@ mod tests {
             &[],
         );
         let kinds: Vec<&Kind> = t.iter().map(|e| &e.kind).collect();
-        assert_eq!(kinds.len(), 2);
+        assert_eq!(kinds.len(), 1);
         assert_eq!(
             kinds[0],
             &Kind::Bot { text: "Reading.\n\n3 new issues.".into(), via: Some(Via::Wake("Morning bug digest".into())), live: false, stopped: false }
         );
-        assert_eq!(kinds[1], &Kind::Worked { ms: 20000 });
     }
 
     #[test]
