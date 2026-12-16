@@ -182,7 +182,7 @@ func TestAcceptingABotDraftMakesTheBotWithItsApprovedSkillsOnce(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 	b, err := f.s.Bot(res.BotIDs[0])
-	if err != nil || b.Name != "SEO watcher" || b.Project != "" || !b.FirstRun || b.Access != "ask" {
+	if err != nil || b.Name != "SEO watcher" || b.Project != "" || !b.FirstRun || b.Access != "auto" {
 		t.Fatalf("bot = %+v, %v", b, err)
 	}
 	soul, _ := os.ReadFile(filepath.Join(BotDir(f.state, b.ID), "SOUL.md"))

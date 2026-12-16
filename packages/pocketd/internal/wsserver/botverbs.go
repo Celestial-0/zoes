@@ -292,6 +292,9 @@ func (s *Server) updateBot(m proto.ClientMessage) error {
 	if waking && s.Wake != nil {
 		go s.Wake(b.ID)
 	}
+	if p.Access != nil && b.RunsOn == "" {
+		s.switchHomeAccess(b)
+	}
 	if b.RunsOn != old.RunsOn && s.Moved != nil {
 		go s.Moved(b.ID, s.homeOf(old))
 	} else if p.Agent != nil && b.Harness() != old.Harness() && s.Switched != nil {
@@ -314,6 +317,21 @@ func (s *Server) linkedHost(id string) error {
 		return nil
 	}
 	return errUnknownHost
+}
+
+// switchHomeAccess puts bot b's running Home chat at b's access, as agent.settings does for a session.
+func (s *Server) switchHomeAccess(b botstore.Bot) {
+	id := s.homeOf(b)
+	if id == "" {
+		return
+	}
+	a, err := s.Agents.Get(id)
+	if err != nil {
+		return
+	}
+	if err := launch.Switch(a, "", "", nil, b.Access); err != nil {
+		log.Printf("bots: switching %s's Home chat to %s: %v", b.ID, b.Access, err)
+	}
 }
 
 // homeOf is bot b's Home chat, here or on the host it runs on; "" for none.

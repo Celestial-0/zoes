@@ -119,7 +119,7 @@ func TestAnUpdateWithABadAccessOrIdentityChangesNothing(t *testing.T) {
 			t.Fatalf("patch %+v was taken", p)
 		}
 	}
-	if again, _ := f.s.Bot(b.ID); again.Name != "Scout" || again.Access != "ask" || again.GitHubIdentity != "" {
+	if again, _ := f.s.Bot(b.ID); again.Name != "Scout" || again.Access != "auto" || again.GitHubIdentity != "" {
 		t.Fatalf("bot = %+v", again)
 	}
 }
@@ -309,5 +309,29 @@ func TestNewWorkFoldersAndCommandsRoundTrip(t *testing.T) {
 		if _, err := f.s.UpdateBot(b.ID, p); err == nil {
 			t.Fatalf("%+v was taken", p)
 		}
+	}
+}
+
+func TestANewAccessReachesTheBotsRunningHomeChatButNotItsWorkers(t *testing.T) {
+	f := newStore(t)
+	ask := "ask"
+	b := f.bot(t, Bot{Name: "Scout", Access: ask})
+	home, err := f.s.NewRun(RunSpec{BotID: b.ID, Kind: KindChat, Approver: Owner, Access: ask}, "sid-1", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, err := f.s.NewRun(RunSpec{Kind: KindWorker, Parent: home.ID, Access: ask}, "sid-2", 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := "full"
+	if _, err := f.s.UpdateBot(b.ID, BotPatch{Access: &full}); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := f.s.Run(home.ID); r.EffectiveMode != "full" {
+		t.Fatalf("home chat mode = %q, want full", r.EffectiveMode)
+	}
+	if r, _ := f.s.Run(worker.ID); r.EffectiveMode != "ask" {
+		t.Fatalf("worker mode = %q, want ask", r.EffectiveMode)
 	}
 }

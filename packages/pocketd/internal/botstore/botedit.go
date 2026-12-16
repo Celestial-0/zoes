@@ -125,6 +125,12 @@ func (s *Store) UpdateBot(id string, p BotPatch) (Bot, error) {
 					return err
 				}
 			}
+			// A Home chat lives for many turns, so the owner's new access reaches it now, not at the next chat.
+			if p.Access != nil {
+				if _, err := tx.Exec(`UPDATE bot_runs SET effective_mode = ? WHERE bot_id = ? AND kind = ? AND parent_run = ''`, b.Access, b.ID, KindChat); err != nil {
+					return err
+				}
+			}
 			if p.Allow == nil {
 				return nil
 			}

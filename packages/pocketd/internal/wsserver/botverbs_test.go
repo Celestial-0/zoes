@@ -183,7 +183,7 @@ func TestBotCreateMakesTheBotAndItsFolderWithTheJobAsTheSoulsFirstParagraph(t *t
 		t.Fatalf("reply = %v", m)
 	}
 	b := h.bot("SEO watcher")
-	if b.Project != "" || b.Avatar != "owl" || !b.FirstRun || b.GitHubIdentity != "" || b.Access != "ask" || b.Host != "" {
+	if b.Project != "" || b.Avatar != "owl" || !b.FirstRun || b.GitHubIdentity != "" || b.Access != "auto" || b.Host != "" {
 		t.Fatalf("bot = %+v", b)
 	}
 	dir := botstore.BotDir(h.state, b.ID)

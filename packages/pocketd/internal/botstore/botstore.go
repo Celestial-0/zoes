@@ -369,7 +369,7 @@ func prepareBot(b Bot, now int64) (Bot, error) {
 	if b.Name == "" {
 		return Bot{}, errors.New("a bot needs a name")
 	}
-	b.Access = cmp.Or(b.Access, "ask")
+	b.Access = cmp.Or(b.Access, "auto")
 	b.CodeWork = cmp.Or(b.CodeWork, CodeTodo)
 	b.OpenAtOnce = cmp.Or(b.OpenAtOnce, DefaultOpenAtOnce)
 	b.NewWork = cmp.Or(b.NewWork, NewWorkAsk)

@@ -88,12 +88,12 @@ func TestABotIsSavedWithItsFolderAndReadsBackAsMade(t *testing.T) {
 	}
 }
 
-// A new bot asks before acting; no model and no tool list read back as the host default and every tool,
+// A new bot runs at auto; no model and no tool list read back as the host default and every tool,
 // while an empty tool list stays empty: no tool at all.
-func TestANewBotAsksAndItsUnsetModelAndToolsReadAsDefaults(t *testing.T) {
+func TestANewBotRunsAtAutoAndItsUnsetModelAndToolsReadAsDefaults(t *testing.T) {
 	f := newStore(t)
 	a := f.bot(t, Bot{Name: "Ann"})
-	if a.Access != "ask" || a.Model != "" || a.Tools != nil {
+	if a.Access != "auto" || a.Model != "" || a.Tools != nil {
 		t.Fatalf("%+v", a)
 	}
 	none := f.bot(t, Bot{Name: "Mute", Tools: []string{}})
