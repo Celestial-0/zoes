@@ -492,7 +492,7 @@ impl Desktop {
             markdown::Target::Web(url) if self.store.terminal.system_browser => cx.open_url(&url),
             markdown::Target::Web(url) => self.open_browser(Some(url), window, cx),
             markdown::Target::Session(id) => self.delegated_open(&id, window, cx),
-            markdown::Target::File(path) => self.chat_open_file(agent, path, cwd, window.mouse_position(), cx),
+            markdown::Target::File(path) => self.chat_open_file(agent, path, cwd, window, cx),
         }
     }
 

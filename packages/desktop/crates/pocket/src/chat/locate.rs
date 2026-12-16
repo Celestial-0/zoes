@@ -44,27 +44,78 @@ fn candidates(written: &str, cwd: &str, touched: Vec<String>, repo: impl FnOnce(
     naming(written, repo()).into_iter().map(|p| crate::util::join(cwd, &p)).collect()
 }
 
+/// A shell command can leave an HTML file without a page card. A link to it opens the same preview.
+/// Check the resolved file off the UI thread, keeping missing files and directories in the file viewer.
+fn linked_page(path: &str, cwd: &str) -> Option<chat::Preview> {
+    if !chat::is_html(path) || hosts::split(cwd).0.is_some() || hosts::split(path).0.is_some() || path.starts_with(r"\\") {
+        return None;
+    }
+    let title = Path::new(path).file_name()?.to_str()?.to_string();
+    // A browser collapses ".." before following symlinks. Give it and Source the same resolved path.
+    let file = Path::new(&crate::util::join(cwd, path)).canonicalize().ok()?;
+    let path = file.to_str()?;
+    // Windows canonical paths use the verbatim prefix, which a file URL can't carry.
+    #[cfg(windows)]
+    let path = path.strip_prefix(r"\\?\").filter(|p| hosts::on_windows(p))?;
+    (chat::is_html(path) && file.is_file()).then(|| chat::Preview { title, path: path.to_string() })
+}
+
+enum Located {
+    File(String),
+    Page(chat::Preview),
+    Choices(Vec<String>),
+}
+
+impl Located {
+    /// A menu choice is final, even if the selected file disappeared while the menu was open.
+    fn exact(path: String, cwd: &str) -> Self {
+        if web::IN_APP
+            && let Some(page) = linked_page(&path, cwd)
+        {
+            return Self::Page(page);
+        }
+        Self::File(path)
+    }
+}
+
 impl Desktop {
-    /// Opens `path`, a chip's link joined to `cwd`; agents often write a bare name, so a missing one is looked for among the files `agent` touched, then in the repo, and several finds are offered at `at`.
-    pub(super) fn chat_open_file(&mut self, agent: &str, path: String, cwd: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
+    /// Opens a chat link, looking up a missing name among the files the agent touched and then in the repo.
+    pub(super) fn chat_open_file(&mut self, agent: &str, path: String, cwd: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if hosts::split(cwd).0.is_some() || hosts::split(&path).0.is_some() {
+            return self.open_doc(Doc::File(path), false, cx);
+        }
         let written = path.strip_prefix(cwd).map(|w| w.trim_start_matches('/').to_string());
-        let (Some(written), (None, _)) = (written, hosts::split(cwd)) else { return self.open_doc(Doc::File(path), false, cx) };
-        let touched = self.chats.views.get(agent).map(|v| touched(&v.read(cx).transcript())).unwrap_or_default();
+        if written.is_none() && !(web::IN_APP && chat::is_html(&path)) {
+            return self.open_doc(Doc::File(path), false, cx);
+        }
+        let touched = written.as_ref().and_then(|_| self.chats.views.get(agent)).map(|v| touched(&v.read(cx).transcript())).unwrap_or_default();
         let (cwd, runner) = (cwd.to_string(), hosts::runner_for(cwd));
         let task = cx.background_executor().spawn(async move {
-            if Path::new(&path).exists() {
-                return (path, Vec::new());
+            let mut path = path;
+            if let Some(written) = written
+                && !Path::new(&path).exists()
+            {
+                let mut found = candidates(&written, &cwd, touched, || git::ls_files(&runner, &cwd));
+                match found.len() {
+                    0 => {}
+                    1 => path = found.remove(0),
+                    _ => return Located::Choices(found),
+                }
             }
-            let found = candidates(&written, &cwd, touched, || git::ls_files(&runner, &cwd));
-            (path, found)
+            Located::exact(path, &cwd)
         });
+        self.show_chat_file(agent, task, window, cx);
+    }
+
+    fn show_chat_file(&mut self, agent: &str, task: Task<Located>, window: &mut Window, cx: &mut Context<Self>) {
+        let at = window.mouse_position();
         let agent = agent.to_string();
-        cx.spawn(async move |this, cx| {
-            let (path, found) = task.await;
-            this.update(cx, |d, cx| match &found[..] {
-                [] => d.open_doc(Doc::File(path), false, cx),
-                [one] => d.open_doc(Doc::File(one.clone()), false, cx),
-                _ => {
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            this.update_in(cx, |d, window, cx| match result {
+                Located::Page(page) => d.preview_page(page, &agent, window, cx),
+                Located::File(path) => d.open_doc(Doc::File(path), false, cx),
+                Located::Choices(found) => {
                     d.close_menus(cx);
                     d.chats.files = Some((agent, at, found));
                     cx.notify();
@@ -88,10 +139,14 @@ impl Desktop {
         for (i, path) in paths.iter().enumerate() {
             let label = path.strip_prefix(&cwd).unwrap_or(path);
             let path = path.clone();
+            let agent = agent.to_string();
             menu = menu.child(ui::menu_pick(("chat-file", i), file_icon(&path, false, false, 14.), label, false).on_click(cx.listener(
-                move |this, _: &ClickEvent, _, cx| {
+                move |this, _: &ClickEvent, window, cx| {
                     this.chats.files = None;
-                    this.open_doc(Doc::File(path.clone()), false, cx);
+                    let cwd = this.agents.get(&agent).map(|a| a.cwd.clone()).unwrap_or_default();
+                    let path = path.clone();
+                    let task = cx.background_executor().spawn(async move { Located::exact(path, &cwd) });
+                    this.show_chat_file(&agent, task, window, cx);
                 },
             )));
         }
@@ -101,8 +156,63 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{candidates, touched};
+    use super::{Located, candidates, linked_page, touched};
     use chat::{Block, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
+
+    #[test]
+    fn a_link_to_local_html_opens_the_page_even_without_a_write_tool() {
+        use crate::chat::markdown::{Target, target};
+        let dir = std::env::temp_dir().join(format!("zoes-chat-link-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_str().unwrap();
+        for name in ["dashboard.html", "Report.HTM"] {
+            let path = dir.join(name).to_str().unwrap().to_string();
+            std::fs::write(&path, "<h1>Report</h1>").unwrap();
+            let expected = std::fs::canonicalize(&path).unwrap();
+            for link in [name, &path] {
+                let Target::File(file) = target(link, cwd, "") else { panic!("expected a file link") };
+                let page = linked_page(&file, cwd).unwrap();
+                assert_eq!(page.title, name);
+                assert_eq!(std::fs::canonicalize(&page.path).unwrap(), expected);
+            }
+            assert_eq!(std::fs::canonicalize(linked_page(name, cwd).unwrap().path).unwrap(), expected, "a match from the transcript may be relative");
+            assert_eq!(linked_page(&path, "//box/project"), None);
+            assert_eq!(linked_page(&hosts::place("box", &path), cwd), None);
+        }
+        std::fs::create_dir_all(dir.join("folder.html")).unwrap();
+        std::fs::write(dir.join("notes.md"), "Notes").unwrap();
+        for name in ["notes.md", "missing.html", "folder.html"] {
+            assert_eq!(linked_page(name, cwd), None);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn choosing_a_missing_file_does_not_search_again_or_substitute_another_match() {
+        let dir = std::env::temp_dir().join(format!("zoes-chat-choice-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/page.html"), "other").unwrap();
+        let cwd = dir.to_str().unwrap();
+        let choices = candidates("page.html", cwd, vec![], || vec!["page.html".into(), "src/page.html".into()]);
+        assert_eq!(choices.len(), 2);
+        assert!(matches!(Located::exact(choices[0].clone(), cwd), Located::File(path) if path == choices[0]));
+        assert_eq!(matches!(Located::exact(choices[1].clone(), cwd), Located::Page(_)), web::IN_APP);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preview_and_source_follow_a_symlink_before_traversing_its_parent() {
+        let dir = std::env::temp_dir().join(format!("zoes-chat-parent-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("other/inner")).unwrap();
+        std::os::unix::fs::symlink("other/inner", dir.join("alias")).unwrap();
+        std::fs::write(dir.join("page.html"), "wrong").unwrap();
+        let expected = dir.join("other/page.html");
+        std::fs::write(&expected, "right").unwrap();
+        let page = linked_page("alias/../page.html", dir.to_str().unwrap()).unwrap();
+        assert_eq!(std::path::Path::new(&page.path), expected.canonicalize().unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn call(kind: ToolKind) -> Block {
         Block::Tool(ToolCall { id: String::new(), name: String::new(), kind, status: ToolStatus::Ok, output: None, duration_ms: None, at: 0 })
