@@ -105,6 +105,18 @@
 
 /* Illustrations drawn with the kit */
 .d-fig { margin: 28px 0; }
+.d-handoff { flex-direction: column; padding: clamp(8px, 4cqi, 28px); }
+.d-context { margin-inline: 10px; padding: 10px 12px; border: 1px solid var(--z-separator); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--z-surface-sunken); color: var(--z-text-3); font-size: 12px; line-height: 1.5; }
+.d-context-row { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-block: 4px; }
+.d-context-row span { display: inline-flex; align-items: center; gap: 6px; }
+.d-context-row span:last-child { margin-left: auto; color: var(--z-text-2); word-spacing: 10px; }
+.d-context-editor { margin: 5px 0 8px; padding: 10px; min-height: 77px; border: 1px solid var(--z-separator); border-radius: 8px; background: var(--z-composer); color: var(--z-text); font: 13px/19px var(--z-sans); }
+.d-context-editor span { background: var(--z-selection); }
+.d-handoff .z-effort:empty { display: none; }
+@container example (max-width: 340px) {
+	.d-handoff .z-cpill { padding-inline: 0; gap: 4px; }
+	.d-handoff .z-bar { padding-inline: 6px; }
+}
 .d-stage { display: flex; margin-inline: auto; overflow: hidden; border-radius: 14px; background: var(--z-window-solid); box-shadow: inset 0 0 0 1px var(--site-line-strong); }
 .d-stage > :only-child { width: 100%; min-width: 0; }
 .d-stage .z-diff { flex: 1; border-left: 1px solid var(--z-separator); }

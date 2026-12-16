@@ -7,6 +7,13 @@
 		<language>en-us</language>
 		<atom:link href="https://zoes.dev/blog/rss.xml" rel="self" type="application/rss+xml"/>
 		<item>
+			<title>How to switch a chat from Claude Code to Codex without starting over</title>
+			<link>https://zoes.dev/blog/switch-claude-code-to-codex-same-chat</link>
+			<guid isPermaLink="true">https://zoes.dev/blog/switch-claude-code-to-codex-same-chat</guid>
+			<pubDate>Wed, 16 Dec 2026 00:00:00 +0000</pubDate>
+			<description>Move a Zoes chat from Claude Code to Codex in place. Zoes previews the context it will pass on, you edit or clear it, and nothing switches until you send.</description>
+		</item>
+		<item>
 			<title>How to move a Claude Code session to a remote server, conversation included</title>
 			<link>https://zoes.dev/blog/move-claude-code-session-to-remote-server</link>
 			<guid isPermaLink="false">https://getanywhere.dev/blog/move-claude-code-session-to-remote-server</guid>

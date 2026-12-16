@@ -39,7 +39,7 @@ const statusFig = figure({
 			<article>
 				<p class="eyebrow">Reference</p>
 				<h1>Sessions and status</h1>
-				<p class="lede">A session is one agent, from launch to exit. This page describes the kinds of session, the access modes, the five statuses, and every place a status shows.</p>
+				<p class="lede">A session is one agent, from launch to exit. This page describes the kinds of session, the access modes, the five statuses, every place a status shows, and how a chat switches to another provider.</p>
 
 				<h2 id="sessions">Sessions</h2>
 				<ul>
@@ -173,6 +173,62 @@ const statusFig = figure({
 
 				<h2 id="fork-a-session">Fork a session</h2>
 				<p>To start a new session from another session's conversation, open the session row's menu and click <strong>Fork session</strong>. The fork starts in the same folder with the same model. The item shows only for agents that can fork.</p>
+
+				<h2 id="switch-providers">Switch a chat to another provider</h2>
+				<p>A chat can move to another agent, say from Claude Code to Codex, and stay the same chat. Before the switch, Zoes shows you the context it will pass on, and you can edit it.</p>
+				<ol>
+					<li>In the chat's model menu, pick a model from another provider. Nothing switches yet. A card above the composer reads <strong>Preparing context…</strong>, then <strong>Context handoff pending</strong>, with the current model and the one you picked.</li>
+					<li>Click <strong>View &amp; edit</strong> to read the suggested context. Edit it as you like.</li>
+					<li>Type your next message and send it. The switch happens on send, and your message goes to the new provider along with the context in the editor.</li>
+				</ol>
+				<figure class="d-fig z-example" role="img" aria-label="Example of a pending Claude Code to Codex handoff. The edited context above the composer keeps the parser path and API constraint. The next message asks for a regression test.">
+					<div class="z-ui d-stage d-handoff">
+						<div class="d-context">
+							<div class="d-context-row">
+								<span>Context handoff pending</span>
+								<span><Fragment set:html={ui.providerIcon("claude")} /> Opus 5.5 → <Fragment set:html={ui.providerIcon("codex")} /> GPT-5.5</span>
+								<span>Hide Undo</span>
+							</div>
+							<div class="d-context-row">
+								<span>Edited · New session · ~18 tokens · Built-in account</span>
+								<span>Details Clear Reset</span>
+							</div>
+							<div class="d-context-editor">src/import/parser.ts rejects empty rows.<br /><span>Keep its public API unchanged.</span></div>
+							Only this edited context will accompany your message. The original chat stays intact.
+						</div>
+						<Fragment set:html={ui.composer({ provider: "codex", model: "GPT-5.5", effort: "", access: "Edits", text: "Add a regression test for empty rows." })} />
+					</div>
+				</figure>
+
+				<h3>Review the context</h3>
+				<ul>
+					<li><strong>Clear</strong> sends no additional history, just the new message and its attachments. It does not erase any conversation the destination already has.</li>
+					<li><strong>Reset</strong> puts back the suggested context.</li>
+					<li><strong>Details</strong> says whether the destination starts a new session or resumes its own, and counts the history items included, omitted for space, shortened, redacted and excluded.</li>
+					<li><strong>Undo</strong> drops the pending switch. The chat stays on its current model.</li>
+					<li>Picking another model from the same destination provider keeps your edits.</li>
+				</ul>
+				<p>The suggestion leaves out raw tool output, private reasoning and messages from nested agents, and lists files as paths, not contents. Zoes may redact what looks like a secret, but don't rely on that. Read the text before you send it.</p>
+				<p>The context has a size limit. Past it, the card says <strong>Context too large</strong> and the message won't send until you trim the text.</p>
+
+				<h3>New session or resume</h3>
+				<ul>
+					<li>The first time a chat uses a provider, that provider starts a new session in the same worktree, and the context goes in with your message.</li>
+					<li>When the chat goes back to a provider it used before, and that provider's own session is still there, Zoes resumes it. The suggestion then holds only what happened since you left, and the card says <strong>Only new context</strong>.</li>
+					<li>If the destination fails to start, Zoes attempts to restore the original session. Read the result and refresh the preview before retrying.</li>
+				</ul>
+				<p>After the switch, the transcript marks the turn with <strong>Context handoff</strong> or <strong>Resumed</strong>, and notes <strong>Edited</strong> or <strong>No context sent</strong>. The switch changes only the agent. Files stay where they are, and the chat stays on the same machine.</p>
+
+				<h3>When it can't run</h3>
+				<ul>
+					<li>Wait for the current turn, the queue or a move to finish. Until then Zoes says <strong>Finish the current turn, queue or move before switching providers</strong>.</li>
+					<li>The message that switches can't be a slash command.</li>
+					<li>If the chat changed after the preview was made, the send is refused. Preview again and send.</li>
+					<li>If the chat's machine is offline, reconnect, then click <strong>Refresh</strong>.</li>
+				</ul>
+				<p>The handoff works in a chat session whose provider has given it a session id. It doesn't run in terminal sessions, bots or subagents, or when the chat's pocketd doesn't support it. For any other session, picking a model from another provider opens a new chat with that agent in the same folder, as before, and asks first when the chat has a conversation.</p>
+
+				<p>For a worked example, read <a href="/blog/switch-claude-code-to-codex-same-chat">Switch a chat from Claude Code to Codex</a>.</p>
 
 				<h2 id="keyboard-shortcuts">Keyboard shortcuts</h2>
 				<p>These are the defaults on macOS. On Linux and Windows, <kbd>Ctrl</kbd> replaces <kbd>⌘</kbd>. Change them in Settings › <strong>Keyboard</strong>.</p>

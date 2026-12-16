@@ -24,6 +24,14 @@ const minutesOf = (slug: string) => {
 
 const posts: Omit<Post, "minutes">[] = [
 	{
+		slug: "switch-claude-code-to-codex-same-chat",
+		title: "How to switch a chat from Claude Code to Codex without starting over",
+		category: "Guide",
+		date: "2026-12-16",
+		blurb: "Move a Zoes chat from Claude Code to Codex in place. Zoes previews the context it will pass on, you edit or clear it, and nothing switches until you send.",
+		tags: ["Claude Code", "Codex", "Sessions"],
+	},
+	{
 		slug: "move-claude-code-session-to-remote-server",
 		title: "How to move a Claude Code session to a remote server, conversation included",
 		category: "Guide",
