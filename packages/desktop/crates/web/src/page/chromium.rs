@@ -158,6 +158,18 @@ impl Page {
     /// `sink` runs on the main thread, from inside [`pump`]. Given `reach`, the page's `localhost` is that host's; a
     /// `private` page keeps a profile of its own in memory.
     pub fn new<P: ?Sized>(url: &str, _parent: &P, reach: Option<&crate::Reach>, private: bool, sink: impl Fn(Event) + 'static) -> Result<Self, Error> {
+        Self::new_sized(url, reach, private, (800., 600.), 1., sink)
+    }
+
+    /// CEF may lay out the document before the first place call. Start with the view's logical size and scale when known.
+    pub fn new_sized(
+        url: &str,
+        reach: Option<&crate::Reach>,
+        private: bool,
+        size: (f32, f32),
+        scale: f32,
+        sink: impl Fn(Event) + 'static,
+    ) -> Result<Self, Error> {
         engine::start().map_err(Error)?;
         let context = match reach {
             Some(reach) => Some(engine::context(reach)),
@@ -167,8 +179,8 @@ impl Page {
         .map_err(Error)?;
         let shared = Rc::new(Shared {
             sink: Box::new(sink),
-            size: Cell::new((800., 600.)),
-            scale: Cell::new(1.),
+            size: Cell::new(size),
+            scale: Cell::new(scale),
             placed: Cell::new(true),
             focused: Cell::new(false),
             cursor: Cell::new(Cursor::Arrow),

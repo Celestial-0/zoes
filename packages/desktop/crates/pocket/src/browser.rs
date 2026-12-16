@@ -314,23 +314,31 @@ impl Desktop {
 
     pub(crate) fn browse(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
         let events = self.browsers.events.clone();
+        #[cfg(all(feature = "cef", any(target_os = "linux", target_os = "macos")))]
+        let preview = (self.browsers.preview.tab == Some(id)).then(|| self.preview_size(window, cx));
         let Some(b) = self.browsers.tabs.get_mut(&id) else { return };
         b.url = url.clone();
         #[cfg(all(target_os = "macos", not(feature = "cef")))]
         if b.page.as_ref().is_some_and(|page| page.replace_for(&url)) {
             b.page = None;
         }
+        let create = || {
+            let previewing = b.previewing.clone();
+            let sink = move |ev| {
+                let _ = events.unbounded_send((id, ev, previewing.get()));
+            };
+            #[cfg(all(feature = "cef", any(target_os = "linux", target_os = "macos")))]
+            if let Some(size) = preview {
+                return web::Page::new_sized(&url, b.reach.as_ref(), b.private, size, window.scale_factor(), sink);
+            }
+            web::Page::new(&url, &*window, b.reach.as_ref(), b.private, sink)
+        };
         match &b.page {
             Some(page) => {
                 page.load(&url);
                 page.take_keys();
             }
-            None => match web::Page::new(&url, &*window, b.reach.as_ref(), b.private, {
-                let previewing = b.previewing.clone();
-                move |ev| {
-                    let _ = events.unbounded_send((id, ev, previewing.get()));
-                }
-            }) {
+            None => match create() {
                 Ok(page) => {
                     // Before the page runs at all: a private page saves no downloads, from its first load on.
                     page.set_downloads(!b.private);

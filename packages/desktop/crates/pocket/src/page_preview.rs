@@ -2,7 +2,7 @@
 //! browser tab no workspace holds draws it, or its source. "Open in tab" hands the same page to the workspace.
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{CARD_RADIUS, HEADER, Overlay, Screen, drag_area};
+use crate::desktop::chrome::{CARD_RADIUS, HAS_LIGHTS, HEADER, Overlay, Screen, drag_area, past_lights};
 use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -16,6 +16,37 @@ use workspace::{Place, Tab};
 
 /// Past this, the source isn't read: a page this big is no page an agent wrote to be read.
 const MAX_SOURCE: u64 = 4 * 1024 * 1024;
+const BORDER: f32 = 1.;
+
+/// The page fills the pane inside its border, or the borderless window before the pane is measured.
+#[cfg(any(test, all(feature = "cef", any(target_os = "linux", target_os = "macos"))))]
+fn page_size(frame: Option<Rect>, window: Size<Pixels>) -> (f32, f32) {
+    let (w, h) = match frame {
+        Some(r) => (r.w - 2. * BORDER, r.h - 2. * BORDER),
+        None => (window.width.into(), window.height.into()),
+    };
+    (w.max(1.), (h - HEADER).max(1.))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Heading {
+    Centered,
+    Inline,
+    ControlsOnly,
+}
+
+fn heading(width: f32, left: f32) -> Heading {
+    // Preview/Source, the two buttons and their spacing fit in 240 px. A centred pill takes up to half
+    // the bar, leaving one quarter on each side. Inline, keep enough room for more than the globe.
+    const CONTROLS: f32 = 240.;
+    if width >= 4. * CONTROLS {
+        Heading::Centered
+    } else if width - left >= CONTROLS + 80. {
+        Heading::Inline
+    } else {
+        Heading::ControlsOnly
+    }
+}
 
 /// The page preview: what it shows, the tab drawing its page, and the editor its source reads in.
 #[derive(Default)]
@@ -207,6 +238,9 @@ impl Desktop {
     /// The preview over the window: its title and switch over the page or its source.
     pub(crate) fn page_preview_view(&mut self, cx: &mut Context<Self>) -> Div {
         let Some(shown) = self.browsers.preview.shown.as_ref() else { return div() };
+        let frame = self.preview_frame(cx);
+        let left_pad = past_lights(HAS_LIGHTS, self.store.appearance.zoom_factor(), frame.map_or(0., |r| r.x), 10.);
+        let heading = heading(frame.map_or(0., |r| r.w), left_pad);
         let (title, path, source) = (shown.page.title.clone(), shown.page.path.clone(), shown.source);
         let unread = shown.unread.clone();
         // Once the page has gone elsewhere, the bar says where, and the file's source no longer describes it.
@@ -244,11 +278,11 @@ impl Desktop {
             .tooltip(|window, cx| Tooltip::new(if web::IN_APP { "Open in a tab" } else { "Open in browser" }).build(window, cx))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.preview_in_tab(window, cx)));
         let close = ui::icon_button("page-preview-close", "x").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));
-        // The page's name in the middle of a bar the window drags by, as a title; the controls at the right. The left stays
-        // clear for the traffic lights, which AppKit keeps drawing over whatever covers the window.
+        // In a split the title takes only what the controls leave, without the secondary filename or URL.
         let named_pill = div()
             .h(px(26.))
-            .max_w(relative(0.5))
+            .min_w_0()
+            .when(heading == Heading::Centered, |d| d.max_w(relative(0.5)))
             .px(px(12.))
             .flex()
             .items_center()
@@ -257,7 +291,14 @@ impl Desktop {
             .bg(FILL_2)
             .child(icon("globe", 13., TEXT_3))
             .child(div().min_w_0().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).truncate().child(title))
-            .when_some(note, |d, note| d.child(div().min_w_0().font_family(code_font()).text_size(px(11.5)).text_color(TEXT_3).truncate().child(note)));
+            .when_some(note.filter(|_| heading == Heading::Centered), |d, note| {
+                d.child(div().min_w_0().font_family(code_font()).text_size(px(11.5)).text_color(TEXT_3).truncate().child(note))
+            });
+        let name = match heading {
+            Heading::Centered => div().absolute().inset_0().flex().items_center().justify_center().child(named_pill),
+            Heading::Inline => div().flex_1().min_w_0().flex().overflow_hidden().child(named_pill),
+            Heading::ControlsOnly => div().flex_1().min_w_0(),
+        };
         let head = drag_area(div())
             .h(px(HEADER))
             .flex_none()
@@ -266,12 +307,13 @@ impl Desktop {
             .items_center()
             .justify_end()
             .gap(px(8.))
-            .px(px(10.))
+            .pl(px(left_pad))
+            .pr(px(10.))
             .border_b(px(0.5))
             .border_color(SEPARATOR)
-            .child(div().absolute().inset_0().flex().items_center().justify_center().child(named_pill))
-            .children(switch)
-            .child(div().flex().items_center().gap(px(2.)).child(in_tab).child(close));
+            .child(name)
+            .children(switch.map(|s| s.flex_none()))
+            .child(div().flex().flex_none().items_center().gap(px(2.)).child(in_tab).child(close));
         let page = (!source).then(|| self.browsers.preview.tab.and_then(|id| self.preview_pane_view(id, cx))).flatten();
         let body = match (page, &self.browsers.preview.source, unread) {
             (Some(page), _, _) => div().size_full().flex().flex_col().bg(gpui_kit::white()).child(page),
@@ -284,10 +326,15 @@ impl Desktop {
         // All of the chat's frame, as a page an agent made deserves the room; the sidebar and other panes stay in sight.
         let layer =
             div().absolute().flex().flex_col().overflow_hidden().bg(WINDOW_SOLID).occlude().child(head).child(div().flex_1().min_h_0().relative().child(body));
-        match self.preview_frame(cx) {
-            Some(r) => layer.left(px(r.x)).top(px(r.y)).w(px(r.w)).h(px(r.h)).rounded(px(CARD_RADIUS)).border_1().border_color(SEPARATOR),
+        match frame {
+            Some(r) => layer.left(px(r.x)).top(px(r.y)).w(px(r.w)).h(px(r.h)).rounded(px(CARD_RADIUS)).border(px(BORDER)).border_color(SEPARATOR),
             None => layer.inset_0(),
         }
+    }
+
+    #[cfg(all(feature = "cef", any(target_os = "linux", target_os = "macos")))]
+    pub(crate) fn preview_size(&self, window: &Window, cx: &App) -> (f32, f32) {
+        page_size(self.preview_frame(cx), window.viewport_size())
     }
 
     /// The window rect of the pane holding the chat that showed the page, else of the panes' card.
@@ -307,8 +354,27 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{PagePreview, Shown, away, capped, frame, placed, read_source, resolved};
+    use super::{Heading, PagePreview, Shown, away, capped, frame, heading, page_size, placed, read_source, resolved};
+    use gpui_kit::{px, size};
     use workspace::tree::Rect;
+
+    #[test]
+    fn the_first_layout_uses_the_page_body_in_logical_pixels() {
+        let window = size(px(1440.), px(900.));
+        let pane = Rect { x: 80., y: 60., w: 1260., h: 760. };
+        assert_eq!(page_size(Some(pane), window), (1258., 716.));
+        assert_eq!(page_size(Some(Rect { w: 300., ..pane }), window), (298., 716.));
+        assert_eq!(page_size(None, window), (1440., 858.), "the window has no pane border");
+    }
+
+    #[test]
+    fn the_heading_yields_to_the_preview_controls_in_narrow_panes() {
+        assert_eq!(heading(1200., 10.), Heading::Centered);
+        assert_eq!(heading(580., 10.), Heading::Inline);
+        assert_eq!(heading(380., 10.), Heading::Inline);
+        assert_eq!(heading(380., 91.), Heading::ControlsOnly, "leave the traffic lights clear");
+        assert_eq!(heading(240., 10.), Heading::ControlsOnly);
+    }
 
     #[test]
     fn the_preview_covers_the_chat_pane_else_the_card_else_the_window() {
