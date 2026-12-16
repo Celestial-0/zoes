@@ -3,13 +3,14 @@
 //! stands and asks once more before it merges.
 
 use super::cards::{shell, small};
+use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use agents::bots::{BotInfo, Proof};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashMap;
-use theme::*;
+use theme::{MONO, icon};
 use ui::{StepMark, Variant};
 
 /// A worker's merge check: asked under a request id, or answered.

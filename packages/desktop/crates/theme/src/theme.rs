@@ -1001,6 +1001,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "replace",
     "replace-all",
     "reply",
+    "reply-back",
     "smile",
     "run-cancelled",
     "run-skipped",

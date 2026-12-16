@@ -3,6 +3,7 @@
 
 use super::logic::{Filter, Query};
 use super::{arow, group, trow};
+use crate::bots::colors::*;
 use crate::bots::tab::Tab;
 use crate::desktop::Desktop;
 use crate::lightbox::Loaded;
@@ -11,7 +12,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use theme::*;
+use theme::icon;
 
 /// How near its end, in points, the panel asks for the Library's next page.
 const NEXT_PAGE_WITHIN: f32 = 240.;

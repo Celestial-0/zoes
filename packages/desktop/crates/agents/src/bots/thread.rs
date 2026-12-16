@@ -160,7 +160,7 @@ fn first_line(text: &str) -> String {
 }
 
 /// What an ask would do, as its card shows it: the command, else the path, query or name it acts on.
-fn asked(item: &Item) -> String {
+pub fn asked(item: &Item) -> String {
     let d = &item.detail;
     [&d.command, &d.path, &d.query, &d.name].into_iter().find(|t| !t.trim().is_empty()).cloned().unwrap_or_else(|| item.tool_name.clone())
 }

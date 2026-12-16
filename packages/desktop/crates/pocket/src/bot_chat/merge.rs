@@ -1,9 +1,9 @@
 //! "Merge #809 into main?": the confirm a merge check's Merge opens before it merges on GitHub.
 
 use super::proof::{Merge, Proofing};
+use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use gpui_kit::*;
-use theme::*;
 use ui::Variant;
 
 impl Desktop {

@@ -1,15 +1,16 @@
-//! The Bots sidebar: the main bot pinned on top, the bots in no folder, then each folder with its bots, a two-line row
+//! The Bots sidebar: pinned shortcuts, the bots in no folder, then each folder with its bots, a two-line row
 //! per bot. A folder folds, renames and deletes from its header; a bot moves by dragging it onto a folder or by its
 //! menu's Move to.
 
 pub(crate) mod logic;
 
+use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use logic::Said;
-use theme::*;
+use theme::{R_POPOVER, WHITE, icon};
 use ui::{Look, Mood};
 
 #[derive(Clone, PartialEq)]
@@ -50,8 +51,6 @@ pub(crate) struct Frame {
     pub listed: bool,
     /// pocketd said hello a while ago and still sent no bots.
     pub failed: bool,
-    /// Turns and workers under way across every bot.
-    pub running: u32,
 }
 
 impl Frame {
@@ -66,6 +65,7 @@ impl Frame {
 }
 
 pub(crate) enum BotListEvent {
+    Search,
     Select(String),
     /// New bot, landing in the folder given.
     New(Option<String>),
@@ -85,7 +85,6 @@ pub(crate) enum BotListEvent {
     Pin(String, bool),
     MarkUnread(String),
     Stop(String),
-    StopAll,
     Retry,
     Delete(String),
 }
@@ -124,8 +123,6 @@ pub(crate) struct BotList {
     menu: Option<Menu>,
     renaming: Option<String>,
     rename: Entity<InputState>,
-    search: Entity<InputState>,
-    searching: bool,
     scroll: ScrollHandle,
     _subs: Vec<Subscription>,
 }
@@ -135,19 +132,11 @@ impl EventEmitter<BotListEvent> for BotList {}
 impl BotList {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let rename = cx.new(|cx| InputState::new(window, cx).placeholder("Folder name"));
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search bots"));
-        let subs = vec![
-            cx.subscribe(&rename, |this, _, ev: &InputEvent, cx| match ev {
-                InputEvent::PressEnter { .. } | InputEvent::Blur => this.commit_rename(cx),
-                _ => {}
-            }),
-            cx.subscribe(&search, |_, _, ev: &InputEvent, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    cx.notify();
-                }
-            }),
-        ];
-        Self { frame: Frame::default(), menu: None, renaming: None, rename, search, searching: false, scroll: ScrollHandle::new(), _subs: subs }
+        let subs = vec![cx.subscribe(&rename, |this, _, ev: &InputEvent, cx| match ev {
+            InputEvent::PressEnter { .. } | InputEvent::Blur => this.commit_rename(cx),
+            _ => {}
+        })];
+        Self { frame: Frame::default(), menu: None, renaming: None, rename, scroll: ScrollHandle::new(), _subs: subs }
     }
 
     pub(crate) fn set(&mut self, frame: Frame, cx: &mut Context<Self>) {
@@ -208,7 +197,7 @@ impl BotList {
         let selected = self.frame.selected.as_deref() == Some(r.id.as_str());
         let (id, menu_id, more_id) = (r.id.clone(), r.id.clone(), r.id.clone());
         let drag = DragBot { id: r.id.clone(), name: r.name.clone(), look: r.look };
-        let name_weight = if r.bold { FontWeight::SEMIBOLD } else { FontWeight::NORMAL };
+        let name_weight = if selected || r.bold { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM };
         let line_color = if r.said.needs_you {
             WAITING_TEXT
         } else if r.bold {
@@ -227,7 +216,7 @@ impl BotList {
         let dot = if r.said.needs_you {
             Some(ui::dot(8., WAITING))
         } else if r.unread {
-            Some(div().size(px(8.)).flex_none().rounded_full().bg(rgb(0x3b82f6)))
+            Some(div().size(px(8.)).flex_none().rounded_full().bg(UNREAD))
         } else {
             None
         };
@@ -240,16 +229,16 @@ impl BotList {
         );
         div()
             .id(SharedString::from(format!("bot-row-{}", r.id)))
-            .group(group)
+            .group(group.clone())
+            .relative()
             .w_full()
             .h(px(62.))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(12.))
-            .pl(px(8.))
-            .pr(px(8.))
-            .rounded(px(14.))
+            .px(px(12.))
+            .rounded(px(12.))
             .cursor_pointer()
             .when(selected, |d| d.bg(FILL_3))
             .when(!selected, |d| d.hover(|s| s.bg(FILL_2)))
@@ -264,63 +253,40 @@ impl BotList {
                     .child(name)
                     .child(div().text_size(px(13.)).line_height(px(18.)).text_color(line_color).truncate().child(r.said.line.clone())),
             )
-            .child(div().relative().w(px(22.)).flex_none().flex().items_center().justify_center().children(dot).child(div().absolute().child(more)))
+            .child(div().size(px(8.)).flex_none().group_hover(group, |s| s.invisible()).children(dot))
+            .child(div().absolute().right(px(6.)).top(px(20.)).child(more))
             .on_drag(drag, |d, _, _, cx| cx.new(|_| d.clone()))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.emit(BotListEvent::Select(id.clone()), cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.open_menu(&menu_id, e.position, cx)))
     }
 
-    fn main_row(&self, r: &Row, cx: &mut Context<Self>) -> Stateful<Div> {
-        let selected = self.frame.selected.as_deref() == Some(r.id.as_str());
-        let (id, menu_id) = (r.id.clone(), r.id.clone());
-        div()
-            .id("bot-main")
-            .mx(px(4.))
-            .pt(px(2.))
-            .pb(px(10.))
-            .mb(px(6.))
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(4.))
-            .rounded(px(14.))
-            .cursor_pointer()
-            .when(!selected, |d| d.hover(|s| s.opacity(0.85)))
-            .child(ui::mascot(r.look, 64., r.said.mood))
-            .child(div().text_size(px(13.)).font_weight(if r.bold { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM }).text_color(TEXT).child(r.name.clone()))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.emit(BotListEvent::Select(id.clone()), cx)))
-            .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.open_menu(&menu_id, e.position, cx)))
-    }
-
-    /// The pinned bots under the main one, a compact tile each; more than fit scroll sideways.
+    /// Pinned bots scroll sideways when they no longer fit.
     fn strip(&self, pinned: &[Row], cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         if pinned.is_empty() {
             return None;
         }
         let tiles = pinned.iter().map(|r| {
-            let selected = self.frame.selected.as_deref() == Some(r.id.as_str());
             let (id, menu_id) = (r.id.clone(), r.id.clone());
             let dot = if r.said.needs_you {
                 Some(ui::dot(6., WAITING))
             } else if r.unread {
-                Some(div().size(px(6.)).flex_none().rounded_full().bg(rgb(0x3b82f6)))
+                Some(div().size(px(6.)).flex_none().rounded_full().bg(UNREAD))
             } else {
                 None
             };
             div()
                 .id(SharedString::from(format!("bot-pin-{}", r.id)))
-                .w(px(70.))
+                .w(px(80.))
                 .flex_none()
-                .py(px(6.))
+                .py(px(9.))
                 .flex()
                 .flex_col()
                 .items_center()
                 .gap(px(3.))
                 .rounded(px(12.))
                 .cursor_pointer()
-                .when(selected, |d| d.bg(FILL_3))
-                .when(!selected, |d| d.hover(|s| s.bg(FILL_2)))
-                .child(div().when(r.paused, |d| d.opacity(0.6)).child(ui::mascot(r.look, 32., r.said.mood)))
+                .hover(|s| s.bg(FILL_2))
+                .child(div().when(r.paused, |d| d.opacity(0.6)).child(ui::mascot(r.look, 40., r.said.mood)))
                 .child(
                     div()
                         .max_w_full()
@@ -328,7 +294,7 @@ impl BotList {
                         .flex()
                         .items_center()
                         .gap(px(3.))
-                        .child(div().min_w_0().truncate().text_size(px(12.)).text_color(if r.bold { TEXT } else { TEXT_2 }).child(r.name.clone()))
+                        .child(div().min_w_0().truncate().text_size(px(12.)).text_color(TEXT).child(r.name.clone()))
                         .children(dot),
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.emit(BotListEvent::Select(id.clone()), cx)))
@@ -342,7 +308,7 @@ impl BotList {
         if needs.is_empty() {
             return None;
         }
-        let head = div().h(px(32.)).mt(px(6.)).pl(px(10.)).flex().items_center().text_size(px(13.)).text_color(WAITING_TEXT).child("Needs you");
+        let head = div().h(px(32.)).mt(px(6.)).pl(px(12.)).flex().items_center().text_size(px(13.)).text_color(WAITING_TEXT).child("Needs you");
         Some(div().flex().flex_col().gap(px(2.)).child(head).children(needs.iter().map(|r| self.row(r, cx))))
     }
 
@@ -351,7 +317,7 @@ impl BotList {
         let title: AnyElement = if self.renaming.as_deref() == Some(f.id.as_str()) {
             div().flex_1().child(Input::new(&self.rename)).into_any_element()
         } else {
-            div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(TEXT_3).child(f.name.clone()).into_any_element()
+            div().flex_1().min_w_0().truncate().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(f.name.clone()).into_any_element()
         };
         let group = SharedString::from(format!("bot-folder-{i}"));
         let tools = div()
@@ -376,7 +342,7 @@ impl BotList {
             .group(group)
             .h(px(32.))
             .mt(px(10.))
-            .pl(px(10.))
+            .pl(px(12.))
             .pr(px(4.))
             .flex()
             .items_center()
@@ -520,32 +486,19 @@ impl Render for BotList {
                 .cursor_pointer()
                 .child(icon(glyph, 16., TEXT_2))
         };
-        let search = round("bot-list-search", "search").on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-            this.searching = !this.searching;
-            this.search.update(cx, |s, cx| {
-                s.set_value("", window, cx);
-                if this.searching {
-                    s.focus(window, cx);
-                }
-            });
-            cx.notify();
-        }));
+        let search = round("bot-list-search", "search").bg(rgba(0)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.emit(BotListEvent::Search, cx)));
         let new = round("bot-list-new", "plus").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.emit(BotListEvent::New(None), cx)));
-        let head = div().h(px(44.)).flex().flex_none().items_center().justify_end().gap(px(8.)).pr(px(6.)).child(search).child(new);
-        let field = self.searching.then(|| div().px(px(6.)).pb(px(8.)).child(Input::new(&self.search)));
-        let mut f = self.frame.clone();
-        let q = self.search.read(cx).value().trim().to_lowercase();
-        if self.searching && !q.is_empty() {
-            let hit = |r: &Row| r.name.to_lowercase().contains(&q);
-            f.main = f.main.filter(|r| hit(r));
-            f.pinned.retain(|r| hit(r));
-            f.needs.retain(|r| hit(r));
-            f.loose.retain(|r| hit(r));
-            for folder in &mut f.folders {
-                folder.rows.retain(|r| hit(r));
-            }
-            f.folders.retain(|folder| !folder.rows.is_empty());
-        }
+        let head = div()
+            .h(px(56.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .px(px(16.))
+            .child(div().flex_1().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("Bots"))
+            .child(search)
+            .child(new);
+        let f = &self.frame;
         // Each section is a child of the scroll area, so the More unread pill can find where each starts.
         let mut sections: Vec<(AnyElement, bool)> = Vec::new();
         if f.failed && !f.listed {
@@ -554,15 +507,17 @@ impl Render for BotList {
             sections.push((div().flex().flex_col().children((0..3).map(|_| skeleton())).into_any_element(), false));
         } else {
             let any_unread = |rows: &[Row]| rows.iter().any(|r| r.unread);
-            let top = div().flex().flex_col().children(f.main.as_ref().map(|m| self.main_row(m, cx))).children(self.strip(&f.pinned, cx));
-            sections.push((top.into_any_element(), f.main.as_ref().is_some_and(|m| m.unread) || any_unread(&f.pinned)));
-            if f.alone() && !self.searching {
-                sections.push((self.empty_block(f.main.as_ref(), cx).into_any_element(), false));
+            let shortcuts = if f.pinned.is_empty() { f.main.as_slice() } else { &f.pinned };
+            if let Some(strip) = self.strip(shortcuts, cx) {
+                sections.push((strip.into_any_element(), any_unread(shortcuts)));
+            }
+            if f.alone() && f.main.is_none() {
+                sections.push((self.empty_block(cx).into_any_element(), false));
             }
             if let Some(needs) = self.needs_group(&f.needs, cx) {
                 sections.push((needs.into_any_element(), any_unread(&f.needs)));
             }
-            let loose: Vec<Stateful<Div>> = f.loose.iter().map(|r| self.row(r, cx)).collect();
+            let loose: Vec<Stateful<Div>> = f.main.iter().chain(&f.loose).map(|r| self.row(r, cx)).collect();
             let loose = div()
                 .id("bot-loose")
                 .mt(px(6.))
@@ -571,10 +526,13 @@ impl Render for BotList {
                 .flex()
                 .flex_col()
                 .gap(px(2.))
+                .when(!loose.is_empty(), |d| {
+                    d.child(div().pl(px(12.)).py(px(8.)).text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child("Personal"))
+                })
                 .children(loose)
                 .drag_over::<DragBot>(|s, _, _, _| s.bg(FILL_2))
                 .on_drop(cx.listener(|this, d: &DragBot, _, cx| this.emit(BotListEvent::Move { bot: d.id.clone(), to: None }, cx)));
-            sections.push((loose.into_any_element(), any_unread(&f.loose)));
+            sections.push((loose.into_any_element(), f.main.as_ref().is_some_and(|m| m.unread) || any_unread(&f.loose)));
             for (i, folder) in f.folders.iter().enumerate() {
                 sections.push((self.folder(i, folder, cx).into_any_element(), !folder.folded && any_unread(&folder.rows)));
             }
@@ -592,7 +550,7 @@ impl Render for BotList {
                     .items_center()
                     .gap(px(6.))
                     .rounded(px(14.))
-                    .bg(rgb(0x3b82f6))
+                    .bg(UNREAD)
                     .text_size(px(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(WHITE)
@@ -605,44 +563,13 @@ impl Render for BotList {
                     })),
             )
         });
-        let footer = (f.running > 0).then(|| {
-            div()
-                .h(px(44.))
-                .flex_none()
-                .mx(px(6.))
-                .px(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .border_t(px(0.5))
-                .border_color(SEPARATOR)
-                .child(
-                    div()
-                        .id("bot-stop-all")
-                        .h(px(28.))
-                        .px(px(8.))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .rounded(px(8.))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(FILL_2))
-                        .text_size(px(13.))
-                        .text_color(TEXT)
-                        .child(icon("stop", 13., TEXT_2))
-                        .child("Stop all")
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.emit(BotListEvent::StopAll, cx))),
-                )
-                .child(div().text_size(px(12.5)).text_color(TEXT_3).child(format!("{} running", f.running)))
-        });
         let scroll = div()
             .id("bot-list-scroll")
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .pl(px(6.))
-            .pr(px(8.))
-            .pb(px(10.))
+            .px(px(12.))
+            .pb(px(18.))
             .flex()
             .flex_col()
             .gap(px(2.))
@@ -653,25 +580,21 @@ impl Render for BotList {
             .relative()
             .flex()
             .flex_col()
-            .bg(nav_fill())
-            .pt(px(6.))
-            .child(div().px(px(6.)).child(head))
-            .children(field)
+            .bg(SIDE)
+            .child(head)
             .child(div().relative().flex_1().min_h_0().child(scroll).children(pill))
-            .children(footer)
             .child(div().absolute().top_0().bottom_0().right_0().w(px(0.5)).bg(SEPARATOR))
             .children(menu)
     }
 }
 
 impl BotList {
-    fn empty_block(&self, main: Option<&Row>, cx: &mut Context<Self>) -> Div {
+    fn empty_block(&self, cx: &mut Context<Self>) -> Div {
         let new = ui::button("bot-list-empty-new", ui::Variant::Secondary, Some("plus"), "New bot")
             .h(px(28.))
             .px(px(12.))
             .text_size(px(12.5))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.emit(BotListEvent::New(None), cx)));
-        let title = main.map_or("No bots yet".to_string(), |m| format!("Only {} so far", m.name));
         div()
             .mt(px(12.))
             .px(px(12.))
@@ -681,8 +604,8 @@ impl BotList {
             .items_center()
             .gap(px(6.))
             .text_center()
-            .when(main.is_none(), |d| d.child(ui::mascot(Look::default(), 44., Mood::Idle)))
-            .child(div().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title))
+            .child(ui::mascot(Look::default(), 44., Mood::Idle))
+            .child(div().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("No bots yet"))
             .child(div().text_size(px(12.5)).line_height(px(17.)).text_color(TEXT_2).child("Make a bot for a job you keep doing by hand."))
             .child(div().mt(px(4.)).child(new))
     }
@@ -749,7 +672,6 @@ impl Desktop {
             selected: shown,
             listed: roster.listed,
             failed: self.bot_screens.list_failed(),
-            running: roster.bots.iter().map(|b| b.running).sum(),
         };
         self.bot_screens.list.update(cx, |l, cx| l.set(frame, cx));
     }

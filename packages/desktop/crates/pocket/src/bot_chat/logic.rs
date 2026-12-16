@@ -4,9 +4,11 @@
 use agents::bots::thread::{Entry, Kind, Via};
 use chrono::{Local, TimeZone};
 
-/// The chat column's width in a pane `pane` wide: 80% of it, but the whole pane up to 640 so a narrow one isn't squeezed.
+pub(super) const CONTENT_WIDTH: f32 = 768.;
+
+/// Main chat has two 16px insets on each side, while a thread has one.
 pub(crate) fn column_width(pane: f32) -> f32 {
-    (pane * 0.8).max(pane.min(640.))
+    pane.min(CONTENT_WIDTH + 64.)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -68,11 +70,6 @@ fn side(kind: &Kind) -> Option<Side> {
     }
 }
 
-/// Whether reactions sit on the bubble's left corner: the owner's bubble is on the right, so its badges hang off its left.
-pub(crate) fn badges_left(kind: &Kind) -> bool {
-    matches!(kind, Kind::Owner { .. })
-}
-
 /// "6:40 PM".
 fn clock_12(ms: i64) -> String {
     local(ms).map(|t| t.format("%-I:%M %p").to_string()).unwrap_or_default()
@@ -111,11 +108,6 @@ pub(crate) fn day(ms: i64, now: i64) -> String {
         2..=6 => at.format("%a").to_string(),
         _ => at.format("%b %-d").to_string(),
     }
-}
-
-/// "9:02".
-pub(crate) fn clock(ms: i64) -> String {
-    local(ms).map(|t| t.format("%-H:%M").to_string()).unwrap_or_default()
 }
 
 /// "4m", "2h", "3d": how long ago `from` (ms) was at `now`.
@@ -242,14 +234,6 @@ pub(crate) fn excerpt(text: &str, n: usize) -> String {
     if t.chars().count() > n { format!("{}…", t.chars().take(n - 1).collect::<String>()) } else { t }
 }
 
-/// What the owner sends with a reply or quote above it.
-pub(crate) fn with_quote(text: &str, quoted: Option<&str>) -> String {
-    match quoted {
-        Some(q) => format!("> {}\n\n{text}", q.replace('\n', " ")),
-        None => text.to_string(),
-    }
-}
-
 /// What an empty chat says under the bot's name: its job, then where its work goes.
 pub(crate) fn empty_line(job: &str) -> String {
     const HOW: &str = "Write below; it works in its own worktrees and reports back here.";
@@ -368,7 +352,7 @@ pub(crate) fn picked(text: &str, pick: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Part, Row, Run, badges_left, column_width, empty_line, linked, newest, news, parts, picked, rows, trigger};
+    use super::{Part, Row, Run, column_width, empty_line, linked, newest, news, parts, picked, rows, trigger};
     use agents::bots::thread::{Entry, Kind, Via};
     use chrono::{Local, TimeZone};
 
@@ -450,12 +434,6 @@ mod tests {
     }
 
     #[test]
-    fn badges_hang_off_the_owners_bubble_on_the_left_and_the_bots_on_the_right() {
-        assert!(badges_left(&owner("o", 0).kind));
-        assert!(!badges_left(&bot("b", 0).kind));
-    }
-
-    #[test]
     fn the_new_messages_pill_counts_only_what_the_bot_side_said() {
         let t = at(15, 9, 0);
         let shown = rows(&[bot("a", t), owner("o", t + 1), bot("b", t + 2)], &["x".into()], None, t + 2, false);
@@ -465,9 +443,10 @@ mod tests {
     }
 
     #[test]
-    fn the_chat_column_takes_four_fifths_of_a_wide_pane_and_all_of_a_narrow_one() {
-        assert_eq!(column_width(1500.), 1200.);
-        assert_eq!(column_width(700.), 640.);
+    fn the_chat_column_caps_content_at_768_and_fits_narrow_panes() {
+        assert_eq!(column_width(1500.) - 64., 768.);
+        assert_eq!(column_width(832.), 832.);
+        assert_eq!(column_width(700.), 700.);
         assert_eq!(column_width(500.), 500.);
     }
 

@@ -1,16 +1,17 @@
-//! The bot chat's composer: the reply or quote it carries, the files attached, and one pill holding +, the text and
-//! send (Stop while the bot works). Typing `@` or `/` opens a list of bots or commands to pick from; a pill over it
+//! The bot chat's composer: the files attached, and one pill holding +, the text (a reply's message as a quote token) and
+//! send, which stays while the bot works. Typing `@` or `/` opens a list of bots or commands to pick from; a pill over it
 //! jumps down to what came in while the owner was scrolled up.
 
+use super::Menu;
 use super::logic;
-use super::{Menu, Reply};
+use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use agents::bots::BotInfo;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use theme::*;
+use theme::{R_POPOVER, Token, WHITE, icon};
 use ui::{Look, Mood};
 
 const COMMANDS: [(&str, &str); 4] = [
@@ -42,7 +43,7 @@ fn jump_down(n: usize, cx: &mut Context<Desktop>) -> Stateful<Div> {
             .size(px(36.))
             .rounded_full()
             .bg(COMPOSER_SURFACE)
-            .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(rgba(0x00000040), 4., 14.)])
+            .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(SHADOW, 4., 14.)])
             .hover(|d| d.bg(FILL_3))
             .child(icon("arrow-down", 16., TEXT))
     } else {
@@ -53,16 +54,16 @@ fn jump_down(n: usize, cx: &mut Context<Desktop>) -> Stateful<Div> {
             .pr(px(12.))
             .gap(px(6.))
             .rounded(px(15.))
-            .bg(rgb(0x0d9488))
-            .shadow(vec![ui::shadow(rgba(0x00000040), 6., 18.)])
+            .bg(JUMP)
+            .shadow(vec![ui::shadow(SHADOW, 6., 18.)])
             .text_size(px(12.5))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(rgb(0xffffff))
-            .child(icon("arrow-down", 13., rgb(0xffffff)))
+            .text_color(WHITE)
+            .child(icon("arrow-down", 13., WHITE))
             .child(label)
     };
     button.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-        this.bot_screens.chat.list.scroll_to_end();
+        this.bot_screens.chat.list.set_follow_mode(FollowMode::Tail);
         cx.notify();
     }))
 }
@@ -104,7 +105,7 @@ impl Desktop {
         })))
     }
 
-    pub(super) fn bot_composer(&mut self, bot: &BotInfo, agent: Option<&str>, unseen: usize, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn bot_composer(&mut self, bot: &BotInfo, unseen: usize, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let placeholder = if self.bot_screens.chat.reply.is_some() { "Reply…".to_string() } else { format!("Message {}", bot.name) };
         // Setting the placeholder notifies, so only when it changes, or every frame would redraw.
         if self.bot_screens.chat.placeholder_for.as_deref() != Some(placeholder.as_str()) {
@@ -138,8 +139,6 @@ impl Desktop {
         let pill_h = chat.pill_h.clone();
         let content_h = chat.pill_h.clone();
         let chat = &self.bot_screens.chat;
-        let busy = agent.and_then(|a| self.agents.get(a)).is_some_and(|a| a.status == "working");
-        let reply = chat.reply.clone().map(|r| self.bot_reply_line(&r, cx));
         let attached = self.bot_attached(cx);
         let tray = self.bot_waiting_tray(bot, cx);
         let plus = ui::popover_trigger(
@@ -150,13 +149,10 @@ impl Desktop {
                 cx.notify();
             }),
         );
-        let empty = typed.trim().is_empty() && chat.attached.is_empty();
-        let send = if busy && empty {
-            round("bot-stop", "stop", PRIMARY, ON_PRIMARY).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.bot_stop(cx)))
-        } else {
-            round("bot-send", "arrow-up", if empty { FILL_3 } else { PRIMARY }, if empty { TEXT_4 } else { ON_PRIMARY })
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.bot_send(None, window, cx)))
-        };
+        let empty = crate::composer::quotes::stripped(&typed).trim().is_empty() && chat.attached.is_empty();
+        // Send stays while the bot works, as in a chat: what's sent then waits for its turn.
+        let send = round("bot-send", "arrow-up", if empty { FILL_3 } else { PRIMARY }, if empty { TEXT_3 } else { ON_PRIMARY })
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.bot_send(None, window, cx)));
         let input_h = chat.input_h.clone();
         let field = div()
             .min_w_0()
@@ -166,10 +162,18 @@ impl Desktop {
                     window.request_animation_frame();
                 }
             })
-            .child(Textarea::new(&chat.input).appearance(false).xsmall().text_size(px(15.)).line_height(px(LINE)).on_paste({
-                let this = cx.weak_entity();
-                move |item, _, cx| this.update(cx, |d, cx| d.bot_pasted(item, cx)).unwrap_or(false)
-            }));
+            .child(
+                crate::composer::pills::with_pills(Textarea::new(&chat.input))
+                    .appearance(false)
+                    .text_color(TEXT)
+                    .xsmall()
+                    .text_size(px(15.))
+                    .line_height(px(LINE))
+                    .on_paste({
+                        let this = cx.weak_entity();
+                        move |item, _, cx| this.update(cx, |d, cx| d.bot_pasted(item, cx)).unwrap_or(false)
+                    }),
+            );
         let inner = div().flex_none().w_full().flex().gap(px(6.));
         let inner = if stacked {
             inner.p(px(8.)).flex_col().child(field.w_full().px(px(8.)).pt(px(4.))).child(div().flex().items_center().justify_between().child(plus).child(send))
@@ -177,6 +181,7 @@ impl Desktop {
             inner.p(px(6.)).items_center().child(plus).child(field.flex_1().px(px(4.))).child(send)
         };
         // The pill eases to the height its content takes, which it measures at its natural size under the clip.
+        let ring = if chat.input.focus_handle(cx).is_focused(window) { ui::ring(ACCENT_RING, 2.) } else { ui::ring(SEPARATOR_STRONG, 0.5) };
         let pill = div()
             .when(shown_h > 0., |d| d.h(px(shown_h)))
             .overflow_hidden()
@@ -185,7 +190,7 @@ impl Desktop {
             .justify_end()
             .rounded(px(24.))
             .bg(COMPOSER_SURFACE)
-            .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(rgba(0x0000001f), 2., 12.)])
+            .shadow(vec![ring, ui::shadow(SHADOW, 4., 24.)])
             .on_children_prepainted(move |bounds, window, _| {
                 let h = bounds.first().map_or(0., |b| f32::from(b.size.height));
                 if pill_h.replace(h) != h {
@@ -220,7 +225,6 @@ impl Desktop {
                     .flex_col()
                     .children(down)
                     .children(tray)
-                    .children(reply)
                     .children(attached)
                     .child(pill)
                     .children(popover),
@@ -238,53 +242,6 @@ impl Desktop {
         let t = glide.at().clamp(0., 1.);
         (t > 0.01)
             .then(|| div().absolute().top(px(-46.)).left_0().right_0().flex().justify_center().opacity(t).child(jump_down(unseen, cx).mt(px(10. * (1. - t)))))
-    }
-
-    /// The light line over the composer: a speech bubble, the message in quotes on one line, and ✕.
-    fn bot_reply_line(&self, r: &Reply, cx: &mut Context<Self>) -> Div {
-        let id = r.id.clone();
-        div()
-            .self_start()
-            .max_w_full()
-            .mb(px(6.))
-            .pl(px(10.))
-            .pr(px(4.))
-            .py(px(4.))
-            .rounded(px(16.))
-            .bg(COMPOSER_SURFACE)
-            .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(13.5))
-            .text_color(TEXT_2)
-            .child(icon(if r.quote { "quote" } else { "comment" }, 15., TEXT_3))
-            .child(
-                div()
-                    .id("bot-reply-jump")
-                    .min_w_0()
-                    .max_w(px(280.))
-                    .truncate()
-                    .cursor_pointer()
-                    .child(format!("“{}”", r.text))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_jump(&id, cx))),
-            )
-            .child(
-                div()
-                    .id("bot-reply-close")
-                    .size(px(22.))
-                    .flex_none()
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .hover(|d| d.bg(FILL_3))
-                    .child(icon("x", 13., TEXT_3))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.bot_screens.chat.reply = None;
-                        cx.notify();
-                    })),
-            )
     }
 
     /// The `@` list of bots (and the project) or the `/` list of commands, matching what follows the trigger.
@@ -343,7 +300,7 @@ impl Desktop {
                 .w(px(300.))
                 .p(px(4.))
                 .rounded(px(R_POPOVER))
-                .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(rgba(0x00000047), 10., 30.)])
+                .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(SHADOW, 10., 30.)])
                 .flex()
                 .flex_col()
                 .children(list.collect::<Vec<_>>()),

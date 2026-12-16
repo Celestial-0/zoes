@@ -2,6 +2,7 @@
 //! it, and the grid that shows a message's images, read back from pocketd and opened in the lightbox.
 
 use crate::board::DraftFile;
+use crate::bots::colors::*;
 use crate::composer::{copied_files, is_image, pasted_image, save_private};
 use crate::desktop::Desktop;
 use crate::lightbox::{Gallery, Lightbox, Loaded, Picture, size_of};
@@ -10,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use theme::*;
+use theme::icon;
 
 /// The most one file may hold, as pocketd's `MaxOwnerFile`.
 const MAX_BYTES: usize = 20 << 20;

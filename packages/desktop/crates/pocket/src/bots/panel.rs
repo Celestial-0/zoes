@@ -1,6 +1,6 @@
 //! The panel beside a bot's chat: the bot itself, then Activity (what it does now, what is up next, its automations,
 //! what it did this week and before, and the computer it runs on) or Library (the images, links, files and pins from
-//! its chat). Opening a worker shows its log in place of all that.
+//! its chat). Opening a thread replaces the panel with its chat.
 
 mod library;
 pub(crate) mod logic;
@@ -8,6 +8,7 @@ mod worker_log;
 
 use super::soul::settings::link_word;
 use super::tab::Tab;
+use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use agents::bots::BotInfo;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -15,7 +16,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use logic::{EARLIER_SHOWN, Line, Open, Section, Shelf, Tone, View};
 use std::time::Duration;
-use theme::*;
+use theme::{Token, icon, spinner};
 use ui::{Look, Mood};
 
 pub(crate) const WIDTH: f32 = 288.;
@@ -138,7 +139,7 @@ fn arow(id: SharedString, lead: AnyElement, title: String, sub: String, end: Opt
 fn trow(id: SharedString, lead: AnyElement, title: String, meta: String) -> Stateful<Div> {
     div()
         .id(id)
-        .h(px(34.))
+        .h(px(36.))
         .px(px(8.))
         .flex()
         .items_center()
@@ -161,7 +162,7 @@ impl Desktop {
     pub(crate) fn bot_panel(&mut self, bot: &BotInfo, mood: Mood, line: String, cx: &mut Context<Self>) -> Div {
         let shell = |content: AnyElement| div().w(px(WIDTH)).flex_none().h_full().bg(SIDE).border_l(px(0.5)).border_color(SEPARATOR).child(content);
         if let View::Worker(task) = self.bot_screens.pane.view.clone()
-            && let Some(log) = self.bot_worker_log(bot, &task, mood, cx)
+            && let Some(log) = self.bot_worker_log(bot, &task, cx)
         {
             return shell(log);
         }
@@ -230,7 +231,7 @@ impl Desktop {
                 .size_full()
                 .overflow_y_scroll()
                 .track_scroll(&scroll)
-                .px(px(14.))
+                .px(px(16.))
                 .pb(px(28.))
                 .when(library, |d| d.on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| this.library_scrolled(cx))))
                 .child(top)
@@ -248,19 +249,15 @@ impl Desktop {
         let mut now: Vec<AnyElement> = Vec::new();
         if let Some(home) = self.live_chat(bot) {
             for (i, d) in self.agents.delegations.of(&home).iter().filter(|d| !d.phase().settled()).enumerate() {
-                let tone = match d.phase() {
-                    agents::delegations::Phase::Asking => Tone::Needs,
-                    agents::delegations::Phase::Starting if d.status == "queued" => Tone::Quiet,
-                    _ => Tone::Working,
-                };
-                let task = d.task_id.clone();
-                let word = crate::bot_chat::worker_tag(d).0.to_lowercase();
-                let meta = if d.created_at > 0 { format!("{word} · {}", logic::age(d.created_at, now_ms)) } else { word };
-                now.push(
-                    trow(SharedString::from(format!("bot-now-w-{i}")), mark(tone, SharedString::from(format!("bot-now-spin-{i}"))), d.title.clone(), meta)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_worker_log(&task, cx)))
-                        .into_any_element(),
-                );
+                let meta = logic::age(d.created_at, now_ms);
+                let thread = trow(SharedString::from(format!("bot-now-w-{i}")), crate::bot_chat::pixels::worker_mark(d, "panel", cx), d.title.clone(), meta)
+                    .cursor_pointer()
+                    .flex_1()
+                    .min_w_0()
+                    .on_click(self.open_thread_action(bot, d, cx));
+                let split = ui::icon_button_sized(SharedString::from(format!("bot-now-split-{i}")), "split-right", 14., TEXT_2)
+                    .on_click(self.open_thread_action(bot, d, cx));
+                now.push(div().flex().items_center().child(thread).child(split).into_any_element());
             }
         }
         let lines = |of: Section| logic::lines(&entries, of);
@@ -350,7 +347,21 @@ impl Desktop {
             before.push(more.into_any_element());
         }
         [
-            group("Now", None, now),
+            group(
+                if self.thread_list(bot).is_empty() { "Now" } else { "Threads" },
+                (!self.thread_list(bot).is_empty()).then(|| {
+                    div()
+                        .id("agent-activity")
+                        .ml_auto()
+                        .cursor_pointer()
+                        .text_color(TEXT_2)
+                        .text_size(px(12.))
+                        .child("Agent activity")
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_threads(crate::bot_chat::threads::View::Activity, cx)))
+                        .into_any_element()
+                }),
+                now,
+            ),
             group("Up next", None, next),
             group("Automations", None, autos),
             group("This week", None, week),
@@ -383,6 +394,7 @@ impl Desktop {
 
     /// Shows worker `task`'s log in the panel, opening the panel if it was shut; the chat keeps its place.
     pub(crate) fn open_worker_log(&mut self, task: &str, cx: &mut Context<Self>) {
+        self.bot_screens.threads.reset();
         self.bot_screens.pane.view = View::Worker(task.to_string());
         self.bot_screens.panel = Some(true);
         self.bot_screens.pane.scroll.set_offset(point(px(0.), px(0.)));

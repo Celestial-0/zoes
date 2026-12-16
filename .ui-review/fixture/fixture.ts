@@ -2124,6 +2124,15 @@ if (BOT_PROTO) {
   child("scout-title", "scout-home", "Fix title regen crash", "claude", "/tmp/wt/fix-title-regen", "Guarding regen on no assistant reply");
   child("specs-rv711", "specs-home", "Review PR #711", "claude", "/tmp/wt/review-711", "Running the tests locally");
   child("sprout-tokio", "sprout-home", "Bump tokio to 1.48", "codex", "/tmp/wt/bump-tokio", "Fixing 3 deprecations");
+  if (process.env.FIXTURE_BOT_P6) {
+    child("zoe-w2", "zoe-home", "Fix flaky checkout test", "claude", "/tmp/wt/fix-flaky-checkout", "Running vitest");
+    PROTO_TIMELINES.set("zoe-w2", seq([
+      { id: "c1", ts: at(0, 9, 1), kind: "user", text: "Find out why the checkout test fails intermittently." },
+      { id: "c2", ts: at(0, 9, 2), kind: "assistant", text: "The test waits on a real network call. I can use the cart mock instead." },
+      { id: "c3", ts: at(0, 9, 2), kind: "result", ok: true, durationMs: 60000 },
+      { id: "c4", ts: at(0, 9, 3), kind: "user", text: "Try it and run the suite again." },
+    ]));
+  }
   const bot = (id: string, name: string, avatar: string, extra: Record<string, unknown> = {}) => ({ id, name, project: zoesRepo, access: "full", avatar, ...extra });
   BOT_LIST = [
     bot("bot_zoe", "Zoe", "mascot:none:ink", { terminalId: "zoe-home", template: "blank", createdAt: at(60, 9, 0) }),

@@ -6,10 +6,12 @@ use super::panel;
 use super::soul::Part;
 use super::soul::settings::{Change, Choice, Computer, Harness, computers, model_choices, patch};
 use super::tab::Tab;
+use crate::bot_chat::threads::View as ThreadView;
+use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use agents::bots::{BotInfo, BotPatch};
 use gpui_kit::*;
-use theme::*;
+use theme::{R_DIALOG, R_POPOVER, icon};
 use ui::{Look, Mood, Variant};
 
 fn centred(text: impl Into<SharedString>) -> Div {
@@ -44,7 +46,7 @@ fn banner(lead: Option<AnyElement>, text: impl Into<SharedString>, buttons: impl
 
 impl Desktop {
     pub(crate) fn bots_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let page = div().flex_1().min_w_0().min_h_0().flex().flex_col();
+        let page = div().bg(CANVAS).flex_1().min_w_0().min_h_0().flex().flex_col();
         if !self.agents.bots.listed {
             return page.child(self.detail_bar(div().flex_1(), div(), cx)).child(centred(""));
         }
@@ -56,8 +58,34 @@ impl Desktop {
         let tab = self.bot_screens.tab;
         let width = window.viewport_size().width.as_f32();
         let shows = panel::logic::shows(self.bot_screens.panel, width);
-        let bar = self.bot_bar(&bot, said.mood, shows, cx);
+        let view = &self.bot_screens.threads.view;
+        if tab == Tab::Chat {
+            match view {
+                ThreadView::Inbox => {}
+                ThreadView::Activity => return page.child(self.thread_activity(&bot, cx)),
+                ThreadView::Thread { beside, .. } => {
+                    if let Some(d) = self.selected_thread().cloned() {
+                        let split = *beside && width >= 1000.;
+                        let lane = self.worker_thread(&bot, &d, split, window, cx);
+                        if !split {
+                            return page.child(lane);
+                        }
+                        let main = self.bot_chat(&bot, window, cx);
+                        let bar = self.bot_bar(&bot, said.mood, true, cx);
+                        let mut column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().child(main).child(bar);
+                        if self.bot_screens.threads.menu {
+                            column = column.child(self.thread_menu(&bot, cx))
+                        }
+                        return page.child(self.thread_split(column, lane, cx));
+                    }
+                }
+                ThreadView::Home => {}
+            }
+        }
+        let inbox = tab == Tab::Chat && *view == ThreadView::Inbox;
+        let bar = (!inbox).then(|| self.bot_bar(&bot, said.mood, shows, cx));
         let main = match tab {
+            Tab::Chat if inbox => self.thread_inbox(window, cx),
             Tab::Chat => self.bot_chat(&bot, window, cx),
             page => self.bot_tab_page(&bot, page, cx).pt(px(52.)),
         };
@@ -69,7 +97,16 @@ impl Desktop {
         let w = glide.at().max(0.) * panel::WIDTH;
         let side =
             (shows || w >= 0.5).then(|| div().w(px(w)).h_full().flex_none().overflow_hidden().child(self.bot_panel(&bot, said.mood, said.line.clone(), cx)));
-        let column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().child(main).child(bar);
+        let column = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(main)
+            .children(bar)
+            .children((self.bot_screens.threads.menu && tab == Tab::Chat).then(|| self.thread_menu(&bot, cx)));
         page.child(div().relative().flex_1().min_h_0().flex().child(column).children(side))
     }
 
@@ -109,6 +146,7 @@ impl Desktop {
     fn bot_bar(&mut self, bot: &BotInfo, mood: Mood, panel_shown: bool, cx: &mut Context<Self>) -> Div {
         let pill = div()
             .id("bot-pill")
+            .max_w(relative(0.49))
             .h(px(36.))
             .pl(px(8.))
             .pr(px(12.))
@@ -119,9 +157,10 @@ impl Desktop {
             .bg(GLASS)
             .shadow(vec![ui::ring(HAIRLINE, 0.5), ui::shadow(rgba(0x00000014), 6., 20.)])
             .cursor_pointer()
-            .hover(|s| s.bg(FILL_4))
+            .hover(|s| s.bg(WELL))
             .child(ui::mascot(Look::decode(&bot.avatar), 22., mood))
-            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(bot.name.clone()))
+            .child(div().min_w_0().truncate().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(bot.name.clone()))
+            .child(icon("chevron-down", 12., TEXT))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_bot_panel(window, cx)));
         let toggle = (!panel_shown).then(|| {
             div()
@@ -137,8 +176,7 @@ impl Desktop {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_bot_panel(window, cx)))
         });
         let (pad, lead) = self.bar_start(14., cx);
-        // The page under the chat is the window's glass, so the fade is too.
-        let fade = Hsla::from(WINDOW);
+        let fade = Hsla::from(CANVAS);
         crate::desktop::chrome::drag_area(div())
             .absolute()
             .top_0()
@@ -146,13 +184,21 @@ impl Desktop {
             .right_0()
             .h(px(60.))
             .pl(px(pad))
-            .pr(px(14.))
+            .pr(px(16.))
             .flex()
             .items_center()
             .bg(linear_gradient(180., linear_color_stop(fade, 0.45), linear_color_stop(fade.opacity(0.), 1.)))
             .children(lead)
             .child(div().absolute().top(px(12.)).left_0().right_0().flex().justify_center().child(pill))
-            .child(div().ml_auto().flex().items_center().children(toggle))
+            .child(
+                div()
+                    .ml_auto()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .children((self.bot_screens.tab == Tab::Chat).then(|| self.thread_toggle(bot, cx)))
+                    .children(toggle),
+            )
     }
 
     /// The harness pill, with its menu, and Pause or Wake, for the bot's panel.
@@ -250,7 +296,7 @@ impl Desktop {
             .child(div().text_size(px(13.)).text_color(TEXT_2).child(tab.line(&bot.name)));
         let body: AnyElement = match tab {
             Tab::Chat => div().into_any_element(),
-            Tab::Automations => self.wakes_view(bot, cx).rounded(px(14.)).bg(SURFACE).shadow(vec![ui::ring(HAIRLINE, 1.)]).into_any_element(),
+            Tab::Automations => self.wakes_view(bot, cx).rounded(px(14.)).bg(SURFACE_SOLID).shadow(vec![ui::ring(HAIRLINE, 1.)]).into_any_element(),
             Tab::Connectors => {
                 self.bot_screens.connectors.update(cx, |c, cx| c.set(bot, cx));
                 div().child(self.bot_screens.connectors.clone()).into_any_element()
@@ -267,7 +313,7 @@ impl Desktop {
                         div()
                             .h(px(420.))
                             .rounded(px(14.))
-                            .bg(SURFACE)
+                            .bg(SURFACE_SOLID)
                             .shadow(vec![ui::ring(HAIRLINE, 1.)])
                             .overflow_hidden()
                             .child(self.bot_screens.memory.clone()),
@@ -360,7 +406,7 @@ impl Desktop {
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ask_delete_bot(&id, window, cx)));
         div()
             .rounded(px(14.))
-            .bg(SURFACE)
+            .bg(SURFACE_SOLID)
             .shadow(vec![ui::ring(HAIRLINE, 1.)])
             .px(px(16.))
             .py(px(14.))
@@ -455,19 +501,6 @@ impl Desktop {
             .items_center()
             .justify_center()
             .child(ui::sheet(div().w(px(440.)).flex().flex_col()).rounded(px(R_DIALOG)).overflow_hidden().occlude().child(stage).child(body))
-    }
-
-    pub(crate) fn stop_all_bots_view(&mut self, cx: &mut Context<Self>) -> Div {
-        let body = div()
-            .text_size(px(13.))
-            .line_height(px(19.))
-            .text_color(TEXT_2)
-            .child("Running workers stop and queued work is dropped. Chats and finished work stay.");
-        let cancel = ui::button("bots-stop-cancel", Variant::Secondary, None, "Cancel")
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));
-        let stop = ui::button("bots-stop-go", Variant::Danger, None, "Stop all")
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.stop_all_bots(window, cx)));
-        ui::dialog("Stop every bot?", [body.into_any_element()], [cancel, stop])
     }
 
     pub(crate) fn delete_bot_view(&mut self, bot: &str, cx: &mut Context<Self>) -> Div {

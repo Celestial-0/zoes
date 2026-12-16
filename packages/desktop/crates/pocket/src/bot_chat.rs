@@ -1,8 +1,3 @@
-//! A bot's chat on the Bots page, built apart from the session chat: its conversation in a centred column (the owner's
-//! tinted bubbles on the right, the bot's card-colour bubbles, cards for workers, questions, reports and files, lines
-//! for what happened) over a pill composer with suggestion chips. Hover a message for its time and React, Reply, Quote,
-//! More; right-click it for the same.
-
 mod ask;
 mod attach;
 mod cards;
@@ -10,44 +5,43 @@ mod composer;
 pub(crate) mod logic;
 mod merge;
 mod message;
+pub(crate) mod pixels;
 pub(crate) mod proof;
 pub(crate) mod proposal;
 mod question;
 mod text;
+pub(crate) mod threads;
 mod tray;
 mod workers;
 
-pub(crate) use workers::{step_list as worker_steps, tag as worker_tag};
+pub(crate) use cards::elapsed as worker_elapsed;
+pub(crate) use workers::{step_list as worker_steps, tag as worker_tag, tag_pill as worker_tag_pill};
 
+use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use crate::lightbox::Gallery as _;
+use agents::bots::BotInfo;
 use agents::bots::thread::{self, Entry, Kind};
-use agents::bots::{BotInfo, Mark};
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::*;
 use logic::Row;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
-use theme::*;
 
-/// What a reply or quote over the composer points at.
+/// What a reply over the composer points at.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Reply {
     pub id: String,
     pub who: String,
     pub text: String,
-    pub quote: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Menu {
     /// A message's menu, from More or a right-click.
     Message { id: String, at: Point<Pixels> },
-    /// The emoji row over a message.
-    React { id: String, at: Point<Pixels> },
     /// The composer's +.
     Plus { at: Point<Pixels> },
 }
@@ -57,6 +51,8 @@ type RowsKey = (String, u64, usize, Option<String>, usize, bool, bool);
 pub(crate) struct BotChat {
     pub(crate) input: Entity<TextareaState>,
     list: ListState,
+    showing: String,
+    positions: HashMap<String, (String, Pixels, bool)>,
     /// The list's width at its last layout, read before the list renders: its rows can't ask it while it lays them out.
     pane: Rc<Cell<f32>>,
     /// The composer's height at its last paint, as its pill will end its glide: the list runs under it, so its last row
@@ -79,11 +75,8 @@ pub(crate) struct BotChat {
     /// What the owner sent, with how many entries there were then, until pocketd echoes it.
     sent: Vec<(String, usize)>,
     pub(crate) reply: Option<Reply>,
-    /// The owner's reactions by message id, made from the bot's `bot.marks` and the live chat they were for.
-    marks: Rc<HashMap<String, Mark>>,
-    marks_from: Option<(Arc<[Mark]>, Option<String>)>,
-    /// Each joined item's entry, so a mark on it shows on the message it was joined into.
-    joined_into: HashMap<String, String>,
+    /// The reply's message, typed as a quote token at the head of the composer, as the session composer quotes.
+    held: Option<crate::composer::quotes::HeldQuote>,
     /// The older days show, not folded behind one row.
     unfold: bool,
     /// When the bot side's newest message was sent the last time the chat was at its end, for the "N new messages" pill.
@@ -94,7 +87,7 @@ pub(crate) struct BotChat {
     down: Option<crate::glide::Glide>,
     /// A message to jump to once the rows that hold it are made.
     jump: Option<String>,
-    /// The long messages shown whole, and the hand-off lines opened to their brief, by id.
+    /// Expanded hand-offs and permission receipts by entry id.
     pub(crate) open: HashSet<String>,
     /// What the owner attached to the next message.
     attached: Vec<crate::board::DraftFile>,
@@ -132,14 +125,25 @@ impl BotChat {
         let subs = vec![cx.subscribe_in(&input, window, |this: &mut Desktop, _, ev: &InputEvent, window, cx| match ev {
             InputEvent::PressEnter { secondary: false, .. } => this.bot_send(None, window, cx),
             InputEvent::Change => {
-                this.bot_screens.chat.pick = 0;
+                let chat = &mut this.bot_screens.chat;
+                chat.pick = 0;
+                if let Some(held) = chat.held.clone() {
+                    let typed = chat.input.read(cx).value().to_string();
+                    if crate::composer::quotes::named(&typed, std::slice::from_ref(&held)).is_empty() {
+                        (chat.reply, chat.held) = (None, None);
+                    } else {
+                        crate::composer::quotes::retoken(&chat.input, &[held], cx);
+                    }
+                }
                 cx.notify();
             }
             _ => {}
         })];
         let chat = Self {
             input,
-            list: ListState::new(0, ListAlignment::Bottom, px(600.)),
+            list: ListState::new(0, ListAlignment::Top, px(600.)),
+            showing: String::new(),
+            positions: HashMap::new(),
             pane: Rc::new(Cell::new(0.)),
             composer_h: Rc::new(Cell::new(44.)),
             input_h: Rc::new(Cell::new(0.)),
@@ -153,9 +157,7 @@ impl BotChat {
             entries: Rc::new(Vec::new()),
             sent: Vec::new(),
             reply: None,
-            marks: Rc::default(),
-            marks_from: None,
-            joined_into: HashMap::new(),
+            held: None,
             unfold: false,
             seen: 0,
             at_end: true,
@@ -179,6 +181,22 @@ impl BotChat {
             _subs: Vec::new(),
         };
         (chat, subs)
+    }
+
+    fn switch_to(&mut self, bot: &str) {
+        if self.showing == bot {
+            return;
+        }
+        let top = self.list.logical_scroll_top();
+        if !self.list.is_following_tail()
+            && let Some(row) = self.rows.get(top.item_ix)
+        {
+            self.positions.insert(self.showing.clone(), (row.key(), top.offset_in_item, self.unfold));
+        }
+        self.showing = bot.to_owned();
+        self.unfold = self.positions.get(bot).is_some_and(|p| p.2);
+        self.made = None;
+        self.list.set_follow_mode(FollowMode::Tail);
     }
 
     /// Takes `rows`, keeping the list's measured heights for the rows before the first that changed.
@@ -210,39 +228,10 @@ impl BotChat {
         self.lit.as_ref().is_some_and(|(l, at)| l == id && at.elapsed() < LIT_FOR)
     }
 
-    pub(crate) fn reactions(&self, id: &str) -> &[String] {
-        self.marks.get(id).map_or(&[], |m| m.reactions.as_slice())
-    }
-
-    /// Rebuilds the marks by message id when the bot's `bot.marks` or its live chat changed.
-    fn set_marks(&mut self, marks: Option<&Vec<Mark>>, live: Option<&str>) {
-        let marks: Arc<[Mark]> = marks.map_or_else(|| Arc::from([]), |m| m.as_slice().into());
-        let from = (marks, live.map(str::to_string));
-        if self.marks_from.as_ref() == Some(&from) {
-            return;
-        }
-        let mut marks: HashMap<String, Mark> = HashMap::new();
-        for m in from.0.iter() {
-            let id = crate::bots::history::unread_item(live, &m.agent_id, &m.item_id);
-            let id = self.joined_into.get(&id).cloned().unwrap_or(id);
-            match marks.get_mut(&id) {
-                Some(had) => {
-                    had.reactions.extend(m.reactions.iter().cloned());
-                    had.pinned |= m.pinned;
-                }
-                None => {
-                    marks.insert(id, m.clone());
-                }
-            }
-        }
-        self.marks = Rc::new(marks);
-        self.marks_from = Some(from);
-    }
-
     /// A newly shown bot starts with no reply, menu, highlight or unfolded days from the last one.
     pub(crate) fn leave(&mut self) {
-        (self.reply, self.menu, self.lit, self.paged_at, self.jump) = (None, None, None, None, None);
-        (self.unfold, self.seen) = (false, 0);
+        (self.reply, self.held, self.menu, self.lit, self.paged_at, self.jump) = (None, None, None, None, None, None);
+        self.seen = 0;
         self.sent.clear();
         self.attached.clear();
     }
@@ -289,8 +278,6 @@ impl Desktop {
         let delegations = agent.map_or(&[][..], |a| self.agents.delegations.of(a));
         let shape = delegations.iter().map(|d| d.created_at as usize).sum::<usize>() + delegations.len();
         let divider = self.bot_divider(&bot.id);
-        let live = self.live_chat(bot);
-        self.bot_screens.chat.set_marks(self.agents.bots.marks.get(&bot.id), live.as_deref());
         let working = agent.and_then(|a| self.agents.get(a)).is_some_and(|a| a.status == "working");
         let chat = &self.bot_screens.chat;
         let key = (agent.unwrap_or_default().to_string(), revision, shape, divider.clone(), chat.sent.len(), chat.unfold, working);
@@ -304,7 +291,7 @@ impl Desktop {
         let mut entries = thread::fold(items, delegations);
         if working {
             // The reply still being written shows whole once the turn ends, as one step of the chat, not one per chunk;
-            // the status over the composer says the bot is at it meanwhile.
+            // the typing bubble says the bot is at it meanwhile.
             entries.retain(|e| !matches!(e.kind, Kind::Bot { live: true, .. }));
         } else {
             for e in &mut entries {
@@ -313,13 +300,7 @@ impl Desktop {
                 }
             }
         }
-        let joined_into: HashMap<String, String> = entries.iter().flat_map(|e| e.joined.iter().map(|j| (j.clone(), e.id.clone()))).collect();
         let chat = &mut self.bot_screens.chat;
-        if chat.joined_into != joined_into {
-            chat.joined_into = joined_into;
-            chat.marks_from = None;
-            chat.set_marks(self.agents.bots.marks.get(&bot.id), live.as_deref());
-        }
         chat.sent.retain(|(t, from)| !entries.iter().skip(*from).any(|e| matches!(&e.kind, Kind::Owner { text, .. } if text.trim() == t.trim())));
         let key = (key.0, key.1, key.2, key.3, chat.sent.len(), key.5, key.6);
         let sending = logic::unsent(&chat.sent, &entries);
@@ -329,6 +310,12 @@ impl Desktop {
         }
         chat.entries = Rc::new(entries);
         chat.set_rows(rows);
+        if let Some((key, offset, _)) = chat.positions.get(&bot.id)
+            && let Some(item_ix) = chat.rows.iter().position(|r| r.key() == *key)
+        {
+            chat.list.scroll_to(ListOffset { item_ix, offset_in_item: *offset });
+            chat.positions.remove(&bot.id);
+        }
         chat.made = Some(key);
         if let Some(id) = chat.jump.take()
             && !chat.light(&id, cx)
@@ -342,6 +329,7 @@ impl Desktop {
         let agent = self.live_chat(bot);
         self.ask_bot_history();
         self.mark_bot_read();
+        self.bot_screens.chat.switch_to(&bot.id);
         self.bot_chat_rows(bot, agent.as_deref(), cx);
         self.page_older_at_top(agent.as_deref());
         let chat = &self.bot_screens.chat;
@@ -352,9 +340,9 @@ impl Desktop {
             .size_full();
         let empty = chat.rows.is_empty();
         let body = if empty { self.bot_chat_empty(bot, cx).into_any_element() } else { rows.into_any_element() };
-        let menu = self.bot_chat_menu(bot, cx);
+        let menu = self.bot_chat_menu(cx);
         let unseen = self.bot_screens.chat.unseen();
-        let composer = self.bot_composer(bot, agent.as_deref(), unseen, window, cx);
+        let composer = self.bot_composer(bot, unseen, window, cx);
         div()
             .relative()
             .flex_1()
@@ -407,12 +395,12 @@ impl Desktop {
     }
 
     /// Sends the composer's text and files, or `said` (a suggestion chip), to the shown bot's live chat. A reply names
-    /// what it answers; a quote puts it above the text.
+    /// what it answers.
     pub(crate) fn bot_send(&mut self, said: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(bot) = self.shown_bot() else { return };
         let Some(agent) = self.live_chat(&bot) else { return };
         let chip = said.is_some();
-        let typed = said.unwrap_or_else(|| self.bot_screens.chat.input.read(cx).value().to_string());
+        let typed = said.unwrap_or_else(|| crate::composer::quotes::stripped(&self.bot_screens.chat.input.read(cx).value()));
         let files = !chip && !self.bot_screens.chat.attached.is_empty();
         if typed.trim().is_empty() && !files {
             return;
@@ -423,8 +411,8 @@ impl Desktop {
             return;
         }
         let reply = self.bot_screens.chat.reply.take();
+        self.bot_screens.chat.held = None;
         let (text, to) = match &reply {
-            Some(r) if r.quote => (logic::with_quote(typed.trim(), Some(&r.text)), None),
             Some(r) => (typed.trim().to_string(), crate::bots::history::item_of(Some(&agent), &r.id)),
             None => (typed.trim().to_string(), None),
         };
@@ -437,7 +425,7 @@ impl Desktop {
         if chat.rest_pill_h > 0. {
             chat.composer_h.set(chat.composer_h.get() - chat.pill_h.get() + chat.rest_pill_h);
         }
-        chat.list.scroll_to_end();
+        chat.list.set_follow_mode(FollowMode::Tail);
         let queue = self.agents.get(&agent).is_some_and(|a| a.status == "working") && self.agents.holds_queue(&agent);
         if files {
             self.bot_send_files(agent, text, queue, to, window, cx);
@@ -453,16 +441,9 @@ impl Desktop {
         let chat = &mut self.bot_screens.chat;
         chat.sent.push((text.to_string(), chat.entries.len()));
         chat.made = None;
-        chat.list.scroll_to_end();
+        chat.list.set_follow_mode(FollowMode::Tail);
         let queue = self.agents.get(&agent).is_some_and(|a| a.status == "working") && self.agents.holds_queue(&agent);
         self.outbox.prompt_bot(&agent, text, queue, to.map(|(a, i)| (a.as_str(), i.as_str())), files);
-        cx.notify();
-    }
-
-    pub(crate) fn bot_stop(&mut self, cx: &mut Context<Self>) {
-        if let Some(agent) = self.shown_bot().and_then(|b| self.live_chat(&b)) {
-            self.outbox.interrupt(&agent);
-        }
         cx.notify();
     }
 
@@ -480,8 +461,18 @@ impl Desktop {
     }
 
     pub(crate) fn bot_set_reply(&mut self, reply: Reply, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::composer::quotes;
+        let Some(quote) = crate::add_to_chat::Quote::chat(&reply.text) else { return };
+        let held = quotes::HeldQuote { id: quotes::next_id(&[]), quote };
         let chat = &mut self.bot_screens.chat;
-        (chat.reply, chat.menu) = (Some(reply), None);
+        // One reply at a time: a new one takes the old one's token out, and goes where the cursor is, as a quote does.
+        if chat.held.is_some() {
+            let words = quotes::stripped(&chat.input.read(cx).value()).trim_end().to_string();
+            chat.input.update(cx, |s, cx| s.set_value(words, window, cx));
+        }
+        quotes::type_quote(&chat.input, quotes::token(&held), "", window, cx);
+        chat.input.update(cx, |s, cx| s.replace_text_in_range(None, " ", window, cx));
+        (chat.reply, chat.held, chat.menu) = (Some(reply), Some(held), None);
         chat.input.update(cx, |s, cx| s.focus(window, cx));
         cx.notify();
     }

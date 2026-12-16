@@ -2,17 +2,18 @@
 //! a question of its own with options, a connector it asks for, a file it sent, an automation it made, a proposal.
 
 use super::proposal;
+use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use agents::bots::BotInfo;
 use agents::bots::thread::{Entry, Kind, Outcome};
 use agents::delegations::Phase;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use theme::*;
+use theme::{MONO, Token, icon};
 use ui::{Look, Mood, Variant};
 
 pub(super) fn shell() -> Div {
-    div().w_full().px(px(14.)).py(px(12.)).flex().flex_col().gap(px(9.)).rounded(px(12.)).bg(CARD).shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
+    div().w_full().p(px(16.)).flex().flex_col().gap(px(12.)).rounded(px(14.)).bg(CARD).shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
 }
 
 /// A card's title row: its state's icon and colour, then the title.
@@ -49,7 +50,7 @@ fn state_tag(phase: Phase) -> Div {
         Phase::Stopped => ("Stopped", TEXT_2, FILL_3),
         Phase::Asking => ("Needs you", WAITING_TEXT, WAITING_BG),
         Phase::Starting => ("Starting", TEXT_2, FILL_3),
-        Phase::Working => ("Working", WORKING, ACCENT_BG),
+        Phase::Working => ("Working", WORKING, WORKING_BG),
     };
     div()
         .h(px(20.))
@@ -92,7 +93,7 @@ pub(super) fn code_chip(text: String) -> Div {
     div().flex_none().px(px(5.)).rounded(px(4.)).bg(FILL_2).font_family(MONO).text_size(px(11.5)).text_color(TEXT_2).child(text)
 }
 
-pub(super) fn elapsed(ms: i64) -> String {
+pub(crate) fn elapsed(ms: i64) -> String {
     let s = (ms / 1000).max(0);
     if s < 60 { format!("{s}s") } else { format!("{}m {:02}s", s / 60, s % 60) }
 }
@@ -204,7 +205,7 @@ impl Desktop {
             .hover(|s| s.bg(FILL_2))
             .child(icon("arrow-right", 13., TEXT_4))
             .child("Handed to")
-            .child(ui::mascot(look, 16., Mood::Idle))
+            .child(super::pixels::PixelMark::Cyan.render("handoff-grid", state == "working", cx))
             .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT_BODY).child(name.clone()))
             .child(format!("· {state} · {ago}"))
             .child(icon(if open { "chevron-up" } else { "chevron-down" }, 12., TEXT_4))

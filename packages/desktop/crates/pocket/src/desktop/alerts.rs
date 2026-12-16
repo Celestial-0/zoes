@@ -107,8 +107,15 @@ impl Alerts {
     }
 
     /// Views the live agents in `panes`; returns them when that changed what is viewed.
-    pub fn view(&mut self, panes: &[String], agents: &[Summary]) -> Option<Vec<String>> {
-        let ids = status::view_set(panes, agents);
+    pub fn view(&mut self, panes: &[String], agents: &[Summary], child: Option<&str>) -> Option<Vec<String>> {
+        let mut ids = status::view_set(panes, agents);
+        // Chat-only workers can share an empty terminal id. Select just the open one.
+        if let Some(child) = child.filter(|id| !id.is_empty() && agents.iter().any(|a| a.id == *id))
+            && !ids.iter().any(|id| id == child)
+        {
+            ids.push(child.to_owned());
+            ids.sort();
+        }
         if self.viewing.as_ref() == Some(&ids) {
             return None;
         }
@@ -511,8 +518,23 @@ impl Desktop {
     }
 
     pub(crate) fn sync_view(&mut self, window: &Window, cx: &mut App) {
-        let panes = if window.is_window_active() || self.capturing { self.visible_panes(cx) } else { Vec::new() };
-        if let Some(ids) = self.alerts.view(&panes, &self.agents.list) {
+        let active = window.is_window_active() || self.capturing;
+        let mut panes = if active { self.visible_panes(cx) } else { Vec::new() };
+        let mut worker = None;
+        if active && self.screen == Screen::Bots && self.bot_screens.tab == crate::bots::tab::Tab::Chat {
+            use crate::bot_chat::threads::View;
+            match self.bot_screens.threads.view {
+                View::Thread { beside, .. } => {
+                    worker = self.selected_thread().map(|d| d.child_id.clone());
+                    if worker.is_some() && (!beside || window.viewport_size().width.as_f32() < 1000.) {
+                        panes.clear()
+                    }
+                }
+                View::Inbox | View::Activity => panes.clear(),
+                View::Home => {}
+            }
+        }
+        if let Some(ids) = self.alerts.view(&panes, &self.agents.list, worker.as_deref()) {
             self.outbox.view(&ids);
             self.outbox.timelines(&ids);
             self.delegated_ask(ids);
@@ -632,11 +654,21 @@ mod tests {
     }
 
     #[test]
+    fn viewing_one_chat_only_thread_leaves_the_others_unseen() {
+        let mut alerts = Alerts::new();
+        let mut agents = [agent("a", "working"), agent("b", "working")];
+        for a in &mut agents {
+            a.terminal_id.clear()
+        }
+        assert_eq!(alerts.view(&[], &agents, Some("b")), Some(vec!["b".into()]));
+    }
+
+    #[test]
     fn viewing_an_agents_pane_marks_it_seen_instead_of_notifying() {
         let mut alerts = Alerts::new();
         sync(&mut alerts, &[agent("a", "working")], false);
         let list = [agent("a", "done")];
-        let viewed = alerts.view(&["t-a".into()], &list);
+        let viewed = alerts.view(&["t-a".into()], &list, None);
         let show = sync(&mut alerts, &list, false);
         assert_eq!((viewed, show), (Some(vec!["a".to_string()]), vec![]));
     }
@@ -645,7 +677,7 @@ mod tests {
     fn with_on_screen_alerts_on_a_session_in_view_notifies_too() {
         let mut alerts = Alerts::new();
         let list = [agent("a", "working")];
-        alerts.view(&["t-a".into()], &list);
+        alerts.view(&["t-a".into()], &list, None);
         alerts.sync(&Agents { list: list.to_vec(), ..Default::default() }, |a| format!("app · {}", a.id), |_| true, true);
         let show = alerts.sync(&Agents { list: vec![agent("a", "done")], ..Default::default() }, |a| format!("app · {}", a.id), |_| true, true);
         assert_eq!(show, vec![notice("a", "Done", None)]);
@@ -662,9 +694,9 @@ mod tests {
     #[test]
     fn an_agent_notifies_once_its_pane_leaves_the_view() {
         let mut alerts = Alerts::new();
-        alerts.view(&["t-a".into()], &[agent("a", "working")]);
+        alerts.view(&["t-a".into()], &[agent("a", "working")], None);
         sync(&mut alerts, &[agent("a", "working")], false);
-        let viewed = alerts.view(&[], &[agent("a", "working")]);
+        let viewed = alerts.view(&[], &[agent("a", "working")], None);
         let show = sync(&mut alerts, &[agent("a", "done")], false);
         assert_eq!((viewed, show), (Some(vec![]), vec![notice("a", "Done", None)]));
     }
@@ -673,8 +705,8 @@ mod tests {
     fn an_unchanged_view_is_not_reported_again() {
         let mut alerts = Alerts::new();
         let panes = ["t-a".to_string(), "t-gone".into()];
-        let first = alerts.view(&panes, &[agent("a", "working")]);
-        let again = alerts.view(&panes, &[agent("a", "done")]);
+        let first = alerts.view(&panes, &[agent("a", "working")], None);
+        let again = alerts.view(&panes, &[agent("a", "done")], None);
         assert_eq!((first, again), (Some(vec!["a".to_string()]), None));
     }
 

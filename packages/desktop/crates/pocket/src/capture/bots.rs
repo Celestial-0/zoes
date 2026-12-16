@@ -34,29 +34,32 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     ("botproto-workers", |d, _, cx| d.bot_screens.chat.capture_row("w1", cx)),
     ("botproto-proof", |d, _, cx| d.bot_screens.chat.capture_row("w4-0", cx)),
     ("botproto-merge", |d, window, cx| d.open(Overlay::MergeBotPr("p6done".into()), window, cx)),
+    ("botproto-search", |d, window, cx| {
+        d.open(Overlay::BotSearch, window, cx);
+        d.bot_screens.search.update(cx, |s, cx| s.set_value("regen", window, cx));
+    }),
+    ("botproto-threads", |d, _, cx| {
+        d.bot_screens.threads.menu = true;
+        cx.notify();
+    }),
+    ("botproto-beside", |d, _, cx| d.show_threads(crate::bot_chat::threads::View::Thread { task: "p6w2".into(), beside: true }, cx)),
+    ("botproto-inbox", |d, _, cx| d.show_threads(crate::bot_chat::threads::View::Inbox, cx)),
+    ("botproto-activity", |d, _, cx| d.show_threads(crate::bot_chat::threads::View::Activity, cx)),
     ("botproto-workerlog", |d, _, cx| d.open_worker_log("p6w3", cx)),
     ("botproto-branch", |d, _, cx| d.open_worker_log("p6branch", cx)),
     ("botproto-pr", |d, _, cx| d.open_worker_log("p6done", cx)),
     ("botproto-edit", |d, window, cx| d.open_bot_settings(window, cx)),
-    ("botproto-dialogs", |d, window, cx| d.open(Overlay::StopAllBots, window, cx)),
+    ("botproto-dialogs", |d, _, cx| d.tell("Saved to Zoe’s settings", cx)),
+    ("botproto-answered", |d, _, cx| d.bot_screens.chat.capture_row("a1", cx)),
     ("botproto-computer", |d, window, cx| d.bot_screens.new_bot.update(cx, |f, cx| f.capture_step(BotStep::Computer, window, cx))),
     ("botproto-work", |d, window, cx| d.bot_screens.new_bot.update(cx, |f, cx| f.capture_step(BotStep::Work, window, cx))),
     ("botproto-library", |d, _, cx| {
         d.bot_screens.chat.library = true;
         cx.notify();
     }),
-    // The owner reacted to, pinned and is replying to Specs' list of what it flagged.
-    ("botproto-interact", |d, _, cx| {
-        let live = d.agents.bots.bot("bot_specs").cloned().and_then(|b| d.live_chat(&b)).unwrap_or_default();
-        let mark = agents::bots::Mark { agent_id: live, item_id: "p3".into(), reactions: vec!["👍".into()], pinned: true };
-        std::sync::Arc::make_mut(&mut d.agents.bots).marks.insert("bot_specs".into(), vec![mark]);
-        let chat = &mut d.bot_screens.chat;
-        chat.reply = Some(crate::bot_chat::Reply { id: "p3".into(), who: "Specs".into(), text: "What I flagged on #709".into(), quote: false });
-        cx.notify();
-    }),
-    ("botproto-react", |d, _, cx| {
-        d.bot_screens.chat.menu = Some(crate::bot_chat::Menu::React { id: "p3".into(), at: point(px(900.), px(500.)) });
-        cx.notify();
+    // The owner is replying to Specs' list of what it flagged.
+    ("botproto-interact", |d, window, cx| {
+        d.bot_set_reply(crate::bot_chat::Reply { id: "p3".into(), who: "Specs".into(), text: "What I flagged on #709".into() }, window, cx);
     }),
     ("botproto-msg-menu", |d, _, cx| {
         d.bot_screens.chat.menu = Some(crate::bot_chat::Menu::Message { id: "p3".into(), at: point(px(900.), px(400.)) });

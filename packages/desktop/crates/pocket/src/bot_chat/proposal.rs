@@ -1,10 +1,11 @@
 //! The card a bot's proposal draws in its chat: what it proposes, and Create / Not now until the owner answers.
 
+use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use agents::bots::Draft;
 use gpui_kit::*;
 use serde_json::Value;
-use theme::*;
+use theme::icon;
 use ui::Variant;
 
 /// What the owner pressed on a proposal card.

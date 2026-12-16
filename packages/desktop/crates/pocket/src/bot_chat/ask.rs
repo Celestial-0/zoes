@@ -2,12 +2,13 @@
 //! Once answered, the card keeps the command and says what was chosen.
 
 use super::cards::{actions, shell, small};
+use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use agents::Decision;
 use agents::bots::BotInfo;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use theme::*;
+use theme::{MONO, icon};
 use ui::Variant;
 
 /// The allow variant pocketd offers on a bot's ask that saves the command to the bot's settings.
@@ -28,13 +29,12 @@ pub(crate) fn chose(answer: &str, bot: &str) -> String {
 fn command(text: &str) -> Div {
     div()
         .w_full()
-        .px(px(10.))
-        .py(px(8.))
-        .rounded(px(8.))
-        .bg(FILL_2)
+        .p(px(12.))
+        .rounded(px(10.))
+        .bg(WINDOW_SOLID)
         .font_family(MONO)
-        .text_size(px(12.5))
-        .line_height(px(18.))
+        .text_size(px(13.))
+        .line_height(px(20.))
         .text_color(TEXT)
         .child(text.to_string())
 }
@@ -55,17 +55,21 @@ impl Desktop {
                 cx.notify();
             })
         };
-        let allow = small(format!("{key}-allow"), Variant::Primary, None, "Allow").on_click(answer(Some(Decision::Allow)));
-        let saved = always.then(|| small(format!("{key}-always"), Variant::Secondary, None, format!("Always for {}", bot.name)).on_click(answer(None)));
-        let deny = small(format!("{key}-deny"), Variant::Ghost, None, "Deny").on_click(answer(Some(Decision::Deny)));
-        div().flex().flex_col().gap(px(9.)).child(command(cmd)).child(actions().child(allow).children(saved).child(deny))
+        let choice = |id, variant, label: &str| small(id, variant, None, label.to_owned()).h(px(32.)).px(px(14.)).rounded(px(10.));
+        let allow = choice(format!("{key}-allow"), Variant::Primary, "Allow").on_click(answer(Some(Decision::Allow)));
+        let saved = always.then(|| choice(format!("{key}-always"), Variant::Secondary, &format!("Always for {}", bot.name)).on_click(answer(None)));
+        let deny = choice(format!("{key}-deny"), Variant::Ghost, "Deny").on_click(answer(Some(Decision::Deny)));
+        div().flex().flex_col().gap(px(12.)).child(command(cmd)).child(actions().child(allow).children(saved).child(deny))
     }
 
     /// The bot's own ask in its chat: open while pocketd still waits on it, else what was chosen.
     #[expect(clippy::too_many_arguments, reason = "an ask's fields, each drawn once")]
     pub(super) fn bot_ask(&mut self, bot: &BotInfo, id: &str, request: &str, cmd: &str, answer: &str, of: Option<(u32, u32)>, cx: &mut Context<Self>) -> Div {
         let open = answer.is_empty() && self.agents.pending.iter().any(|p| p.request_id == request);
-        let count = of.filter(|_| open).map(|(n, total)| {
+        if !open {
+            return self.bot_receipt(id, &bot.name, cmd, answer, cx);
+        }
+        let count = of.map(|(n, total)| {
             div().h(px(18.)).px(px(7.)).flex().items_center().rounded(px(9.)).bg(FILL_3).text_size(px(11.)).text_color(TEXT_2).child(format!("{n} of {total}"))
         });
         let head = div()
@@ -74,25 +78,65 @@ impl Desktop {
             .gap(px(8.))
             .text_size(px(12.5))
             .text_color(TEXT_2)
-            .child(icon("terminal", 14., if open { WAITING_TEXT } else { TEXT_3 }))
+            .child(super::pixels::PixelMark::Green.render(SharedString::from(format!("ask-grid-{id}")), true, cx))
             .child(div().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(bot.name.clone()))
             .child("wants to run")
             .children(count);
-        if open {
-            return shell().child(head).child(self.bot_ask_body(bot, id, request, cmd, cx));
-        }
-        let said = chose(answer, &bot.name);
-        let denied = answer != "once" && answer != "always";
-        shell().child(head).child(command(cmd)).child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .text_size(px(12.5))
-                .text_color(TEXT_2)
-                .child(icon(if denied { "x" } else { "check" }, 14., if denied { TEXT_3 } else { SUCCESS_TEXT }))
-                .child(div().font_weight(FontWeight::MEDIUM).when(!denied, |d| d.text_color(TEXT)).child(said)),
-        )
+        shell().bg(SURFACE_SOLID).child(head).child(self.bot_ask_body(bot, id, request, cmd, cx))
+    }
+
+    pub(crate) fn bot_receipt(&self, id: &str, name: &str, cmd: &str, answer: &str, cx: &mut Context<Self>) -> Div {
+        let open = self.bot_screens.chat.open.contains(id);
+        let key = id.to_owned();
+        let (glyph, tint) = match answer {
+            "once" | "always" => ("check", SUCCESS_TEXT),
+            "denied" => ("x", FAILED_TEXT),
+            _ => ("clock", TEXT_2),
+        };
+        let row = div()
+            .id(SharedString::from(format!("receipt-{id}")))
+            .h(px(42.))
+            .px(px(14.))
+            .rounded(px(11.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_1))
+            .child(super::pixels::PixelMark::Green.render("answered-grid", false, cx))
+            .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(12.5)).text_color(TEXT_BODY).child(cmd.to_owned()))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(tint)
+                    .child(icon(glyph, 14., tint))
+                    .child(chose(answer, name)),
+            )
+            .child(icon(if open { "chevron-up" } else { "chevron-down" }, 13., TEXT_3))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                let expanded = &mut this.bot_screens.chat.open;
+                if !expanded.remove(&key) {
+                    expanded.insert(key.clone());
+                }
+                cx.notify();
+            }));
+        div().w_full().border_1().border_color(SEPARATOR).rounded(px(12.)).bg(FILL_1).child(row).when(open, |d| {
+            d.child(
+                div()
+                    .px(px(10.))
+                    .pb(px(10.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(div().px(px(4.)).text_size(px(12.)).text_color(TEXT_2).child(name.to_owned()))
+                    .child(command(cmd)),
+            )
+        })
     }
 }
 

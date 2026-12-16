@@ -3,6 +3,7 @@
 //! ✕ skips it, and once answered the card shows each pick.
 
 use super::cards::{actions, shell, small};
+use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use crate::inbox::question::Wizard;
 use agents::Question;
@@ -11,7 +12,7 @@ use agents::bots::thread::Kind;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashMap;
-use theme::*;
+use theme::icon;
 use ui::Variant;
 
 /// A single question with two options and nothing more to say about them reads as two buttons.
@@ -129,11 +130,11 @@ impl Desktop {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(icon("status-needs", 15., WAITING_TEXT))
+            .child(super::pixels::PixelMark::Cyan.render(SharedString::from(format!("question-grid-{id}")), true, cx))
             .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(TEXT_2).child(format!("{} asks", bot.name)))
             .child(skip);
         let text = self.bot_card_text(&format!("{id}-q{page}"), &q.question, cx);
-        let card = shell().child(head).child(text);
+        let card = shell().bg(SURFACE_SOLID).child(head).child(text);
         let card = if two_buttons(&all) {
             let buttons = q.options.iter().enumerate().map(|(i, o)| {
                 let (request, all) = (request.clone(), all.clone());
@@ -151,13 +152,14 @@ impl Desktop {
                 div()
                     .id(SharedString::from(format!("{id}-opt-{page}-{i}")))
                     .px(px(10.))
-                    .py(px(7.))
+                    .min_h(px(40.))
+                    .py(px(6.))
                     .flex()
                     .items_center()
                     .gap(px(10.))
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .when(picked[i], |r| r.bg(FILL_2))
+                    .when(picked[i], |r| r.bg(SELECTION))
                     .hover(|s| s.bg(FILL_2))
                     .child(lead)
                     .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(o.label.clone()))
@@ -226,6 +228,15 @@ impl Desktop {
         let picks = picks(questions, output);
         let skipped = picks.is_empty();
         let first = questions.first().map(|q| q.question.clone()).unwrap_or_default();
+        let open = self.bot_screens.chat.open.contains(id);
+        let key = id.to_string();
+        let summary = if picks.len() == 1 {
+            picks[0].1.clone()
+        } else if skipped {
+            "Skipped".to_string()
+        } else {
+            format!("{} answers", picks.len())
+        };
         let lines = picks.into_iter().map(|(q, a)| {
             div().flex().flex_col().gap(px(2.)).when(questions.len() > 1, |d| d.child(div().text_size(px(12.)).text_color(TEXT_3).child(q))).child(
                 div()
@@ -240,15 +251,38 @@ impl Desktop {
             )
         });
         let head = div()
+            .id(SharedString::from(format!("answer-{id}")))
+            .h(px(42.))
+            .px(px(14.))
+            .rounded(px(11.))
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(icon("status-needs", 15., TEXT_3))
-            .child(div().text_size(px(12.5)).text_color(TEXT_3).child(if skipped { "Skipped" } else { "Answered" }));
-        shell()
-            .child(head)
-            .when(questions.len() == 1 || skipped, |c| c.child(self.bot_card_text(&format!("{id}-q"), &first, cx)))
-            .children(lines.collect::<Vec<_>>())
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_1))
+            .child(super::pixels::PixelMark::Cyan.render("answered-grid", false, cx))
+            .child(div().min_w_0().flex_1().truncate().text_size(px(13.)).text_color(TEXT_BODY).child(first.clone()))
+            .child(div().max_w(relative(0.45)).truncate().text_size(px(12.5)).text_color(if skipped { TEXT_2 } else { SUCCESS_TEXT }).child(summary))
+            .child(icon(if open { "chevron-up" } else { "chevron-down" }, 13., TEXT_3))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                let expanded = &mut this.bot_screens.chat.open;
+                if !expanded.remove(&key) {
+                    expanded.insert(key.clone());
+                }
+                cx.notify();
+            }));
+        div().w_full().rounded(px(12.)).bg(FILL_1).border_1().border_color(SEPARATOR).child(head).when(open, |d| {
+            d.child(
+                div()
+                    .px(px(14.))
+                    .pb(px(12.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .when(questions.len() == 1 || skipped, |c| c.child(self.bot_card_text(&format!("{id}-q"), &first, cx)))
+                    .children(lines.collect::<Vec<_>>()),
+            )
+        })
     }
 }
 
