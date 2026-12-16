@@ -25,6 +25,9 @@ import (
 
 // presence is the agent that process pid is, for as long as pid stays in t's foreground.
 type presence struct {
+	previous     map[string]state.PreviousChat
+	handoffEpoch int64
+
 	t         *terminal.Terminal
 	a         *agent.Agent
 	pid       int
@@ -94,6 +97,11 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 	h := d.adopt(pr, driver)
 	if h != nil {
 		pr.a = h.a
+		pr.previous = h.saved.Previous
+		pr.handoffEpoch = pr.a.Timeline.HandoffEpoch()
+		if pr.a.Provider() != provider {
+			pr.a.ChangeProvider(provider, h.saved.Launch.Model, h.saved.Account)
+		}
 	} else {
 		pr.a = d.Agents.AddFunc(terminal.NewID(), info.Cwd, provider, driver)
 	}
@@ -103,7 +111,7 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 		pr.launch = l
 	}
 	// A handed-down agent never restarted, so a switch since its launch outlives the argv.
-	if h != nil && h.carried && h.saved.Launch != nil {
+	if h != nil && (h.carried || h.saved.SwitchingProvider) && h.saved.Launch != nil {
 		pr.launch = *h.saved.Launch
 	}
 	pr.a.SetTerminal(info.ID)
@@ -433,6 +441,7 @@ func (pr *presence) save(e *state.Terminal) {
 	launch := pr.launch
 	e.TranscriptPath = pr.transcript
 	pr.mu.Unlock()
+	e.Previous = pr.previousChats()
 	e.Provider, e.ConversationID, e.Launch = pr.provider, s.ProviderSessionID, &launch
 	e.AgentID, e.CreatedAt, e.Status, e.Failed, e.Origin, e.Pinned = s.ID, s.CreatedAt, pr.a.Turn(), s.Failed, s.Origin, s.Pinned
 	e.Account, e.Typed, e.Chat = s.Account, pr.typed, pr.stream != nil

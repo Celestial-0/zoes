@@ -445,3 +445,20 @@ func TestATurnThatPullsKeepsItsOwnCommitsAndRewindsOnlyThem(t *testing.T) {
 		t.Fatalf("a=%q own=%q b=%q c=%q", read(w.dir, "a"), read(w.dir, "own"), read(w.dir, "b"), read(w.dir, "c"))
 	}
 }
+
+func TestRewindCarriesOnlyTheLatestProviderSegmentAndNoSharedTitle(t *testing.T) {
+	w := newWorld(t)
+	a, d := w.chat("s1")
+	a.SetTitle("private title")
+	a.Record(timeline.Event{Kind: "user", Text: "private prompt"})
+	for _, text := range []string{"previous provider", "current prompt"} {
+		a.Record(timeline.Event{Kind: "user", Text: text, Handoff: &proto.ContextChange{Edited: true}})
+	}
+	seq := w.turn(a, d, "drop this", func() {})
+	if _, err := w.tr.Rewind(t.Context(), "s1", seq, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.rewind) != 1 || !strings.Contains(d.rewind[0], "User: current prompt") || strings.Contains(d.rewind[0], "private") || strings.Contains(d.rewind[0], "previous provider") {
+		t.Fatalf("context passed to the driver: %q", d.rewind)
+	}
+}

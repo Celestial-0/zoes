@@ -18,6 +18,7 @@ use std::collections::HashMap;
 pub(super) struct Frame {
     #[serde(rename = "type")]
     pub(super) kind: String,
+    pub(super) preview: serde_json::Value,
     pub(super) agent_id: String,
     pub(super) agents: Vec<Summary>,
     pub(super) agent: Option<Summary>,
@@ -261,6 +262,10 @@ pub enum Event {
         project: String,
         commands: Vec<Command>,
     },
+    ContextPreview {
+        request: String,
+        preview: Result<crate::chat_handoff::Preview, String>,
+    },
     /// The answer to the side question `request` asked, or why there's none.
     Btw {
         request: String,
@@ -384,6 +389,11 @@ pub(super) fn names_event(f: &Frame) -> Option<Event> {
         "skills.list" => {
             Some(Event::Skills { provider: f.provider.clone(), account: f.account.clone(), project: f.project.clone(), commands: f.commands.clone() })
         }
+        "agent.handoff.preview" => Some(Event::ContextPreview {
+            request: f.id.clone(),
+            preview: serde_json::from_value(f.preview.clone()).map_err(|_| "Invalid context preview".to_string()),
+        }),
+        "error" if f.id.starts_with(crate::chat_handoff::PREVIEW) => Some(Event::ContextPreview { request: f.id.clone(), preview: Err(readable(&f.message)) }),
         "agent.btw" => Some(Event::Btw { request: f.id.clone(), answer: Ok(f.answer.clone()) }),
         "error" if f.id.starts_with(RETITLE) => Some(Event::RetitleFailed(readable(&f.message))),
         "agent.suggestion" => Some(Event::Suggestion { request: f.id.clone(), text: Some(f.text.clone()).filter(|t| !t.is_empty()) }),
@@ -546,6 +556,16 @@ mod tests {
             (i.kind.as_str(), i.titles, i.child_ids, i.agents, i.outcome.as_str()),
             ("delivery", vec!["Write the tests".to_string()], vec!["a2".to_string()], vec!["codex".to_string()], "done")
         );
+    }
+
+    #[test]
+    fn a_preview_and_the_eventual_handoff_echo_have_separate_content() {
+        let f: Frame = serde_json::from_value(golden!("server/agent_handoff_preview.json")).unwrap();
+        assert!(matches!(names_event(&f), Some(Event::ContextPreview {preview:Ok(p),..}) if p.context=="User: Keep tests" && p.revision=="r1"));
+        let f: Frame = serde_json::from_value(golden!("server/stream_handoff.json")).unwrap();
+        let item = f.item.unwrap();
+        assert_eq!(item.text, "Continue");
+        assert!(item.handoff.unwrap().edited);
     }
 
     #[test]

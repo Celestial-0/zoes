@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 /** agent.prompt is acked once pocketd takes it; agent.delivery then says what came of it, and a resent id is the same prompt. */
 export const CAP_DELIVERY = "delivery.v1";
+export const CAP_CHAT_HANDOFF = "chat-handoff.v1";
 
 /** What came of an acked agent.prompt: its turn started, it waits in the queue, or the agent didn't take it. */
 export const AgentDelivery = Schema.Struct({

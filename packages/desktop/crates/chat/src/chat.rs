@@ -38,6 +38,7 @@ pub struct Transcript {
 /// A prompt and everything the agent did for it, up to its end.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Turn {
+    pub handoff: Option<Box<agents::chat_handoff::Change>>,
     /// The id of the turn's first item.
     pub id: String,
     /// None for a turn the agent began itself (history before the first fetched prompt, an auto compact).

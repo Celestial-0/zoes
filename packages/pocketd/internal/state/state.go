@@ -30,7 +30,23 @@ type Launch struct {
 	Bot *bots.Bot `json:"bot,omitempty"`
 }
 
+// PreviousChat remembers one native session per provider. Only a cursor
+// and native identifiers are saved here. Content lives in the timeline.
+type PreviousChat struct {
+	Provider     string `json:"provider"`
+	Conversation string `json:"conversation"`
+	Account      string `json:"account,omitempty"`
+	Transcript   string `json:"transcript,omitempty"`
+	After        int64  `json:"after"`
+	Used         int64  `json:"used,omitempty"`
+	Window       int64  `json:"window,omitempty"`
+	Cwd          string `json:"cwd"`
+}
+
 type Terminal struct {
+	Previous          map[string]PreviousChat `json:"previousChats,omitempty"`
+	SwitchingProvider bool                    `json:"-"`
+
 	TerminalID     string  `json:"terminalId"`
 	LaunchDir      string  `json:"launchDir"`
 	Cols           int     `json:"cols"`

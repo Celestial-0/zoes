@@ -233,19 +233,21 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
     public var parentToolUseId: String?
     /// Who wrote a user item pocketd sent itself: wake, question or context. Nil on the user's own.
     public var origin: String?
+    public var handoff: HandoffChange?
     public var body: TimelineBody
 
-    public init(id: String, seq: Int, ts: Int, parentToolUseId: String? = nil, origin: String? = nil, body: TimelineBody) {
+    public init(id: String, seq: Int, ts: Int, parentToolUseId: String? = nil, origin: String? = nil, handoff: HandoffChange? = nil, body: TimelineBody) {
         self.id = id
         self.seq = seq
         self.ts = ts
         self.parentToolUseId = parentToolUseId
         self.origin = origin
+        self.handoff = handoff
         self.body = body
     }
 
     enum Keys: String, CodingKey {
-        case kind, id, seq, ts, parentToolUseId, origin, text, call, items, trigger, ok, durationMs, error, usage
+        case kind, id, seq, ts, parentToolUseId, origin, handoff, text, call, items, trigger, ok, durationMs, error, usage
         case taskIds, childIds, titles, agents, outcome, question
         case environmentId, hint, reason
     }
@@ -260,7 +262,9 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         let kind = try c.decode(String.self, forKey: .kind)
         let text = { try c.decode(String.self, forKey: .text) }
         switch kind {
-        case "user": body = .user(text: try text())
+        case "user":
+            body = .user(text: try text())
+            handoff = try c.decodeIfPresent(HandoffChange.self, forKey: .handoff)
         case "assistant": body = .assistant(text: try text())
         case "thinking": body = .thinking(text: try text())
         case "plan": body = .plan(text: try text())
@@ -303,7 +307,10 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         try c.encodeIfPresent(parentToolUseId, forKey: .parentToolUseId)
         try c.encodeIfPresent(origin, forKey: .origin)
         switch body {
-        case .user(let text), .assistant(let text), .thinking(let text), .plan(let text):
+        case .user(let text):
+            try c.encode(text, forKey: .text)
+            try c.encodeIfPresent(handoff, forKey: .handoff)
+        case .assistant(let text), .thinking(let text), .plan(let text):
             try c.encode(text, forKey: .text)
         case .tool(let call): try c.encode(call, forKey: .call)
         case .tasks(let items): try c.encode(items, forKey: .items)

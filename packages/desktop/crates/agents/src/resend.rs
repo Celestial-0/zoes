@@ -46,7 +46,7 @@ pub(super) struct Resend {
 }
 
 pub(super) fn is_prompt(m: &Value) -> bool {
-    m["type"] == "agent.prompt"
+    m["type"] == "agent.prompt" || m["type"] == "agent.handoff"
 }
 
 impl Resend {

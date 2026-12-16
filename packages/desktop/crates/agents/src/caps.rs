@@ -29,7 +29,7 @@ pub(super) const BOAT_CAP: &str = "boat.v1";
 pub(super) const SUGGEST_CAP: &str = "suggest.v1";
 
 /// What this client understands beyond protocol 3.
-pub(super) const CAPS: [&str; 43] = [
+pub(super) const CAPS: [&str; 44] = [
     PAIR_CAP,
     "session-move.v1",
     "scopes.v1",
@@ -63,6 +63,7 @@ pub(super) const CAPS: [&str; 43] = [
     "workspace.v1",
     WORKTREES_CAP,
     DELIVERY_CAP,
+    crate::chat_handoff::CAP,
     BOTS_CAP,
     REMOTE_CONTROL_STATE_CAP,
     PORTS_CAP,
@@ -74,3 +75,56 @@ pub(super) const CAPS: [&str; 43] = [
     crate::setup::IGNORED_CAP,
     crate::moves::MOVE_OPTIONS_CAP,
 ];
+
+#[test]
+fn shared_desktop_capabilities_match_the_wire_contract() {
+    assert_eq!(
+        CAPS,
+        [
+            "pair.v1",
+            "session-move.v1",
+            "scopes.v1",
+            "summary.v2",
+            "host.v1",
+            "open.v1",
+            "names.v1",
+            "retitle.v1",
+            "automations.v1",
+            "board.v1",
+            "board-run.v1",
+            "board-comments.v1",
+            "board-comment-files.v1",
+            "board-comment-files.v2",
+            "board-pick.v1",
+            "board-labels.v1",
+            "locals.v1",
+            "fork.v1",
+            "accounts.v1",
+            "subagents.v1",
+            "settings.v1",
+            "commands.v1",
+            "access.v1",
+            "skills.v1",
+            "orchestrator.v1",
+            "hosts.v1",
+            "registry.v2",
+            "machine-policy.v1",
+            "share-work.v1",
+            "host-links.v1",
+            "workspace.v1",
+            "worktrees.v1",
+            "delivery.v1",
+            "chat-handoff.v1",
+            "bots.v1",
+            "remote-control-state.v1",
+            "ports.v1",
+            "sim.v1",
+            "checkpoint.v1",
+            "project-setup.v1",
+            "project-setup-check.v1",
+            "project-setup-files.v1",
+            "project-ignored.v1",
+            "session-move-options.v1",
+        ]
+    );
+}

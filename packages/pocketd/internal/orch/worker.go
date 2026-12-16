@@ -100,7 +100,9 @@ func (e *Engine) finish(x Effect, res map[string]any, err error) {
 		log.Printf("orch: %s on %s: %v", x.Kind, x.Lane, err)
 	}
 	out, _ := json.Marshal(res)
-	if _, dberr := e.store.db.Exec(`UPDATE outbox SET state = ?, last_error = ?, result = ? WHERE id = ?`, state, last, string(out), x.ID); dberr != nil {
+	// Once a turn has settled, keep its receipt but no duplicate history.
+	if _, dberr := e.store.db.Exec(`UPDATE outbox SET state = ?, last_error = ?, result = ?,
+ payload = CASE WHEN kind = 'turn.start' AND json_type(payload,'$.handoff')='object' THEN json_remove(payload,'$.handoff.context') ELSE payload END WHERE id = ?`, state, last, string(out), x.ID); dberr != nil {
 		log.Printf("orch: finish %d: %v", x.ID, dberr)
 	}
 	e.mu.Lock()
@@ -127,6 +129,9 @@ func (e *Engine) follow(x Effect, res map[string]any, failure string) {
 	if next != "" {
 		payload := map[string]any{}
 		json.Unmarshal(x.Payload, &payload)
+		if x.Kind == EffTurnStart {
+			delete(payload, "handoff")
+		}
 		for k, v := range res {
 			payload[k] = v
 		}
@@ -214,6 +219,9 @@ func (e *Engine) Recover() error {
 			e.store.db.QueryRow(`SELECT COUNT(*) FROM items WHERE session_id = ? AND kind = 'user' AND text = ? AND ts >= ?`, l.lane, p.Text, l.created).Scan(&n)
 			if n > 0 {
 				state = "done"
+			} else if p.Handoff != nil {
+				// The destination may already have accepted it. Never auto-repeat a handoff.
+				state = "retired"
 			}
 		case EffLaunch, EffForkLaunch, EffCreate:
 			state = "retired"

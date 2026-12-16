@@ -1,0 +1,20 @@
+{
+  "type": "agent.stream",
+  "agentId": "a1",
+  "epoch": 2,
+  "item": {
+    "kind": "user",
+    "id": "i4",
+    "seq": 4,
+    "ts": 13,
+    "text": "Continue",
+    "handoff": {
+      "fromProvider": "claude",
+      "toProvider": "codex",
+      "from": "opus",
+      "to": "gpt-5",
+      "edited": true,
+      "bytes": 14
+    }
+  }
+}

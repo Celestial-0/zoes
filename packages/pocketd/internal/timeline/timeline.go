@@ -14,6 +14,7 @@ import (
 )
 
 type Event struct {
+	Handoff    *proto.ContextChange
 	Origin     string
 	Kind       string // delivery, user, user_images, assistant_text, thinking, assistant_draft, thinking_draft, tool_start, tool_model, tool_tokens, tool_background, tool_resumed, tool_end, result, retried, notice, compacted, error
 	Text       string
@@ -53,9 +54,10 @@ type Event struct {
 type Timeline struct {
 	mu       sync.Mutex
 	items    []proto.Item
+	preview  *contextCache
 	epoch    int64
 	seq      int64
-	resets   int64 // Clears so far, so a client knows to drop what it holds
+	resets   int64 // Clears and cuts so far, so a client knows to drop what it holds
 	cut      bool  // the last reset was a Cut, not a Clear
 	tools    map[string]int
 	openText int
@@ -76,6 +78,8 @@ type Timeline struct {
 	claudeTasks []proto.TaskItem
 	// taskCalls holds the TaskCreate and TaskUpdate calls waiting on their result, which names a new task's id.
 	taskCalls map[string]Event
+	// A clear or a cut through a handoff invalidates previous provider sessions.
+	handoffEpoch int64
 }
 
 func New() *Timeline {
@@ -105,6 +109,7 @@ func (t *Timeline) reset() {
 	t.tools = map[string]int{}
 	t.folded = map[string]bool{}
 	t.openText = -1
+	t.preview = nil
 }
 
 // StartEpoch keeps a new run from merging into text or tools left open by the last one.
@@ -130,6 +135,7 @@ func (t *Timeline) Clear() {
 	t.items = nil
 	t.epoch++
 	t.resets++
+	t.handoffEpoch++
 	t.cut = false
 	t.reset()
 	t.forget()
@@ -140,6 +146,9 @@ func (t *Timeline) Clear() {
 func (t *Timeline) Cut(seq int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.crossesHandoff(seq) {
+		t.handoffEpoch++
+	}
 	t.items = slices.DeleteFunc(t.items, func(it proto.Item) bool { return it.Seq >= seq })
 	t.epoch++
 	t.resets++
@@ -191,6 +200,7 @@ func (t *Timeline) Load(items []proto.Item) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.items = slices.Clone(items)
+	t.preview = nil
 	for i, it := range items {
 		t.seq = max(t.seq, it.Seq)
 		if it.Kind == "tool" && it.Call != nil && it.Call.Status == "running" {
@@ -385,6 +395,8 @@ func (t *Timeline) unexpect(text string, i int) {
 func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	// Streaming text and tool updates can change a block without changing seq.
+	t.preview = nil
 	switch e.Kind {
 	case "user":
 		said := strings.TrimSpace(e.Text)
@@ -393,7 +405,7 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 			origin = marks[0]
 		}
 		t.unexpect(said, 0)
-		return t.append(proto.Item{Kind: "user", Text: e.Text, Origin: origin}, e.ParentToolUseID, ts), true
+		return t.append(proto.Item{Kind: "user", Text: e.Text, Origin: origin, Handoff: e.Handoff}, e.ParentToolUseID, ts), true
 
 	case "user_images":
 		// Claude writes the images right after their prompt, so any other item before them means that prompt showed nothing.

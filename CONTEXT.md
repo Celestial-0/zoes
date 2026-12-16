@@ -41,7 +41,7 @@ The shell set on the user's macOS account with `chsh`, such as fish. It stays th
 _Avoid_: TERM, $SHELL, default shell
 
 **Session**:
-What the session list shows as one card: one agent, from launch to exit. Running `claude` then `codex` in one terminal makes two sessions; `/clear` keeps the session. It ends, and leaves the list, when its agent exits. Closing a session closes its terminal. It belongs to its terminal's Local or worktree, wherever the agent `cd`s.
+What the session list shows as one card. Running `claude` then `codex` in a shell makes two sessions. A managed chat keeps its session when a context handoff replaces its agent. `/clear` keeps the session. It leaves the list when its last agent exits. Closing a session closes its terminal. It belongs to its terminal's Local or worktree, wherever the agent `cd`s.
 _Avoid_: card, workspace, tab
 
 **Agent**:
@@ -160,6 +160,10 @@ _Avoid_: BA, manager, lead, orchestrator
 **Request**:
 One thing the user asks a Software house for, from asking the PM to the go-live, with the bots the PM hires for it and its spec. Several can run at once in the same PM conversation. It ends where the user said it should, staging or production.
 _Avoid_: project, ticket, job
+
+**Context handoff**
+
+A managed desktop chat can switch between installed chat providers on its own machine, including a linked host running a compatible service. A switch cannot increase the session’s access. The model picker stages the change. The next message carries an editable selection of history to the new agent. Returning to a compatible native conversation carries only what changed since the last switch. Clearing the selection omits the additional history and leaves the destination's existing conversation intact. The chat keeps its terminal, timeline and session ID.
 
 **Fork**:
 A new session that starts from another's conversation, the agent's own fork when it has one, else with the conversation handed over as context. It remembers its source, so it can later hand what it did back to it.

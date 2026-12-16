@@ -104,6 +104,20 @@ impl Outbox {
         self.send(json!({"type": "agent.retitle", "id": format!("{RETITLE}{}", NEXT.fetch_add(1, Ordering::Relaxed)), "agentId": agent_id}));
     }
 
+    pub fn preview_context(&self, agent_id: &str, provider: &str, model: &str) -> String {
+        let id = format!("{}{}", crate::chat_handoff::PREVIEW, request_id());
+        self.send(json!({"type":"agent.handoff.preview","id":id,"agentId":agent_id,"provider":provider,"model":model}));
+        id
+    }
+
+    pub fn handoff(&self, agent_id: &str, provider: &str, model: &str, revision: &str, body: &str, text: &str) -> String {
+        let id = prompt_id();
+        self.send(
+            json!({"type":"agent.handoff","id":id,"agentId":agent_id,"provider":provider,"model":model,"revision":revision,"contextText":body,"text":text}),
+        );
+        id
+    }
+
     /// Types `text` into the agent's terminal and presses Enter; returns the request id a refusal names.
     pub fn prompt(&self, agent_id: &str, text: &str) -> String {
         let id = prompt_id();
@@ -820,6 +834,15 @@ mod tests {
         assert_eq!(sent_but_id(|o| _ = o.worktree_inspect("/Users/me/.worktrees/pocket/calm-otter")), without_id(golden!("client/worktree_inspect.json")));
         let delete = |o: &Outbox| _ = o.worktree_delete("/Users/me/.worktrees/pocket/calm-otter", Some("calm-otter"), true, 120, false);
         assert_eq!(sent_but_id(delete), without_id(golden!("client/worktree_delete_trash.json")));
+    }
+
+    #[test]
+    fn handoff_sends_the_edited_history_separately_from_the_prompt() {
+        assert_eq!(sent_but_id(|o| _ = o.preview_context("a1", "codex", "gpt-5")), without_id(golden!("client/agent_handoff_preview.json")));
+        assert_eq!(
+            sent_but_id(|o| _ = o.handoff("a1", "codex", "gpt-5", "r1", "Keep the tests", "Continue")),
+            without_id(golden!("client/agent_handoff.json"))
+        );
     }
 
     #[test]

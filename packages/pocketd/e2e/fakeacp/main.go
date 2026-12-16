@@ -315,6 +315,10 @@ func (a *agent) handle(id json.RawMessage, method string, p map[string]any) {
 	case "session/set_model":
 		a.setModel(id, str("modelId"), func() { a.reply(id, map[string]any{}) })
 	case "session/set_mode":
+		if a.start == "reject mode" {
+			a.refuse(id, -32602, "Mode rejected", nil)
+			return
+		}
 		a.session.Mode = str("modeId")
 		note("set_mode: %s", a.session.Mode)
 		a.reply(id, map[string]any{})

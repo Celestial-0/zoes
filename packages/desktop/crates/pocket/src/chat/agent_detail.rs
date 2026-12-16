@@ -288,7 +288,7 @@ mod tests {
     fn sub(blocks: Vec<Block>, model: &str, tokens: u64) -> SubAgent {
         SubAgent {
             description: "Audit".into(),
-            transcript: Transcript { turns: vec![Turn { id: "t".into(), prompt: None, blocks, end: None }] },
+            transcript: Transcript { turns: vec![Turn { handoff: None, id: "t".into(), prompt: None, blocks, end: None }] },
             model: model.into(),
             tokens,
             ..Default::default()

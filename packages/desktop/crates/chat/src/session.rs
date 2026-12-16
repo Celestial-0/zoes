@@ -21,6 +21,8 @@ pub struct Session {
     pub outgoing: Outgoing,
     revision: u64,
     fold: Fold,
+    /// Indices of model changes in the folded history, updated only where it was refolded.
+    handoffs: Vec<usize>,
     /// Sends the transcript shows, and whether a working row trails them: a send is on its way, or the agent compacts
     /// where its transcript can't show it.
     sends: (usize, bool),
@@ -86,6 +88,8 @@ impl Session {
         } else {
             (from, old)
         };
+        self.handoffs.truncate(self.handoffs.partition_point(|i| *i < from));
+        self.handoffs.extend((from..self.transcript.turns.len()).filter(|i| self.transcript.turns[*i].handoff.is_some()));
         let keep = self.rows.partition_point(|r| r.turn().is_some_and(|turn| turn < from));
         let old_rows = self.rows.split_off(keep);
         rows_from(&mut self.rows, &self.transcript, from, self.sends.0, self.sends.1, &self.delegated);
@@ -98,6 +102,13 @@ impl Session {
         self.ids.truncate(keep);
         self.ids.extend(ids);
         (first < range.end || count > 0).then_some((keep + first..keep + range.start, keep + range.start..keep + range.end, count))
+    }
+
+    /// The provider that produced this turn, including turns before the first handoff.
+    pub fn provider_at(&self, turn: usize) -> Option<&str> {
+        let n = self.handoffs.partition_point(|i| *i <= turn);
+        let marker = self.transcript.turns[*self.handoffs.get(n.saturating_sub(1))?].handoff.as_ref()?;
+        Some(if n == 0 { &marker.from_provider } else { &marker.to_provider })
     }
 
     /// Whether the row `id` shows open: the user's choice, else `default`.
@@ -136,7 +147,7 @@ fn same_content(old: &[Turn], from: usize, new: &Transcript, row: &Row) -> bool 
     let Some(turn) = row.turn() else { return true };
     let (Some(a), Some(b)) = (old.get(turn - from), new.turns.get(turn)) else { return false };
     match row {
-        Row::Prompt { .. } => a.prompt == b.prompt,
+        Row::Prompt { .. } => a.prompt == b.prompt && a.handoff == b.handoff,
         Row::Text { block, range, .. } => text(a, *block).get(range.clone()) == text(b, *block).get(range.clone()),
         Row::Phase { blocks, .. } => a.blocks.get(blocks.clone()) == b.blocks.get(blocks.clone()),
         Row::Tasks { block, .. }
@@ -605,6 +616,24 @@ mod tests {
         let updates = generated(5000);
         assert!(updates.len() > 5000);
         replay(updates);
+    }
+
+    #[test]
+    fn provider_changes_preserve_authorship_and_follow_cuts() {
+        let mut session = Session::default();
+        let backend = for_provider("codex");
+        let mut items = vec![
+            item(1, json!({"kind":"user","text":"one"})),
+            item(2, json!({"kind":"user","text":"two","handoff":{"from":"opus","to":"gpt","fromProvider":"claude","toProvider":"codex","bytes":8}})),
+            item(3, json!({"kind":"user","text":"three"})),
+        ];
+        session.update(backend, 1, &items, false, 12);
+        assert_eq!(session.provider_at(0), Some("claude"));
+        assert_eq!(session.provider_at(1), Some("codex"));
+        assert_eq!(session.provider_at(2), Some("codex"));
+        items.truncate(1);
+        session.update(backend, 2, &items, false, 13);
+        assert_eq!(session.provider_at(0), None);
     }
 
     /// `turns` finished turns of a prompt, thinking, a reply, three tools, a closing reply and a result: 8 items each.

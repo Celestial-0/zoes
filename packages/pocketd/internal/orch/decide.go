@@ -64,10 +64,11 @@ type Decision struct {
 
 type (
 	SendPayload struct {
-		Text   string   `json:"text"`
-		Mode   string   `json:"mode,omitempty"` // auto, queue, steer, restart
-		Origin string   `json:"origin,omitempty"`
-		Refs   []string `json:"refs,omitempty"`
+		Handoff *proto.ChatHandoff `json:"handoff,omitempty"`
+		Text    string             `json:"text"`
+		Mode    string             `json:"mode,omitempty"` // auto, queue, steer, restart
+		Origin  string             `json:"origin,omitempty"`
+		Refs    []string           `json:"refs,omitempty"`
 	}
 	EntryPayload struct {
 		EntryID string `json:"entryId"`
@@ -160,9 +161,10 @@ type (
 		Bot string `json:"bot,omitempty"`
 	}
 	TurnPayload struct {
-		Text   string `json:"text"`
-		Key    string `json:"key"`
-		Origin string `json:"origin,omitempty"`
+		Handoff *proto.ChatHandoff `json:"handoff,omitempty"`
+		Text    string             `json:"text"`
+		Key     string             `json:"key"`
+		Origin  string             `json:"origin,omitempty"`
 	}
 	DeliveryPayload struct {
 		TaskIDs  []string `json:"taskIds"`
@@ -449,6 +451,9 @@ func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 		return Decision{}, refuse(CodeInvalid, "mode is auto, queue, steer or restart")
 	}
 	busy := st.Session.Busy() || st.Starting || pendingAhead(st.Queue)
+	if p.Handoff != nil && (busy || len(st.Queue) > 0 || origin != OriginUser || mode != "steer") {
+		return Decision{}, refuse(CodeConflict, "Finish the current turn and queue before switching providers")
+	}
 	queueIt := mode == "queue" || mode == "auto" && busy && !(origin == OriginWake && st.Self.CanSteer)
 	if origin == OriginQuestion {
 		queueIt = busy
@@ -467,7 +472,7 @@ func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 		d.Effects = append(d.Effects, effect(st.Session.ID, EffInterrupt, nil))
 		d.Events = append(d.Events, Event{st.Session.ID, "turn.restarted", nil})
 	}
-	eff := effect(st.Session.ID, EffTurnStart, TurnPayload{Text: p.Text, Key: cmd.ID, Origin: origin})
+	eff := effect(st.Session.ID, EffTurnStart, TurnPayload{Text: p.Text, Key: cmd.ID, Origin: origin, Handoff: p.Handoff})
 	// What queued behind this start goes out if no turn came of it, as no turn's end will send it.
 	eff.Then, eff.Else = CmdQueueDrain, CmdQueueDrain
 	d.Effects = append(d.Effects, eff)

@@ -136,7 +136,13 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 		if err := json.Unmarshal(e.Payload, &p); err != nil {
 			return nil, err
 		}
-		if held, err := h.Moves.Hold(e.Lane, p.Key, p.Text); held || err != nil {
+		if p.Handoff != nil {
+			for _, m := range h.Moves.List().Moves {
+				if m.AgentID == e.Lane && m.State != "failed" && m.State != "cancelled" && m.State != "moved" {
+					return nil, errors.New("Finish moving this chat before changing providers")
+				}
+			}
+		} else if held, err := h.Moves.Hold(e.Lane, p.Key, p.Text); held || err != nil {
 			return map[string]any{"turnless": true}, err
 		}
 	}
@@ -151,6 +157,25 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 	case orch.EffTurnStart:
 		var p orch.TurnPayload
 		json.Unmarshal(e.Payload, &p)
+		if p.Handoff != nil {
+			if err := launch.ValidSwitch(p.Handoff.Provider, p.Handoff.Model, ""); err != nil {
+				return nil, err
+			}
+			driver, ok := a.Driver().(interface {
+				Handoff(context.Context, proto.ChatHandoff, string, func()) error
+			})
+			if !ok {
+				return nil, errors.New("This chat cannot change providers")
+			}
+			starts := a.Starts()
+			err := driver.Handoff(ctx, *p.Handoff, p.Text, func() { h.Checkpoints.Start(ctx, a) })
+			if err != nil {
+				h.Checkpoints.Forget(a.ID())
+				return nil, err
+			}
+			began(ctx, a, starts)
+			return map[string]any{"started": true}, nil
+		}
 		if t, ok := a.Driver().(agent.Turnless); !ok || !t.Turnless(p.Text) {
 			h.Checkpoints.Start(ctx, a)
 		}

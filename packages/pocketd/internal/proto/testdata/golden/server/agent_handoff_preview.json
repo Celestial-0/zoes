@@ -1,0 +1,17 @@
+{
+  "agentId": "a1",
+  "id": "context-preview-1",
+  "preview": {
+    "revision": "r1",
+    "context": "User: Keep tests",
+    "account": "",
+    "resume": false,
+    "included": 1,
+    "omitted": 0,
+    "clipped": 0,
+    "limit": 64000,
+    "redacted": 0,
+    "excluded": 0
+  },
+  "type": "agent.handoff.preview"
+}

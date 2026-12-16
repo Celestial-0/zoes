@@ -3139,3 +3139,28 @@ func TestAnAntigravityThatGoesAwayMidSteerEndsTheTurnOnceAndRunsNothingMore(t *t
 		t.Fatalf("got\n%s", strings.Join(got, "\n"))
 	}
 }
+
+func TestHandoffRejectingAccessNeverSendsTheQueuedPrompt(t *testing.T) {
+	a := &agent{t: t, in: make(chan []byte, 64), out: make(chan []byte, 64), closed: make(chan struct{}), replies: map[string]string{},
+		answer: func(_ *agent, method string, _ json.RawMessage) string {
+			switch method {
+			case "session/load":
+				return hermesNew
+			case "session/set_mode":
+				return `!{"code":-32602,"message":"mode rejected"}`
+			}
+			return `{}`
+		}}
+	go a.serve()
+	s := NewSession("a1", "hermes", &sink{}, nil)
+	t.Cleanup(s.Close)
+	s.Handoff = true
+	s.Prompt("queued")
+	unsent, err := s.Open(a, "/work", "s1", state.Launch{Access: "ask"}, Ended)
+	if err == nil || !strings.Contains(err.Error(), "mode rejected") || !slices.Equal(unsent, []string{"queued"}) {
+		t.Fatalf("open: %v, unsent: %v", err, unsent)
+	}
+	if s.Prompt("another") == nil || len(a.called("session/prompt", 0)) != 0 {
+		t.Fatal("accepted a prompt despite the rejected access mode")
+	}
+}

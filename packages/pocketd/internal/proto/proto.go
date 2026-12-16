@@ -140,6 +140,7 @@ type TurnUsage struct {
 // Item is a TimelineItem, a union keyed by Kind; MarshalJSON writes only
 // that kind's fields next to id, seq and ts.
 type Item struct {
+	Handoff    *ContextChange
 	ID         string
 	Seq        int64
 	Ts         int64
@@ -174,8 +175,9 @@ func (it Item) MarshalJSON() ([]byte, error) {
 	case "user", "assistant", "thinking", "plan":
 		return json.Marshal(struct {
 			head
-			Text string `json:"text"`
-		}{h, it.Text})
+			Text    string         `json:"text"`
+			Handoff *ContextChange `json:"handoff,omitempty"`
+		}{h, it.Text, it.Handoff})
 	case "tool":
 		return json.Marshal(struct {
 			head
@@ -233,6 +235,8 @@ func (it Item) MarshalJSON() ([]byte, error) {
 
 func (it *Item) UnmarshalJSON(b []byte) error {
 	var w struct {
+		Handoff *ContextChange `json:"handoff"`
+
 		Kind            string     `json:"kind"`
 		ID              string     `json:"id"`
 		Seq             int64      `json:"seq"`
@@ -251,7 +255,7 @@ func (it *Item) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &w); err != nil {
 		return err
 	}
-	*it = Item{ID: w.ID, Seq: w.Seq, Ts: w.Ts, Kind: w.Kind, Text: w.Text, Call: w.Call, Tasks: w.Items, Trigger: w.Trigger,
+	*it = Item{Handoff: w.Handoff, ID: w.ID, Seq: w.Seq, Ts: w.Ts, Kind: w.Kind, Text: w.Text, Call: w.Call, Tasks: w.Items, Trigger: w.Trigger,
 		OK: w.OK, DurationMs: w.DurationMs, Error: w.Error, Usage: w.Usage, ParentToolUseID: w.ParentToolUseID, Origin: w.Origin}
 	switch w.Kind {
 	case "delivery":

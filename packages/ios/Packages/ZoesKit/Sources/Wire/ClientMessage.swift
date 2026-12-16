@@ -5,6 +5,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case agentList
     case pairBegin
     case agentPrompt(ClientMessage.AgentText)
+    case agentHandoffPreview(ClientMessage.HandoffPreview)
+    case agentHandoff(ClientMessage.Handoff)
     case agentInterrupt(ClientMessage.AgentRef)
     case agentSendNow(ClientMessage.AgentRef)
     case agentCompact(ClientMessage.AgentRef)
@@ -151,6 +153,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "agent.list": self = .agentList
         case "pair.begin": self = .pairBegin
         case "agent.prompt": self = .agentPrompt(try ClientMessage.AgentText(from: decoder))
+        case "agent.handoff.preview": self = .agentHandoffPreview(try ClientMessage.HandoffPreview(from: decoder))
+        case "agent.handoff": self = .agentHandoff(try ClientMessage.Handoff(from: decoder))
         case "agent.interrupt": self = .agentInterrupt(try ClientMessage.AgentRef(from: decoder))
         case "agent.send_now": self = .agentSendNow(try ClientMessage.AgentRef(from: decoder))
         case "agent.compact": self = .agentCompact(try ClientMessage.AgentRef(from: decoder))
@@ -302,6 +306,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .agentList: break
         case .pairBegin: break
         case .agentPrompt(let m): try m.encode(to: encoder)
+        case .agentHandoffPreview(let m): try m.encode(to: encoder)
+        case .agentHandoff(let m): try m.encode(to: encoder)
         case .agentInterrupt(let m): try m.encode(to: encoder)
         case .agentSendNow(let m): try m.encode(to: encoder)
         case .agentCompact(let m): try m.encode(to: encoder)
@@ -436,6 +442,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .agentList: "agent.list"
         case .pairBegin: "pair.begin"
         case .agentPrompt: "agent.prompt"
+        case .agentHandoffPreview: "agent.handoff.preview"
+        case .agentHandoff: "agent.handoff"
         case .agentInterrupt: "agent.interrupt"
         case .agentSendNow: "agent.send_now"
         case .agentCompact: "agent.compact"

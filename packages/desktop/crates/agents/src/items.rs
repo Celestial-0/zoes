@@ -5,6 +5,7 @@ use serde_json::Value;
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Item {
+    pub handoff: Option<Box<crate::chat_handoff::Change>>,
     pub id: String,
     pub seq: i64,
     pub ts: i64,

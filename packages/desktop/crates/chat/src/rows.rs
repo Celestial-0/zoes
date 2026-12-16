@@ -657,7 +657,7 @@ mod tests {
     }
 
     fn turn(id: &str, blocks: Vec<Block>, end: Option<End>) -> Turn {
-        Turn { id: id.into(), prompt: Some(msg("go")), blocks, end }
+        Turn { handoff: None, id: id.into(), prompt: Some(msg("go")), blocks, end }
     }
 
     fn one(blocks: Vec<Block>) -> Transcript {
@@ -857,8 +857,9 @@ mod tests {
         assert_eq!(rows(&ended, 0, false).last(), Some(&Row::End { turn: 0 }));
         assert_eq!(rows(&ended, 1, true)[4..], [Row::Pending(0), Row::Working]);
         assert_eq!(rows(&ended, 1, false)[4..], [Row::Pending(0)], "a send not delivered waits on no one");
-        let compacted =
-            Transcript { turns: vec![Turn { id: "c".into(), prompt: None, blocks: vec![Block::Compacted { id: "c".into(), auto: true }], end: None }] };
+        let compacted = Transcript {
+            turns: vec![Turn { handoff: None, id: "c".into(), prompt: None, blocks: vec![Block::Compacted { id: "c".into(), auto: true }], end: None }],
+        };
         assert_eq!(rows(&compacted, 0, false), vec![Row::Compacted { turn: 0, block: 0 }]);
     }
 
@@ -953,6 +954,7 @@ mod tests {
             })
         };
         let own = Turn {
+            handoff: None,
             id: "n1".into(),
             prompt: None,
             blocks: vec![Block::Text(Message { id: "r".into(), at: 10_500, text: "It found two.".into() })],

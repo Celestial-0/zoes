@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"pocketd/internal/acp"
 	"pocketd/internal/agent"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -89,7 +90,9 @@ func (s chatSink) Loaded() { s.a.ClearTimeline() }
 // Bound saves the session as the agent's Conversation, which a restart resumes.
 func (s chatSink) Bound(session string) {
 	s.a.SetConversation(session)
-	s.d.resumed(s.pr, session)
+	if h := s.d.hintOf(s.pr); h == nil || !h.saved.SwitchingProvider {
+		s.d.resumed(s.pr, session)
+	}
 }
 
 // pipeSession is the session a chat behind a pipe drives its agent through.
@@ -170,7 +173,24 @@ func (c pipeDriver) Commands() ([]proto.Command, error) {
 func (d *Daemon) openChat(pr *presence, open func() (unsent []string, err error)) {
 	pr.opening.Go(func() {
 		if unsent, err := open(); err != nil {
+			if h := d.hintOf(pr); h != nil && h.saved.SwitchingProvider {
+				if errors.Is(err, acp.ErrConversationUnavailable) {
+					d.finish(h, "wrong_session")
+				} else {
+					d.finish(h, "agent_exited")
+				}
+				return
+			}
 			d.startFailed(pr, err, unsent)
+			return
+		}
+		if h := d.hintOf(pr); h != nil && h.saved.SwitchingProvider {
+			id := pr.a.Summary().ProviderSessionID
+			if id == "" || !h.saved.Fresh && h.saved.ConversationID != id {
+				d.finish(h, "wrong_session")
+				return
+			}
+			d.resumed(pr, id)
 		}
 	})
 }

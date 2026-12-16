@@ -44,7 +44,7 @@ func TestRestoreRecreatesTerminalsWithTheirIDs(t *testing.T) {
 		t.Fatal("t-2 came back though its launch dir is gone")
 	}
 	want := []state.Terminal{{TerminalID: "t-1", LaunchDir: dir, Cols: 90, Rows: 20}}
-	if got := d.Snapshot().Terminals; !slices.Equal(got, want) {
+	if got := d.Snapshot().Terminals; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Snapshot = %+v", got)
 	}
 }

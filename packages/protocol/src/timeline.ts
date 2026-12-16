@@ -76,7 +76,19 @@ export const TurnUsage = Schema.Struct({
 export type TurnUsage = typeof TurnUsage.Type;
 
 export const TimelineBody = Schema.Union(
-  Schema.Struct({ kind: Schema.Literal("user"), text: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal("user"),
+    text: Schema.String,
+    handoff: Schema.optional(Schema.Struct({
+      fromProvider: Schema.String,
+      toProvider: Schema.String,
+      from: Schema.String,
+      to: Schema.String,
+      resume: Schema.optional(Schema.Boolean),
+      edited: Schema.optional(Schema.Boolean),
+      bytes: Schema.Number,
+    })),
+  }),
   Schema.Struct({ kind: Schema.Literal("assistant"), text: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("thinking"), text: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("tool"), call: ToolCall }),

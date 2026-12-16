@@ -285,7 +285,8 @@ func (d *Daemon) presentIn(id string) *presence {
 // cleared to. The old tail stops before SetConversation clears the timeline,
 // so none of its lines land in the new conversation.
 func (d *Daemon) sessionStart(pr *presence, in hookInput) {
-	moving := d.shows(pr)
+	h := d.hintOf(pr)
+	moving := h != nil && (h.moved || h.a.Stored())
 	pr.mu.Lock()
 	defer pr.mu.Unlock()
 	moved := in.TranscriptPath != pr.transcript && !sameFile(in.TranscriptPath, pr.transcript)
@@ -311,7 +312,10 @@ func (d *Daemon) sessionStart(pr *presence, in hookInput) {
 	}
 	if moved {
 		var shown int64
-		if same && moving {
+		// ChangeProvider cleared the live ID. If this hook beats attach,
+		// the saved ID still identifies the transcript already on screen.
+		returning := h != nil && h.saved.SwitchingProvider && !h.saved.Fresh && h.saved.ConversationID != "" && h.saved.ConversationID == in.SessionID
+		if (same && moving) || returning {
 			shown = written(in.TranscriptPath)
 		}
 		pr.transcript = in.TranscriptPath

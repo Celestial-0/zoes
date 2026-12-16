@@ -93,6 +93,7 @@ type McpLister interface {
 }
 
 type Agent struct {
+	echo         *contextEcho
 	id, provider string
 	hub          *hub.Hub
 	reg          *Registry
@@ -364,7 +365,7 @@ func (r *Registry) MarkSeen(ids []string) {
 func (a *Agent) Stored() bool { return a.stored }
 
 func (a *Agent) ID() string       { return a.id }
-func (a *Agent) Provider() string { return a.provider }
+func (a *Agent) Provider() string { a.mu.Lock(); defer a.mu.Unlock(); return a.provider }
 
 // Seen is whether a phone or the desktop shows the agent right now.
 func (a *Agent) Seen() bool {
@@ -951,6 +952,7 @@ func firstLine(text string) string {
 func (a *Agent) Record(e timeline.Event) {
 	sub := e.ParentToolUseID != ""
 	if e.Kind == "user" && !sub && !e.Steer {
+		a.contextEcho(&e)
 		a.Timeline.StartEpoch()
 		a.update(false, func() {
 			if a.title == "" {

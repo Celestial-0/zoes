@@ -224,7 +224,7 @@ mod tests {
     fn agent(blocks: Vec<Block>) -> SubAgent {
         SubAgent {
             description: "Audit deps".into(),
-            transcript: Transcript { turns: vec![Turn { id: "t".into(), prompt: None, blocks, end: None }] },
+            transcript: Transcript { turns: vec![Turn { handoff: None, id: "t".into(), prompt: None, blocks, end: None }] },
             ..Default::default()
         }
     }

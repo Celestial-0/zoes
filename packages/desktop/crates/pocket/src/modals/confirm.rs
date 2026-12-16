@@ -210,7 +210,7 @@ impl ConfirmText {
 
     fn switch_agent(to: &str, from: &str) -> Self {
         let facts = vec![
-            "A chat can't switch to another provider partway through".into(),
+            "In-place handoff is unavailable for this session. Managed chats need an updated Zoes service on their machine".into(),
             format!("Start a fresh {to} chat, or fork this conversation into one"),
             format!("This {from} chat stays open"),
         ];

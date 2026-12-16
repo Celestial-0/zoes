@@ -521,7 +521,7 @@ mod tests {
 
     fn turn(id: &str, at: i64, text: &str, ended: bool) -> Turn {
         let end = ended.then_some(End::Done { duration_ms: 1, usage: None });
-        Turn { id: id.into(), prompt: Some(Message { id: id.into(), at, text: text.into() }), blocks: vec![], end }
+        Turn { handoff: None, id: id.into(), prompt: Some(Message { id: id.into(), at, text: text.into() }), blocks: vec![], end }
     }
 
     fn released(o: &mut Outgoing) -> Vec<String> {
@@ -774,7 +774,7 @@ mod tests {
     }
 
     fn compaction(id: &str) -> Turn {
-        Turn { id: id.into(), prompt: None, blocks: vec![Block::Compacted { id: id.into(), auto: false }], end: None }
+        Turn { handoff: None, id: id.into(), prompt: None, blocks: vec![Block::Compacted { id: id.into(), auto: false }], end: None }
     }
 
     fn stopped(id: &str, at: i64, text: &str) -> Turn {
@@ -1208,7 +1208,7 @@ mod tests {
         let done = turn("u1", 0, "long job", true);
         o.push("free some disk".into(), false, 1_000);
         let reply = Block::Text(Message { id: "a1".into(), at: 1_500, text: "on it".into() });
-        let lost_echo = Turn { id: "a1".into(), prompt: None, blocks: vec![reply], end: None };
+        let lost_echo = Turn { handoff: None, id: "a1".into(), prompt: None, blocks: vec![reply], end: None };
         o.settle(&Transcript { turns: vec![done.clone(), lost_echo.clone()] }, true, 2_000);
         o.stop(3_000);
         let ended = Transcript { turns: vec![done.clone(), Turn { end: stopped("x", 0, "").end, ..lost_echo }] };

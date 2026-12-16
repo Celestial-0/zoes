@@ -315,7 +315,9 @@ impl Desktop {
                 self.fail(message, cx);
                 cx.notify();
             }
+            Event::ContextPreview { request, preview } => self.context_prepared(&request, preview, window, cx),
             Event::PromptFailed { agent, request, reason } => {
+                self.settle_context(&agent, &request, Some(&reason), window, cx);
                 // A chat not yet opened has no send to fail.
                 if let Some(v) = self.chats.views.get(&agent) {
                     v.update(cx, |v, _| v.send_failed(&request, &reason));
@@ -323,6 +325,9 @@ impl Desktop {
                 cx.notify();
             }
             Event::PromptState { agent, request, state } => {
+                if state == agents::PromptState::Taken {
+                    self.settle_context(&agent, &request, None, window, cx)
+                }
                 if let Some(v) = self.chats.views.get(&agent) {
                     v.update(cx, |v, _| v.prompt_state(&request, state));
                 }

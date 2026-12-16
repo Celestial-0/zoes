@@ -53,6 +53,10 @@ var (
 	StopWait = 5 * time.Second
 )
 
+// ErrConversationUnavailable distinguishes a missing or incompatible saved
+// conversation from a rejected setting or a temporary connection failure.
+var ErrConversationUnavailable = errors.New("The selected conversation is unavailable")
+
 // Left is how the pocketd before this one left the session's last turn.
 type Left int
 
@@ -70,6 +74,8 @@ type Session struct {
 	// Shown is whether the agent already shows the session's history, as one
 	// restored from the store does: a load's replay of it is dropped.
 	Shown bool
+	// A reviewed delta is safe only on the exact session it was prepared for.
+	Handoff bool
 	// Showing is what that timeline holds, sub-agents' items too.
 	Showing  func() []proto.Item
 	agentID  string
@@ -281,25 +287,34 @@ func (s *Session) Open(w jsonrpc.Wire, cwd, saved string, l state.Launch, left L
 	s.c, s.launch, s.cwd = c, l, cwd
 	s.launch.Options = maps.Clone(l.Options)
 	s.mu.Unlock()
-	res, err := s.open(c, cwd, saved, l, left)
-	s.mu.Lock()
-	if err != nil {
-		unsent = s.queue
+	fail := func(err error) ([]string, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		unsent := s.queue
 		s.err, s.queue = err, nil
-		s.mu.Unlock()
 		return unsent, err
 	}
+	res, err := s.open(c, cwd, saved, l, left)
+	if err != nil {
+		return fail(err)
+	}
+	s.mu.Lock()
 	s.takeOptions(res.ConfigOptions)
 	if list := res.models(); len(list) > 0 {
 		agentModels.Store(s.provider, list)
 	}
 	id, model := s.id, cmp.Or(s.currentModel(), res.Models.Current)
 	s.mu.Unlock()
+	if s.Handoff && saved != "" && id != saved {
+		return fail(ErrConversationUnavailable)
+	}
 	s.sink.Bound(id)
 	if saved != "" && id != saved {
 		s.notice(s.name + " could not restore the conversation, so this is a new one")
 	}
-	s.apply(l, model)
+	if err := s.apply(l, model, s.Handoff); err != nil {
+		return fail(err)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ready = true
@@ -380,6 +395,7 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 		s.mu.Lock()
 		s.loaded(err == nil && !gone, left)
 		s.mu.Unlock()
+		loadErr := err
 		if err != nil {
 			log.Printf("acp %s: session/load %s: %v", s.agentID, saved, err)
 			// A resume replays nothing, so the timeline keeps what it shows.
@@ -391,6 +407,12 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 			s.id, s.running, s.adopted = cmp.Or(r.SessionID, r.Snake, r.ID, saved), left == Running, left == Running
 			s.mu.Unlock()
 			return r, nil
+		}
+		if s.Handoff {
+			if gone || missingSession(loadErr) || missingSession(err) || unsupported(loadErr) && unsupported(err) {
+				return opened{}, ErrConversationUnavailable
+			}
+			return opened{}, err
 		}
 		log.Printf("acp %s: session %s is not to be had: %v", s.agentID, saved, err)
 		s.mu.Lock()
@@ -496,16 +518,22 @@ func (s *Session) request(method string, params map[string]any) (json.RawMessage
 	return s.call(c, CallWait, method, params)
 }
 
-// apply sets the session to launch l. An agent that can't take one of its
-// settings says so in the chat and runs on what it has; model is the one it is on.
-func (s *Session) apply(l state.Launch, model string) {
+// A handoff must use the reviewed access and model before any prompt is sent.
+// Ordinary launches keep running on the settings the provider accepted.
+func (s *Session) apply(l state.Launch, model string, handoff bool) error {
 	if mode := s.f.mode(l.Access, l.Plan, false); mode != "" {
 		if err := s.setMode(mode); err != nil {
+			if handoff {
+				return fmt.Errorf("couldn't set access mode %s: %w", mode, err)
+			}
 			log.Printf("acp %s: mode %s: %v", s.agentID, mode, err)
 		}
 	}
 	if l.Model != "" && l.Model != model {
 		if err := s.setModel(l.Model); err != nil {
+			if handoff {
+				return err
+			}
 			s.notice(fmt.Sprintf("%s couldn't switch to %s: %v", s.name, l.Model, err))
 		} else {
 			model = l.Model
@@ -539,6 +567,7 @@ func (s *Session) apply(l state.Launch, model string) {
 	if len(l.Options) > 0 {
 		s.tellOptions()
 	}
+	return nil
 }
 
 // took records value as what option id runs on; "" drops it from those picked.
@@ -589,6 +618,11 @@ func (s *Session) listed(id string) *configOption {
 		return &s.options[i]
 	}
 	return nil
+}
+
+func missingSession(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Code == -32002
 }
 
 func unsupported(err error) bool {
@@ -1747,6 +1781,5 @@ func (s *Session) Restart(carry string) error {
 	s.id, s.startedOn, s.carry = id, startedOn, carry
 	s.mu.Unlock()
 	s.sink.Bound(id)
-	s.apply(l, model)
-	return nil
+	return s.apply(l, model, false)
 }

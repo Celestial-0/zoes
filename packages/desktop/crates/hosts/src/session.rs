@@ -211,6 +211,7 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::Providers { .. }
         | Event::SettingsFailed(_)
         | Event::RetitleFailed(_)
+        | Event::ContextPreview { .. }
         | Event::Btw { .. }
         | Event::Suggestion { .. }
         | Event::RegistryFailed(_)
@@ -336,6 +337,17 @@ impl Outboxes {
 
     pub fn retitle(&self, agent_id: &str) {
         self.by_id(agent_id, |o, id| o.retitle(id));
+    }
+
+    /// Route both halves of the transfer to the chat's own service.
+    pub fn preview_context(&self, agent_id: &str, provider: &str, model: &str) -> Option<String> {
+        let (host, id) = untag(agent_id);
+        self.to(host).map(|out| out.preview_context(id, provider, model))
+    }
+
+    pub fn handoff(&self, agent_id: &str, provider: &str, model: &str, revision: &str, body: &str, text: &str) -> Option<String> {
+        let (host, id) = untag(agent_id);
+        self.to(host).map(|out| out.handoff(id, provider, model, revision, body, text))
     }
 
     /// The request id a refusal names, once sent.
@@ -862,6 +874,18 @@ mod tests {
             (list.projects[0].path.as_str(), list.projects[0].id.as_str(), list.tracked[0].as_str()),
             ("//devbox/home/me/app", "p1", "//devbox/home/me/wt/fox")
         );
+    }
+
+    #[test]
+    fn context_and_prompt_use_only_the_chats_host() {
+        let (out, here, there) = outboxes();
+        out.preview_context("devbox/a1", "opencode", "model");
+        out.handoff("devbox/a1", "opencode", "model", "r1", "edited", "next");
+        let sent: Vec<Value> = there.try_iter().collect();
+        assert_eq!(sent[0]["agentId"], "a1");
+        assert_eq!(sent[1]["contextText"], "edited");
+        assert!(out.preview_context("offline/a1", "claude", "opus").is_none());
+        assert!(here.try_iter().next().is_none());
     }
 
     #[test]

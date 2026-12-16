@@ -45,8 +45,11 @@ func (x *acpChat) attach() {
 	pr := x.pr
 	saved, left := "", acp.Ended
 	if h := x.d.hintOf(pr); h != nil {
-		saved = h.saved.ConversationID
-		x.s.Shown = !h.moved && h.a.Stored()
+		if !h.saved.Fresh {
+			saved = h.saved.ConversationID
+		}
+		x.s.Shown = h.saved.SwitchingProvider || (!h.moved && h.a.Stored())
+		x.s.Handoff = h.saved.SwitchingProvider
 		if h.handoff {
 			x.s.Carried()
 		}

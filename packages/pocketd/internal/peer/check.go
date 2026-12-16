@@ -28,6 +28,8 @@ var Needs = map[string]Scope{
 	"ws:agent.seen":              Observe,
 	"ws:project.list":            Observe,
 	"ws:agent.prompt":            Drive,
+	"ws:agent.handoff.preview":   Own,
+	"ws:agent.handoff":           Own,
 	"ws:agent.interrupt":         Drive,
 	"ws:agent.send_now":          Drive,
 	"ws:agent.compact":           Drive,

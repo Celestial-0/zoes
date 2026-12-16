@@ -60,7 +60,7 @@ impl ComposerState {
         let empty = typed.trim().is_empty() && !draft.is_some_and(crate::composer::Draft::sends_without_text);
         let typing = !empty || (held && self.input.read(cx).focus_handle(cx).is_focused(window));
         let action = chat::action(busy, stopping, empty);
-        let blocked = offline || !caps.allows(action);
+        let blocked = offline || !caps.allows(action) || (!empty && self.transfers.get(&agent.id).is_some_and(|h| busy || h.blocked()));
         let press = |t: &str| {
             let t = t.to_string();
             cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatBoxEvent::Press { terminal: t.clone(), action }))

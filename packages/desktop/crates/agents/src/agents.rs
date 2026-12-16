@@ -6,6 +6,7 @@ pub mod agent_login;
 pub mod automations;
 pub mod boat;
 pub mod catalogs;
+pub mod chat_handoff;
 pub mod checkpoints;
 pub mod cloud;
 pub mod delegations;
@@ -348,6 +349,7 @@ impl Agents {
             | Event::QueueFailed { .. }
             | Event::Commands { .. }
             | Event::Skills { .. }
+            | Event::ContextPreview { .. }
             | Event::Btw { .. }
             | Event::Suggestion { .. }
             | Event::RemoteControl { .. }

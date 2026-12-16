@@ -161,7 +161,33 @@ func (c *conn) resolve(e *orch.Engine, m proto.ClientMessage) error {
 // a reconnect is the same command, and the agent gets it once.
 func (c *conn) prompted(m proto.ClientMessage) (bool, error) {
 	e := c.s.Orch
-	if e == nil || m.Type != "agent.prompt" || m.ID == "" || !slices.Contains(c.caps, proto.CapDelivery) {
+	if m.Type == "agent.handoff" || m.Type == "agent.handoff.preview" {
+		if e == nil || m.ID == "" || !slices.Contains(c.caps, proto.CapContext) || !slices.Contains(c.caps, proto.CapDelivery) {
+			return true, errors.New("Chat handoff is unavailable")
+		}
+		a, err := c.s.Agents.Get(m.AgentID)
+		if err != nil {
+			return true, err
+		}
+		if m.Type == "agent.handoff.preview" {
+			driver, ok := a.Driver().(interface {
+				PreviewContext(string, string) (proto.ContextPreview, error)
+			})
+			if !ok {
+				return true, errors.New("This chat cannot change providers")
+			}
+			if err := launch.ValidSwitch(m.Provider, m.Model, ""); err != nil {
+				return true, err
+			}
+			preview, err := driver.PreviewContext(m.Provider, m.Model)
+			if err != nil {
+				return true, err
+			}
+			c.send(map[string]any{"type": m.Type, "id": m.ID, "agentId": m.AgentID, "preview": preview})
+			return true, nil
+		}
+	}
+	if e == nil || (m.Type != "agent.prompt" && m.Type != "agent.handoff") || m.ID == "" || !slices.Contains(c.caps, proto.CapDelivery) {
 		return false, nil
 	}
 	if _, err := c.s.Agents.Get(m.AgentID); err != nil {
@@ -186,7 +212,7 @@ func promptPayload(m proto.ClientMessage) orch.SendPayload {
 	if m.Queue {
 		mode = "auto"
 	}
-	return orch.SendPayload{Text: m.Text, Mode: mode, Origin: orch.OriginUser}
+	return orch.SendPayload{Text: m.Text, Mode: mode, Origin: orch.OriginUser, Handoff: m.Handoff}
 }
 
 // delivery tells what became of prompt m, whose command committed as r: queued, or its turn start's end, however long that takes.

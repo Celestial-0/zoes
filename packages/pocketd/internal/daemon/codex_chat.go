@@ -187,7 +187,7 @@ func (x *codexChat) driver(c termDriver) agent.Driver { return codexChatDriver{c
 // attach opens the thread: the one a resumed or handed-down codex had, else a new one.
 func (x *codexChat) attach() {
 	saved := ""
-	if h := x.d.hintOf(x.pr); h != nil {
+	if h := x.d.hintOf(x.pr); h != nil && !h.saved.Fresh {
 		saved = h.saved.ConversationID
 	}
 	go x.d.chatCodex(x, saved)
@@ -209,6 +209,9 @@ func (d *Daemon) chatCodex(x *codexChat, saved string) {
 	method, params := "thread/start", map[string]any{"cwd": pr.t.Info().Cwd}
 	if saved != "" {
 		method, params = "thread/resume", map[string]any{"threadId": saved}
+		if h != nil && h.saved.SwitchingProvider && h.saved.Launch != nil && h.saved.Launch.Model != "" {
+			params["model"] = h.saved.Launch.Model
+		}
 	}
 	if d.MCPCodex != nil {
 		if config := d.MCPCodex(pr.t.Info().ID); config != nil {
@@ -233,7 +236,7 @@ func (d *Daemon) chatCodex(x *codexChat, saved string) {
 	}
 	json.Unmarshal(res, &r)
 	thread := r.Thread.ID
-	if pr.a.Summary().ProviderSessionID == thread && !stored {
+	if pr.a.Summary().ProviderSessionID == thread && !stored && !x.s.Shown {
 		pr.a.ClearTimeline()
 	}
 	pr.a.SetConversation(thread)
@@ -275,6 +278,13 @@ func (x *codexChat) fail(err error) {
 	x.err = err
 	x.mu.Unlock()
 	x.pr.a.SetAttached(false)
+	if h := x.d.hintOf(x.pr); h != nil && h.saved.SwitchingProvider {
+		if strings.HasPrefix(err.Error(), "thread/resume: no rollout found") {
+			x.d.finish(h, "wrong_session")
+		} else {
+			x.d.finish(h, "agent_exited")
+		}
+	}
 	x.Close()
 }
 

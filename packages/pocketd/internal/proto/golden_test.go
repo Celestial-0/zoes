@@ -39,6 +39,9 @@ func providerInfos() []ProviderInfo {
 }
 
 var serverGolden = map[string]any{
+	"agent_handoff_preview": map[string]any{"type": "agent.handoff.preview", "id": "context-preview-1", "agentId": "a1", "preview": ContextPreview{Revision: "r1", Context: "User: Keep tests", Included: 1, Limit: 64000}},
+	"stream_handoff":        NewAgentStream("a1", 2, Item{ID: "i4", Seq: 4, Ts: 13, Kind: "user", Text: "Continue", Handoff: &ContextChange{FromProvider: "claude", ToProvider: "codex", From: "opus", To: "gpt-5", Bytes: 14, Edited: true}}),
+
 	"hello_ok": NewHelloOK("h1", "mac", 3, []string{"pair.v1"}),
 	"hello_ok_remote_control_state": func() HelloOK {
 		version, caps, _ := Negotiate(Range{3, 3}, []string{CapRemoteControlState}, ServerCaps)

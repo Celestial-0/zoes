@@ -3,6 +3,7 @@ pub(crate) mod account_chip;
 pub(crate) mod attachments;
 pub(crate) mod background;
 pub(crate) mod btw;
+mod context;
 mod goal;
 mod guess;
 pub(crate) mod host_chip;
@@ -141,6 +142,7 @@ pub(crate) fn input(window: &mut Window, cx: &mut Context<Desktop>) -> Entity<Te
 
 /// The chat composer's state besides its input (`ChatState::input`), shared by every chat pane.
 pub(crate) struct ComposerState {
+    transfers: HashMap<String, context::Transfer>,
     pub(crate) input: Entity<TextareaState>,
     pub(crate) draft: Draft,
     /// The text and attachments of each chat the input doesn't hold now.
@@ -171,6 +173,7 @@ pub(crate) struct ComposerState {
 }
 
 pub(crate) enum ChatBoxEvent {
+    RefreshContext(String),
     Prompt { agent: String, text: &'static str },
     Access { agent: String, access: String },
     Interrupt(String),
@@ -247,6 +250,7 @@ impl ComposerState {
     }
 
     pub(crate) fn close_draft(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.transfers.remove(agent);
         if self.drafts.close(agent) {
             self.draft.clear();
             self.input.update(cx, |s, cx| s.set_value("", window, cx));
@@ -323,6 +327,7 @@ impl ComposerState {
         ];
         let state = Self {
             input: input.clone(),
+            transfers: Default::default(),
             draft: Draft::default(),
             drafts: Default::default(),
             search,
@@ -483,11 +488,16 @@ impl ComposerState {
         };
         let can_queue = caps.send_while_working;
         let empty = self.empty_for(&agent.id, cx);
-        let ghost =
-            (mode == Mode::Prompt && !busy && empty && !moving.as_ref().is_some_and(|m| m.waiting()) && self.draft.menu.is_none() && self.holds(&agent.id))
-                .then(|| settled.as_deref().and_then(|turn| self.guesses.ready(&agent.id, turn)))
-                .flatten()
-                .map(str::to_string);
+        let ghost = (mode == Mode::Prompt
+            && !self.transfers.contains_key(&agent.id)
+            && !busy
+            && empty
+            && !moving.as_ref().is_some_and(|m| m.waiting())
+            && self.draft.menu.is_none()
+            && self.holds(&agent.id))
+        .then(|| settled.as_deref().and_then(|turn| self.guesses.ready(&agent.id, turn)))
+        .flatten()
+        .map(str::to_string);
         let placeholder = if let Some(m) = moving.as_ref().filter(|m| m.waiting()) {
             format!("This goes to {}", m.machine_name)
         } else if ghost.is_some() {
@@ -533,6 +543,7 @@ impl ComposerState {
             .children(btw)
             .children(background)
             .children(tray)
+            .children((mode == Mode::Prompt).then(|| self.context_card(&agent.id, cx)).flatten())
             .child(body)
             .child(footer)
             .children(machine_note)
@@ -706,7 +717,8 @@ impl Desktop {
             ChatBoxEvent::Account(ask) => self.on_account_ask(ask, window, cx),
             ChatBoxEvent::Move { agent, to } => self.on_move(agent, to, window, cx),
             ChatBoxEvent::Machine { host, action } => self.machine_action(host, *action, window, cx),
-            ChatBoxEvent::Model(ev) => self.on_model(ev, cx),
+            ChatBoxEvent::RefreshContext(agent) => self.refresh_context(agent, cx),
+            ChatBoxEvent::Model(ev) => self.on_model(ev, window, cx),
             ChatBoxEvent::Press { terminal, action } => self.chat_press(terminal, *action, window, cx),
             ChatBoxEvent::Escape(terminal) => self.chat_escape(terminal, cx),
             ChatBoxEvent::Attach => attachments::attach_files(self, Held::Chat, window, cx),
@@ -895,7 +907,8 @@ impl Desktop {
         if text.is_empty() {
             return;
         }
-        if self.move_of(&agent).is_some_and(|m| m.waiting()) {
+        let switching = self.chats.composer.read(cx).transfers.contains_key(&agent);
+        if !switching && self.move_of(&agent).is_some_and(|m| m.waiting()) {
             self.outbox.local.prompt(&agent, &text);
             self.chats.composer.update(cx, |c, _| c.draft.sent(false));
             self.chats.input.update(cx, |s, cx| s.set_value(String::new(), window, cx));
@@ -916,6 +929,9 @@ impl Desktop {
             }
         }
         self.chats.copied.remove(&agent);
+        if switching {
+            return self.send_context(&agent, &text, busy, cx);
+        }
         let local = matches!(slash, Some((Kind::Local(_), ..)));
         self.chats.composer.update(cx, |c, _| c.draft.sent(local));
         let kept = if local { crate::composer::quotes::only_markers(&typed) } else { String::new() };
@@ -1212,7 +1228,7 @@ mod tests {
     }
 
     fn turn(end: Option<End>) -> Turn {
-        Turn { id: "u1".into(), prompt: Some(Message { id: "u1".into(), at: 0, text: "Fix it".into() }), blocks: Vec::new(), end }
+        Turn { handoff: None, id: "u1".into(), prompt: Some(Message { id: "u1".into(), at: 0, text: "Fix it".into() }), blocks: Vec::new(), end }
     }
 
     fn agent(status: &str) -> Summary {

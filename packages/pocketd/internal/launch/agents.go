@@ -135,7 +135,7 @@ func (c specCLI) chatResume(t state.Terminal, l state.Launch) ([]string, bool) {
 		return nil, false
 	}
 	argv := []string{c.p.Cmd()}
-	if c.p.Transport == providers.PiRPC {
+	if c.p.Transport == providers.PiRPC && !t.Fresh {
 		resume := config.DefaultArgs(c.p.ID).Resume
 		if c.p.Flags.Session != "" {
 			resume = []string{c.p.Flags.Session}

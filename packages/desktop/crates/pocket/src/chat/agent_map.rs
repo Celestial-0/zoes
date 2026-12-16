@@ -412,7 +412,7 @@ mod tests {
     }
 
     fn turn(blocks: Vec<Block>, ended: bool) -> Turn {
-        Turn { id: "t".into(), prompt: None, blocks, end: ended.then_some(End::Done { duration_ms: 1, usage: None }) }
+        Turn { handoff: None, id: "t".into(), prompt: None, blocks, end: ended.then_some(End::Done { duration_ms: 1, usage: None }) }
     }
 
     fn call(b: &Block) -> &ToolCall {
