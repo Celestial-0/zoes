@@ -9,6 +9,10 @@
   "viewport": [1440, 900],
   "blast_radius": ["packages/desktop/crates/theme/**", "packages/desktop/crates/ui/**", "packages/desktop/crates/pocket/src/view.rs", "packages/desktop/crates/pocket/src/overlay.rs", "packages/desktop/crates/pocket/src/forms.rs"],
   "screens": {
+    "botproto-dark": {
+      "files": ["packages/desktop/crates/pocket/src/bots.rs", "packages/desktop/crates/pocket/src/bots/**", "packages/desktop/crates/pocket/src/bot_chat.rs", "packages/desktop/crates/pocket/src/bot_chat/**"],
+      "capture": ["dark", "botlist", "wait", "botproto-scout", "wait"]
+    },
     "board": {
       "files": ["packages/desktop/crates/pocket/src/board.rs", "packages/desktop/crates/pocket/src/board/**"],
       "open": ["click Board in the sidebar", "clear all tickets"],

@@ -1,5 +1,15 @@
 # UI Review Changelog
 
+## 2026-12-16 · 31470558e · full
+
+- passed: botproto-dark (Phase 1 geometry, palette, search and scroll restoration)
+- skipped: board, sessions, changes, split, inbox, explore, command-palette-k, new-session, add-repository, repositories-worktrees, compact, compact-sidebar-open, session-terminal-focus, automations, automations-page, automations-empty, automations-editor, settings-general, settings-appearance, settings-notifications, settings-keyboard, settings-keyboard-custom, settings-projects, settings-agents, settings-agent-claude, settings-agent-codex, settings-automations, settings-automations-stopped, settings-phone, settings-phone-empty, settings-project-edit, settings-sidebar, settings-terminal, settings-files, settings-browser, settings-git, settings-diff, settings-machines, settings-machines-add, settings-search, card, drawer, settings-accounts, settings-accounts-all, settings-accounts-add-menu, settings-accounts-machine-menu, settings-accounts-search, settings-accounts-signin (no matching design supplied)
+- designs: botproto-dark=766d25b8f1e7
+- trigger: packages/desktop/crates/theme/src/theme.rs, packages/desktop/crates/pocket/src/bots/list.rs, packages/desktop/crates/pocket/src/bot_chat.rs
+- [Playground and native captures](prototypes/zoes-bot/implementation.html#phase-01). At 1440 × 900 the composer is 768 pt wide. Both centres are at 736 pt with Activity and 880 pt without it. Returning to Zoe after visiting Scout produced a 0.00% difference in the transcript crop.
+- Full frames differ by 11.89% dark and 11.05% light with Activity, 10.16% and 9.22% without it. The fixture has different messages, thread cards and groups. The native sidebar retains its machine selector and rail (sidebar.rs:464). The Playground avatars and Activity contents belong to later phases. The focused composer has a 2 pt ring.
+- The signed Dev window also opened a real thread from Search. Search uses an opaque field to cover the focus ring. Normal mint text remains at 1.44:1 by design. macOS Increase Contrast uses dark ink.
+
 ## 2026-12-15 · 549cbee42 · Zoes bot Phase 8
 
 - Compared all 27 prototype sections in light and dark on macOS. The [capture list](fixture/zoes-bot.txt) adds eight states for empty and failed lists, the wizard, Library, merge confirmation, the message menu and a worker without a PR.
