@@ -134,7 +134,6 @@ impl AgentCli {
     fn updates_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let listed = self.listed();
         let summary = self.update_summary();
-        let settled = listed.iter().all(|b| matches!(self.update_row(b.id), Row::Ready | Row::Failed));
         let icons = listed
             .iter()
             .take(3)
@@ -158,7 +157,7 @@ impl AgentCli {
                         .child(div().truncate().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("Agent updates"))
                         .child(div().truncate().text_size(px(12.)).text_color(TEXT_2).child(summary)),
                 )
-                .when(settled, |d| d.child(close("agent-cli-updates-close", |a, _| a.close_updates(), cx))),
+                .child(close("agent-cli-updates-close", |a, _| a.close_updates(), cx).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())),
             open,
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.open = true;
