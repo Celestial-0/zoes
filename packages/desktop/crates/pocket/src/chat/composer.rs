@@ -523,27 +523,28 @@ impl ComposerState {
             (_, _, None) => div().into_any_element(),
         };
         let tray = tray.and_then(|t| self.queue_tray(&t, cx));
-        let tray = tray.map(|t| fade_in(id(format!("chat-queue:{terminal}")), t));
         let stop = |tasks: &[&chat::ToolCall]| mode == Mode::Prompt && background::stops(agent.chat_only, caps.interrupt, busy, tasks);
         let background =
             matches!(mode, Mode::Prompt | Mode::ViewOnly).then(|| transcript.as_ref().and_then(|t| self.background_tray(&agent.id, t, stop, cx))).flatten();
-        let background = background.map(|t| fade_in(id(format!("chat-background-in:{terminal}")), t));
         let btw = matches!(mode, Mode::Prompt).then(|| self.btw_card(&agent.id, cx)).flatten();
+        let context = (mode == Mode::Prompt).then(|| self.context_card(&agent.id, cx)).flatten();
         let asking = matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
         let account = chip.map(|chip| self.account_chip(&chip, cx));
         let machine_note = offline.as_ref().map(|n| self.offline_machine(hosts::split(&agent.cwd).0.unwrap_or_default(), n, cx));
         let host = host.map(|h| self.host_chip(&h, cx));
         let footer = footer(host, branch, account, hint(mode, busy, stopping, empty, can_queue).or(ghost.is_some().then_some(GHOST_HINT)), said, asking);
+        let mut top_radius = px(RADIUS);
+        let mut round_top = |card: Div| card.rounded_t(std::mem::take(&mut top_radius));
         let column = div()
             .w_full()
             .max_w(px(MAX_WIDTH))
             .flex()
             .flex_col()
             .children(map)
-            .children(btw)
-            .children(background)
-            .children(tray)
-            .children((mode == Mode::Prompt).then(|| self.context_card(&agent.id, cx)).flatten())
+            .children(btw.map(&mut round_top))
+            .children(background.map(|t| fade_in(id(format!("chat-background-in:{terminal}")), round_top(t))))
+            .children(tray.map(|t| fade_in(id(format!("chat-queue:{terminal}")), round_top(t))))
+            .children(context.map(round_top))
             .child(body)
             .child(footer)
             .children(machine_note)
