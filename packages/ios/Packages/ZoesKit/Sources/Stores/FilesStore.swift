@@ -1,3 +1,4 @@
+import ChatModel
 import Client
 import Domain
 import Foundation
@@ -128,10 +129,17 @@ public final class FilesStore: HostStore {
         return read.data
     }
 
-    /// The whole text of a file in the tree, up to `max` bytes; nil for anything else, or text cut short.
-    public func text(tree: String, path: String, max: Int) async -> String? {
-        guard case .fsRead(let read)? = try? await request(.fsRead(.init(tree: tree, path: path, max: max))), read.kind == .text, read.truncated != true
-        else { return nil }
+    /// Read the page and its assets relative to the session. Only an HTML file can be requested outside
+    /// the tree, where pocketd checks that this agent actually showed it with `html_render`.
+    public func pageText(tree: String, path: String, agentId: String, max: Int) async -> String? {
+        let file: ClientMessage.FsRead
+        if let relative = FileText.linked(path, from: "", tree: tree) {
+            file = .init(tree: tree, path: relative, max: max)
+        } else {
+            guard path.hasPrefix("/"), isHTML(path) else { return nil }
+            file = .init(tree: tree, path: path, max: max, agentId: agentId)
+        }
+        guard case .fsRead(let read)? = try? await request(.fsRead(file)), read.kind == .text, read.truncated != true else { return nil }
         return read.text
     }
 

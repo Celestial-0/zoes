@@ -801,6 +801,35 @@ func (t *Timeline) Before(beforeSeq int64, limit int, subagents bool) (items []p
 	return append([]proto.Item(nil), items...), len(items) < len(earlier)
 }
 
+// RenderedPage checks the result of a successful Zoes html_render call, never a
+// path mentioned in a message, proposed in the input or returned by another tool.
+func (t *Timeline) RenderedPage(path string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return RenderedPage(t.items, path)
+}
+
+func RenderedPage(items []proto.Item, path string) bool {
+	return slices.ContainsFunc(items, func(it proto.Item) bool {
+		c := it.Call
+		if it.Kind != "tool" || c == nil || c.Status != "ok" || c.Output == nil {
+			return false
+		}
+		name := c.Name
+		if name == "" && c.Detail.Kind == "other" {
+			name = c.Detail.Name
+		}
+		switch name {
+		case "mcp__zoes__html_render", "zoes.html_render", "mcp__anywhere__html_render", "anywhere.html_render":
+			var result struct {
+				Path string `json:"path"`
+			}
+			return json.Unmarshal([]byte(*c.Output), &result) == nil && result.Path == path
+		}
+		return false
+	})
+}
+
 // imageDest is the destination of a Markdown image, ![alt](dest) or ![alt](<dest>).
 var imageDest = regexp.MustCompile(`!\[[^\]]*\]\((?:<([^>]+)>|((?:[^()\s]|\([^()\s]*\))+))`)
 

@@ -140,31 +140,45 @@ func (c *conn) fsList(m proto.ClientMessage) error {
 
 func (c *conn) fsRead(m proto.ClientMessage) error {
 	return c.background(m, func() (any, error) {
-		read := c.s.Files.Read
-		if m.AgentID != "" {
-			read = func(tree, path string, _ int) (proto.FsRead, error) { return c.embeddedImage(m.AgentID, tree, path) }
+		var r proto.FsRead
+		var err error
+		if m.AgentID == "" {
+			r, err = c.s.Files.Read(m.Tree, m.Path, m.Max)
+		} else {
+			r, err = c.chatFile(m.AgentID, m.Path, m.Max)
+			r.Tree = m.Tree
 		}
-		r, err := read(m.Tree, m.Path, m.Max)
 		r.ID = m.ID
 		return proto.NewFsRead(r), err
 	})
 }
 
-// embeddedImage reads an image the agent's reply embeds, which may lie outside every tree, like a screenshot in /tmp.
-func (c *conn) embeddedImage(agentID, tree, path string) (proto.FsRead, error) {
-	embeds := false
+// A chat can show files outside the project. Only html_render can authorize
+// a page; Markdown image syntax must never authorize a text read.
+func (c *conn) chatFile(agentID, path string, max int) (proto.FsRead, error) {
+	page := fsview.Language(path) == "html"
+	var shown bool
 	if a, err := c.s.Agents.Get(agentID); err == nil {
-		embeds = a.Timeline.EmbedsImage(path)
+		if page {
+			shown = a.Timeline.RenderedPage(path)
+		} else {
+			shown = a.Timeline.EmbedsImage(path)
+		}
 	} else if c.s.Orch != nil {
 		items, _ := c.s.Orch.Store().Items(agentID)
-		embeds = timeline.EmbedsImage(items, path)
+		if page {
+			shown = timeline.RenderedPage(items, path)
+		} else {
+			shown = timeline.EmbedsImage(items, path)
+		}
 	}
-	if !embeds {
+	if !shown {
 		return proto.FsRead{}, fsview.ErrNotShown
 	}
-	r, err := fsview.ReadImage(path)
-	r.Tree = tree
-	return r, err
+	if page {
+		return fsview.ReadPage(path, max)
+	}
+	return fsview.ReadImage(path)
 }
 
 func (c *conn) fsSearch(m proto.ClientMessage) error {

@@ -788,3 +788,23 @@ func TestACutDropsTheItemsFromItsSeqOnAndKeepsCounting(t *testing.T) {
 		t.Fatalf("a new item took seq %d", it.Seq)
 	}
 }
+
+func TestRenderedPageUsesOnlyTheResultEvenInOlderTranscripts(t *testing.T) {
+	call := &proto.ToolCall{
+		Status: "ok",
+		Detail: proto.ToolDetail{Kind: "other", Name: "mcp__anywhere__html_render", Input: json.RawMessage(`{"path":"/tmp/input.html"}`)},
+		Output: str(`{"path":"/tmp/shown.html"}`),
+	}
+	items := []proto.Item{{Kind: "tool", Call: call}}
+	if !RenderedPage(items, "/tmp/shown.html") || RenderedPage(items, "/tmp/input.html") {
+		t.Fatal("expected only the returned path to be readable")
+	}
+	call.Name = "other.html_render"
+	if RenderedPage(items, "/tmp/shown.html") {
+		t.Fatal("detail must not override the actual tool name")
+	}
+	call.Name, call.Output = "anywhere.html_render", str(`{"path":"/tmp/shown.html"`)
+	if RenderedPage(items, "/tmp/shown.html") {
+		t.Fatal("accepted a malformed result")
+	}
+}

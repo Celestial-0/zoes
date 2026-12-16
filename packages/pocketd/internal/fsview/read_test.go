@@ -110,3 +110,20 @@ func TestLanguagesAreProtocolIds(t *testing.T) {
 		}
 	}
 }
+
+func TestAFileReplacedBetweenStatAndReadIsNotSent(t *testing.T) {
+	p := write(t, "page.html", []byte("shown"))
+	info, err := os.Lstat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(p, p+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("replacement"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := read(p, p, TextMax, info); r.Kind != "unreadable" || r.Text != nil {
+		t.Fatalf("read a different file: %+v", r)
+	}
+}

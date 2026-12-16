@@ -2,6 +2,7 @@ import Client
 import Domain
 import Fixtures
 import Foundation
+import Loopback
 import Testing
 import Wire
 @testable import Stores
@@ -319,4 +320,34 @@ struct FileSearchTests {
 private func waitFor(_ done: @MainActor () -> Bool) async throws {
     for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(5)) }
     #expect(done())
+}
+
+@Test("the phone names the chat only for an HTML page outside its project")
+@MainActor func readRenderedPage() async throws {
+    let server = try await TestServer { peer, frame in
+        switch frame.message {
+        case .hello: peer.send(ServerFrame(id: frame.id, .helloOk(Sample.hello)))
+        case .fsRead(let r):
+            let file = FsRead(tree: r.tree, path: r.path, kind: .text, size: 4, mtime: 1, text: "page", truncated: r.path == "/tmp/big.html")
+            peer.send(ServerFrame(id: frame.id, .fsRead(file)))
+        default: break
+        }
+    }
+    defer { server.stop() }
+    let connection = DaemonConnection(config: .init(host: server.host, token: "t", clientId: "c"))
+    await connection.start()
+    defer { Task { await connection.stop() } }
+    for _ in 0..<200 where await !connection.isOnline { try await Task.sleep(for: .milliseconds(5)) }
+    let files = FilesStore(connection: connection)
+    func read(_ path: String) async -> String? { await files.pageText(tree: "/project", path: path, agentId: "a1", max: 2 << 20) }
+    #expect(await read("/tmp/scratchpad/landing.html") == "page")
+    #expect(await read("/project/site/index.html") == "page")
+    #expect(await read("site/app.js") == "page")
+    #expect(await read("/tmp/big.html") == nil)
+    #expect(await read("/tmp/scratchpad/app.js") == nil)
+    #expect(await read("../outside.html") == nil)
+    let sent = server.received.compactMap { if case .fsRead(let r) = $0.message { r } else { nil } }
+    #expect(sent.map(\.path) == ["/tmp/scratchpad/landing.html", "site/index.html", "site/app.js", "/tmp/big.html"])
+    #expect(sent.map(\.agentId) == ["a1", nil, nil, "a1"])
+    #expect(sent.allSatisfy { $0.tree == "/project" && $0.max == 2 << 20 })
 }

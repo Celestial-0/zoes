@@ -2,6 +2,7 @@ package fsview
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -26,9 +27,13 @@ const (
 // character boundary and marked truncated; text over hostop.ReadMax and images
 // over ImageMax are tooLarge. SVG goes as text with its image mime.
 func Read(full, rel string, max int) proto.FsRead {
+	info, _ := os.Stat(full)
+	return read(full, rel, max, info)
+}
+
+func read(full, rel string, max int, info os.FileInfo) proto.FsRead {
 	r := proto.FsRead{Path: rel}
-	info, err := os.Stat(full)
-	if err != nil || info.IsDir() || !info.Mode().IsRegular() {
+	if info == nil || !info.Mode().IsRegular() {
 		r.Kind = "unreadable"
 		return r
 	}
@@ -48,7 +53,18 @@ func Read(full, rel string, max int) proto.FsRead {
 	if image {
 		max = ImageMax
 	}
-	data, _, truncated, err := hostop.Read(full, 0, int64(max))
+	f, err := os.Open(full)
+	if err != nil {
+		r.Kind = "unreadable"
+		return r
+	}
+	defer f.Close()
+	// Read from the same file we checked, even if the path was replaced.
+	if opened, err := f.Stat(); err != nil || !os.SameFile(info, opened) {
+		r.Kind = "unreadable"
+		return r
+	}
+	data, err := io.ReadAll(io.LimitReader(f, min(int64(max), limit)))
 	if err != nil {
 		r.Kind = "unreadable"
 		return r
@@ -57,6 +73,7 @@ func Read(full, rel string, max int) proto.FsRead {
 		r.Kind, r.Mime, r.Data = "image", mime, data
 		return r
 	}
+	truncated := r.Size > int64(len(data))
 	text, ok := decode(data, truncated)
 	if !ok {
 		r.Kind = "binary"
@@ -67,6 +84,19 @@ func Read(full, rel string, max int) proto.FsRead {
 		r.Mime = "image/svg+xml"
 	}
 	return r
+}
+
+// ReadPage reads only the HTML document a chat showed. A link replacing the
+// document must not turn its path into permission to read a different file.
+func ReadPage(full string, max int) (proto.FsRead, error) {
+	if !filepath.IsAbs(full) || Language(full) != "html" {
+		return proto.FsRead{}, errOutsideTree
+	}
+	info, _ := os.Lstat(full)
+	if info != nil && !info.Mode().IsRegular() {
+		return proto.FsRead{}, errOutsideTree
+	}
+	return read(full, full, max, info), nil
 }
 
 // ReadImage is the preview of the image at the absolute path full, wherever it is; the caller has checked a session's

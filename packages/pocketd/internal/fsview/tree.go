@@ -23,7 +23,7 @@ var (
 	errNotATree    = &Refusal{proto.CodeNotATree, "This folder isn't a project on your " + machine.Word}
 	errOutsideTree = &Refusal{proto.CodeOutsideTree, "That path is outside the project"}
 	// ErrNotShown refuses a file outside the project that the session's reply doesn't embed.
-	ErrNotShown = &Refusal{proto.CodeOutsideTree, "That image isn't one this chat shows"}
+	ErrNotShown = &Refusal{proto.CodeOutsideTree, "That file isn't one this chat shows"}
 )
 
 // Tree is tree's real path when it is a folder that worktree.Containing

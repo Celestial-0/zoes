@@ -212,3 +212,64 @@ func TestAPhoneReadsAnImageOutsideItsTreesOnlyWhenTheReplyEmbedsIt(t *testing.T)
 		}
 	}
 }
+
+func TestAPhoneReadsOnlyThePageRenderedInItsChatOutsideTheTree(t *testing.T) {
+	files, root, _ := withFiles(t)
+	reg, _, p := local(t, peer.FromDevice(devices.Device{ID: "d1", Scopes: devices.PhoneScopes}), files)
+	helloWith(p, proto.CapFiles)
+	a, _ := reg.Get("a1")
+	dir := t.TempDir()
+	html := "<h1>Sample dashboard</h1>"
+	write := func(name string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(html), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	render := func(name, path string, ok bool) {
+		out := `{"path":` + q(path) + `,"title":"Dashboard"}`
+		a.Timeline.Apply(timeline.Event{Kind: "tool_start", Name: name, ToolUseID: path, Input: json.RawMessage(`{}`)}, 1)
+		a.Timeline.Apply(timeline.Event{Kind: "tool_end", ToolUseID: path, OK: ok, Output: &out}, 2)
+	}
+	read := func(path, agent string, limit int) map[string]any {
+		b, err := json.Marshal(map[string]any{"type": "fs.read", "id": "r", "tree": root, "path": path, "agentId": agent, "max": limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.send(string(b))
+		return p.recv()
+	}
+	claude := "mcp__zoes__html_render"
+	page := write("landing page.html")
+	render(claude, page, true)
+	other := write("dashboard.HTM")
+	render("zoes.html_render", other, true)
+	for _, path := range []string{page, other} {
+		if m := read(path, "a1", 2<<20); m["type"] != "fs.read" || m["path"] != path || m["tree"] != root || m["kind"] != "text" || m["text"] != html {
+			t.Errorf("page %s: %v", path, m)
+		}
+	}
+	if m := read(page, "a1", 4); m["truncated"] != true || m["text"] != "<h1>" {
+		t.Errorf("max: %v", m)
+	}
+
+	failed, impostor, notes, link := write("failed.html"), write("other.html"), write("notes.txt"), write("linked.html")
+	render(claude, failed, false)
+	render("another.html_render", impostor, true)
+	render(claude, notes, true)
+	a.Timeline.Apply(timeline.Event{Kind: "assistant_text", Text: "![fake](" + link + ")"}, 3)
+	for _, tc := range [][2]string{{page, "nobody"}, {page, ""}, {failed, "a1"}, {impostor, "a1"}, {notes, "a1"}, {link, "a1"}, {write("neighbor.html"), "a1"}} {
+		if m := read(tc[0], tc[1], 2<<20); m["type"] != "error" || m["code"] != proto.CodeOutsideTree {
+			t.Errorf("unexpected access for %v: %v", tc, m)
+		}
+	}
+	if err := os.Remove(page); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(notes, page); err == nil {
+		if m := read(page, "a1", 2<<20); m["code"] != proto.CodeOutsideTree {
+			t.Errorf("replaced with symlink: %v", m)
+		}
+	}
+}
