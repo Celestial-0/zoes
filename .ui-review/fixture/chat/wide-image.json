@@ -1,0 +1,13 @@
+[
+ {
+  "id": "a1",
+  "kind": "assistant",
+  "text": "A full screenshot:\n\n![changes]({repo}/.ui-review/remote-hosts/impl-changes.png)\n\nA wide strip:\n\n![strip]({repo}/.ui-review/fixture/wide-strip.png)\n\nBoth fit the column."
+ },
+ {
+  "id": "r1",
+  "kind": "result",
+  "ok": true,
+  "durationMs": 1200
+ }
+]

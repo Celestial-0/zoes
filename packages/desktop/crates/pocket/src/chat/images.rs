@@ -116,6 +116,23 @@ fn reply_pictures(node: &markdown_ast::Node, cwd: &str, files: &Files) -> Option
 
 const REPLY_IMAGE_MAX_H: f32 = 360.;
 
+/// How wide a loaded picture draws at most [`REPLY_IMAGE_MAX_H`] tall, read from the asset `img` draws; none while it loads.
+fn capped_width(source: &ImageSource, window: &mut Window, cx: &mut App) -> Option<Pixels> {
+    let data = match source {
+        ImageSource::Resource(resource) => window.use_asset::<ImgResourceLoader>(resource, cx),
+        ImageSource::Custom(load) => load(window, cx),
+        _ => None,
+    }?
+    .ok()?;
+    let size = data.render_size(0);
+    Some(px(width_within(size.width.as_f32(), size.height.as_f32(), REPLY_IMAGE_MAX_H)))
+}
+
+/// How wide a `width`×`height` picture draws when it may be at most `max_h` tall.
+fn width_within(width: f32, height: f32, max_h: f32) -> f32 {
+    width * (max_h / height).min(1.)
+}
+
 impl MarkdownPlugin for ReplyImages {
     fn is_block(&self) -> bool {
         true
@@ -130,13 +147,19 @@ impl MarkdownPlugin for ReplyImages {
         Some(MarkdownNode::new("reply-images", pictures).markdown(cx.node_source(node).unwrap_or_default().to_string()))
     }
 
-    fn render(&self, node: &MarkdownNode, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(&self, node: &MarkdownNode, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pictures = node.data::<Vec<Picture>>().cloned().unwrap_or_default();
         // Keyed by the paragraph's first image, so two paragraphs of one reply don't share where their pictures were drawn.
         let group = SharedString::from(format!("{}:{}", self.group, pictures.first().map_or("", |p| p.url.as_str())));
         let images = pictures.iter().enumerate().map(|(at, p)| {
             let (view, all, key) = (self.view.clone(), pictures.clone(), (group.clone(), at));
-            let image = img(self.files.source(&p.url)).max_w(relative(1.)).max_h(px(REPLY_IMAGE_MAX_H)).rounded(px(8.)).object_fit(ObjectFit::Contain);
+            let source = self.files.source(&p.url);
+            let image = img(source.clone()).max_w(relative(1.)).rounded(px(8.)).object_fit(ObjectFit::Contain);
+            // GPUI sizes both sides of an img, and Taffy then scales one side's max into the other only when that other has none.
+            let image = match capped_width(&source, window, cx) {
+                Some(width) => image.w(width),
+                None => image.max_h(px(REPLY_IMAGE_MAX_H)),
+            };
             // Where the image was drawn, for the preview to grow out of it and shrink back into it.
             let probe = {
                 let view = view.clone();
@@ -155,6 +178,7 @@ impl MarkdownPlugin for ReplyImages {
             opens(SharedString::from(format!("reply-image:{group}:{at}")), image, move |window, cx| {
                 _ = view.update(cx, |v, cx| v.open_pictures(group.clone(), all.clone(), at, window, cx));
             })
+            .max_w_full()
             .child(probe)
         });
         div().my(px(4.)).flex().flex_wrap().gap(px(8.)).text_color(TEXT_3).children(images)
@@ -217,7 +241,7 @@ impl View {
 
 #[cfg(test)]
 mod tests {
-    use super::{Files, local_image, reply_pictures};
+    use super::{Files, local_image, reply_pictures, width_within};
     use gpui_kit::base::text::markdown_ast::{Image, Node, Paragraph, Text};
     use std::path::{Path, PathBuf};
 
@@ -232,6 +256,13 @@ mod tests {
         assert_eq!(local_image("my%20shot.png", cwd), Some(PathBuf::from("/r/my shot.png")));
         assert_eq!(local_image("file:///tmp/a%20b.png", cwd), Some(PathBuf::from("/tmp/a b.png")));
         assert_eq!(local_image("notes.md", cwd), None, "only images open in the preview");
+    }
+
+    #[test]
+    fn a_picture_taller_than_the_cap_narrows_with_it_and_a_shorter_one_keeps_its_width() {
+        assert_eq!(width_within(3000., 300., 360.), 3000.);
+        assert_eq!(width_within(2880., 1800., 360.), 576.);
+        assert_eq!(width_within(40., 40., 360.), 40.);
     }
 
     fn paragraph(children: Vec<Node>) -> Node {
