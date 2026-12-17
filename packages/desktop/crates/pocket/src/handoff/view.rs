@@ -25,6 +25,8 @@ impl Render for HandoffState {
             let on = chosen.as_deref() == Some(m.id.as_str());
             let sub = if !m.online {
                 "Offline".to_string()
+            } else if self.thread {
+                "Lands in Threads there".to_string()
             } else if let Some(path) = &m.has {
                 format!("{} is in {}", self.project, path)
             } else {
@@ -82,7 +84,7 @@ impl Render for HandoffState {
                 )
                 .children(hint.map(|h| div().text_size(px(12.)).text_color(TEXT_3).child(h)))
         };
-        let place = dest.as_ref().map(|d| match &d.has {
+        let place = dest.as_ref().filter(|_| !self.thread).map(|d| match &d.has {
             Some(path) => field(format!("New worktree on {}", d.name), &self.worktree, Some(format!("From the {} already in {}.", self.project, path))),
             None => div()
                 .flex()

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -414,4 +415,52 @@ func TestASessionStartedOnTheHostItselfMovesToThisMac(t *testing.T) {
 	if _, err := os.Stat(moved.NewPath); strings.Contains(moved.NewAgentID, "/") || err != nil {
 		t.Fatalf("moved to %+v: %v", moved, err)
 	}
+}
+
+func TestAThreadMovesIntoTheHostsScratchFoldersAndNotIntoAProject(t *testing.T) {
+	mac, host := movePair(t)
+	thread := mac.UserHome() + "/.zoes/sessions/calm-river"
+	if err := os.MkdirAll(thread, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	thread, err := filepath.EvalSymlinks(thread)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moveGit(t, thread, "init", "-q", "-b", "main")
+	moveGit(t, thread, "-c", "user.name=e2e", "-c", "user.email=e2e@x", "commit", "-q", "--allow-empty", "-m", "init")
+	if err := os.WriteFile(thread+"/notes.md", []byte("carried"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mac.Owner(proto.CapRegistryV2).Send(map[string]any{"type": "project.add", "id": "add", "path": thread})
+	phone := mac.Owner(proto.CapLaunch, proto.CapOrchestrator)
+	mac.eventually("the thread's folder is listed", func() bool {
+		phone.Send(map[string]any{"type": "project.list", "id": "projects"})
+		return strings.Contains(phone.WaitFor("projects", func(m Message) bool { return m.Type == "project.list" && m.ID == "projects" }).Raw, thread)
+	})
+	create(phone, "r1", map[string]any{"project": thread, "checkout": map[string]any{"worktree": thread}, "provider": "claude", "access": "ask", "plan": false, "chat": true})
+	done := reply(phone, "agent.created", "error")
+	if done.Type != "agent.created" {
+		t.Fatalf("got %s", done.Raw)
+	}
+	mac.WaitScreen(done.TerminalID, "fake claude ready")
+	owner := mac.Owner(proto.CapSessionMove, proto.CapSessionMoveOptions)
+	owner.Send(map[string]any{"type": "session.move", "id": "start-move", "requestId": "thread-move", "agentId": done.AgentID, "machineId": "devbox", "now": true, "into": host.UserHome() + "/code/Chạy report"})
+	moved := savedMove(owner, "thread-move", "moved")
+	home, _ := filepath.EvalSymlinks(host.UserHome())
+	if dir, name := filepath.Split(moved.NewPath); name != "calm-river" || filepath.Base(dir) != "sessions" || !strings.HasPrefix(dir, home+"/.") {
+		t.Fatalf("landed in %s", moved.NewPath)
+	}
+	if b, err := os.ReadFile(moved.NewPath + "/notes.md"); err != nil || string(b) != "carried" {
+		t.Fatal(string(b), err)
+	}
+	if _, err := os.Stat(host.UserHome() + "/code/Chạy report"); !os.IsNotExist(err) {
+		t.Fatal("cloned into the asked folder")
+	}
+	if a, ok := hostAgent(t, host, moved.NewAgentID); !ok || a.Cwd != moved.NewPath {
+		t.Fatalf("destination session %+v", a)
+	}
+	host.Owner(proto.CapRegistryV2).WaitFor("the host lists the thread's folder", func(m Message) bool {
+		return m.Type == "registry.list" && strings.Contains(m.Raw, `"path":"`+moved.NewPath+`"`)
+	})
 }

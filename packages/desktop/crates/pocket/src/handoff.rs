@@ -81,6 +81,8 @@ pub(crate) struct HandoffState {
     chosen: Option<String>,
     project: String,
     provider: String,
+    /// The session is a thread, which lands in a new Scratch folder there: no project to add, no worktree to name.
+    thread: bool,
     /// Where a machine without the project clones it.
     into: Entity<InputState>,
     /// Where the moved session's worktree goes; empty for pocketd's own folder.
@@ -122,6 +124,7 @@ impl HandoffState {
             chosen: None,
             project: String::new(),
             provider: String::new(),
+            thread: false,
             into: cx.new(|cx| InputState::new(window, cx)),
             worktree: cx.new(|cx| InputState::new(window, cx).placeholder("Zoes' worktrees folder")),
             picks: Picks::default(),
@@ -180,19 +183,15 @@ impl HandoffState {
 
     /// Whether the move can go: a machine without the project must be able to get it the way picked.
     fn ready(&self) -> bool {
-        self.machines.iter().find(|m| Some(&m.id) == self.chosen.as_ref()).is_some_and(|m| m.has.is_some() || self.choice.ready())
+        self.machines.iter().find(|m| Some(&m.id) == self.chosen.as_ref()).is_some_and(|m| self.thread || m.has.is_some() || self.choice.ready())
     }
 
     /// What the dialog chose for a move to `machine`, for a pocketd that takes it.
     fn options(&self, machine: &str, cx: &App) -> agents::moves::MoveOptions {
         let typed = |input: &Entity<InputState>| Some(input.read(cx).value().trim().to_string()).filter(|v| !v.is_empty());
         let has = self.machines.iter().find(|m| m.id == machine).is_some_and(|m| m.has.is_some());
-        agents::moves::MoveOptions {
-            files: self.files_request.is_some().then(|| self.picks.chosen()).filter(|_| !self.picks.files.is_empty()),
-            worktree: if has { typed(&self.worktree) } else { None },
-            into: if has { None } else { typed(&self.into) },
-            copy: !has && self.choice.method == Method::Copy,
-        }
+        let files = self.files_request.is_some().then(|| self.picks.chosen()).filter(|_| !self.picks.files.is_empty());
+        move_options(self.thread, has, files, typed(&self.worktree), typed(&self.into), self.choice.method == Method::Copy)
     }
 
     pub fn moving(&self, agent: &str) -> bool {
@@ -260,6 +259,7 @@ impl Desktop {
             })
             .collect();
         let name = project.as_deref().map(|p| self.repo_name(p)).unwrap_or_default();
+        let thread = project.as_deref().is_some_and(|p| self.store.is_scratch(p) && *p == agent.cwd);
         let provider = agent.provider.clone();
         let origin = checkouts.iter().find_map(|c| self.store.origins.get(c)).cloned().unwrap_or_default();
         let from = self.machine_label(&source);
@@ -293,6 +293,7 @@ impl Desktop {
             h.worktree.update(cx, |s, cx| s.set_value("", window, cx));
             h.project = name;
             h.provider = provider;
+            h.thread = thread;
             h.picks = Picks::default();
             h.files_request = None;
         });
@@ -546,14 +547,33 @@ impl Desktop {
     }
 }
 
+fn move_options(thread: bool, has: bool, files: Option<Vec<String>>, worktree: Option<String>, into: Option<String>, copy: bool) -> agents::moves::MoveOptions {
+    match (thread, has) {
+        (true, _) => agents::moves::MoveOptions { files, ..Default::default() },
+        (false, true) => agents::moves::MoveOptions { files, worktree, ..Default::default() },
+        (false, false) => agents::moves::MoveOptions { files, into, copy, worktree: None },
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Marks;
+    use super::{Marks, move_options};
     use agents::moves::Move;
     use std::collections::HashMap;
 
     fn moves(state: &str) -> HashMap<String, Move> {
         HashMap::from([("m1".into(), Move { request_id: "m1".into(), state: state.into(), ..Default::default() })])
+    }
+
+    #[test]
+    fn a_thread_asks_for_no_project_folder_or_worktree() {
+        let typed = |s: &str| Some(s.to_string());
+        let thread = move_options(true, false, None, typed("/w"), typed("~/code/Chạy report"), true);
+        assert_eq!(thread, agents::moves::MoveOptions::default());
+        let lacking = move_options(false, false, None, typed("/w"), typed("~/code/app"), true);
+        assert_eq!((lacking.worktree, lacking.into.as_deref(), lacking.copy), (None, Some("~/code/app"), true));
+        let holding = move_options(false, true, None, typed("/w"), typed("~/code/app"), true);
+        assert_eq!((holding.worktree.as_deref(), holding.into, holding.copy), (Some("/w"), None, false));
     }
 
     #[test]

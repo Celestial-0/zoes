@@ -3,7 +3,9 @@ package move
 import (
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"pocketd/internal/proto"
@@ -272,5 +274,94 @@ func TestAMovesWorktreeIsWhereItWasAskedOrUnderSharedByDefault(t *testing.T) {
 	plain := &job{View: proto.SessionMove{RequestID: "m1"}}
 	if got := worktreeFor(plain, dst, "/code/app"); got != "/home/me/.zoes/worktrees/app/move-m1" {
 		t.Errorf("%s", got)
+	}
+}
+
+type threadRuntime struct {
+	Runtime
+	source   Source
+	src, dst *Host
+	opened   []proto.LaunchSpec
+}
+
+func (r *threadRuntime) Source(context.Context, string) (Source, error) { return r.source, nil }
+func (r *threadRuntime) Checkpoint(context.Context, string) error       { return nil }
+func (r *threadRuntime) Host(_ context.Context, machine string) (*Host, error) {
+	if machine == "host" {
+		return r.dst, nil
+	}
+	return r.src, nil
+}
+func (r *threadRuntime) Name(string) (string, bool)                                  { return "Host", true }
+func (r *threadRuntime) Boat(string) bool                                            { return false }
+func (r *threadRuntime) Busy(context.Context, string) (bool, error)                  { return false, nil }
+func (r *threadRuntime) Interrupt(context.Context, string) error                     { return nil }
+func (r *threadRuntime) Configure(context.Context, string, proto.AgentSummary) error { return nil }
+func (r *threadRuntime) Close(context.Context, string) error                         { return nil }
+func (r *threadRuntime) Untrack(context.Context, string, string) error               { return nil }
+func (r *threadRuntime) Guard(context.Context, string, string, string) ([]proto.MoveHeld, error) {
+	return nil, nil
+}
+func (r *threadRuntime) Open(_ context.Context, _, _ string, spec proto.LaunchSpec) (string, error) {
+	r.opened = append(r.opened, spec)
+	return "new1", nil
+}
+
+func TestAThreadMovesIntoANewScratchFolderAndNeverIntoAProject(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := testHost(t, root+"/mac")
+	env := func() []string {
+		return append(os.Environ(), "HOME="+root+"/host", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=init.defaultBranch", "GIT_CONFIG_VALUE_0=main")
+	}
+	dst := Local(root+"/host", root+"/host/.zoes", env)
+	thread := src.Shared + "/sessions/calm-river"
+	write(t, thread+"/notes.md", "one\n")
+	git(t, root, "init", "-q", thread)
+	git(t, thread, "add", "-A")
+	git(t, thread, "commit", "-q", "-m", "one")
+	write(t, thread+"/draft.md", "wip\n")
+	taken := dst.Shared + "/sessions/calm-river"
+	write(t, taken+"/theirs.md", "theirs\n")
+	git(t, root, "init", "-q", taken)
+
+	r := &threadRuntime{src: src, dst: dst, source: Source{Machine: "", Project: thread, Summary: proto.AgentSummary{Cwd: thread, Provider: "other", ChatOnly: true, Title: "Chạy report"}}}
+	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+	m, err := Open(db, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = m.StartWith(context.Background(), "m1", "a1", "host", "owner", "owner", true, Options{Into: dst.Home + "/code/Chạy report"}); err != nil {
+		t.Fatal(err)
+	}
+	for range 10 {
+		j := m.snapshot("m1")
+		if j.View.State == "moved" || j.View.State == "failed" {
+			break
+		}
+		if err = m.advance(context.Background(), j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	j := m.snapshot("m1")
+	want := dst.Shared + "/sessions/calm-river-2"
+	if j.View.State != "moved" || j.Placed.Path != want || j.Placed.Project != want {
+		t.Fatalf("%s %+v", j.View.State, j.Placed)
+	}
+	if len(r.opened) != 1 || r.opened[0].Project != want || r.opened[0].Checkout.Worktree != want || !r.opened[0].Chat {
+		t.Fatalf("%+v", r.opened)
+	}
+	if git(t, want, "symbolic-ref", "--short", "HEAD") != "main" || !strings.Contains(git(t, want, "status", "--porcelain"), "?? draft.md") {
+		t.Fatal("thread's work lost")
+	}
+	for _, gone := range []string{dst.Home + "/code", dst.Shared + "/worktrees"} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Fatalf("%s made", gone)
+		}
+	}
+	if entries, _ := os.ReadDir(taken); len(entries) != 2 {
+		t.Fatal("another thread's folder touched")
 	}
 }

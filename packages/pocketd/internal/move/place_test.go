@@ -209,3 +209,68 @@ func TestRetryingPlacementRemovesFilesDeletedAtTheSourceAndKeepsDestinationFiles
 		}
 	}
 }
+func TestAThreadIsPlacedAtItsFolderAgainOnARerunAndNeverOverAnotherFolder(t *testing.T) {
+	h, src, dst, _ := repos(t)
+	write(t, src+"/new.txt", "new\n")
+	folder := dst.Shared + "/sessions/calm-river"
+	place := func(want string) {
+		t.Helper()
+		p, err := packTree(h, src, "r1", []string{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := Send(dst, p, "r1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		placed, err := PlaceHere(dst, folder, file, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if placed.Path != folder || git(t, folder, "rev-parse", "HEAD") != p.Tip || git(t, folder, "symbolic-ref", "--short", "HEAD") != p.Branch || git(t, folder, "status", "--porcelain") != want {
+			t.Fatalf("%+v %q", placed, git(t, folder, "status", "--porcelain"))
+		}
+	}
+	place("?? new.txt")
+	if err := os.Remove(src + "/new.txt"); err != nil {
+		t.Fatal(err)
+	}
+	place("")
+
+	p, err := packTree(h, src, "r1", []string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unmarked := dst.Shared + "/sessions/unmarked"
+	git(t, dst.Shared, "init", "-q", unmarked)
+	file, err := Send(dst, p, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = PlaceHere(dst, unmarked, file, p); err == nil {
+		t.Fatal("took an empty repository this move never claimed")
+	}
+	write(t, unmarked+".zoes-move", p.Carry)
+	if _, err = PlaceHere(dst, unmarked, file, p); err != nil {
+		t.Fatal("a crash before the mark blocks the rerun:", err)
+	}
+	other := dst.Shared + "/sessions/other"
+	write(t, other+"/theirs.md", "theirs\n")
+	if file, err = Send(dst, p, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = PlaceHere(dst, other, file, p); err == nil {
+		t.Fatal("placed over another folder")
+	}
+	claimed := dst.Shared + "/sessions/claimed"
+	write(t, claimed+".zoes-move", "refs/anywhere/handoff/another")
+	if _, err = PlaceHere(dst, claimed, file, p); err == nil {
+		t.Fatal("placed into a folder another move claimed")
+	}
+	if got, err := freeFolder(dst, claimed, p.Carry); err != nil || got != claimed+"-2" {
+		t.Fatal(got, err)
+	}
+	if got, err := freeFolder(dst, folder, p.Carry); err != nil || got != folder {
+		t.Fatal("a retried move takes another folder:", got, err)
+	}
+}

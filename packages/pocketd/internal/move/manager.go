@@ -61,6 +61,9 @@ type job struct {
 	Guarded                    bool
 	Prepared, ConversationDone bool
 	Messages                   []held
+
+	// Thread is set for a session in a Scratch folder, which lands in a new one on the destination; Worktree and Into don't apply.
+	Thread bool
 }
 type Manager struct {
 	mu      sync.Mutex
@@ -469,65 +472,29 @@ func (m *Manager) advance(ctx context.Context, j *job) error {
 		if err != nil {
 			return err
 		}
-		projects, err := m.runtime.Projects(ctx, j.View.MachineID)
-		if err != nil {
-			return err
-		}
-		origin, _ := src.origin(j.Source.Summary.Cwd)
 		branch, err := src.git(j.Source.Summary.Cwd, nil, "symbolic-ref", "-q", "--short", "HEAD")
 		if err != nil {
 			return err
 		}
-		probe := Check(dst, projects, Wanted{Origin: origin, Repo: baseName(j.Source.Project), Branch: branch, Agent: j.View.Provider}, func(oid string) bool { return Holds(src, j.Source.Summary.Cwd, oid) })
-		targetBranch := branch
-		if len(probe.Problems) == 1 && probe.Problems[0].Kind == "branch" {
-			stage := worktreeFor(j, dst, probe.Project)
-			dir, err := dst.git(stage, nil, "rev-parse", "--absolute-git-dir")
-			if err == nil {
-				marker, err := dst.read(dir + "/zoes-move")
-				if err != nil {
-					marker, err = dst.read(stage + ".zoes-move")
-				}
-				if err == nil && string(marker) == "refs/anywhere/handoff/"+id {
-					probe.Problems = nil
-					if j.TargetBranch != "" {
-						targetBranch = j.TargetBranch
-					}
-				}
+		thread := isThread(src, j.Source)
+		var project, targetBranch string
+		var have []string
+		if thread {
+			// A thread's folder is new on dst, so the pack carries its whole history.
+			have = []string{}
+			if carry := "refs/anywhere/handoff/" + id; j.Thread && j.Placed != nil && ours(dst, j.Placed.Project, carry) {
+				project = j.Placed.Project
+			} else if project, err = freeFolder(dst, dst.Shared+"/sessions/"+baseName(j.Source.Project), carry); err != nil {
+				return err
 			}
-		}
-
-		if len(probe.Problems) == 1 && probe.Problems[0].Kind == "branch" && m.returning(j.View.MachineID, probe.Project, branch) {
-			oid, err := dst.git(probe.Project, nil, "rev-parse", "refs/heads/"+branch)
-			if err == nil && Holds(src, j.Source.Summary.Cwd, oid) {
-				probe.Problems = nil
-				targetBranch = branch + "-" + id
-			}
-		}
-		// A move told where to put a project the destination lacks clones (or copies) it there, as a move to a Boat machine does.
-		asked := j.Into != "" || j.Copy
-		if !probe.ReadyFor(m.runtime.Boat(j.View.MachineID)) && !(asked && len(probe.Problems) == 1 && probe.Problems[0].Kind == "project") {
-			return probe.Problems[0]
-		}
-		if probe.Project == "" {
-			for _, p := range probe.Problems {
-				if p.Kind == "project" {
-					into := p.Into
-					if j.Into != "" {
-						into = j.Into
-					}
-					clone, err := CloneProject(src, j.Source.Project, dst, origin, into, branch, id, j.Copy)
-					if err != nil {
-						return err
-					}
-					probe.Project = clone.Path
-				}
-			}
+			targetBranch = branch
+		} else if project, targetBranch, err = m.projectThere(ctx, j, src, dst, branch); err != nil {
+			return err
 		}
 		if !SignedIn(dst, j.View.Provider, m.runtime.Boat(j.View.MachineID)) {
 			return fmt.Errorf("Sign in %s on %s", j.View.Provider, j.View.MachineName)
 		}
-		p, err := PackTree(src, j.Source.Summary.Cwd, id)
+		p, err := packTree(src, j.Source.Summary.Cwd, id, have)
 		if err != nil {
 			return err
 		}
@@ -544,7 +511,11 @@ func (m *Manager) advance(ctx context.Context, j *job) error {
 			j.Fingerprint = fingerprint
 			j.View.Commits, j.View.Files, j.View.Bytes = p.Commits, p.Files, int64(len(p.Bundle))
 			j.View.State, j.View.Step = "sending", "sending"
-			j.Placed = &Placed{Project: probe.Project}
+			if j.Placed != nil && j.Placed.Project != project {
+				j.Prepared = false
+			}
+			j.Placed = &Placed{Project: project}
+			j.Thread = thread
 		})
 	case "sending":
 		dst, err := m.runtime.Host(ctx, j.View.MachineID)
@@ -560,6 +531,87 @@ func (m *Manager) advance(ctx context.Context, j *job) error {
 		return m.openThere(ctx, j)
 	}
 	return errors.New("unknown move state")
+}
+
+// projectThere is the project on dst the move's worktree goes in, cloned (or copied) there when dst lacks it and the
+// move was told where to put it, and the branch the worktree takes.
+func (m *Manager) projectThere(ctx context.Context, j *job, src, dst *Host, branch string) (string, string, error) {
+	id := j.View.RequestID
+	projects, err := m.runtime.Projects(ctx, j.View.MachineID)
+	if err != nil {
+		return "", "", err
+	}
+	origin, _ := src.origin(j.Source.Summary.Cwd)
+	probe := Check(dst, projects, Wanted{Origin: origin, Repo: baseName(j.Source.Project), Branch: branch, Agent: j.View.Provider}, func(oid string) bool { return Holds(src, j.Source.Summary.Cwd, oid) })
+	targetBranch := branch
+	if len(probe.Problems) == 1 && probe.Problems[0].Kind == "branch" {
+		stage := worktreeFor(j, dst, probe.Project)
+		dir, err := dst.git(stage, nil, "rev-parse", "--absolute-git-dir")
+		if err == nil {
+			marker, err := dst.read(dir + "/zoes-move")
+			if err != nil {
+				marker, err = dst.read(stage + ".zoes-move")
+			}
+			if err == nil && string(marker) == "refs/anywhere/handoff/"+id {
+				probe.Problems = nil
+				if j.TargetBranch != "" {
+					targetBranch = j.TargetBranch
+				}
+			}
+		}
+	}
+
+	if len(probe.Problems) == 1 && probe.Problems[0].Kind == "branch" && m.returning(j.View.MachineID, probe.Project, branch) {
+		oid, err := dst.git(probe.Project, nil, "rev-parse", "refs/heads/"+branch)
+		if err == nil && Holds(src, j.Source.Summary.Cwd, oid) {
+			probe.Problems = nil
+			targetBranch = branch + "-" + id
+		}
+	}
+	// A move told where to put a project the destination lacks clones (or copies) it there, as a move to a Boat machine does.
+	asked := j.Into != "" || j.Copy
+	if !probe.ReadyFor(m.runtime.Boat(j.View.MachineID)) && !(asked && len(probe.Problems) == 1 && probe.Problems[0].Kind == "project") {
+		return "", "", probe.Problems[0]
+	}
+	if probe.Project == "" {
+		for _, p := range probe.Problems {
+			if p.Kind == "project" {
+				into := p.Into
+				if j.Into != "" {
+					into = j.Into
+				}
+				clone, err := CloneProject(src, j.Source.Project, dst, origin, into, branch, id, j.Copy)
+				if err != nil {
+					return "", "", err
+				}
+				probe.Project = clone.Path
+			}
+		}
+	}
+	return probe.Project, targetBranch, nil
+}
+
+// isThread says whether the session is a thread: one in its own Scratch folder, directly in src's shared sessions folder.
+func isThread(src *Host, s Source) bool {
+	if s.Summary.Cwd != s.Project {
+		return false
+	}
+	sessions, err := src.realpath(src.Shared + "/sessions")
+	return err == nil && s.Project == sessions+"/"+baseName(s.Project)
+}
+
+// freeFolder is the first of base, base-2, … that no folder or other move holds, so a retried move finishes the folder it began.
+func freeFolder(h *Host, base, carry string) (string, error) {
+	for n := 1; n < 100; n++ {
+		file := base
+		if n > 1 {
+			file = fmt.Sprintf("%s-%d", base, n)
+		}
+		if ours(h, file, carry) || !exists(h, file) && !exists(h, file+".zoes-move") {
+			return file, nil
+		}
+	}
+	return "", errors.New("no free folder")
 }
 
 // worktreeFor is where the move's worktree goes on dst, for a project there.
@@ -587,7 +639,12 @@ func (m *Manager) openThere(ctx context.Context, j *job) error {
 				return err
 			}
 		}
-		placed, err := PlaceBranchAt(dst, j.Placed.Project, file, j.Bundle, *j.Pack, j.TargetBranch)
+		var placed Placed
+		if j.Thread {
+			placed, err = PlaceHere(dst, j.Placed.Project, j.Bundle, *j.Pack)
+		} else {
+			placed, err = PlaceBranchAt(dst, j.Placed.Project, file, j.Bundle, *j.Pack, j.TargetBranch)
+		}
 		if err != nil {
 			return err
 		}

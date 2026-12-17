@@ -41,11 +41,11 @@ func Local(home, shared string, env func() []string) *Host {
 		case "fs.read":
 			r.Data, r.Size, r.Truncated, err = hostop.Read(m.Path, m.Offset, m.Max)
 		case "fs.write":
-			err = hostop.Write(m.Path, m.Data, false)
+			err = hostop.Write(m.Path, m.Data, m.Create)
 		case "fs.append":
 			err = hostop.Append(m.Path, m.Data)
 		case "fs.mkdir":
-			err = hostop.Mkdir(m.Path, true)
+			err = hostop.Mkdir(m.Path, m.Parents)
 		case "fs.remove":
 			err = hostop.Remove(m.Path, false)
 		case "fs.stat":
@@ -118,6 +118,14 @@ func (h *Host) read(p string) ([]byte, error) {
 }
 func (h *Host) write(p string, data []byte) error {
 	_, err := h.op(ops.Msg{Op: "fs.write", Path: p, Data: data})
+	return err
+}
+func (h *Host) create(p string, data []byte) error {
+	_, err := h.op(ops.Msg{Op: "fs.write", Path: p, Data: data, Create: true})
+	return err
+}
+func (h *Host) mkdirNew(p string) error {
+	_, err := h.op(ops.Msg{Op: "fs.mkdir", Path: p})
 	return err
 }
 func (h *Host) mkdir(p string) error {
