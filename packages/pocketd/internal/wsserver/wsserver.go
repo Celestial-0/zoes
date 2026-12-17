@@ -886,6 +886,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.botStop(m)
 	case "bot.worker.stop", "bot.proof":
 		return c.botTask(m)
+	case "bot.goal.close":
+		return c.closeGoal(m)
 	case "bot.ticket.hand":
 		return c.handTicket(m)
 	case "bot.host.open", "bot.host.pull":

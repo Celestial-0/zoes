@@ -30,6 +30,36 @@ export type WorkStep = typeof WorkStep.Type;
 export const WorkDiff = Schema.Struct({ additions: Schema.Number, deletions: Schema.Number, files: Schema.Number });
 export type WorkDiff = typeof WorkDiff.Type;
 
+/** A criterion of a bot goal with its latest result; `previous` is the one before it, as a retry's before and after. */
+export const BotGoalCriterion = Schema.Struct({
+  text: Schema.String,
+  verify: Schema.optional(Schema.Boolean),
+  status: Schema.Literal("unchecked", "passed", "failed", "unverified"),
+  previous: Schema.optional(Schema.Literal("passed", "failed", "unverified")),
+  stale: Schema.optional(Schema.Boolean),
+  claim: Schema.optional(Schema.Boolean),
+  how: Schema.optional(Schema.String),
+  evidence: Schema.optional(Schema.String),
+  revision: Schema.optional(Schema.String),
+  reason: Schema.optional(Schema.String),
+  next: Schema.optional(Schema.String),
+});
+
+/** One request an owner made of a bot, followed across its workers and hand-offs. */
+export const BotGoal = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  owner: Schema.optional(Schema.String),
+  state: Schema.Literal("open", "done", "closed"),
+  blocker: Schema.optional(Schema.String),
+  needsYou: Schema.optional(Schema.String),
+  next: Schema.optional(Schema.String),
+  retries: Schema.optional(Schema.Number),
+  attempts: Schema.optional(Schema.Number),
+  criteria: Schema.optional(Schema.Array(BotGoalCriterion)),
+});
+export type BotGoal = typeof BotGoal.Type;
+
 export const Delegation = Schema.Struct({
   taskId: Schema.String,
   parentId: Schema.String,
@@ -61,6 +91,8 @@ export const Delegation = Schema.Struct({
  machineName: Schema.optional(Schema.String),
  placedAuto: Schema.optional(Schema.Boolean),
  resultBranch: Schema.optional(Schema.String),
+  /** The request the task works toward, shared by every task of it. */
+  goal: Schema.optional(BotGoal),
 });
 export type Delegation = typeof Delegation.Type;
 

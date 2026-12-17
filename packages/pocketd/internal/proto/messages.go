@@ -50,6 +50,7 @@ type ClientMessage struct {
 	Ticket            *Ticket
 	TicketID          string
 	TaskID            string
+	GoalID            string
 	CommentFiles      []CommentFileUpload
 	CommentFileID     int64
 	Column            string

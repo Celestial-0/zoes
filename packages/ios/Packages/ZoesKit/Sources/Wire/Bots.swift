@@ -984,6 +984,16 @@ extension ClientMessage {
         }
     }
 
+    /// A goal of one of the owner's bots.
+    public struct GoalRef: Codable, Hashable, Sendable {
+        public var botId: String
+        public var goalId: String
+        public init(botId: String, goalId: String) {
+            self.botId = botId
+            self.goalId = goalId
+        }
+    }
+
     public struct SkillApprove: Codable, Hashable, Sendable {
         public var botId: String
         public var name: String

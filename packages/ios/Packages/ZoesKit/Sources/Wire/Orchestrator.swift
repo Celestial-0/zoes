@@ -56,6 +56,8 @@ public struct Delegation: Codable, Hashable, Sendable, Identifiable {
     public var queuedFor: String?
     /// The permission the worker waits on, answered with `permission.resolve`.
     public var ask: WorkAsk?
+    /// The request the task works toward, shared by every task of it.
+    public var goal: BotGoal?
 
     public var id: String { taskId }
 
@@ -82,6 +84,36 @@ public struct Delegation: Codable, Hashable, Sendable, Identifiable {
     self.placedAuto = nil
     self.resultBranch = nil
     }
+}
+
+/// One request an owner made of a bot, followed across its workers and hand-offs.
+public struct BotGoal: Codable, Hashable, Sendable {
+    public var id: String
+    public var text: String
+    public var owner: String?
+    /// "open", "done" or "closed".
+    public var state: String
+    public var blocker: String?
+    public var needsYou: String?
+    public var next: String?
+    public var retries: Int?
+    public var attempts: Int?
+    public var criteria: [BotGoalCriterion]?
+}
+
+/// A criterion with its latest result: "unchecked", "passed", "failed" or "unverified"; `previous` is the one before it.
+public struct BotGoalCriterion: Codable, Hashable, Sendable {
+    public var text: String
+    public var verify: Bool?
+    public var status: String
+    public var previous: String?
+    public var stale: Bool?
+    public var claim: Bool?
+    public var how: String?
+    public var evidence: String?
+    public var revision: String?
+    public var reason: String?
+    public var next: String?
 }
 
 /// An entry of a worker's task list, or a tool it ran when it keeps none.

@@ -54,6 +54,11 @@ func WireDelegation(e *orch.Engine, t orch.Delegation) proto.Delegation {
 	if t.Diff != (proto.WorkDiff{}) {
 		d.Diff = &t.Diff
 	}
+	if t.Goal != "" {
+		if g, err := e.Store().Goal(t.Goal); err == nil && g != nil {
+			d.Goal = orch.WireGoal(*g)
+		}
+	}
 	if t.Status == orch.TaskQueued {
 		d.QueuedFor = proto.QueuedForSlot
 		if t.AwaitsStart {
