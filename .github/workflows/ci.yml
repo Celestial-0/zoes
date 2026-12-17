@@ -118,8 +118,7 @@ jobs:
       - name: Test
         run: scripts/go-test-shard.sh 0 1 2
 
-  # Same runner as the Linux release in release-desktop.yml. Linux runners are plenty, so the test parts
-  # get a job each, and each job runs two parts at once on its four cores.
+  # Same runner as the Linux release in release-desktop.yml. Linux runners are plenty, so the test parts get a job each.
   go-linux:
     needs: changes
     if: needs.changes.outputs.go == 'true'
@@ -162,7 +161,7 @@ jobs:
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
       - name: Test
-        run: scripts/go-test-shard.sh ${{ matrix.shard }} 3 2
+        run: scripts/go-test-shard.sh ${{ matrix.shard }} 3
 
   pushrelay:
     needs: changes
