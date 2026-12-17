@@ -929,6 +929,8 @@ func followUpsAfter(t *testing.T, msg SendPayload, start func() (map[string]any,
 	k.Summary(proto.AgentSummary{ID: "child-1", Provider: "codex", Status: "done"})
 	k.Flush()
 	time.Sleep(150 * time.Millisecond)
+	// A follow-up settles on a goroutine of its own, which a busy runner can hold past the sleep.
+	waitFor(t, func() bool { fs := tasks()[1:]; return len(fs) == 0 || fs[0].Status != TaskWorking })
 	return tasks()[1:]
 }
 
