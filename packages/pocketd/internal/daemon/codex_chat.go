@@ -357,7 +357,8 @@ func (x *codexChat) prompt(text string) error {
 	}
 	_, err := x.call("turn/start", map[string]any{"input": input})
 	if err != nil && idle {
-		x.pr.a.Clear()
+		// The turn it began never ran: it ends failed, as a codex systemError ends one.
+		x.pr.a.TurnEnded(true)
 	}
 	return err
 }

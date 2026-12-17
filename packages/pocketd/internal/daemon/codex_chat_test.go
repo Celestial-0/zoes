@@ -170,6 +170,7 @@ func TestEnablingACodexMcpServerWritesItsOwningFileBeforeReloading(t *testing.T)
 	}
 }
 
+// A prompt that codex refuses ends the turn it began as failed.
 func TestACodexPromptMakesItsChatWorkBeforeCodexSaysSo(t *testing.T) {
 	for _, failure := range []string{"", "turn/start"} {
 		t.Run("fails "+failure, func(t *testing.T) {
@@ -190,14 +191,17 @@ func TestACodexPromptMakesItsChatWorkBeforeCodexSaysSo(t *testing.T) {
 			}
 			t.Cleanup(c.Close)
 			a := agent.NewRegistry(hub.New()).Add("a", "/project", "codex", nil)
+			a.Working()
+			a.TurnEnded(true)
+			ended, starts := a.Turn(), a.Starts()
 			x := &codexChat{c: c, pr: &presence{ctx: context.Background(), a: a}}
 			err = x.prompt("hello")
 			want := "working"
 			if failure != "" {
-				want = "idle"
+				want = ended
 			}
-			if got := a.Turn(); got != want || (err != nil) != (failure != "") {
-				t.Fatalf("turn %q, err %v; want %q", got, err, want)
+			if got := a.Turn(); got != want || a.Starts() != starts+1 || a.Summary().Failed != (failure != "") || (err != nil) != (failure != "") {
+				t.Fatalf("turn %q, starts %d, failed %t, err %v; want %q, %d", got, a.Starts(), a.Summary().Failed, err, want, starts+1)
 			}
 		})
 	}
