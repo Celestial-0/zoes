@@ -28,6 +28,15 @@ pub struct Permission {
     pub detail: Detail,
     /// Whether a deny can carry a message back to the agent.
     pub feedback: bool,
+    /// The allow variants offered beside plain allow and deny, by id: a bot's ask offers "bot-always".
+    pub options: Vec<PermissionOption>,
+}
+
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct PermissionOption {
+    pub id: String,
+    pub label: String,
 }
 
 impl Permission {
@@ -63,6 +72,17 @@ mod tests {
     use super::*;
     use crate::event::Frame;
     use serde_json::json;
+
+    #[test]
+    fn a_bots_ask_offers_its_always() {
+        let f: Frame = serde_json::from_value(json!({"type": "permission.request", "request": {
+            "requestId": "r1", "agentId": "a1", "toolName": "Bash", "detail": {"kind": "shell", "command": "ls"},
+            "options": [{"id": "bot-always", "label": "Always for Scout"}]
+        }}))
+        .unwrap();
+        let p = f.request.unwrap();
+        assert_eq!(p.options.iter().map(|o| (o.id.as_str(), o.label.as_str())).collect::<Vec<_>>(), [("bot-always", "Always for Scout")]);
+    }
 
     #[test]
     fn an_ask_user_question_request_carries_its_questions() {

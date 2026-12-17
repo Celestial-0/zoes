@@ -137,47 +137,108 @@ type TurnUsage struct {
 	CacheReadTokens int `json:"cacheReadTokens,omitempty"`
 }
 
+// HarnessSwitch marks the notice that opens a bot's Home chat after its owner moved it to another harness. From and
+// To are provider ids.
+type HarnessSwitch struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
 // Item is a TimelineItem, a union keyed by Kind; MarshalJSON writes only
 // that kind's fields next to id, seq and ts.
 type Item struct {
-	Handoff    *ContextChange
-	ID         string
-	Seq        int64
-	Ts         int64
-	Kind       string
-	Text       string
-	Call       *ToolCall
-	Tasks      []TaskItem
-	Trigger    string
-	OK         bool
-	DurationMs int64
-	Error      string
-	Usage      *TurnUsage
-	Delivery   *Delivery
-	HostLink   *HostLink
+	ContextChange *ContextChange
+	ID            string
+	Seq           int64
+	Ts            int64
+	Kind          string
+	Text          string
+	Call          *ToolCall
+	Tasks         []TaskItem
+	Trigger       string
+	OK            bool
+	DurationMs    int64
+	Error         string
+	Usage         *TurnUsage
+	Delivery      *Delivery
+	HostLink      *HostLink
+	// Switch is a notice's: the harness switch it tells of.
+	Switch *HarnessSwitch
+	// Created marks the notice that stands for a new bot's kickoff turn, BotKickoff.
+	Created bool
+
+	ConnectorRequest *ConnectorRequest
+	File             *SentFile
 	// ParentToolUseID is the tool call that spawned the sub-agent this item belongs to.
 	ParentToolUseID string
-	// Origin is who wrote a user item pocketd sent itself: wake, question or context. Empty for the user's own.
+	// Origin is who wrote a user item pocketd sent itself: wake, question, context or handoff. Empty for the user's own.
 	Origin string
+	// From is the name of the bot that handed the work over, on a user item of origin handoff.
+	From string
+	// ReplyTo is what the owner's item in a bot's chat replies to.
+	ReplyTo *ReplyTo
+	// Files are what the owner sent a bot with a user item, read with bot.attachment.
+	Files []ItemFile
+	// Stopped says who stopped the turn this result ends.
+	Stopped *Stopped
+	// Via is the bot another bot's chat sent this item from.
+	Via *Via
+
+	Ask     *Ask
+	Handoff *Handoff
+}
+
+// The kinds of ItemFile.
+const (
+	FileImage = "image"
+	FileOther = "file"
+)
+
+// ItemFile is a file of the owner's message to a bot. Width and Height are an image's, 0 when its format doesn't tell.
+type ItemFile struct {
+	FileID string `json:"fileId"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
+}
+
+// StoppedByOwner is Stopped.By for the owner; any other is a bot's id.
+const StoppedByOwner = "owner"
+
+type Stopped struct {
+	By string `json:"by"`
+}
+
+// ReplyTo is the item a message replies to: item ItemID of session AgentID, quoted as Snippet.
+type ReplyTo struct {
+	AgentID string `json:"agentId"`
+	ItemID  string `json:"itemId"`
+	Snippet string `json:"snippet"`
 }
 
 func (it Item) MarshalJSON() ([]byte, error) {
 	type head struct {
-		Kind            string `json:"kind"`
-		ID              string `json:"id"`
-		Seq             int64  `json:"seq"`
-		Ts              int64  `json:"ts"`
-		ParentToolUseID string `json:"parentToolUseId,omitempty"`
-		Origin          string `json:"origin,omitempty"`
+		Kind            string     `json:"kind"`
+		ID              string     `json:"id"`
+		Seq             int64      `json:"seq"`
+		Ts              int64      `json:"ts"`
+		ParentToolUseID string     `json:"parentToolUseId,omitempty"`
+		Origin          string     `json:"origin,omitempty"`
+		From            string     `json:"from,omitempty"`
+		ReplyTo         *ReplyTo   `json:"replyTo,omitempty"`
+		Files           []ItemFile `json:"files,omitempty"`
+		Stopped         *Stopped   `json:"stopped,omitempty"`
+		Via             *Via       `json:"via,omitempty"`
 	}
-	h := head{it.Kind, it.ID, it.Seq, it.Ts, it.ParentToolUseID, it.Origin}
+	h := head{it.Kind, it.ID, it.Seq, it.Ts, it.ParentToolUseID, it.Origin, it.From, it.ReplyTo, it.Files, it.Stopped, it.Via}
 	switch it.Kind {
-	case "user", "assistant", "thinking", "plan":
+	case "user", "assistant", "thinking", "plan", "report":
 		return json.Marshal(struct {
 			head
 			Text    string         `json:"text"`
 			Handoff *ContextChange `json:"handoff,omitempty"`
-		}{h, it.Text, it.Handoff})
+		}{h, it.Text, it.ContextChange})
 	case "tool":
 		return json.Marshal(struct {
 			head
@@ -208,9 +269,11 @@ func (it Item) MarshalJSON() ([]byte, error) {
 	case "notice":
 		return json.Marshal(struct {
 			head
-			Text  string `json:"text,omitempty"`
-			Error string `json:"error,omitempty"`
-		}{h, it.Text, it.Error})
+			Text    string         `json:"text,omitempty"`
+			Error   string         `json:"error,omitempty"`
+			Switch  *HarnessSwitch `json:"switch,omitempty"`
+			Created bool           `json:"created,omitempty"`
+		}{h, it.Text, it.Error, it.Switch, it.Created})
 	case "delivery":
 		d := it.Delivery
 		if d == nil {
@@ -229,6 +292,42 @@ func (it Item) MarshalJSON() ([]byte, error) {
 			head
 			*HostLink
 		}{h, l})
+	case "connector_request":
+		r := it.ConnectorRequest
+		if r == nil {
+			r = &ConnectorRequest{}
+		}
+		return json.Marshal(struct {
+			head
+			*ConnectorRequest
+		}{h, r})
+	case "file":
+		sent := it.File
+		if sent == nil {
+			sent = &SentFile{}
+		}
+		return json.Marshal(struct {
+			head
+			*SentFile
+		}{h, sent})
+	case "ask":
+		ask := it.Ask
+		if ask == nil {
+			ask = &Ask{}
+		}
+		return json.Marshal(struct {
+			head
+			*Ask
+		}{h, ask})
+	case "handoff":
+		handoff := it.Handoff
+		if handoff == nil {
+			handoff = &Handoff{}
+		}
+		return json.Marshal(struct {
+			head
+			*Handoff
+		}{h, handoff})
 	}
 	return nil, errors.New("proto: unknown item kind " + it.Kind)
 }
@@ -243,6 +342,11 @@ func (it *Item) UnmarshalJSON(b []byte) error {
 		Ts              int64      `json:"ts"`
 		ParentToolUseID string     `json:"parentToolUseId"`
 		Origin          string     `json:"origin"`
+		From            string     `json:"from"`
+		ReplyTo         *ReplyTo   `json:"replyTo"`
+		Files           []ItemFile `json:"files"`
+		Stopped         *Stopped   `json:"stopped"`
+		Via             *Via       `json:"via"`
 		Text            string     `json:"text"`
 		Call            *ToolCall  `json:"call"`
 		Items           []TaskItem `json:"items"`
@@ -251,12 +355,15 @@ func (it *Item) UnmarshalJSON(b []byte) error {
 		DurationMs      int64      `json:"durationMs"`
 		Error           string     `json:"error"`
 		Usage           *TurnUsage `json:"usage"`
+
+		Switch  *HarnessSwitch `json:"switch"`
+		Created bool           `json:"created"`
 	}
 	if err := json.Unmarshal(b, &w); err != nil {
 		return err
 	}
-	*it = Item{Handoff: w.Handoff, ID: w.ID, Seq: w.Seq, Ts: w.Ts, Kind: w.Kind, Text: w.Text, Call: w.Call, Tasks: w.Items, Trigger: w.Trigger,
-		OK: w.OK, DurationMs: w.DurationMs, Error: w.Error, Usage: w.Usage, ParentToolUseID: w.ParentToolUseID, Origin: w.Origin}
+	*it = Item{ContextChange: w.Handoff, ID: w.ID, Seq: w.Seq, Ts: w.Ts, Kind: w.Kind, Text: w.Text, Call: w.Call, Tasks: w.Items, Trigger: w.Trigger,
+		OK: w.OK, DurationMs: w.DurationMs, Error: w.Error, Usage: w.Usage, ParentToolUseID: w.ParentToolUseID, Origin: w.Origin, From: w.From, ReplyTo: w.ReplyTo, Files: w.Files, Stopped: w.Stopped, Via: w.Via, Switch: w.Switch, Created: w.Created}
 	switch w.Kind {
 	case "delivery":
 		it.Delivery = &Delivery{}
@@ -264,6 +371,18 @@ func (it *Item) UnmarshalJSON(b []byte) error {
 	case "host_link":
 		it.HostLink = &HostLink{}
 		return json.Unmarshal(b, it.HostLink)
+	case "connector_request":
+		it.ConnectorRequest = &ConnectorRequest{}
+		return json.Unmarshal(b, it.ConnectorRequest)
+	case "file":
+		it.File = &SentFile{}
+		return json.Unmarshal(b, it.File)
+	case "ask":
+		it.Ask = &Ask{}
+		return json.Unmarshal(b, it.Ask)
+	case "handoff":
+		it.Handoff = &Handoff{}
+		return json.Unmarshal(b, it.Handoff)
 	}
 	return nil
 }
@@ -324,15 +443,16 @@ type AgentSummary struct {
 	CreatedBy  string         `json:"createdBy,omitempty"`
 	Delegation *DelegationRef `json:"delegation,omitempty"`
 	Recap      Recap          `json:"recap,omitzero"`
-	// Bot is the Software house Bot the session runs as; nil for one that is no Bot.
+	// Bot is the bot the session runs as; nil for one that is no bot.
 	Bot *Bot `json:"bot,omitempty"`
 }
 
-// Bot is a session's Software house role, with the name a client shows for it, and the Team it works for.
+// Bot is a session's bot: its role (template member key), the name a client shows for it, and its bot id, which
+// Bot Home maps sessions with.
 type Bot struct {
 	Role string `json:"role"`
 	Name string `json:"name"`
-	Team string `json:"team,omitempty"`
+	ID   string `json:"botId,omitempty"`
 }
 
 // BotOf is b as clients are told it; nil for nil.
@@ -340,7 +460,7 @@ func BotOf(b *bots.Bot) *Bot {
 	if b == nil {
 		return nil
 	}
-	return &Bot{Role: string(b.Role), Name: b.Role.Spec().Name, Team: b.Team}
+	return &Bot{Role: b.Role, Name: b.Name, ID: b.ID}
 }
 
 // GoalFailed is Claude's judge giving a goal up; Codex has no such status.
@@ -367,7 +487,16 @@ type PermissionRequest struct {
 	Options   []PermissionOption `json:"options,omitempty"`
 	// Feedback is set when a deny can carry a message back to the agent.
 	Feedback bool `json:"feedback,omitempty"`
+	// FromAgentID is set when a member's request shows on its chain root: AgentID is the root's session, this the
+	// member that asked; FromBot is that member's bot name.
+	FromAgentID string `json:"fromAgentId,omitempty"`
+	FromBot     string `json:"fromBot,omitempty"`
+	// OwnerOnly is a question no bot may answer for its owner.
+	OwnerOnly bool `json:"-"`
 }
+
+// OptionBotAlways allows a bot's command from now on: it becomes one the bot runs without asking.
+const OptionBotAlways = "bot-always"
 
 // PermissionOption is an allow variant offered beside plain allow and deny.
 type PermissionOption struct {

@@ -2,6 +2,7 @@
 
 pub mod agents;
 pub mod automations;
+pub mod bots;
 pub mod browser;
 pub mod diff;
 pub mod files;
@@ -14,6 +15,7 @@ pub mod terminal;
 
 pub use agents::Agents;
 pub use automations::Automations;
+pub use bots::Bots;
 pub use browser::Browser;
 pub use diff::Diff;
 pub use files::Files;

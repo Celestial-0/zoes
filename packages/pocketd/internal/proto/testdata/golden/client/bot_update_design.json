@@ -1,0 +1,1 @@
+{"type":"bot.update","id":"bu","botId":"bot-1","patch":{"projects":["/Users/me/dev/zoes","/Users/me/dev/site"],"pinned":true,"job":"Finds pages that fell in search.","newWork":"now","folders":["apps/web/**"],"allow":["pnpm vitest run apps/web"]}}

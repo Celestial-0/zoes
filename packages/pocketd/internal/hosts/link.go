@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"pocketd/internal/ops"
@@ -417,7 +418,8 @@ func request(socket, token string, msg ops.Msg, within time.Duration) (ops.Msg, 
 func recv(c *ops.Conn) (ops.Msg, error) {
 	m, err := c.Recv()
 	switch {
-	case errors.Is(err, io.EOF):
+	// Linux resets rather than ends a connection closed with the request unread, as ssh's forward does when nothing listens.
+	case errors.Is(err, io.EOF), errors.Is(err, syscall.ECONNRESET):
 		return m, errClosed
 	case err != nil:
 		return m, err

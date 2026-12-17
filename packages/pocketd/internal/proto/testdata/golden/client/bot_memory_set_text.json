@@ -1,0 +1,1 @@
+{"type":"bot.memory.set","id":"ms2","botId":"bot-1","factId":"mem-1","text":"Never merge, even when CI is green; ask first"}

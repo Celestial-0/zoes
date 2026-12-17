@@ -1,5 +1,6 @@
 use super::logic::{Action, Col, Field, PRIORITIES, action_field, change_reaches, column, menu_items, priority_name, status_actions};
 use super::parts::{priority_glyph, status_glyph};
+use super::side::BotChoice;
 use super::values::Values;
 use super::{Board, BoardEvent, Menu};
 use crate::desktop::Desktop;
@@ -54,6 +55,7 @@ fn action_row(a: Action) -> Option<(&'static str, &'static str, bool)> {
         Action::Priority => ("priority-medium", "Priority", false),
         Action::Labels => ("filter", "Labels", false),
         Action::Agent => ("bot", "Agent", false),
+        Action::AskBot => ("bot", "Ask a bot", false),
         Action::Project => ("folder", "Project", false),
         Action::Select => ("check", "Select", false),
         Action::Deselect => ("x", "Deselect", false),
@@ -180,9 +182,33 @@ impl Board {
                 let Some((name, label, danger)) = action_row(a) else { return ui::menu_divider().into_any_element() };
                 let id = id.to_string();
                 let row = if danger { ui::danger_row(("board-action", i), name, label) } else { ui::menu_row(("board-action", i), name, label, None) };
+                let row = row.when(a == Action::AskBot, |r| r.child(icon("chevron-right", 11., TEXT_4)));
                 row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.act(a, &id, cx))).into_any_element()
             })
             .collect()
+    }
+
+    /// Bots a ticket can be handed to: those not paused.
+    pub(super) fn askable_bots(&self) -> impl Iterator<Item = &BotChoice> {
+        self.side.bots.iter().filter(|b| !b.paused)
+    }
+
+    fn ask_rows(&self, t: &Ticket, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let what = if t.number > 0 { format!("#{}", t.number) } else { "this ticket".to_string() };
+        let note = div()
+            .px(px(10.))
+            .pt(px(6.))
+            .pb(px(4.))
+            .text_size(px(11.5))
+            .line_height(px(16.))
+            .text_color(TEXT_3)
+            .child(format!("Hand {what} to a bot. It reads the ticket, adds what it knows, then starts it."));
+        let rows = self.askable_bots().enumerate().map(|(i, bot)| {
+            let (ticket, bot_id) = (t.id.clone(), bot.id.clone());
+            ui::menu_pick(("board-ask-bot", i), ui::bot_face(bot.face, 16., ui::Light::Off, false), &format!("Ask {}…", bot.name), false)
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::AskBot { ticket: ticket.clone(), bot: bot_id.clone() })))
+        });
+        std::iter::once(note.into_any_element()).chain(rows.map(IntoElement::into_any_element)).collect()
     }
 
     fn status_rows(&self, t: &Ticket, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -237,15 +263,20 @@ impl Board {
 
     pub(super) fn card_menu(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let status = matches!(self.menu, Some(Menu::Status { .. }));
+        let ask = matches!(self.menu, Some(Menu::AskBot { .. }));
         let (at, rows) = match self.menu.as_ref()? {
             Menu::Card { id, at, sub } => {
                 let t = self.ticket(id)?;
                 let rows = match sub {
                     Some(field) => self.prop_rows(*field, vec![id.clone()], cx),
-                    None => self.action_rows(menu_items(t, self.extra(t).reach, self.selection.picked.contains(id)), id, cx),
+                    None => {
+                        let bots = self.askable_bots().next().is_some();
+                        self.action_rows(menu_items(t, self.extra(t).reach, self.selection.picked.contains(id), bots), id, cx)
+                    }
                 };
                 (at, rows)
             }
+            Menu::AskBot { id, at } => (at, self.ask_rows(self.ticket(id)?, cx)),
             Menu::Status { id, at } => (at, self.status_rows(self.ticket(id)?, cx)),
             Menu::Bulk { action: Action::SetStatus, at } => (at, self.bulk_status_rows(cx)),
             Menu::Bulk { action, at } => (at, self.prop_rows(action_field(*action)?, self.bulk_ids(*action), cx)),
@@ -253,10 +284,21 @@ impl Board {
         };
         (!rows.is_empty()).then(|| {
             deferred(
-                anchored()
-                    .position(*at)
-                    .snap_to_window_with_margin(px(8.))
-                    .child(ui::menu_in("board-menu-in", self.popup("board-menu", if status { 224. } else { 210. }, cx).children(rows))),
+                anchored().position(*at).snap_to_window_with_margin(px(8.)).child(ui::menu_in(
+                    "board-menu-in",
+                    self.popup(
+                        "board-menu",
+                        if status {
+                            224.
+                        } else if ask {
+                            260.
+                        } else {
+                            210.
+                        },
+                        cx,
+                    )
+                    .children(rows),
+                )),
             )
             .with_priority(2)
         })

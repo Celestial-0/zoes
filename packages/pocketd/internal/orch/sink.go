@@ -22,6 +22,11 @@ type Sink struct {
 	store *Store
 	// OnTurn hears each turn that started or ended, after its rows commit.
 	OnTurn func(TurnChange)
+	// OnSaid hears each session that wrote an item ending a turn or a card, after it commits. A turn's items land after
+	// its status says it ended, so this, not OnTurn, is when its reply can be read.
+	OnSaid func(session string)
+	// OnWork hears each session that wrote a tool call or its task list, after it commits.
+	OnWork func(session string)
 	// Mirrored says a session id belongs to a host's pocketd; such a session may have finished while pocketd was down.
 	Mirrored func(id string) bool
 
@@ -174,9 +179,31 @@ func (k *Sink) run() {
 		for _, d := range dones {
 			close(d)
 		}
+		if err == nil {
+			k.tell(batch)
+		}
 		if k.OnTurn != nil {
 			for _, c := range changes {
 				k.OnTurn(c)
+			}
+		}
+	}
+}
+
+// tell has OnSaid and OnWork hear of batch's items, now written.
+func (k *Sink) tell(batch []sinkOp) {
+	for _, op := range batch {
+		if op.item == nil || op.item.ParentToolUseID != "" {
+			continue
+		}
+		switch op.item.Kind {
+		case "result", "delivery", "host_link", "connector_request", "file", "report", "ask":
+			if k.OnSaid != nil {
+				k.OnSaid(op.session)
+			}
+		case "tool", "tasks":
+			if k.OnWork != nil {
+				k.OnWork(op.session)
 			}
 		}
 	}
@@ -394,6 +421,15 @@ func putItem(tx *Tx, session string, epoch int64, it proto.Item) error {
 	if _, err := tx.Exec(`INSERT INTO sessions (id, imported) VALUES (?, 1) ON CONFLICT (id) DO UPDATE SET imported = 1 WHERE imported = 0`, session); err != nil {
 		return err
 	}
+	var library bool
+	if err := tx.QueryRow(`SELECT library FROM sessions WHERE id = ?`, session).Scan(&library); err != nil {
+		return err
+	}
+	if library && it.ParentToolUseID == "" {
+		if err := putLibrary(tx, session, it); err != nil {
+			return err
+		}
+	}
 	if it.ParentToolUseID != "" || text == "" {
 		return nil
 	}
@@ -406,7 +442,7 @@ func putItem(tx *Tx, session string, epoch int64, it proto.Item) error {
 
 func itemText(it proto.Item) string {
 	switch it.Kind {
-	case "user", "assistant", "plan":
+	case "user", "assistant", "plan", "report":
 		return it.Text
 	case "result":
 		return it.Error
@@ -437,7 +473,11 @@ func (s *Store) History(session string) ([]proto.Item, bool) {
 
 // Items reads session's stored timeline, oldest first.
 func (s *Store) Items(session string) ([]proto.Item, error) {
-	rows, err := s.db.Query(`SELECT body FROM items WHERE session_id = ? ORDER BY seq`, session)
+	return s.queryItems(`SELECT body FROM items WHERE session_id = ? ORDER BY seq`, session)
+}
+
+func (s *Store) queryItems(query string, args ...any) ([]proto.Item, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

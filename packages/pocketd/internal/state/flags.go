@@ -30,6 +30,9 @@ func (l Launch) Carried() []string {
 	for _, id := range slices.Sorted(maps.Keys(l.Options)) {
 		argv = append(argv, "--option", id+"="+l.Options[id])
 	}
+	if l.Bot != nil && l.Bot.Run != "" {
+		argv = append(argv, "--bot-run", l.Bot.Run)
+	}
 	return argv
 }
 
@@ -40,8 +43,11 @@ func Cut(argv []string) (run []string, l Launch, ok bool) {
 	if i < 0 {
 		return argv, Launch{}, false
 	}
-	var access string
-	scan(argv[i:], map[string]*string{"--access": &access, "--model": &l.Model, "--effort": &l.Effort}, map[string]*bool{"--plan": &l.Plan}, nil)
+	var access, botRun string
+	scan(argv[i:], map[string]*string{"--access": &access, "--model": &l.Model, "--effort": &l.Effort, "--bot-run": &botRun}, map[string]*bool{"--plan": &l.Plan}, nil)
+	if botRun != "" {
+		l.Bot = runBot(botRun)
+	}
 	if l.Access = "ask"; slices.Contains(proto.Accesses, access) {
 		l.Access = access
 	}

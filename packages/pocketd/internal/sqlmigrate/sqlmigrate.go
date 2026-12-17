@@ -26,11 +26,23 @@ func Run(db *sql.DB, fsys fs.FS) error {
 		return err
 	}
 	slices.Sort(names)
-	for _, name := range names {
+	// Two branches that each add a migration can pick the same number; after a merge only one of them would run on a
+	// database that already has that version, so a shared number is refused before anything is applied.
+	numbers := make([]int, len(names))
+	seen := map[int]string{}
+	for i, name := range names {
 		n, err := strconv.Atoi(strings.SplitN(filepath.Base(name), "_", 2)[0])
 		if err != nil {
 			return fmt.Errorf("migration %s: %w", name, err)
 		}
+		if other, ok := seen[n]; ok {
+			return fmt.Errorf("migrations %s and %s share number %d", other, name, n)
+		}
+		seen[n] = name
+		numbers[i] = n
+	}
+	for i, name := range names {
+		n := numbers[i]
 		if n <= have {
 			continue
 		}

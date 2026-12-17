@@ -40,7 +40,7 @@ func (a *Agent) contextEcho(e *timeline.Event) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.echo != nil && a.echo.digest == sha256.Sum256([]byte(strings.TrimSpace(e.Text))) {
-		e.Text, e.Handoff = a.echo.text, &a.echo.change
+		e.Text, e.ContextChange = a.echo.text, &a.echo.change
 		a.echo = nil
 	}
 }

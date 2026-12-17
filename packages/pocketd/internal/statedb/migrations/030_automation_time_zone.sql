@@ -1,0 +1,1 @@
+ALTER TABLE automations ADD COLUMN time_zone TEXT NOT NULL DEFAULT '';

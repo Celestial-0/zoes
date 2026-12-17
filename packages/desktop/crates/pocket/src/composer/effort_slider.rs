@@ -225,6 +225,7 @@ fn ease(t: f32) -> f32 {
 
 fn describe(level: &str) -> &'static str {
     match level {
+        "default" => "The agent picks",
         "off" => "No extended thinking",
         "minimal" => "Barely thinks before replying",
         "low" => "Quick replies with light reasoning",

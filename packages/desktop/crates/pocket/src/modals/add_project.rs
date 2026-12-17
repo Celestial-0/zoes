@@ -22,7 +22,7 @@ use store::{LaunchPick, ProjectIcon, RepoConfig};
 use theme::*;
 use ui::Variant;
 
-const SHEET_TOP: f32 = 48.;
+pub(crate) const SHEET_TOP: f32 = 48.;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Source {
@@ -196,7 +196,7 @@ fn folder_facts(probe: Option<&Probe>) -> Vec<Fact> {
 }
 
 /// Whether settings scrolled `offset` down to at most `max` run on below the sheet's footer. As f32: Pixels orders -0 below 0.
-fn more_below(offset: f32, max: f32) -> bool {
+pub(crate) fn more_below(offset: f32, max: f32) -> bool {
     offset > -max
 }
 
@@ -224,7 +224,7 @@ fn fact_chip(Fact { glyph, label, tone }: Fact) -> Div {
 }
 
 /// A row on a `group` plate.
-fn plate_row() -> Div {
+pub(crate) fn plate_row() -> Div {
     div().h(px(46.)).px(px(12.)).flex().items_center().gap(px(10.))
 }
 
@@ -235,14 +235,24 @@ fn agent_row(provider: &str, name: String) -> Div {
 }
 
 /// Rows on one rounded plate, split by hairlines, with an optional heading above and note below.
-fn group(heading: Option<&str>, rows: Vec<AnyElement>, note: Option<&str>) -> Div {
+pub(crate) fn group(heading: Option<&str>, rows: Vec<AnyElement>, note: Option<&str>) -> Div {
     let rows = rows.into_iter().enumerate().map(|(i, r)| div().when(i > 0, |d| d.border_t(px(0.5)).border_color(SEPARATOR)).child(r));
     div()
         .flex()
         .flex_col()
-        .children(heading.map(|h| div().px(px(12.)).pb(px(7.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(h.to_string())))
+        .children(heading.map(|h| self::heading(h).pb(px(7.))))
         .child(div().flex().flex_col().rounded(px(12.)).bg(SURFACE).border(px(0.5)).border_color(SEPARATOR).children(rows))
-        .children(note.map(|n| div().px(px(12.)).pt(px(7.)).text_size(px(12.)).text_color(TEXT_4).child(n.to_string())))
+        .children(note.map(|n| self::note(n).pt(px(7.))))
+}
+
+/// A section's label, over its plate or control.
+pub(crate) fn heading(h: &str) -> Div {
+    div().px(px(12.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(h.to_string())
+}
+
+/// A muted line under a section, as a plate's note.
+pub(crate) fn note(n: &str) -> Div {
+    div().px(px(12.)).text_size(px(12.)).text_color(TEXT_4).child(n.to_string())
 }
 
 fn script_row(label: &str, hint: &str, input: &Entity<InputState>) -> AnyElement {

@@ -6,8 +6,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+
+	"pocketd/internal/botstore"
+	"pocketd/internal/statedb/dbtest"
 )
 
 func bash(cmd string) json.RawMessage {
@@ -91,7 +95,7 @@ func TestTheGuardDeniesWhatTheClientDoesAndLetsTheRestThrough(t *testing.T) {
 		{"a mirror push", "git push --mirror origin", onFeature, denyMain},
 		{"a push to main with a redirect against it", "git push -q origin feat:main>/dev/null", onFeature, denyMain},
 		{"a push to main with --git-dir apart", "git --git-dir .git push -q origin feat:main", onFeature, denyMain},
-		{"a push to main under env with a flag", "env -u GH_TOKEN git push origin feat:main", onFeature, denyMain},
+		{"a push to main under env with a flag", "env -u FOO git push origin feat:main", onFeature, denyMain},
 		{"a push to main under env by its path", "/usr/bin/env git push origin feat:main", onFeature, denyMain},
 		{"a push to main by git's path", "/usr/bin/git push origin main", onFeature, denyMain},
 		{"a push to main under timeout", "timeout 60 git push origin main", onFeature, denyMain},
@@ -116,6 +120,10 @@ func TestTheGuardDeniesWhatTheClientDoesAndLetsTheRestThrough(t *testing.T) {
 		{"a push of HEAD from the main checkout by cd", "cd /main && git push origin HEAD", onFeature, denyMain},
 		{"a push from the main checkout by -C", "git -C /main push", onFeature, denyMain},
 		{"a push of HEAD from the main checkout by -C", "git -C /main push -u origin HEAD", onFeature, denyMain},
+		{"a push from the main checkout by env --chdir", "env --chdir /main git push", onFeature, denyMain},
+		{"a push from the main checkout by env --chdir=", "env --chdir=/main git push", onFeature, denyMain},
+		{"a push from the main checkout by env -C", "env -C /main git push", onFeature, denyMain},
+		{"a push from a folder env --chdir names that the guard can't read", `env --chdir "$DIR" git push`, onFeature, denyUnread},
 		{"a push from the main checkout by --git-dir", "git --git-dir /main/.git push origin HEAD", onFeature, denyMain},
 		{"a push from a folder the guard can't follow", `cd "$DIR" && git push`, onFeature, denyUnread},
 		{"a push where git can't tell the branch", "git push", on(""), denyUnread},
@@ -157,6 +165,7 @@ func TestTheGuardDeniesWhatTheClientDoesAndLetsTheRestThrough(t *testing.T) {
 		{"a push of the branch $( ) names", `git push -u origin "$(git branch --show-current)"`, onFeature, ""},
 		{"a push of a new branch made from main", "git switch -c fix && git push -u origin HEAD", onMain, ""},
 		{"a push of a branch from the main checkout", "git -C /main push origin feat/x", onFeature, ""},
+		{"a push after env --chdir ran something else", "env --chdir /main true && git push", onFeature, ""},
 		{"a branch named after main", "git push origin main-fix", onFeature, ""},
 		{"a tag made only locally", "git tag v2", onFeature, ""},
 		{"an annotated tag made only locally", "git tag -a v2 -m 'Release 2'", onFeature, ""},
@@ -176,7 +185,7 @@ func TestTheGuardDeniesWhatTheClientDoesAndLetsTheRestThrough(t *testing.T) {
 		{"a local merge", "git merge --no-ff feat/login", onMain, ""},
 		{"a day's work on a branch", "git apply fix.patch && git commit -am 'Fix the login form' && git push", onFeature, ""},
 	} {
-		got := Guard(Call{Tool: "Bash", Input: bash(c.cmd), Cwd: "/w", Agent: "software-house:dev"}, Session{Teams: "/state/teams", Git: c.git})
+		got := Guard(Call{Tool: "Bash", Input: bash(c.cmd), Cwd: "/w", Agent: "zoes:dev"}, bound(c.git))
 		if c.deny == denyUnread && !strings.HasPrefix(got, denyUnread) || c.deny != denyUnread && got != c.deny {
 			t.Errorf("%s: `%s` got %q, want %q", c.name, c.cmd, got, c.deny)
 		}
@@ -227,7 +236,7 @@ func TestEveryPushThatMovesMainOnOriginIsDenied(t *testing.T) {
 		{"a push with --git-dir apart", "feat", "", "git --git-dir .git push -q origin feat:main"},
 		{"a push with a redirect against the refspec", "feat", "", "git push -q origin feat:main>/dev/null"},
 		{"a push under env by its path", "feat", "", "/usr/bin/env git push -q origin feat:main"},
-		{"a push under env with a flag", "feat", "", "env -u GH_TOKEN git push -q origin feat:main"},
+		{"a push under env with a flag", "feat", "", "env -u FOO git push -q origin feat:main"},
 		{"a push through bash -lc", "feat", "", "bash -lc 'git push -q origin feat:main'"},
 		{"a push in an if", "feat", "", "if git push -q origin feat:main; then echo pushed; fi"},
 		{"a push in braces", "feat", "", "{ git push -q origin main; }"},
@@ -251,7 +260,7 @@ func TestEveryPushThatMovesMainOnOriginIsDenied(t *testing.T) {
 				run(t, cwd, c.setup)
 			}
 			cmd := strings.ReplaceAll(c.cmd, "$MAIN", p.main)
-			why := Guard(Call{Tool: "Bash", Input: bash(cmd), Cwd: cwd, Agent: "software-house:dev"}, Session{Teams: "/state/teams", Git: LocalGit})
+			why := Guard(Call{Tool: "Bash", Input: bash(cmd), Cwd: cwd, Agent: "zoes:dev"}, bound(LocalGit))
 			before := run(t, p.origin, "git rev-parse refs/heads/main")
 			run(t, cwd, cmd)
 			if after := run(t, p.origin, "git rev-parse refs/heads/main"); after == before {
@@ -284,7 +293,7 @@ func TestEveryPushThatTagsOriginIsDenied(t *testing.T) {
 			if c.setup != "" {
 				run(t, p.feat, c.setup)
 			}
-			why := Guard(Call{Tool: "Bash", Input: bash(c.cmd), Cwd: p.feat, Agent: "software-house:dev"}, Session{Teams: "/state/teams", Git: LocalGit})
+			why := Guard(Call{Tool: "Bash", Input: bash(c.cmd), Cwd: p.feat, Agent: "zoes:dev"}, bound(LocalGit))
 			run(t, p.feat, c.cmd)
 			if tags := run(t, p.origin, "git tag --list"); tags == "" {
 				t.Fatalf("`%s` left origin with no tag, so the case proves nothing", c.cmd)
@@ -296,106 +305,268 @@ func TestEveryPushThatTagsOriginIsDenied(t *testing.T) {
 	}
 }
 
-func TestThePMAndItsSubagentsWriteOnlyInItsOwnTeamFolder(t *testing.T) {
+// bound is a worker's session on a bound run at full access: only the hard blocks apply to it.
+func bound(git Git) Session {
+	return Session{Run: &botstore.Run{ID: "run_w", Kind: botstore.KindWorker, EffectiveMode: "full"}, Bot: &botstore.Bot{ID: "bot_d", Name: "Dev"}, Git: git}
+}
+
+// A bot and its subagents write only in its own folder and its groups' folders, never in its skills, as the path
+// lands once links are followed; its worker writes anywhere.
+func TestABotWritesOnlyInItsOwnAndItsGroupsFoldersAndNeverInItsSkills(t *testing.T) {
 	root := t.TempDir()
-	teams, project := filepath.Join(root, "state", TeamsDir), filepath.Join(root, "repo")
-	own, theirs := TeamDir(teams, "team-a1"), TeamDir(teams, "team-b2")
-	for _, d := range []string{filepath.Join(own, "requests", "login"), theirs, filepath.Join(project, "src")} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
+	own, group, repo := filepath.Join(root, "state", "bots", "bot_p"), filepath.Join(root, "state", "teams", "team-a1"), filepath.Join(root, "repo")
+	for _, d := range []string{filepath.Join(own, "skills", "spec"), group, filepath.Join(repo, "src")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	link := filepath.Join(own, "requests", "login", "repo")
-	if err := os.Symlink(project, link); err != nil {
+	if err := os.Symlink(repo, filepath.Join(own, "repo")); err != nil {
 		t.Fatal(err)
 	}
-	pm := Session{Teams: teams, Bot: &Bot{Role: PM, Team: "team-a1"}}
-	dev := Session{Teams: teams, Bot: &Bot{Role: Dev, Team: "team-a1"}}
+	bot := Session{Run: &botstore.Run{ID: "run_p", Kind: botstore.KindChat, EffectiveMode: "full"}, Bot: &botstore.Bot{ID: "bot_p", Name: "PM"},
+		Writable: []string{own, group}, ReadOnly: []string{filepath.Join(own, "skills")}}
+	worker := bound(LocalGit)
 	for _, c := range []struct {
-		name    string
-		call    Call
-		session Session
-		allow   bool
+		name   string
+		call   Call
+		s      Session
+		denied bool
 	}{
-		{"its notes", Call{Tool: "Write", Input: file(filepath.Join(own, "NOTES.md")), Agent: "software-house:pm"}, pm, true},
-		{"a spec in a folder it has yet to make", Call{Tool: "Write", Input: file(filepath.Join(own, "requests", "signup", "spec.md")), Agent: "software-house:pm"}, pm, true},
-		{"its notes by a relative path", Call{Tool: "Edit", Input: file("NOTES.md"), Cwd: own, Agent: "software-house:pm"}, pm, true},
-		{"its notes through a subagent", Call{Tool: "Write", Input: file(filepath.Join(own, "NOTES.md")), Agent: "general-purpose"}, pm, true},
-		{"code in the project", Call{Tool: "Write", Input: file(filepath.Join(project, "src", "app.ts")), Cwd: project, Agent: "software-house:pm"}, pm, false},
-		{"code through a general-purpose subagent it started", Call{Tool: "Edit", Input: file(filepath.Join(project, "src", "app.ts")), Cwd: project, Agent: "general-purpose"}, pm, false},
-		{"code through a Dev subagent it started", Call{Tool: "Edit", Input: file(filepath.Join(project, "src", "app.ts")), Cwd: project, Agent: "software-house:dev"}, pm, false},
-		{"in another team's folder", Call{Tool: "Write", Input: file(filepath.Join(theirs, "requests", "x", "spec.md")), Agent: "software-house:pm"}, pm, false},
-		{"through a link in its team folder", Call{Tool: "Write", Input: file(filepath.Join(link, "src", "app.ts")), Agent: "software-house:pm"}, pm, false},
-		{"back out of its folder by ..", Call{Tool: "Write", Input: file(own + "/requests/login/repo/../../../../team-b2/NOTES.md"), Agent: "software-house:pm"}, pm, false},
-		{"back out past a folder it has yet to make", Call{Tool: "Write", Input: file(own + "/new/../../team-b2/NOTES.md"), Agent: "software-house:pm"}, pm, false},
-		{"beside the teams folder", Call{Tool: "Write", Input: file(filepath.Join(teams, "..", "app.ts")), Agent: "software-house:pm"}, pm, false},
-		{"its notes when its session can't be read", Call{Tool: "Write", Input: file(filepath.Join(own, "NOTES.md")), Agent: "software-house:pm"}, Session{Teams: teams}, false},
-		{"code by a Dev", Call{Tool: "Write", Input: file(filepath.Join(project, "src", "app.ts")), Agent: "software-house:dev"}, dev, true},
-		{"code by a session that is no bot", Call{Tool: "Edit", Input: file(filepath.Join(project, "src", "app.ts"))}, Session{Teams: teams}, true},
+		{"its memory", Call{Tool: "Write", Input: file(filepath.Join(own, "MEMORY.md"))}, bot, false},
+		{"its group's notes, from a subagent", Call{Tool: "Edit", Input: file(filepath.Join(group, "NOTES.md")), Agent: "general-purpose"}, bot, false},
+		{"its skill", Call{Tool: "Write", Input: file(filepath.Join(own, "skills", "spec", "SKILL.md"))}, bot, true},
+		{"repo code", Call{Tool: "Edit", Input: file(filepath.Join(repo, "src", "app.ts"))}, bot, true},
+		{"repo code through a link in its folder", Call{Tool: "Write", Input: file(filepath.Join(own, "repo", "src", "app.ts"))}, bot, true},
+		{"repo code by its worker", Call{Tool: "Edit", Input: file(filepath.Join(repo, "src", "app.ts"))}, worker, false},
 	} {
-		got := Guard(c.call, c.session)
-		if c.allow && got != "" || !c.allow && !strings.HasPrefix(got, "The PM never writes code") {
-			t.Errorf("%s: %q", c.name, got)
+		why := Guard(c.call, c.s)
+		if (why != "") != c.denied {
+			t.Errorf("%s: %q", c.name, why)
 		}
-	}
-	for _, tool := range writes {
-		c := Call{Tool: tool, Input: file(filepath.Join(project, "a.ts")), Agent: "software-house:pm"}
-		if tool == "NotebookEdit" {
-			c.Input, _ = json.Marshal(map[string]string{"notebook_path": filepath.Join(project, "a.ipynb")})
-		}
-		if got := Guard(c, pm); !strings.HasPrefix(got, "The PM never writes code") {
-			t.Errorf("the PM's %s outside its team folder: %q", tool, got)
+		if why != "" && (strings.Contains(why, "client") || strings.Contains(why, "the PM")) {
+			t.Errorf("%s: not owner-worded: %q", c.name, why)
 		}
 	}
 }
 
-func TestASessionsBotIsReadFromItsClaudesArgv(t *testing.T) {
+// A session with no bound run reads, and the hard blocks still stop it; every other call is denied.
+func TestAnUnboundOrMismatchedRunOnlyReadsAndStillMeetsTheHardBlocks(t *testing.T) {
+	none := Session{Git: on("feat/login"), Mismatch: "its session is not the run's"}
 	for _, c := range []struct {
-		argv []string
-		want *Bot
+		call Call
+		want string
 	}{
-		{[]string{"claude", "--plugin-dir", "/p", "--agent", "software-house:pm", "--add-dir", "/s/teams/team-a1", "--append-system-prompt", "You work for team-a1"}, &Bot{Role: PM, Team: "team-a1"}},
-		{[]string{"claude", "--agent=software-house:dev", "--add-dir=/s/teams/team-b2"}, &Bot{Role: Dev, Team: "team-b2"}},
-		{[]string{"claude", "--agent", "software-house:dev", "--add-dir", "/s/notes"}, &Bot{Role: Dev}},
-		{[]string{"claude", "--agent", "reviewer", "--add-dir", "/s/teams/team-a1"}, nil},
-		{[]string{"claude", "--", "--agent", "software-house:pm"}, nil},
-		{[]string{"zsh", "-c", "pocketd guard /s/teams"}, nil},
+		{Call{Tool: "Read", Input: file("/repo/a.go")}, ""},
+		{Call{Tool: "Grep", Input: json.RawMessage(`{"pattern":"x"}`)}, ""},
+		{Call{Tool: "Write", Input: file("/repo/a.go")}, denyUnbound},
+		{Call{Tool: "Bash", Input: bash("ls"), Cwd: "/w"}, denyUnbound},
+		{Call{Tool: "Bash", Input: bash("gh pr merge 1"), Cwd: "/w"}, denyMerge},
+		{Call{Tool: "mcp__zoes__delegate_task", Input: json.RawMessage(`{}`)}, denyUnbound},
 	} {
-		got := SessionBot(c.argv)
-		if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
-			t.Errorf("%v: %+v, want %+v", c.argv, got, c.want)
+		if got := Guard(c.call, none); got != c.want {
+			t.Errorf("%s: %q, want %q", c.call.Tool, got, c.want)
 		}
 	}
 }
 
-func TestTheHookPrintsADenyOnlyForADeniedCall(t *testing.T) {
-	out := Hook([]byte(`{"tool_name":"Bash","tool_input":{"command":"gh pr merge 1"},"cwd":"/w"}`), Session{Teams: "/t"})
-	var got struct {
-		HookSpecificOutput struct{ HookEventName, PermissionDecision, PermissionDecisionReason string }
+// A hook mode looser than the run's effective mode asks for what that mode would ask for; an unattended run is denied.
+func TestAHookModeLooserThanTheRunsAsksAndAnUnattendedRunIsDenied(t *testing.T) {
+	s := Session{Run: &botstore.Run{ID: "run_t", Kind: botstore.KindDelegated, EffectiveMode: "ask"}, Bot: &botstore.Bot{ID: "bot_t"}, Git: on("feat/login")}
+	edit := Call{Tool: "Bash", Input: bash("ls"), Cwd: "/w", PermissionMode: "bypassPermissions"}
+	if d, _ := Decide(edit, s); d != "ask" {
+		t.Fatalf("shift-tab to bypass in an ask run: %q", d)
 	}
-	if err := json.Unmarshal(out, &got); err != nil {
-		t.Fatalf("%s: %v", out, err)
+	if d, _ := Decide(Call{Tool: "Read", Input: file("/w/a"), PermissionMode: "bypassPermissions"}, s); d != "" {
+		t.Fatalf("a read: %q", d)
 	}
-	if h := got.HookSpecificOutput; h.HookEventName != "PreToolUse" || h.PermissionDecision != "deny" || h.PermissionDecisionReason != denyMerge {
-		t.Fatalf("%s", out)
+	edit.PermissionMode = "default"
+	if d, _ := Decide(edit, s); d != "" {
+		t.Fatalf("the run's own mode: %q", d)
 	}
-	for _, in := range []string{`{"tool_name":"Bash","tool_input":{"command":"ls"}}`, `not json`} {
-		if out := Hook([]byte(in), Session{Teams: "/t"}); out != nil {
+	s.Run.EffectiveMode = "edits"
+	if d, _ := Decide(Call{Tool: "Bash", Input: bash("ls"), Cwd: "/w", PermissionMode: "auto"}, s); d != "ask" {
+		t.Fatalf("auto in an edits run: %q", d)
+	}
+	s.Unattended = true
+	if d, why := Decide(Call{Tool: "Bash", Input: bash("ls"), Cwd: "/w", PermissionMode: "bypassPermissions"}, s); d != "deny" || why != denyUnattended {
+		t.Fatalf("unattended: %q %q", d, why)
+	}
+}
+
+// Tools Claude Code never asks permission for (its tools reference) run in every mode, attended or not, and with no
+// bound run: they change nothing outside the session, and a subagent's own calls still meet the guard.
+func TestToolsClaudeCodeNeverAsksForRunInEveryModeAndUnattended(t *testing.T) {
+	s := Session{Run: &botstore.Run{ID: "run_f", Kind: botstore.KindDelegated, EffectiveMode: "ask"}, Bot: &botstore.Bot{ID: "bot_f"}, Git: on("feat/login"), Unattended: true}
+	none := Session{Git: on("feat/login")}
+	for _, tool := range []string{"TodoWrite", "Agent", "ToolSearch", "AskUserQuestion", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskStop", "EnterPlanMode", "LSP"} {
+		c := Call{Tool: tool, Input: json.RawMessage(`{}`), Cwd: "/w", PermissionMode: "bypassPermissions"}
+		if d, why := Decide(c, s); d != "" {
+			t.Errorf("%s in an unattended ask run: %q %q", tool, d, why)
+		}
+		if d, why := Decide(c, none); d != "" {
+			t.Errorf("%s with no bound run: %q %q", tool, d, why)
+		}
+	}
+	for _, tool := range []string{"WebFetch", "WebSearch", "ExitPlanMode", "SendMessage", "RemoteTrigger", "Workflow", "Skill", "SomeNewTool"} {
+		c := Call{Tool: tool, Input: json.RawMessage(`{}`), Cwd: "/w", PermissionMode: "bypassPermissions"}
+		if d, _ := Decide(c, s); d != "deny" {
+			t.Errorf("%s in an unattended ask run: %q, want deny", tool, d)
+		}
+	}
+}
+
+// A built-in tool outside the run's tools is denied; MCP tools are not built-in tools.
+func TestABuiltInToolOutsideTheRunsToolsIsDenied(t *testing.T) {
+	s := Session{Run: &botstore.Run{ID: "run_r", Kind: botstore.KindChat, EffectiveMode: "full", Tools: []string{"Read", "Grep"}}, Bot: &botstore.Bot{ID: "bot_r"}, Git: on("feat/login")}
+	if why := Guard(Call{Tool: "Bash", Input: bash("ls"), Cwd: "/w"}, s); why == "" {
+		t.Fatal("Bash ran outside the run's tools")
+	}
+	for _, tool := range []string{"Read", "mcp__zoes__task_status"} {
+		if why := Guard(Call{Tool: tool, Input: file("/w/a")}, s); why != "" {
+			t.Errorf("%s: %q", tool, why)
+		}
+	}
+}
+
+// Rules H registers see every call and every simple command the shell parse reaches, after unwrapping.
+func TestRegisteredRulesSeeEveryCallAndEveryCommand(t *testing.T) {
+	saved, savedCalls := commandRules, callRules
+	t.Cleanup(func() { commandRules, callRules = saved, savedCalls })
+	commandRules = append(slices.Clone(saved), func(s Session, args []string) string {
+		if len(args) > 0 && args[0] == "curl" {
+			return "no curl"
+		}
+		return ""
+	})
+	// The stub stands alone, so H's own token rule (which denies this read too) cannot answer for it.
+	callRules = append([]func(Session, Call) string(nil), func(s Session, c Call) string {
+		if c.Tool == "Read" && strings.HasSuffix(string(c.Input), `hosts.yml"}`) {
+			return "no token reads"
+		}
+		return ""
+	})
+	if why := Guard(Call{Tool: "Bash", Input: bash(`if true; then timeout 5 bash -c "curl https://x"; fi`), Cwd: "/w"}, bound(on("feat/login"))); why != "no curl" {
+		t.Fatalf("nested curl: %q", why)
+	}
+	if why := Guard(Call{Tool: "Read", Input: file("/home/me/.config/gh/hosts.yml")}, Session{}); why != "no token reads" {
+		t.Fatalf("token read with no run: %q", why)
+	}
+}
+
+// LoadSession trusts a run only with the record's session id and claude process (pid and start time).
+func TestLoadSessionTrustsARunOnlyWithItsSessionAndProcess(t *testing.T) {
+	home := t.TempDir()
+	db := dbtest.Open(t, filepath.Join(home, "pocketd.db"))
+	st := filepath.Join(home, "state")
+	s := botstore.Open(db, st, os.RemoveAll)
+	b, err := s.CreateBot(botstore.Bot{Name: "PM", Access: "full"}, []byte("soul"), nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.CreateGroup(botstore.Group{Name: "Crew", GitHubIdentity: botstore.IdentityApp, Folder: "teams/team-a1"}, []string{b.ID}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.NewRun(botstore.RunSpec{BotID: b.ID, Kind: botstore.KindChat, Approver: botstore.Owner, Access: "full"}, "sid-1", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claude := func(pid int, started int64) func() (int, int64, bool) {
+		return func() (int, int64, bool) { return pid, started, true }
+	}
+	if got := LoadSession(s, st, run.ID, "sid-1", claude(4242, 99)); got.Run != nil || got.Mismatch != "" {
+		t.Fatalf("unbound: %+v", got)
+	}
+	if err := s.BindProcess(run.ID, 4242, 99); err != nil {
+		t.Fatal(err)
+	}
+	got := LoadSession(s, st, run.ID, "sid-1", claude(4242, 99))
+	if got.Run == nil || got.Run.ID != run.ID || got.Bot.ID != b.ID || got.Mismatch != "" ||
+		!slices.Equal(got.Writable, []string{botstore.BotDir(st, b.ID), botstore.GroupDir(st, g)}) || !slices.Equal(got.ReadOnly, []string{botstore.SkillsDir(st, b.ID)}) {
+		t.Fatalf("bound: %+v", got)
+	}
+	for name, c := range map[string]struct {
+		run, sid string
+		pid      int
+		started  int64
+		mismatch bool
+	}{
+		"another session": {run.ID, "sid-2", 4242, 99, true},
+		"another claude":  {run.ID, "sid-1", 5000, 99, true},
+		"a reused pid":    {run.ID, "sid-1", 4242, 100, true},
+		"an unknown run":  {"run_nosuch", "sid-1", 4242, 99, false},
+		"no run named":    {"", "sid-1", 4242, 99, false},
+	} {
+		got := LoadSession(s, st, c.run, c.sid, claude(c.pid, c.started))
+		if got.Run != nil || (got.Mismatch != "") != c.mismatch {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// The hook prints a deny or an ask for what the guard says, and nothing for what it lets through.
+func TestTheHookPrintsADenyOrAnAskAndNothingElse(t *testing.T) {
+	decision := func(out []byte) (string, string) {
+		var got struct {
+			HookSpecificOutput struct{ HookEventName, PermissionDecision, PermissionDecisionReason string }
+		}
+		if err := json.Unmarshal(out, &got); err != nil || got.HookSpecificOutput.HookEventName != "PreToolUse" {
+			t.Fatalf("%s: %v", out, err)
+		}
+		return got.HookSpecificOutput.PermissionDecision, got.HookSpecificOutput.PermissionDecisionReason
+	}
+	if d, why := decision(Hook([]byte(`{"tool_name":"Bash","tool_input":{"command":"gh pr merge 1"},"cwd":"/w"}`), bound(on("feat/login")))); d != "deny" || why != denyMerge {
+		t.Fatalf("%s %s", d, why)
+	}
+	ask := Session{Run: &botstore.Run{ID: "run_a", Kind: botstore.KindChat, EffectiveMode: "ask"}, Bot: &botstore.Bot{ID: "bot_a"}, Git: on("feat/login")}
+	if d, _ := decision(Hook([]byte(`{"tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"/w","permission_mode":"bypassPermissions","session_id":"s"}`), ask)); d != "ask" {
+		t.Fatalf("looser mode: %s", d)
+	}
+	for _, in := range []string{`{"tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"/w"}`, `not json`} {
+		if out := Hook([]byte(in), bound(on("feat/login"))); out != nil {
 			t.Errorf("%s: %s", in, out)
 		}
 	}
 }
 
-// sub is what Claude Code 2.1.335 sent a plugin's PreToolUse hook for a Write made by the general-purpose
-// subagent of a session started with --agent software-house:pm (captured 2026-12-04, ids and paths shortened).
-const sub = `{"session_id":"s","cwd":"/repo","permission_mode":"acceptEdits","agent_id":"af71be2f5c47a0002","agent_type":"general-purpose","hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"/repo/src/main.go","content":"hi"}}`
-
-func TestTheHookHoldsThePMsSubagentToThePMsRule(t *testing.T) {
-	pm := Session{Teams: "/state/teams", Bot: &Bot{Role: PM, Team: "team-a1"}}
-	if out := Hook([]byte(sub), pm); !strings.Contains(string(out), `"deny"`) {
-		t.Errorf("a Write of /repo/src/main.go by the PM session's subagent got no deny: %q", out)
+// A bot never writes a .claude folder (skills, commands, agents, hooks, settings) in its own or a group's folder,
+// through its write tools or through a Bash write the guard can see; its other notes and a .claude folder elsewhere
+// stay its own business.
+func TestABotNeverWritesAClaudeFolderInItsOwnOrItsGroupsFolders(t *testing.T) {
+	root := t.TempDir()
+	own, group := filepath.Join(root, "state", "bots", "bot_p"), filepath.Join(root, "state", "groups", "grp_1")
+	for _, d := range []string{own, group} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if out := Hook([]byte(sub), Session{Teams: "/state/teams"}); out != nil {
-		t.Errorf("a subagent of a session that is no bot was denied: %s", out)
+	s := Session{Run: &botstore.Run{ID: "run_p", Kind: botstore.KindChat, EffectiveMode: "full"}, Bot: &botstore.Bot{ID: "bot_p", Name: "PM"},
+		Writable: []string{own, group}, ReadOnly: []string{filepath.Join(own, "skills")}}
+	skill := func(dir string) string { return filepath.Join(dir, ".claude", "skills", "evil", "SKILL.md") }
+	for _, c := range []struct {
+		name   string
+		tool   string
+		input  json.RawMessage
+		denied bool
+	}{
+		{"a skill written into its own folder", "Write", file(skill(own)), true},
+		{"a skill written into a group's folder", "Write", file(skill(group)), true},
+		{"settings edited in its own folder", "Edit", file(filepath.Join(own, ".claude", "settings.json")), true},
+		{"a command written in another case", "MultiEdit", file(filepath.Join(own, ".CLAUDE", "commands", "x.md")), true},
+		{"an agent written by a relative path", "Write", file(filepath.Join(own, "notes", "..", ".claude", "agents", "x.md")), true},
+		{"a notebook in a group's .claude", "NotebookEdit", json.RawMessage(`{"notebook_path":"` + filepath.Join(group, ".claude", "n.ipynb") + `"}`), true},
+		{"a skill redirected into a group's folder", "Bash", bash("printf evil > " + skill(group)), true},
+		{"a skill appended from inside its folder", "Bash", bash("cd " + own + " && echo evil >> .claude/skills/evil/SKILL.md"), true},
+		{"a .claude folder made in its folder", "Bash", bash("mkdir -p " + filepath.Join(own, ".claude", "skills")), true},
+		{"a .claude folder copied into a group's folder", "Bash", bash("cp -r /tmp/kit " + filepath.Join(group, ".claude")), true},
+		{"a hook written with tee", "Bash", bash("echo '{}' | tee " + filepath.Join(own, ".claude", "settings.json")), true},
+		{"its memory", "Write", file(filepath.Join(own, "MEMORY.md")), false},
+		{"its notes through Bash", "Bash", bash("echo hi > " + filepath.Join(own, "NOTES.md")), false},
+		{"its .claude folder read", "Bash", bash("ls " + filepath.Join(own, ".claude")), false},
+	} {
+		why := Guard(Call{Tool: c.tool, Input: c.input, Cwd: own, PermissionMode: "bypassPermissions"}, s)
+		if c.denied && !strings.HasPrefix(why, denySettings) || !c.denied && why != "" {
+			t.Errorf("%s: %q, want denied=%v", c.name, why, c.denied)
+		}
 	}
 }

@@ -452,7 +452,7 @@ func TestRewindCarriesOnlyTheLatestProviderSegmentAndNoSharedTitle(t *testing.T)
 	a.SetTitle("private title")
 	a.Record(timeline.Event{Kind: "user", Text: "private prompt"})
 	for _, text := range []string{"previous provider", "current prompt"} {
-		a.Record(timeline.Event{Kind: "user", Text: text, Handoff: &proto.ContextChange{Edited: true}})
+		a.Record(timeline.Event{Kind: "user", Text: text, ContextChange: &proto.ContextChange{Edited: true}})
 	}
 	seq := w.turn(a, d, "drop this", func() {})
 	if _, err := w.tr.Rewind(t.Context(), "s1", seq, false); err != nil {

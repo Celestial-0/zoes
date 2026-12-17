@@ -54,10 +54,19 @@ func (l *Launcher) Accounts(ctx context.Context, m ops.Msg) ops.Msg {
 }
 
 // Projectless says project stands for a session with no project yet, whose new
-// folder holds no skills of its own: the user's home, unless it is a project.
+// folder holds no skills of its own: the user's home, unless it is a project,
+// or a bot's own folder (state/bots/<id>), where every bot's Home chat runs.
 func (l *Launcher) Projectless(project string) bool {
+	if l.botFolder(project) {
+		return true
+	}
 	home, _ := os.UserHomeDir()
 	return home != "" && project == home && !slices.Contains(l.reg.Load().Projects, project)
+}
+
+// botFolder says project is a bot's own folder, state/bots/<id>.
+func (l *Launcher) botFolder(project string) bool {
+	return l.Bots.State != "" && filepath.Dir(filepath.Clean(project)) == filepath.Join(l.Bots.State, "bots")
 }
 
 // ConfigDir is where provider keeps the config of the account a new session

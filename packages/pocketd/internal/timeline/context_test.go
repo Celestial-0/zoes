@@ -158,7 +158,7 @@ func FuzzContextCredentialFilter(f *testing.F) {
 
 func TestHandoffEpochFollowsTheBoundaryInsteadOfEveryCut(t *testing.T) {
 	tl := New()
-	tl.Load([]proto.Item{{Seq: 1, Kind: "user"}, {Seq: 2, Kind: "user", Handoff: &proto.ContextChange{}}, {Seq: 3, Kind: "user"}})
+	tl.Load([]proto.Item{{Seq: 1, Kind: "user"}, {Seq: 2, Kind: "user", ContextChange: &proto.ContextChange{}}, {Seq: 3, Kind: "user"}})
 	epoch := tl.HandoffEpoch()
 	tl.Cut(3)
 	if tl.HandoffEpoch() != epoch || tl.Resets() != 1 {

@@ -1,0 +1,29 @@
+{
+  "type": "bot.list",
+  "bots": [
+    {
+      "id": "bot-6",
+      "name": "Scout",
+      "project": "/Users/me/dev/zoes",
+      "access": "ask",
+      "avatar": "mascot:cap:mint",
+      "createdAt": 6,
+      "projects": [
+        "/Users/me/dev/zoes",
+        "/Users/me/dev/site",
+        "/Users/me/dev/docs"
+      ],
+      "pinned": true,
+      "pinnedAt": 7,
+      "job": "Finds pages that fell in search and says why.",
+      "newWork": "now",
+      "folders": [
+        "apps/web/**"
+      ],
+      "allow": [
+        "pnpm vitest run apps/web",
+        "git status*"
+      ]
+    }
+  ]
+}

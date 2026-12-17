@@ -83,7 +83,7 @@ func (s *Store) DB() *sql.DB { return s.db }
 
 // Prune drops what retention no longer keeps: events after a day (each
 // session's newest stays), receipts after a week, and a closed session with
-// everything it owns 15 days after it closed.
+// everything it owns 15 days after it closed, unless it is a bot's Home chat.
 func (s *Store) Prune(now time.Time) error {
 	ms := now.UnixMilli()
 	return s.Tx(func(tx *Tx) error {
@@ -98,7 +98,7 @@ func (s *Store) Prune(now time.Time) error {
 			return err
 		}
 		cut := ms - ClosedKept.Milliseconds()
-		gone := `SELECT id FROM sessions WHERE closed_at > 0 AND closed_at < ?`
+		gone := `SELECT id FROM sessions WHERE closed_at > 0 AND closed_at < ? AND bot_id = ''`
 		for _, q := range []string{
 			`DELETE FROM items_fts WHERE rowid IN (SELECT rowid FROM items WHERE session_id IN (` + gone + `))`,
 			`DELETE FROM items WHERE session_id IN (` + gone + `)`,
@@ -114,7 +114,7 @@ func (s *Store) Prune(now time.Time) error {
 				OR CASE WHEN json_valid(result) THEN json_extract(result, '$.childId') END IN (` + gone + `))`,
 			`DELETE FROM tokens WHERE session_id IN (` + gone + `)`,
 			`DELETE FROM held WHERE session_id IN (` + gone + `)`,
-			`DELETE FROM sessions WHERE closed_at > 0 AND closed_at < ?`,
+			`DELETE FROM sessions WHERE closed_at > 0 AND closed_at < ? AND bot_id = ''`,
 		} {
 			args := []any{cut}
 			if strings.Count(q, "?") == 2 {

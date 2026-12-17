@@ -31,6 +31,57 @@ type Delegation struct {
 
 	// EnvironmentID is the host a task runs on; its ChildID then carries that host's tag.
 	EnvironmentID string `json:"environmentId,omitempty"`
+	// PR is the pull request a worker had opened when its task completed.
+	PR PRRef `json:"pr,omitzero"`
+
+	// Steps are the worker's latest, at most MaxSteps, oldest first. Earlier are how many came before them and Total
+	// how many there are: those left after Steps are still to do.
+	Steps   []WorkStep `json:"steps,omitempty"`
+	Earlier int        `json:"earlier,omitempty"`
+	Total   int        `json:"total,omitempty"`
+	// Branch is the worker's; Diff what it changed there, once its task settled.
+	Branch string    `json:"branch,omitempty"`
+	Diff   *WorkDiff `json:"diff,omitempty"`
+	// QueuedFor is why a queued task waits: QueuedForSlot or QueuedForStart.
+	QueuedFor string `json:"queuedFor,omitempty"`
+	// Ask is the permission the worker waits on, answered with permission.resolve.
+	Ask *WorkAsk `json:"ask,omitempty"`
+}
+
+const (
+	QueuedForSlot  = "slot"
+	QueuedForStart = "start"
+)
+
+const MaxSteps = 5
+
+// WorkStep is an entry of a worker's task list, or a tool it ran when it keeps none.
+type WorkStep struct {
+	Text  string `json:"text"`
+	State string `json:"state"` // done cur todo fail
+}
+
+type WorkDiff struct {
+	Additions int `json:"additions"`
+	Deletions int `json:"deletions"`
+	Files     int `json:"files"`
+}
+
+// WorkAsk's Command is the shell command it wants to run, else what the tool would do in words.
+type WorkAsk struct {
+	RequestID string `json:"requestId"`
+	AgentID   string `json:"agentId"`
+	Command   string `json:"command"`
+}
+
+type PRRef struct {
+	Repo   string `json:"repo"` // owner/name
+	Number int    `json:"number"`
+}
+
+type DeliveryPR struct {
+	TaskID string `json:"taskId"`
+	PRRef
 }
 
 type AgentDelegations struct {
@@ -65,6 +116,87 @@ type Delivery struct {
 	Agents   []string `json:"agents"`
 	Outcome  string   `json:"outcome"` // done failed asks
 	Question string   `json:"question,omitempty"`
+	// PRs are the tasks above that opened a pull request.
+	PRs []DeliveryPR `json:"prs,omitempty"`
+}
+
+// ConnectorRequest is a timeline item: a card where a bot asks its owner for a connector.
+type ConnectorRequest struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+// MaxSentFile is the most a file a bot sends may hold.
+const MaxSentFile = 8 << 20
+
+// SentFile is a timeline item: a file a bot sent its owner, read with bot.attachment.
+type SentFile struct {
+	BotID  string `json:"botId"`
+	FileID string `json:"fileId"`
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+}
+
+// The answers of an Ask. AnswerGone is one nobody gave: the turn ended or pocketd restarted first.
+const (
+	AnswerOnce   = "once"
+	AnswerAlways = "always"
+	AnswerDenied = "denied"
+	AnswerGone   = "gone"
+)
+
+// Ask is a timeline item: a permission a bot asks its owner for, answered with permission.resolve while Answer is empty.
+type Ask struct {
+	RequestID string     `json:"requestId"`
+	ToolName  string     `json:"toolName"`
+	Detail    ToolDetail `json:"detail"`
+	Answer    string     `json:"answer,omitempty"`
+	// Of is its place among the asks open in the chat, when several are.
+	Of *AskPlace `json:"of,omitempty"`
+}
+
+type AskPlace struct {
+	N     int `json:"n"`
+	Total int `json:"total"`
+}
+
+// Handoff is a timeline item: work a bot handed to bot To, stopped with bot.worker.stop.
+type Handoff struct {
+	TaskID    string `json:"taskId"`
+	To        string `json:"to"`
+	Brief     string `json:"brief"`
+	State     string `json:"state"`
+	StartedAt int64  `json:"startedAt"`
+}
+
+const (
+	HandoffWorking = "working"
+	HandoffDone    = "done"
+	HandoffFailed  = "failed"
+	HandoffStopped = "stopped"
+)
+
+const (
+	ViaHandoff = "handoff"
+	ViaReport  = "report"
+)
+
+// Via marks an item another bot sent: the user item a hand-off started, or the report it sent back. From is that
+// bot's id, TaskID the hand-off it is of, and Brief what that asked.
+type Via struct {
+	Kind   string `json:"kind"`
+	From   string `json:"from"`
+	TaskID string `json:"taskId,omitempty"`
+	Brief  string `json:"brief,omitempty"`
+}
+
+type BotAttachment struct {
+	Type   string `json:"type"`
+	ID     string `json:"id"`
+	BotID  string `json:"botId"`
+	FileID string `json:"fileId"`
+	Name   string `json:"name"`
+	Data   []byte `json:"data"`
 }
 
 // QueueEntry is a message waiting for its session's turn to end.

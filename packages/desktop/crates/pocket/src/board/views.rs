@@ -1,4 +1,4 @@
-use super::logic::{COLS, Choice, FilterCat, Filters, Tab, base_name, on_page, priority_name, shown};
+use super::logic::{COLS, Choice, FiledBy, FilterCat, Filters, Tab, base_name, on_page, priority_name, shown};
 use super::{Board, BoardEvent, Menu};
 use crate::desktop::Desktop;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -46,6 +46,7 @@ fn view_of(filters: &Filters, name: String) -> BoardView {
         project: filters.project.values.clone(),
         priority: filters.priority.values.clone(),
         label: filters.label.values.clone(),
+        filer: filters.filer.values.iter().map(FiledBy::key).collect(),
         base: filters.base.values.clone(),
         not: FilterCat::ALL.into_iter().filter(|c| filters.is_not(*c)).map(|c| stored_field(c).to_string()).collect(),
     }
@@ -60,6 +61,7 @@ fn filters_of(view: &BoardView, query: String) -> Filters {
         project: Choice { values: view.project.clone(), not: not(FilterCat::Project) },
         priority: Choice { values: view.priority.clone(), not: not(FilterCat::Priority) },
         label: Choice { values: view.label.clone(), not: not(FilterCat::Label) },
+        filer: Choice { values: view.filer.iter().filter_map(|k| FiledBy::from_key(k)).collect(), not: not(FilterCat::Filer) },
         base: Choice { values: view.base.clone(), not: not(FilterCat::Base) },
         query,
     }
@@ -122,6 +124,11 @@ impl Desktop {
             name_part(&f.project, FilterCat::Project, |p| self.repo_name(p)),
             name_part(&f.priority, FilterCat::Priority, |p| priority_name(*p).to_string()),
             name_part(&f.label, FilterCat::Label, Clone::clone),
+            name_part(&f.filer, FilterCat::Filer, |by| match by {
+                FiledBy::You => "You".to_string(),
+                FiledBy::AnyBot => "Any bot".to_string(),
+                FiledBy::Bot(id) => self.agents.bots.bot(id).map_or_else(|| "Deleted bot".to_string(), |b| b.name.clone()),
+            }),
             name_part(&f.base, FilterCat::Base, |b| base_name(b).to_string()),
         ];
         let parts: Vec<_> = parts.into_iter().flatten().collect();
@@ -301,7 +308,7 @@ impl Board {
 #[cfg(test)]
 mod tests {
     use super::{can_save_view, filters_of, name_part, view_is_on, view_of};
-    use crate::board::logic::{Choice, Col, FilterCat, Filters, Tab};
+    use crate::board::logic::{Choice, Col, FiledBy, FilterCat, Filters, Tab};
 
     fn working() -> Filters {
         let one = |v: &str| Choice { values: vec![v.to_string()], not: false };
@@ -311,6 +318,7 @@ mod tests {
             project: one("/app"),
             priority: Choice { values: vec![1, 2], not: false },
             label: one("Bug"),
+            filer: Choice { values: vec![FiledBy::You, FiledBy::Bot("bot_ci".into())], not: true },
             base: Choice { values: vec!["release".into()], not: true },
             query: String::new(),
         }

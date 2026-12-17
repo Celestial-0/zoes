@@ -1,5 +1,5 @@
 use crate::caps::{BOAT_CAP, CAPS, CLOUD_CAP, DELIVERY_CAP, PORTS_CAP};
-use crate::event::{Frame, automation_event, board_event, delegation_event, host_event, launch_event, names_event, registry_event, team_event};
+use crate::event::{Frame, automation_event, board_event, delegation_event, host_event, launch_event, names_event, registry_event};
 use crate::ids::PAIR;
 use crate::linklog::LinkLog;
 use crate::resend::{Resend, is_prompt};
@@ -255,7 +255,7 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| names_event(&f))
             .or_else(|| automation_event(&f))
             .or_else(|| board_event(&f))
-            .or_else(|| team_event(&f))
+            .or_else(|| crate::bots::decode(&f.kind, &raw))
             .or_else(|| registry_event(&f, &raw))
             .or_else(|| crate::workspace::decode(&f.kind, &raw))
             .or_else(|| crate::worktrees::decode(&f.kind, &raw))

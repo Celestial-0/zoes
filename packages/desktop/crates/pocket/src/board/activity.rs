@@ -42,20 +42,20 @@ struct Draft {
 }
 
 #[derive(Clone, PartialEq)]
-enum DraftFile {
+pub(crate) enum DraftFile {
     Path(PathBuf),
     Image(Arc<Image>),
 }
 
 impl DraftFile {
-    fn name(&self) -> String {
+    pub(crate) fn name(&self) -> String {
         match self {
             Self::Path(path) => path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
             Self::Image(image) => format!("Pasted image.{}", image.format.extension()),
         }
     }
 
-    fn preview(&self) -> Option<ImageSource> {
+    pub(crate) fn preview(&self) -> Option<ImageSource> {
         match self {
             Self::Path(path) if is_image(path) => Some(path.clone().into()),
             Self::Image(image) => Some(image.clone().into()),

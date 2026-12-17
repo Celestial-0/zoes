@@ -45,9 +45,16 @@ func boatAPI() string {
 func boatOAuth() boat.OAuth { return boat.NewOAuth(os.Getenv("ZOES_BOAT_OAUTH")) }
 
 // mirror keeps the sessions this Mac started on its hosts in the orchestrator's store, as its sink keeps local ones.
-type mirror struct{ o *orchestrator }
+type mirror struct {
+	o      *orchestrator
+	remote *remoteBots
+}
 
-func (x mirror) Summary(s proto.AgentSummary)                    { x.o.sink.Summary(s) }
+func (x mirror) Summary(s proto.AgentSummary) {
+	x.o.sink.Summary(s)
+	x.remote.Status(s.ID, s.Status)
+}
+
 func (x mirror) Item(session string, epoch int64, it proto.Item) { x.o.sink.Item(session, epoch, it) }
 
 func (x mirror) Asked(req proto.PermissionRequest) { x.o.ask(req) }
@@ -56,7 +63,13 @@ func (x mirror) Answered(session, request string) { x.o.engine.AskClosed(session
 
 func (x mirror) Removed(host, name string) { x.o.engine.FailHost(host, name) }
 
-func (x mirror) Linked(host string) { x.o.engine.Relink(host) }
+// Linked also sends on what the Home chats of host's bots held while it was away.
+func (x mirror) Linked(host string) {
+	x.o.engine.Relink(host)
+	for _, bot := range x.remote.Linked(host) {
+		x.o.host.Release(bot)
+	}
+}
 
 // Gone settles the task of a session its host lost before its closing does, so the parent hears why.
 func (x mirror) Gone(session, name string) {

@@ -1,13 +1,12 @@
 use crate::automations::{self, Automation, Run};
 use crate::delegations::Delegation;
 use crate::hosts;
-use crate::ids::{AUTO, BOARD, BTW, COMMANDS, CREATE, MCP, MCP_ACT, MOVE, REGISTRY, REMOTE_CONTROL, RETITLE, SETTINGS, SUGGEST, TEAM};
+use crate::ids::{AUTO, BOARD, BTW, COMMANDS, CREATE, MCP, MCP_ACT, MOVE, REGISTRY, REMOTE_CONTROL, RETITLE, SETTINGS, SUGGEST};
 use crate::locals::Local;
 use crate::providers::ProviderInfo;
 use crate::queue::Entry;
 use crate::registry;
 use crate::resend::PromptState;
-use crate::teams::Team;
 use crate::tickets::{self, Ticket};
 use crate::{Command, Item, McpServer, Permission, Summary};
 use serde::Deserialize;
@@ -69,7 +68,6 @@ pub(super) struct Frame {
     pub(super) file_data: String,
     pub(super) ticket_id: String,
     pub(super) limit: Option<usize>,
-    pub(super) teams: Vec<Team>,
     pub(super) state: String,
     pub(super) error: String,
 }
@@ -218,10 +216,6 @@ pub enum Event {
         request: String,
         result: Result<String, String>,
     },
-    /// This Mac's Software house teams, sent whole.
-    Teams(Vec<Team>),
-    /// pocketd refused a team message.
-    TeamError(String),
     /// What listens under a pocketd's terminals, sent whole on each change.
     Ports(Vec<crate::ports::Port>),
     Setup(crate::setup::Setup),
@@ -232,6 +226,70 @@ pub enum Event {
         request: String,
         stopped: Result<i64, String>,
     },
+    /// Every bot on this Mac's pocketd (bots.v2), sent whole.
+    BotList(Vec<crate::bots::BotInfo>),
+    /// Every bot folder on this Mac's pocketd, sent whole.
+    GroupList(Vec<crate::bots::Group>),
+    /// Every open draft bots proposed, sent whole.
+    DraftList(Vec<crate::bots::Draft>),
+    /// Bot `bot`'s skills, sent whole.
+    BotSkills {
+        bot: String,
+        skills: Vec<crate::bots::Skill>,
+    },
+    /// Bot `bot`'s memory, sent whole.
+    BotMemory {
+        bot: String,
+        memory: crate::bots::Memory,
+    },
+    /// Bot `bot`'s activity, newest first, sent whole.
+    BotActivity {
+        bot: String,
+        entries: Vec<crate::bots::ActivityEntry>,
+    },
+    /// A bot file, answering the `bot.file.read` or `bot.file.write` sent as `request`.
+    BotFile {
+        request: String,
+        file: crate::bots::BotFile,
+    },
+    /// A page of bot `bot`'s home chats, oldest first, answering `bot.timeline`.
+    BotTimeline {
+        bot: String,
+        chats: Vec<crate::bots::BotChat>,
+        has_older: bool,
+    },
+    /// A file bot `bot` sent its owner, answering `bot.attachment`.
+    BotAttachment {
+        bot: String,
+        file_id: String,
+        name: String,
+        data: Vec<u8>,
+    },
+    /// The owner's reactions and pins in bot `bot`'s chat, all of them.
+    BotMarks {
+        bot: String,
+        marks: Vec<crate::bots::Mark>,
+    },
+    /// What to check before merging a worker's PR, answering `bot.proof`.
+    BotProof(crate::bots::Proof),
+    /// A page of a bot's Library, answering `bot.library`.
+    BotLibrary(crate::bots::LibraryPage),
+    /// What pocketd did for bot `bot` beside the owner's answer, as saving a command it may run.
+    BotNotice {
+        bot: String,
+        text: String,
+    },
+    /// pocketd did the bot request with this id.
+    BotDone(String),
+    /// What the `bot.stop` or `bots.stop` sent as `request` stopped: turns and workers, and queued workers cancelled.
+    BotsStopped {
+        request: String,
+        turns: u32,
+        workers: u32,
+        queued: u32,
+    },
+    /// pocketd refused a bot request.
+    BotError(crate::bots::BotError),
     /// pocketd refused the prompt sent under `request`, the agent didn't take it, or the link stayed down; `reason` says
     /// why. It isn't sent again, so it can't be typed twice.
     PromptFailed {
@@ -506,14 +564,6 @@ pub(super) fn board_event(f: &Frame) -> Option<Event> {
     }
 }
 
-pub(super) fn team_event(f: &Frame) -> Option<Event> {
-    match f.kind.as_str() {
-        "team.list" => Some(Event::Teams(f.teams.clone())),
-        "error" if f.id.starts_with(TEAM) => Some(Event::TeamError(readable(&f.message))),
-        _ => None,
-    }
-}
-
 /// `events` with each run of items for the same chat as one, so a burst of streamed drafts redraws once.
 pub fn coalesce(events: Vec<Event>) -> Vec<Event> {
     let mut out: Vec<Event> = Vec::with_capacity(events.len());
@@ -613,6 +663,7 @@ mod tests {
             Some(providers::ChatCaps { interrupt: true, compact: true, send_while_working: true, sub_agents: false, send_now: false })
         );
         assert!(providers[1].efforts.is_empty());
+        assert_eq!(providers.iter().take(3).map(|p| p.bots.as_str()).collect::<Vec<_>>(), ["hook", "ask", ""]);
         assert!(matches!(ev(failed), Some(Event::CreateFailed { request, code, message, detail })
             if request == "r1" && code == "spawn_failed" && message == "Setup exited 1" && detail == "npm ERR! missing script: setup"));
         assert!(ev(r#"{"type":"error","id":"pair","message":"x"}"#).is_none());
@@ -673,6 +724,9 @@ mod tests {
         );
         assert!(
             matches!(ev(snapshot), Some(Event::Board { tickets, limit: 4, .. }) if tickets.len() == 2 && tickets[0].status == tickets::Status::NeedsYou && tickets[1].closed_why == tickets::ClosedWhy::Merged)
+        );
+        assert!(
+            matches!(ev(snapshot), Some(Event::Board { tickets, .. }) if (tickets[0].filed_by.as_str(), tickets[0].filed_by_name.as_str(), tickets[0].filed_run_at) == ("bot-1", "CI Watch", 900) && tickets[1].filed_by.is_empty())
         );
         let newer = r#"{"type":"board","limit":2,"tickets":[{"id":"t2","state":"nonsense"}]}"#;
         assert!(matches!(ev(newer), Some(Event::Board { tickets, limit: 2, .. }) if tickets.is_empty()));

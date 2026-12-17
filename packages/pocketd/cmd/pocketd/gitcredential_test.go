@@ -54,7 +54,7 @@ func TestGitCredentialPrintsNothingWhenPocketdHasNoTokenToGive(t *testing.T) {
 func TestGitCredentialPrintsWhyPocketdRefusedTheTokenAndFails(t *testing.T) {
 	var out, errOut strings.Builder
 	in := "protocol=https\nhost=github.com\npath=o/r.git\n"
-	refused := errors.New("session t1 is no Software house bot, so it has no GitHub App credentials")
+	refused := errors.New("session t1 is no bot, so it has no GitHub App credentials")
 	err := credential("get", strings.NewReader(in), &out, &errOut, func(string) (string, error) { return "", refused })
 	if !errors.Is(err, refused) {
 		t.Errorf("err = %v, want the refusal", err)

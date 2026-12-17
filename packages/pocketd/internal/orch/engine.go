@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"pocketd/internal/proto"
 )
 
 // Effector runs effects outside the store; the daemon implements it.
@@ -43,7 +45,12 @@ type Engine struct {
 	// Live is a running session as the registry has it this instant; the
 	// store's row may lag it by a write. Nil reads the store alone.
 	Live func(id string) (Session, bool)
-	Now  func() time.Time
+	// Bots is the bot store's verdict on a delegate command's hand-off: the calling session's run and the member
+	// the name resolves to. Nil on a host with no bots.
+	Bots func(session, name string) Hop
+	// Refused hears the hop of a delegate command the chain check refused, after its transaction.
+	Refused func(h Hop)
+	Now     func() time.Time
 
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
@@ -53,6 +60,13 @@ type Engine struct {
 	running sync.WaitGroup
 	ctx     context.Context
 	cancel  context.CancelFunc
+	// Asleep says session is a Home chat of a paused bot; nil for none. It is called inside a transaction, so it must
+	// not read this store.
+	Asleep func(session string) bool
+	// PR is the pull request open on the branch of session's worktree, asked of GitHub now.
+	PR func(session string) proto.PRRef
+	// Diff is what session changed on its worktree's branch.
+	Diff func(session string) proto.WorkDiff
 }
 
 func NewEngine(s *Store, eff Effector) *Engine {
@@ -81,7 +95,7 @@ type Receipt struct {
 }
 
 func specHash(cmd Command) string {
-	h := sha256.Sum256([]byte(cmd.Kind + "\x00" + cmd.Session + "\x00" + string(cmd.Payload)))
+	h := sha256.Sum256([]byte(cmd.Kind + "\x00" + cmd.Session + "\x00" + string(unquoted(cmd))))
 	return hex.EncodeToString(h[:])
 }
 
@@ -100,21 +114,35 @@ func (e *Engine) Replay(cmd Command) (r Receipt, err error) {
 	return r, err
 }
 
+// Receipt is Replay for a command that can't be built again, as when what it refers to is gone.
+func (e *Engine) Receipt(id string) (r Receipt, err error) {
+	err = e.store.Tx(func(tx *Tx) error {
+		_, r, err = receiptOf(tx, id)
+		return err
+	})
+	return r, err
+}
+
 func replay(tx *Tx, cmd Command) (Receipt, error) {
-	var hash, result string
-	err := tx.QueryRow(`SELECT spec_hash, result FROM receipts WHERE command_id = ?`, cmd.ID).Scan(&hash, &result)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Receipt{}, nil
-	}
-	if err != nil {
-		return Receipt{}, err
-	}
-	if hash != specHash(cmd) {
+	hash, r, err := receiptOf(tx, cmd.ID)
+	if err == nil && r.Replay && hash != specHash(cmd) {
 		return Receipt{}, refuse(CodeInvalid, "This request id was already used with a different request")
 	}
-	r := Receipt{Result: json.RawMessage(result), Replay: true}
-	r.Effects, err = effectsOf(tx, cmd.ID)
 	return r, err
+}
+
+func receiptOf(tx *Tx, id string) (hash string, r Receipt, err error) {
+	var result string
+	err = tx.QueryRow(`SELECT spec_hash, result FROM receipts WHERE command_id = ?`, id).Scan(&hash, &result)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", Receipt{}, nil
+	}
+	if err != nil {
+		return "", Receipt{}, err
+	}
+	r = Receipt{Result: json.RawMessage(result), Replay: true}
+	r.Effects, err = effectsOf(tx, id)
+	return hash, r, err
 }
 
 // Dispatch commits cmd once. The same ID again returns the first receipt; the
@@ -137,6 +165,7 @@ func (e *Engine) Dispatch(cmd Command) (Receipt, error) {
 	var r Receipt
 	var d Decision
 	var effects, follows []Effect
+	var hop Hop
 	err := e.store.Tx(func(tx *Tx) error {
 		if keep {
 			var err error
@@ -149,6 +178,7 @@ func (e *Engine) Dispatch(cmd Command) (Receipt, error) {
 		if err != nil {
 			return err
 		}
+		hop = st.Hop
 		d, err = decide(st, cmd)
 		if err != nil {
 			return err
@@ -168,6 +198,10 @@ func (e *Engine) Dispatch(cmd Command) (Receipt, error) {
 		return err
 	})
 	unlock()
+	// The chain check refused the hand-off: whoever listens raises it where a person sees it.
+	if err != nil && hop.Err != nil && e.Refused != nil && AsFailure(err).Code == hop.Err.Code {
+		e.Refused(hop)
+	}
 	if err != nil || r.Replay {
 		return r, err
 	}
@@ -387,12 +421,13 @@ func (e *Engine) apply(tx *Tx, cmd Command, d Decision) ([]Effect, []Effect, err
 }
 
 func putDelegation(tx *Tx, t Delegation) error {
-	_, err := tx.Exec(`INSERT INTO delegations (task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, bot, created_at, settled_at, machine_name, placed_auto, result_branch)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := tx.Exec(`INSERT INTO delegations (task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, bot, bot_id, depth, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, awaits_start, additions, deletions, files)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (task_id) DO UPDATE SET child_id = excluded.child_id, title = excluded.title, status = excluded.status, work_state = excluded.work_state, summary = excluded.summary,
-			error = excluded.error, completion_wake = excluded.completion_wake, delivery = excluded.delivery, pending_question = excluded.pending_question, settled_at = excluded.settled_at, access=excluded.access, environment_id=excluded.environment_id, machine_name=excluded.machine_name, placed_auto=excluded.placed_auto, result_branch=excluded.result_branch`,
+			error = excluded.error, completion_wake = excluded.completion_wake, delivery = excluded.delivery, pending_question = excluded.pending_question, settled_at = excluded.settled_at, pr_repo = excluded.pr_repo, pr_number = excluded.pr_number, access=excluded.access, environment_id=excluded.environment_id, machine_name=excluded.machine_name, placed_auto=excluded.placed_auto, result_branch=excluded.result_branch,
+			awaits_start = excluded.awaits_start, additions = excluded.additions, deletions = excluded.deletions, files = excluded.files`,
 		t.TaskID, t.ParentID, t.ParentTurn, t.ChildID, t.Title, t.Role, t.Agent, t.Model, t.Effort, t.Brief, t.Isolation, t.Mode, t.Status, t.WorkState, t.Summary, t.Error, t.Access, t.SteppedDown,
-		t.CompletionWake, t.Delivery, t.PendingQuestion, t.ClientRequestID, t.Environment, t.HostProject, t.Bot, t.CreatedAt, t.SettledAt, t.MachineName, t.PlacedAuto, t.ResultBranch)
+		t.CompletionWake, t.Delivery, t.PendingQuestion, t.ClientRequestID, t.Environment, t.HostProject, t.Bot, t.BotID, t.Depth, t.CreatedAt, t.SettledAt, t.PR.Repo, t.PR.Number, t.MachineName, t.PlacedAuto, t.ResultBranch, t.AwaitsStart, t.Diff.Additions, t.Diff.Deletions, t.Diff.Files)
 	return err
 }
 
@@ -417,6 +452,7 @@ type peek struct {
 	Agent     string `json:"agent"`
 	ChildID   string `json:"childId"`
 	Turn      int64  `json:"turn"`
+	Bot       string `json:"bot"`
 }
 
 func (e *Engine) load(tx *Tx, cmd Command) (State, error) {
@@ -443,8 +479,41 @@ func (e *Engine) load(tx *Tx, cmd Command) (State, error) {
 	if p.Agent != "" {
 		st.Target = agentInfo(p.Agent)
 	}
+	if e.Asleep != nil && cmd.Session != "" {
+		st.Asleep = e.Asleep(cmd.Session)
+	}
+	if (cmd.Kind == CmdDelegate || cmd.Kind == CmdDelegatePump) && e.Bots != nil {
+		st.Hop = e.Bots(cmd.Session, p.Bot)
+	}
+	if cmd.Kind == CmdDelegate {
+		if st.HandedDepth, err = handedDepth(tx, cmd.Session); err != nil {
+			return st, err
+		}
+	}
+	if cmd.Kind == CmdDelegate || cmd.Kind == CmdSessionStop {
+		if err := tx.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM turns WHERE session_id = ?`, cmd.Session).Scan(&st.Turn); err != nil {
+			return st, err
+		}
+	}
+	if cmd.Kind == CmdSessionStop || cmd.Kind == CmdMessageSend && st.Self.CanSteer {
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ? AND bot_id != '')`, cmd.Session).Scan(&st.HomeChat); err != nil {
+			return st, err
+		}
+	}
 	if st.Queue, err = loadQueue(tx, cmd.Session, true); err != nil {
 		return st, err
+	}
+	if cmd.Kind == CmdHomeMove {
+		if st.Handed, err = loadDelegations(tx, `child_id = ? AND isolation = '`+IsolationHome+`' AND status IN ('starting', 'working')`, cmd.Session); err != nil {
+			return st, err
+		}
+		if st.Next, err = e.session(tx, p.ChildID); err != nil {
+			return st, err
+		}
+		if st.NextQueue, err = loadQueue(tx, p.ChildID, true); err != nil {
+			return st, err
+		}
+		st.NextAsleep = e.Asleep != nil && e.Asleep(p.ChildID)
 	}
 	if st.Children, err = loadDelegations(tx, `parent_id = ? ORDER BY created_at, task_id`, cmd.Session); err != nil {
 		return st, err
@@ -459,7 +528,8 @@ func (e *Engine) load(tx *Tx, cmd Command) (State, error) {
 			st.Task = &ts[0]
 		}
 	case cmd.Kind == CmdRequestOpen || cmd.Kind == CmdRequestClose:
-		ts, err := loadDelegations(tx, `child_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, cmd.Session)
+		// A question a Home chat asks goes to its owner, never to a bot that handed it work.
+		ts, err := loadDelegations(tx, `child_id = ? AND isolation != '`+IsolationHome+`' ORDER BY created_at DESC, rowid DESC LIMIT 1`, cmd.Session)
 		if err != nil {
 			return st, err
 		}
@@ -510,7 +580,7 @@ func (e *Engine) load(tx *Tx, cmd Command) (State, error) {
 		}
 	}
 	if err := tx.QueryRow(`SELECT
-		(SELECT COUNT(*) FROM delegations WHERE status = 'working') +
+		(SELECT COUNT(*) FROM delegations WHERE status = 'working' AND isolation != '`+IsolationHome+`') +
 		(SELECT COUNT(*) FROM outbox WHERE kind IN (?, ?) AND state IN ('pending', 'running')) +
 		(SELECT COUNT(*) FROM sessions WHERE created_by = 'agent' AND relationship IN ('', 'fork') AND closed_at = 0 AND status IN ('working', 'needsYou'))`, EffLaunch, EffForkLaunch).Scan(&st.Running); err != nil {
 		return st, err
@@ -625,7 +695,7 @@ func loadQueue(q querier, session string, liveOnly bool) ([]QueueEntry, error) {
 	return out, rows.Err()
 }
 
-const delegationCols = `task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, bot, created_at, settled_at, machine_name, placed_auto, result_branch`
+const delegationCols = `task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, bot, bot_id, depth, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, awaits_start, additions, deletions, files`
 
 func loadDelegations(q querier, where string, args ...any) ([]Delegation, error) {
 	rows, err := q.Query(`SELECT `+delegationCols+` FROM delegations WHERE `+where, args...)
@@ -637,7 +707,7 @@ func loadDelegations(q querier, where string, args ...any) ([]Delegation, error)
 	for rows.Next() {
 		var t Delegation
 		if err := rows.Scan(&t.TaskID, &t.ParentID, &t.ParentTurn, &t.ChildID, &t.Title, &t.Role, &t.Agent, &t.Model, &t.Effort, &t.Brief, &t.Isolation, &t.Mode, &t.Status, &t.WorkState, &t.Summary,
-			&t.Error, &t.Access, &t.SteppedDown, &t.CompletionWake, &t.Delivery, &t.PendingQuestion, &t.ClientRequestID, &t.Environment, &t.HostProject, &t.Bot, &t.CreatedAt, &t.SettledAt, &t.MachineName, &t.PlacedAuto, &t.ResultBranch); err != nil {
+			&t.Error, &t.Access, &t.SteppedDown, &t.CompletionWake, &t.Delivery, &t.PendingQuestion, &t.ClientRequestID, &t.Environment, &t.HostProject, &t.Bot, &t.BotID, &t.Depth, &t.CreatedAt, &t.SettledAt, &t.PR.Repo, &t.PR.Number, &t.MachineName, &t.PlacedAuto, &t.ResultBranch, &t.AwaitsStart, &t.Diff.Additions, &t.Diff.Deletions, &t.Diff.Files); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -648,7 +718,8 @@ func loadDelegations(q querier, where string, args ...any) ([]Delegation, error)
 // subtree is t and every delegation its child started, deepest first.
 func subtree(q querier, t Delegation) ([]Delegation, error) {
 	var out []Delegation
-	if t.ChildID != "" {
+	// A Home chat's own tasks are its bot's, not the hand-off's.
+	if t.ChildID != "" && !t.Home() {
 		kids, err := loadDelegations(q, `parent_id = ?`, t.ChildID)
 		if err != nil {
 			return nil, err
@@ -714,6 +785,16 @@ func (s *Store) Delegations(where string, args ...any) ([]Delegation, error) {
 // Queue reads session's entries; liveOnly leaves out sent and cancelled ones.
 func (s *Store) Queue(session string, liveOnly bool) ([]QueueEntry, error) {
 	return loadQueue(s.db, session, liveOnly)
+}
+
+// OpenRequest is the ask id while it is open.
+func (s *Store) OpenRequest(id string) (Request, error) {
+	var r Request
+	var payload string
+	err := s.db.QueryRow(`SELECT id, session_id, kind, payload, state, created_at FROM requests WHERE id = ? AND state = 'open'`, id).
+		Scan(&r.ID, &r.Session, &r.Kind, &payload, &r.State, &r.CreatedAt)
+	r.Payload = json.RawMessage(payload)
+	return r, err
 }
 
 // Requests reads session's requests in state.
@@ -815,6 +896,14 @@ func (s *Store) Search(query string, limit int, where string, args ...any) ([]Hi
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+// Moved is where the queue entry home.move withdrew went: the Home chat that follows and the entry it holds there.
+// false while the message has not landed there.
+func (s *Store) Moved(entry string) (session, queued string, ok bool) {
+	prefix := entry + "@"
+	err := s.db.QueryRow(`SELECT session_id, id FROM queue WHERE substr(id, 1, ?) = ?`, len(prefix), prefix).Scan(&session, &queued)
+	return session, queued, err == nil
 }
 
 func (s *Store) TaskTree(id string) ([]Delegation, error) {

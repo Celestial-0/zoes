@@ -1,9 +1,10 @@
-use super::logic::{COLS, Choice, FilterCat, Filters, PRIORITIES, base_name, label_list, on_page, priority_name, shown};
+use super::logic::{COLS, Choice, FiledBy, FilterCat, Filters, PRIORITIES, base_name, label_list, on_page, priority_name, shown};
 use super::parts::{bar_button, head_button, label_color, label_dot, priority_glyph, status_glyph};
 use super::{Board, BoardEvent, Menu};
 use crate::models::listed_agents;
 use agents::tickets::{Status, Ticket};
 use gpui_kit::component::input::Input;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::BTreeMap;
@@ -17,6 +18,7 @@ const ROW_H: f32 = 28.;
 fn cat_icon(cat: FilterCat) -> AnyElement {
     match cat {
         FilterCat::Status => icon("status-todo", 13., TEXT_3).into_any_element(),
+        FilterCat::Filer => icon("people", 13., TEXT_3).into_any_element(),
         FilterCat::Agent => icon("bot", 13., TEXT_3).into_any_element(),
         FilterCat::Project => icon("folder", 13., TEXT_3).into_any_element(),
         FilterCat::Priority => priority_glyph(3).into_any_element(),
@@ -105,6 +107,24 @@ impl Board {
                     (c.name().to_string(), self.toggles_filter(row, *c, |f| &mut f.status, cx))
                 })
                 .collect(),
+            FilterCat::Filer => {
+                let you = (FiledBy::You, "You".to_string(), icon("people", 13., TEXT_2).into_any_element());
+                let any = (FiledBy::AnyBot, "Any bot".to_string(), icon("bot", 13., TEXT_2).into_any_element());
+                let bots = self
+                    .side
+                    .bots
+                    .iter()
+                    .map(|b| (FiledBy::Bot(b.id.clone()), b.name.clone(), ui::bot_face(b.face, 16., ui::Light::Off, false).into_any_element()));
+                [you, any]
+                    .into_iter()
+                    .chain(bots)
+                    .enumerate()
+                    .map(|(i, (by, name, lead))| {
+                        let row = value_row(("board-filter-filer", i), filters.filer.values.contains(&by), lead, &name, count(&|t| by.filed(t)));
+                        (name, self.toggles_filter(row, by, |f| &mut f.filer, cx))
+                    })
+                    .collect()
+            }
             FilterCat::Agent => listed_agents(
                 &self.side.offered,
                 &tickets.iter().map(|t| t.provider.as_str()).chain(filters.agent.values.iter().map(String::as_str)).collect::<Vec<_>>(),
@@ -306,6 +326,18 @@ impl Board {
         div().flex().items_center().gap(px(2.)).child(filter).child(display)
     }
 
+    /// What a "Filed by" value looks like in a token: its mark and name.
+    fn filer_token(&self, by: &FiledBy) -> (AnyElement, String) {
+        match by {
+            FiledBy::You => (icon("people", 12., TEXT_3).into_any_element(), "You".into()),
+            FiledBy::AnyBot => (icon("bot", 12., TEXT_3).into_any_element(), "Any bot".into()),
+            FiledBy::Bot(id) => match self.side.bots.iter().find(|b| b.id == *id) {
+                Some(b) => (ui::bot_face(b.face, 14., ui::Light::Off, false).into_any_element(), b.name.clone()),
+                None => (ui::bot_face(ui::Face::default(), 14., ui::Light::Off, true).into_any_element(), "Deleted bot".into()),
+            },
+        }
+    }
+
     /// A field's token's value: up to two names, or the count.
     pub(super) fn filter_token_value(&self, cat: FilterCat) -> Div {
         let f = &self.filters;
@@ -314,6 +346,7 @@ impl Board {
         if count > 2 {
             let plural = match cat {
                 FilterCat::Status => "statuses",
+                FilterCat::Filer => "filers",
                 FilterCat::Agent => "agents",
                 FilterCat::Project => "projects",
                 FilterCat::Priority => "priorities",
@@ -324,6 +357,7 @@ impl Board {
         }
         let values: Vec<(AnyElement, String)> = match cat {
             FilterCat::Status => f.status.values.iter().map(|c| (status_glyph(*c, Status::None).into_any_element(), c.name().to_string())).collect(),
+            FilterCat::Filer => f.filer.values.iter().map(|by| self.filer_token(by)).collect(),
             FilterCat::Agent => f.agent.values.iter().map(|a| (theme::provider_icon(a, 13., TEXT_2).into_any_element(), self.agent_name(a))).collect(),
             FilterCat::Project => f.project.values.iter().map(|p| (icon("folder", 12., TEXT_3).into_any_element(), self.repo_name(p))).collect(),
             FilterCat::Priority => f.priority.values.iter().map(|p| (priority_glyph(*p).into_any_element(), priority_name(*p).to_string())).collect(),
@@ -382,11 +416,15 @@ impl Board {
                 }),
             ))
             .children(value_open.then(|| self.row_filter_menu(cx)));
-        let remove = cell("board-token-x").rounded_r(px(13.)).child(icon("x", 11., TEXT_3)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            this.filters.clear(cat);
-            cx.emit(BoardEvent::Changed);
-            cx.notify();
-        }));
+        let remove = cell("board-token-x")
+            .rounded_r(px(13.))
+            .tooltip(|window, cx| Tooltip::new("Remove filter").build(window, cx))
+            .child(icon("x", 11., TEXT_3))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.filters.clear(cat);
+                cx.emit(BoardEvent::Changed);
+                cx.notify();
+            }));
         div()
             .h(px(26.))
             .pl(px(8.))

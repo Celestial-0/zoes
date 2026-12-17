@@ -30,6 +30,12 @@ fn hidden_terminals<'a>(list: &'a [Summary], sessions: &'a [Session]) -> HashSet
     hidden
 }
 
+/// Home chats can arrive in the bot roster before their agent summaries.
+fn bot_terminals<'a>(list: &'a [Summary], bots: &'a [agents::bots::BotInfo]) -> HashSet<&'a str> {
+    let tagged = list.iter().filter(|a| a.bot.is_some()).map(|a| a.terminal_id.as_str());
+    tagged.chain(bots.iter().map(|b| b.terminal_id.as_str())).filter(|id| !id.is_empty()).collect()
+}
+
 /// The terminals `tree` holds, and those it doesn't: a delegated session is held by no tree, so it never gets a tab there.
 fn held(tree: &str, terminals: &[Placed]) -> (Vec<String>, Vec<String>) {
     let mut split = (Vec::new(), Vec::new());
@@ -78,10 +84,15 @@ impl Desktop {
         if let Some(placed) = self.sidebar.read(cx).placement.borrow().as_ref() {
             return placed.projects.clone();
         }
+        self.project_roots(cx, &HashSet::new())
+    }
+
+    fn project_roots(&self, cx: &App, bots: &HashSet<&str>) -> Vec<String> {
         let placeable = self.git_refresh.done > 0 || project::all_listed(&self.store.projects, &self.worktrees, readable);
         let hidden = hidden_terminals(&self.agents.list, &self.terminals.read(cx).sessions.items);
         let sessions = if placeable { self.terminals.read(cx).sessions.items.as_slice() } else { &[] };
-        project::projects(&self.store.projects, sessions.iter().filter(|s| !hidden.contains(s.info.id.as_str())).map(|s| s.info.cwd.as_str()), &self.worktrees)
+        let visible = sessions.iter().filter(|s| !hidden.contains(s.info.id.as_str()) && !bots.contains(s.info.id.as_str()));
+        project::projects(&self.store.projects, visible.map(|s| s.info.cwd.as_str()), &self.worktrees)
     }
 
     fn placed_terminals(&self, cx: &App) -> Vec<Placed> {
@@ -194,27 +205,33 @@ impl Desktop {
             return placed.cards.get(project).cloned().unwrap_or_default();
         }
         let projects = self.projects(cx);
-        let mut out: Vec<Card> = self.placed_cards(&projects, cx).filter(|(p, _)| *p == project).map(|(_, c)| c).collect();
+        let mut out: Vec<Card> = self.placed_cards(&projects, &HashSet::new(), cx).filter(|(p, _)| *p == project).map(|(_, c)| c).collect();
         status::sort(&mut out, self.store.sidebar.sort);
         out
     }
 
     /// Each listed session's card, with the project it sits in.
-    fn placed_cards<'a>(&'a self, projects: &'a [String], cx: &'a App) -> impl Iterator<Item = (&'a String, Card)> + 'a {
+    fn placed_cards<'a>(&'a self, projects: &'a [String], bots: &'a HashSet<&str>, cx: &'a App) -> impl Iterator<Item = (&'a String, Card)> + 'a {
         status::listed(&self.agents.list)
             .into_iter()
             .filter(|a| !self.agents.moves.values().any(|m| (m.state == "moved" && m.agent_id == a.id) || (m.moving() && m.new_agent_id == a.id)))
             .filter_map(|a| Some((a, self.terminals.read(cx).sessions.get(&a.terminal_id)?)))
             .filter_map(|(a, s)| {
-                Some((self.agent_project(a, &s.info.cwd, projects)?, status::Card { local: s.info.local.clone(), ..status::card(a, &s.info.cwd) }))
+                let p = self.agent_project(a, &s.info.cwd, projects)?;
+                // A bot sharing a folder with a user session must not supply the thread's title or status.
+                if bots.contains(a.terminal_id.as_str()) && (!self.store.projects.contains(p) || self.store.is_scratch(p)) {
+                    return None;
+                }
+                Some((p, status::Card { local: s.info.local.clone(), ..status::card(a, &s.info.cwd) }))
             })
     }
 
     /// Runs `f` with `projects` and `cards` answered from one pass over the sessions. Every sidebar row asks for its
     /// project's cards, and placing each session again per row took most of a frame with 60 sessions.
     pub(crate) fn placed<R>(&self, cx: &mut Context<Self>, f: impl FnOnce(&mut Context<Self>) -> R) -> R {
-        let projects = self.projects(cx);
-        let cards = by_project(self.placed_cards(&projects, cx), self.store.sidebar.sort);
+        let bots = bot_terminals(&self.agents.list, &self.agents.bots.bots);
+        let projects = self.project_roots(cx, &bots);
+        let cards = by_project(self.placed_cards(&projects, &bots, cx), self.store.sidebar.sort);
         self.sidebar.read(cx).placement.replace(Some(Placement { projects, cards, trees: RefCell::default() }));
         let out = f(cx);
         self.sidebar.read(cx).placement.take();
@@ -624,7 +641,15 @@ fn merge_repos(repos: &mut HashMap<String, Arc<Repo>>, read: Vec<(String, Option
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, HashMap, Placed, Repo, SessionSort, by_project, held, hidden_terminals, listed, merge_repos};
+    use super::{Arc, HashMap, Placed, Repo, SessionSort, bot_terminals, by_project, held, hidden_terminals, listed, merge_repos};
+
+    #[test]
+    fn threads_exclude_tagged_runs_and_home_chats_even_before_both_lists_arrive() {
+        let worker = agents::Summary { terminal_id: "worker".into(), bot: Some(agents::Bot::default()), ..Default::default() };
+        let owner = agents::Summary { terminal_id: "mine".into(), cwd: "/tmp/bot_example".into(), ..Default::default() };
+        let home = agents::bots::BotInfo { terminal_id: "home".into(), ..Default::default() };
+        assert_eq!(bot_terminals(&[worker, owner], &[home, Default::default()]), ["worker", "home"].into());
+    }
 
     fn repo(branch: &str) -> Repo {
         Repo { branch: branch.into(), ..Repo::default() }

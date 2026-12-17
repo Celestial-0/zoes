@@ -335,6 +335,10 @@ mod tests {
             bound: String::new(),
             webhook: false,
             webhook_url: String::new(),
+            bot_id: String::new(),
+            time_zone: String::new(),
+            results_to: String::new(),
+            only_when_found: false,
         };
         assert_eq!(missed(&[auto(true, 100), auto(true, 300), auto(false, 100), auto(true, 0)], 200), 1);
         assert_eq!(off_line(2, true), "No automation runs until it\u{2019}s on. 2 runs missed so far will catch up if they are within the grace window.");

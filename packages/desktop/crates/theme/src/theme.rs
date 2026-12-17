@@ -271,8 +271,8 @@ macro_rules! themed {
 themed! {
     pub TEXT "text" = Token::new(0x111113ff, 0xebebebff);
     pub TEXT_BODY "text.body" = Token::new(0x3f3f46ff, 0xbcbcbcff).glass(0xd9);
-    pub TEXT_2 "text.2" = Token::new(0x6f6f78ff, 0xa1a1a1ff).glass(0xbf);
-    pub TEXT_3 "text.3" = Token::new(0x8b8b94ff, 0x818181ff).glass(0xa6);
+    pub TEXT_2 "text.2" = Token::new(0x5d5d66ff, 0xadadadff).glass(0xbf);
+    pub TEXT_3 "text.3" = Token::new(0x65656dff, 0x9b9b9bff).glass(0xa6);
     pub TEXT_4 "text.4" = Token::new(0xa1a1aaff, 0x6c6c6cff).glass(0x8c);
     pub TEXT_5 "text.5" = Token::new(0xb4b4bcff, 0x616161ff);
     pub TEXT_6 "text.6" = Token::new(0xd4d4d8ff, 0x414141ff);
@@ -290,6 +290,10 @@ themed! {
     pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
     /// The PR panel's merge card, a step above `CARD`.
     pub CARD_RAISED "card.raised" = Token::new(0xffffffff, 0xebebeb0d);
+    /// A bot's message bubble.
+    pub BOT_BUBBLE "bot.bubble" = Token::new(0xffffffff, 0x1c1c1cff);
+    /// The text in a bot's bubble.
+    pub BOT_TEXT "bot.text" = Token::new(0x3f3f46ff, 0xf5f5f5ff);
     /// `SURFACE` with nothing showing through: Activity's cards.
     pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x141414ff);
     /// A card lifted off a column: white in light, a light wash in dark where `SURFACE` is near black.
@@ -347,8 +351,10 @@ themed! {
     pub FAILED "failed" = Token::new(0xcd2b31ff, 0xe5484dff);
     pub FAILED_BG "failed.bg" = Token::fixed(0xe5484d1c);
     pub FAILED_TEXT "failed.text" = Token::new(0xcd2b31ff, 0xff9592ff);
+    /// A danger button's fill: `FAILED`'s dark red is too light for white text (3.9:1).
+    pub DANGER "danger" = Token::fixed(0xcd2b31ff);
     pub SUCCESS "success" = Token::new(0x2b9a66ff, 0x30a46cff);
-    pub SUCCESS_TEXT "success.text" = Token::new(0x18794eff, 0x3dd68cff);
+    pub SUCCESS_TEXT "success.text" = Token::new(0x136b44ff, 0x3dd68cff);
     pub SUCCESS_BG "success.bg" = Token::fixed(0x30a46c21);
     /// An active goal's blue, whatever the accent.
     pub GOAL_TEXT "goal.text" = Token::new(0x0b5fb5ff, 0x70b8ffff);
@@ -374,9 +380,9 @@ themed! {
     pub DIAGRAM_HUD "diagram.hud" = Token::new(0xf5f5f5e6, 0x1c1c1ce6);
 
     pub DIFF_ADD_BG "diff.added.bg" = Token::fixed(0x30a46c1c).or_blue_orange(0x0090ff1c, 0x0090ff1c).diff(true, 0x1c);
-    pub DIFF_ADD_TEXT "diff.added.text" = Token::new(0x18794eff, 0x3dd68cff).or_blue_orange(0x0b5fb5ff, 0x70b8ffff).diff(true, 0xff);
+    pub DIFF_ADD_TEXT "diff.added.text" = Token::new(0x136b44ff, 0x3dd68cff).or_blue_orange(0x0b5fb5ff, 0x70b8ffff).diff(true, 0xff);
     pub DIFF_DEL_BG "diff.removed.bg" = Token::fixed(0xe5484d17).or_blue_orange(0xf76b1517, 0xf76b1517).diff(false, 0x17);
-    pub DIFF_DEL_TEXT "diff.removed.text" = Token::new(0xcd2b31ff, 0xff9592ff).or_blue_orange(0xc24400ff, 0xff9e57ff).diff(false, 0xff);
+    pub DIFF_DEL_TEXT "diff.removed.text" = Token::new(0xb8232aff, 0xff9592ff).or_blue_orange(0xc24400ff, 0xff9e57ff).diff(false, 0xff);
     pub DIFF_ADD_WORD "diff.added.word" = Token::fixed(0x30a46c40).or_blue_orange(0x0090ff40, 0x0090ff40).diff(true, 0x40);
     pub DIFF_DEL_WORD "diff.removed.word" = Token::fixed(0xe5484d38).or_blue_orange(0xf76b1538, 0xf76b1538).diff(false, 0x38);
     pub MODIFIED "modified" = Token::new(0xad5700ff, 0xffca16ff);
@@ -837,6 +843,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "antigravity",
     "apple",
     "appearance",
+    "archive",
     "arrow-down-wide-narrow",
     "arrow-left",
     "arrow-right",
@@ -850,6 +857,12 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "bolt",
     "book",
     "bot",
+    "bot-eyes-dots",
+    "bot-eyes-round",
+    "bot-eyes-sleepy",
+    "bot-eyes-squint",
+    "bot-eyes-wide",
+    "bot-eyes-wink",
     "branch",
     "bulb",
     "check",
@@ -886,6 +899,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "file-plus",
     "filter",
     "fit",
+    "flask",
     "flow",
     "fold",
     "folder",
@@ -904,6 +918,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "grok",
     "hard-drive",
     "hermes",
+    "image",
     "image-off",
     "inbox",
     "info",
@@ -932,12 +947,38 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "machine-plus",
     "machine-server",
     "machine-wifi",
+    "mascot-acc-bow-detail",
+    "mascot-acc-bow",
+    "mascot-acc-cap-detail",
+    "mascot-acc-cap",
+    "mascot-acc-crown",
+    "mascot-acc-halo",
+    "mascot-acc-shades-detail",
+    "mascot-acc-shades",
+    "mascot-acc-star",
+    "mascot-antenna",
+    "mascot-shine",
+    "mascot-acc-band",
+    "mascot-acc-band-cross",
+    "mascot-acc-feather",
+    "mascot-acc-feather-lines",
+    "mascot-acc-glasses",
+    "mascot-acc-headphones",
+    "mascot-acc-headphones-cups",
+    "mascot-acc-headphones-rim",
+    "mascot-acc-monocle",
+    "mascot-acc-sprout",
+    "mascot-acc-sprout-leaf",
     "mascot-body",
     "mascot-eyes",
+    "mascot-eyes-closed",
     "mascot-eyes-happy",
+    "mascot-eyes-squint",
     "mascot-halo",
     "mascot-light",
+    "mascot-rim",
     "mascot-sheen",
+    "mascot-spark",
     "memory-stick",
     "merge",
     "metric-battery",
@@ -989,6 +1030,8 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "replace",
     "replace-all",
     "reply",
+    "reply-back",
+    "smile",
     "run-cancelled",
     "run-skipped",
     "search",
@@ -1193,8 +1236,8 @@ pub fn window_background() -> WindowBackgroundAppearance {
 mod tests {
     use super::contrast::{over, ratio};
     use super::{
-        ACCENT, ACCENT_BG, ACCENT_LINK, ACCENT_SWATCHES, BRANDS, BUBBLE, COMPOSER_SURFACE, DIFF_ADD_BG, DIFF_ADD_TEXT, DIFF_DEL_TEXT, DIFF_DEL_WORD, FAILED,
-        FAILED_TEXT, FILL_1, FILL_2, FILL_3, FILL_4, GOAL_TEXT, HAIRLINE, INDIGO, Look, MATERIAL, MATRIX_CROSS, MATRIX_FULL, MODIFIED, NAV, ON_PRIMARY,
+        ACCENT, ACCENT_BG, ACCENT_LINK, ACCENT_SWATCHES, BRANDS, BUBBLE, COMPOSER_SURFACE, DANGER, DIFF_ADD_BG, DIFF_ADD_TEXT, DIFF_DEL_TEXT, DIFF_DEL_WORD,
+        FAILED, FAILED_TEXT, FILL_1, FILL_2, FILL_3, FILL_4, GOAL_TEXT, HAIRLINE, INDIGO, Look, MATERIAL, MATRIX_CROSS, MATRIX_FULL, MODIFIED, NAV, ON_PRIMARY,
         ON_TEXT, PAGE, PIXEL_PACK, POPOVER, PRIMARY, PROVIDER_NAMES, SELECTION, SEPARATOR, SEPARATOR_STRONG, SIDE, SPRING, SUCCESS, SUCCESS_TEXT, SURFACE,
         SURFACE_SOLID, SURFACE_SUNKEN, SYN_COMMENT, SYN_FN, SYN_KEYWORD, SYN_STRING, SYNTAX_THEMES, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token, WAITING,
         WAITING_TEXT, WHITE, WINDOW, WINDOW_SOLID, WORKING, accent_rgba, glass_alpha, gradient_delay, gradient_opacity, highlight_theme_with, lit_at, material,
@@ -1203,10 +1246,11 @@ mod tests {
     use gpui_kit::component::input::HighlightStyleResolver;
     use gpui_kit::{Hsla, SpringState, rgba};
 
-    const TEXT_ROLES: [(&str, Token); 12] = [
+    const TEXT_ROLES: [(&str, Token); 13] = [
         ("TEXT", TEXT),
         ("TEXT_BODY", TEXT_BODY),
         ("TEXT_2", TEXT_2),
+        ("TEXT_3", TEXT_3),
         ("WAITING_TEXT", WAITING_TEXT),
         ("SUCCESS_TEXT", SUCCESS_TEXT),
         ("FAILED_TEXT", FAILED_TEXT),
@@ -1219,7 +1263,7 @@ mod tests {
     ];
     const GLYPHS: [(&str, Token); 7] =
         [("WAITING", WAITING), ("SUCCESS", SUCCESS), ("FAILED", FAILED), ("ACCENT", ACCENT), ("WORKING", WORKING), ("TEXT_3", TEXT_3), ("INDIGO", INDIGO)];
-    const FILLS: [(&str, Token); 2] = [("FAILED", FAILED), ("WAITING", WAITING)];
+    const FILLS: [(&str, Token); 3] = [("FAILED", FAILED), ("WAITING", WAITING), ("DANGER", DANGER)];
     /// FAILED and WAITING keep WHITE in both schemes (the owner's dark-theme plan), so these dark pairs stay below AA.
     const DARK_EXEMPT: [&str; 2] = ["WHITE on FAILED", "WHITE on WAITING"];
 

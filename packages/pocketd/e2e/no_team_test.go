@@ -25,12 +25,12 @@ func TestPocketdNeitherOffersNorAnswersTeams(t *testing.T) {
 	t.Cleanup(func() { ws.CloseNow() })
 	p := &Phone{t: t, ws: ws}
 
-	p.Send(map[string]any{"type": "hello", "id": "h", "clientId": "e2e-desktop", "protocolVersion": 3, "caps": []string{"team.v1"}})
+	p.Send(map[string]any{"type": "hello", "id": "h", "clientId": "e2e-desktop", "protocolVersion": 3, "caps": []string{"team.v1", "bots.v1"}})
 	ok := p.WaitFor("hello.ok", func(m Message) bool { return m.Type == "hello.ok" })
 	var hello struct{ Caps []string }
 	json.Unmarshal([]byte(ok.Raw), &hello)
-	if slices.Contains(hello.Caps, "team.v1") {
-		t.Fatalf("hello.ok offers team.v1: %s", ok.Raw)
+	if slices.Contains(hello.Caps, "team.v1") || slices.Contains(hello.Caps, "bots.v1") {
+		t.Fatalf("hello.ok offers the Teams caps: %s", ok.Raw)
 	}
 
 	p.Send(map[string]any{"type": "team.list", "id": "tl"})

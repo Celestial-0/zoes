@@ -1,0 +1,26 @@
+{
+  "type": "bot.timeline",
+  "id": "tl",
+  "botId": "bot-1",
+  "chats": [
+    {
+      "agentId": "a2",
+      "startedAt": 5,
+      "items": [
+        {
+          "kind": "user",
+          "id": "i2",
+          "seq": 2,
+          "ts": 6,
+          "replyTo": {
+            "agentId": "a1",
+            "itemId": "i4",
+            "snippet": "I'd drop the old sitemap"
+          },
+          "text": "Why that one?"
+        }
+      ]
+    }
+  ],
+  "hasOlder": false
+}

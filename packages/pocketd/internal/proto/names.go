@@ -6,6 +6,9 @@ const CapNames = "names.v1"
 // CapRetitle gates agent.retitle.
 const CapRetitle = "retitle.v1"
 
+// CapRename gates agent.rename: a client's own title for a session, which outranks the provider's.
+const CapRename = "rename.v1"
+
 // WorktreeNames is every Worktree's display name by path, sent whole on hello and on each change.
 type WorktreeNames struct {
 	Type  string            `json:"type"`

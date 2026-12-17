@@ -10,6 +10,7 @@ path = "src/ui.rs"
 [dependencies]
 gpui-kit.workspace = true
 theme.workspace = true
+image = { workspace = true, features = ["webp"] }
 
 [lints]
 workspace = true

@@ -1,0 +1,38 @@
+{
+  "type": "bot.activity",
+  "id": "a2",
+  "botId": "bot-1",
+  "entries": [
+    {
+      "id": "worker:task-3",
+      "kind": "worker",
+      "at": 9,
+      "title": "Fix the login",
+      "state": "completed",
+      "detail": "Opened the pull request",
+      "agentId": "a2",
+      "endedAt": 9,
+      "bucket": "done",
+      "pr": {
+        "repo": "acme/site",
+        "number": 7
+      }
+    },
+    {
+      "id": "worker:task-4",
+      "kind": "worker",
+      "at": 8,
+      "title": "Bump the SDK",
+      "state": "queued",
+      "bucket": "next"
+    },
+    {
+      "id": "handoff:task-2",
+      "kind": "handoff",
+      "at": 7,
+      "title": "Asked QA: check the login",
+      "state": "sent",
+      "bucket": "now"
+    }
+  ]
+}

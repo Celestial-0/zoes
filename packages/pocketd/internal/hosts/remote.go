@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"pocketd/internal/botstore"
+	"pocketd/internal/broker"
 	"pocketd/internal/proto"
 )
 
@@ -65,6 +67,9 @@ type remote struct {
 	mu    sync.Mutex
 	queue []func()
 	wake  chan struct{}
+	// sessions and asking are what hear keeps, mirrored here or not; read outside run's goroutine.
+	sessions map[string]proto.AgentSummary
+	asking   []proto.PermissionRequest
 
 	// The rest belongs to run's goroutine. latest is every session on the host as last heard.
 	latest  map[string]proto.AgentSummary
@@ -82,7 +87,7 @@ type remote struct {
 }
 
 func newRemote(m *Manager, host string, prev *remote) *remote {
-	return &remote{m: m, host: host, ready: make(chan struct{}), prev: prev, finished: make(chan struct{}), wake: make(chan struct{}, 1), latest: map[string]proto.AgentSummary{},
+	return &remote{m: m, host: host, ready: make(chan struct{}), prev: prev, finished: make(chan struct{}), wake: make(chan struct{}, 1), sessions: map[string]proto.AgentSummary{}, latest: map[string]proto.AgentSummary{},
 		tracked: map[string]bool{}, asks: map[string]string{}, early: map[string]proto.PermissionRequest{}, kept: map[string]bool{}, seq: map[string]int64{}, started: map[string]bool{}, ended: map[string]bool{}, tasks: map[string]context.CancelFunc{}}
 }
 
@@ -174,6 +179,7 @@ func (r *remote) run() {
 }
 
 func (r *remote) frame(kind string, raw []byte) {
+	r.hear(kind, raw)
 	if kind == "host.links.list" && r.m.DirectLinks != nil {
 		var list proto.DirectLinkList
 		if json.Unmarshal(raw, &list) == nil {
@@ -285,6 +291,27 @@ func (r *remote) track(theirs string, start proto.AgentSummary) {
 	}
 }
 
+// adopt mirrors a session the host opened for this Mac without a turn of its own, as a bot's Home chat may be: it
+// shows as the host last said, idle until then. What the host already wrote in it, as a harness switch's notice, is
+// stored now: an idle chat may send no update to prompt it.
+func (r *remote) adopt(theirs string, start proto.AgentSummary) {
+	r.tracked[theirs] = true
+	if a, heard := r.latest[theirs]; heard {
+		start = a
+	}
+	r.catchUp(theirs, false)
+	if busy(start.Status) {
+		r.started[theirs], r.ended[theirs] = true, false
+	}
+	r.feed(start)
+	for id, req := range r.early {
+		if req.AgentID == theirs {
+			delete(r.early, id)
+			r.ask(req)
+		}
+	}
+}
+
 func (r *remote) ask(req proto.PermissionRequest) {
 	if r.kept[req.RequestID] {
 		// Its parent heard of it before this link.
@@ -306,6 +333,8 @@ func (r *remote) sync(a proto.AgentSummary) {
 		r.catchUp(a.ID, false)
 	case r.started[a.ID]:
 		r.catchUp(a.ID, true)
+		// The result found may be the turn before's, landing late: this turn's items can still be on their way.
+		time.AfterFunc(lateItems, func() { r.push(func() { r.catchUp(a.ID, false) }) })
 	default:
 		// A session is idle before its first turn shows, unless that turn came and went before this Mac heard:
 		// it left a result, or nobody saw it end.
@@ -347,6 +376,9 @@ func (r *remote) catchUp(theirs string, wait bool) {
 
 const pageSize = 500
 
+// lateItems is how long after a turn's end what landed in its timeline since is read.
+const lateItems = time.Second
+
 // page stores one page of theirs' items past the stored ones, and says whether it held any.
 func (r *remote) page(theirs string) bool {
 	since := r.seq[theirs]
@@ -374,6 +406,9 @@ func (r *remote) page(theirs string) bool {
 		// An item of a kind this pocketd can't write would fail the store's whole batch.
 		if _, err := json.Marshal(it); err != nil {
 			continue
+		}
+		if it.Ask != nil {
+			it.Ask.RequestID = Tag(r.host, it.Ask.RequestID)
 		}
 		r.m.Mirror.Item(Tag(r.host, theirs), t.Epoch, it)
 		if it.Kind == "result" && it.ParentToolUseID == "" {
@@ -486,6 +521,227 @@ func (m *Manager) launch(ctx context.Context, id string, spec proto.LaunchSpec, 
 	case <-r.client.Done():
 	}
 	return Tag(id, created.AgentID), nil
+}
+
+// botConn is a conn of its own to host id's pocketd for the bot verbs; a pocketd without bots.host.v1 runs no bot
+// of this computer.
+func (m *Manager) botConn(ctx context.Context, id string) (*remote, *Client, error) {
+	r, err := m.connected(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	socket, token, _ := m.Endpoint(id)
+	c, err := Dial(ctx, socket, token, func(string, []byte) {}, proto.CapBotsHost)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !slices.Contains(c.Caps, proto.CapBotsHost) {
+		c.Close()
+		h, _ := m.host(id)
+		return nil, nil, Refusal{proto.NewErrorCode("", proto.CodeHostOutdated, "Can't run bots on "+h.Name+": Zoes there is out of date. Update it on "+h.Name+", then try again.")}
+	}
+	return r, c, nil
+}
+
+// OpenBot sends host id msg, a bot.host.open, and mirrors the bot's Home chat there: its tagged session id.
+func (m *Manager) OpenBot(ctx context.Context, id string, msg map[string]any) (string, error) {
+	r, c, err := m.botConn(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	raw, err := c.Call(ctx, "bot.host.opened", msg)
+	if err != nil {
+		return "", err
+	}
+	var opened proto.BotHostOpened
+	json.Unmarshal(raw, &opened)
+	if !safe(opened.AgentID) {
+		return "", errInvalidID
+	}
+	done := make(chan struct{})
+	r.push(func() {
+		r.adopt(opened.AgentID, proto.AgentSummary{ID: opened.AgentID, Status: "idle", ChatOnly: true})
+		close(done)
+	})
+	select {
+	case <-done:
+	case <-r.client.Done():
+	}
+	return Tag(id, opened.AgentID), nil
+}
+
+// PullBot is bot botID as host id has it now: its folder and facts after a run there.
+func (m *Manager) PullBot(ctx context.Context, id, botID string) (botstore.Shipment, error) {
+	_, c, err := m.botConn(ctx, id)
+	if err != nil {
+		return botstore.Shipment{}, err
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	raw, err := c.Call(ctx, "bot.host.shipment", map[string]any{"type": "bot.host.pull", "botId": botID})
+	if err != nil {
+		return botstore.Shipment{}, err
+	}
+	var sh proto.BotHostShipment
+	if err := json.Unmarshal(raw, &sh); err != nil {
+		return botstore.Shipment{}, err
+	}
+	return sh.Shipment, nil
+}
+
+// PutBotFile gives host id's copy of bot botID a file its owner sent, under the id it has here.
+func (m *Manager) PutBotFile(ctx context.Context, id, botID, fileID, name string, data []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	_, c, err := m.botConn(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	for i := 0; ; i++ {
+		chunk := data[:min(len(data), proto.AttachChunk)]
+		data = data[len(chunk):]
+		want := "ack"
+		if len(data) == 0 {
+			want = "bot.attachment.done"
+		}
+		if _, err := c.Call(ctx, want, map[string]any{"type": "bot.attachment.put", "botId": botID, "fileId": fileID, "name": name, "index": i, "data": chunk, "last": len(data) == 0}); err != nil || len(data) == 0 {
+			return err
+		}
+	}
+}
+
+// StopBot stops what host id runs of bot botID.
+func (m *Manager) StopBot(ctx context.Context, id, botID string) (proto.BotsStopped, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	_, c, err := m.botConn(ctx, id)
+	if err != nil {
+		return proto.BotsStopped{}, err
+	}
+	defer c.Close()
+	raw, err := c.Call(ctx, "bots.stopped", map[string]any{"type": "bot.stop", "botId": botID})
+	if err != nil {
+		return proto.BotsStopped{}, err
+	}
+	var s proto.BotsStopped
+	return s, json.Unmarshal(raw, &s)
+}
+
+// StopBotTask stops one worker or hand-off of bot botID on host id.
+func (m *Manager) StopBotTask(ctx context.Context, id, botID, taskID string) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	_, c, err := m.botConn(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	_, err = c.Call(ctx, "ack", map[string]any{"type": "bot.worker.stop", "botId": botID, "taskId": taskID})
+	return err
+}
+
+// BotProof is what to check before merging the PR of a worker of bot botID on host id.
+func (m *Manager) BotProof(ctx context.Context, id, botID, taskID string) (proto.BotProof, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	_, c, err := m.botConn(ctx, id)
+	if err != nil {
+		return proto.BotProof{}, err
+	}
+	defer c.Close()
+	raw, err := c.Call(ctx, "bot.proof", map[string]any{"type": "bot.proof", "botId": botID, "taskId": taskID})
+	if err != nil {
+		return proto.BotProof{}, err
+	}
+	var p proto.BotProof
+	return p, json.Unmarshal(raw, &p)
+}
+
+// hear keeps what a frame says of the host's sessions and open asks, for BotWork.
+func (r *remote) hear(kind string, raw []byte) {
+	changed := false
+	r.mu.Lock()
+	switch kind {
+	case "agent.list":
+		var l proto.AgentList
+		json.Unmarshal(raw, &l)
+		// The asks stay: hello sends them before the list that answers start's call.
+		r.sessions = map[string]proto.AgentSummary{}
+		for _, a := range l.Agents {
+			r.sessions[a.ID] = a
+		}
+		changed = true
+	case "agent.update":
+		var u proto.AgentUpdate
+		json.Unmarshal(raw, &u)
+		changed = u.Agent.Bot != nil && r.sessions[u.Agent.ID].Status != u.Agent.Status
+		r.sessions[u.Agent.ID] = u.Agent
+		if u.Agent.Status == "closed" {
+			delete(r.sessions, u.Agent.ID)
+		}
+	case "permission.request":
+		var p proto.PermissionRequested
+		json.Unmarshal(raw, &p)
+		if changed = !slices.ContainsFunc(r.asking, func(q proto.PermissionRequest) bool { return q.RequestID == p.Request.RequestID }); changed {
+			r.asking = append(r.asking, p.Request)
+		}
+	case "permission.resolved":
+		var p proto.PermissionResolved
+		json.Unmarshal(raw, &p)
+		n := len(r.asking)
+		r.asking = slices.DeleteFunc(r.asking, func(q proto.PermissionRequest) bool { return q.RequestID == p.RequestID })
+		changed = len(r.asking) != n
+	}
+	r.mu.Unlock()
+	if changed && r.m.BotsWork != nil {
+		r.m.BotsWork()
+	}
+}
+
+// BotWork is the sessions host id runs as bot botID, and the open asks of all its sessions, oldest first; none while its link is down.
+func (m *Manager) BotWork(id, botID string) ([]proto.AgentSummary, []proto.PermissionRequest) {
+	m.mu.Lock()
+	r := m.remotes[id]
+	m.mu.Unlock()
+	if r == nil {
+		return nil, nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var own []proto.AgentSummary
+	for _, s := range r.sessions {
+		if s.Bot != nil && s.Bot.ID == botID {
+			own = append(own, s)
+		}
+	}
+	return own, slices.Clone(r.asking)
+}
+
+// AskingBot is the bot whose session asked tagged request id, "" for none: a member's ask shows in its chain root's chat.
+func (m *Manager) AskingBot(id string) string {
+	host, request := Untag(id)
+	m.mu.Lock()
+	r := m.remotes[host]
+	m.mu.Unlock()
+	if r == nil {
+		return ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, req := range r.asking {
+		if req.RequestID != request {
+			continue
+		}
+		if b := r.sessions[broker.Asker(req)].Bot; b != nil {
+			return b.ID
+		}
+	}
+	return ""
 }
 
 func (m *Manager) Send(ctx context.Context, id string, msg map[string]any) error {

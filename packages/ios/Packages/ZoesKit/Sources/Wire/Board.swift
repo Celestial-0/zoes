@@ -25,12 +25,17 @@ public struct Ticket: Codable, Hashable, Sendable, Identifiable {
     /// 1 (urgent) to 4 (low); absent is none.
     public var priority: Int?
     public var labels: [String]?
+    /// The bot that filed it, absent for the owner; its name when it filed, kept after the bot is deleted; when the
+    /// filing run started, in unix milliseconds.
+    public var filedBy: String?
+    public var filedByName: String?
+    public var filedRunAt: Int?
 
     public init(
         id: String, title: String, prompt: String, provider: ProviderId, folder: String, base: String? = nil, state: String, order: Int,
         status: String? = nil, why: String? = nil, agentId: String? = nil, terminalId: String? = nil, worktree: String? = nil,
         createdAt: Int, changedAt: Int, closedAt: Int? = nil, closedWhy: String? = nil, relaunch: Bool? = nil, number: Int? = nil,
-        priority: Int? = nil, labels: [String]? = nil
+        priority: Int? = nil, labels: [String]? = nil, filedBy: String? = nil, filedByName: String? = nil, filedRunAt: Int? = nil
     ) {
         self.id = id
         self.title = title
@@ -53,6 +58,9 @@ public struct Ticket: Codable, Hashable, Sendable, Identifiable {
         self.number = number
         self.priority = priority
         self.labels = labels
+        self.filedBy = filedBy
+        self.filedByName = filedByName
+        self.filedRunAt = filedRunAt
     }
 }
 

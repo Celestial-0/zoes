@@ -213,3 +213,24 @@ func TestATurnWatcherReportsAMissingAgentAsAbsent(t *testing.T) {
 		t.Fatal("found an agent that is not there")
 	}
 }
+
+func TestATurnWatcherEndsItsTurnAtTheNextMessageInTheSession(t *testing.T) {
+	reg := agent.NewRegistry(hub.New())
+	a := reg.Add("a1", "/w", "claude", idleDriver{})
+	_, after := a.Timeline.State()
+	watch := TurnWatcher(reg, after, "the wake", "", nil)
+	a.Record(timeline.Event{Kind: "user", Text: "the wake"})
+	a.Working()
+	a.Record(timeline.Event{Kind: "user", Text: "a steer"})
+	if seen, _ := watch("a1"); seen.Status != "working" {
+		t.Fatalf("a steer before the result ended the turn: %+v", seen)
+	}
+	a.Record(timeline.Event{Kind: "assistant_text", Text: "Wake reply."})
+	a.Record(timeline.Event{Kind: "result", OK: false, Error: "boom"})
+	a.Record(timeline.Event{Kind: "user", Text: "a later message"})
+	a.Record(timeline.Event{Kind: "assistant_text", Text: "Later reply."})
+
+	if seen, _ := watch("a1"); seen.Before || seen.Status != "done" || !seen.Failed || seen.Summary != "Wake reply." || !seen.Answered {
+		t.Fatalf("with the next turn going: %+v", seen)
+	}
+}

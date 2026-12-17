@@ -16,6 +16,8 @@ func TestAnItemReadsBackAsItWasWrittenWhateverItsKind(t *testing.T) {
 		{ID: "p", Seq: 4, Kind: "compact", Trigger: "auto"},
 		{ID: "r", Seq: 5, Kind: "result", OK: true, DurationMs: 9, Usage: &TurnUsage{InputTokens: 1, OutputTokens: 2}},
 		{ID: "n", Seq: 6, Kind: "notice", Text: "note", Error: "bad"},
+		{ID: "s", Seq: 7, Kind: "notice", Text: "switched", Switch: &HarnessSwitch{From: "claude", To: "codex"}},
+		{ID: "bc", Seq: 7, Kind: "notice", Text: "Bot created", Created: true},
 		{ID: "d", Seq: 7, Kind: "delivery", Delivery: &Delivery{TaskIDs: []string{"a"}, ChildIDs: []string{"c1"}, Titles: []string{"Tests"}, Agents: []string{"codex"}, Outcome: "asks", Question: "Which?"}},
 		{ID: "h", Seq: 8, Kind: "host_link", HostLink: &HostLink{EnvironmentID: "devbox", Hint: "dev", Reason: "run there"}},
 		{ID: "a", Seq: 9, Kind: "assistant", Text: "hello"},

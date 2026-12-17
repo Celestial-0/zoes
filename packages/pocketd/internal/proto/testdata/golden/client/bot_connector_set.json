@@ -1,0 +1,1 @@
+{"type":"bot.connector.set","id":"r1","botId":"bot-1","name":"linear","config":{"type":"http","url":"https://mcp.linear.app/mcp","headers":{"Authorization":"{{secret:TOKEN}}"}},"secrets":{"TOKEN":"Bearer lin_123"}}

@@ -187,6 +187,17 @@ public struct TurnUsage: Codable, Hashable, Sendable {
     }
 }
 
+/// A bot moved to another harness; `from` and `to` are provider ids.
+public struct HarnessSwitch: Codable, Hashable, Sendable {
+    public var from: String
+    public var to: String
+
+    public init(from: String, to: String) {
+        self.from = from
+        self.to = to
+    }
+}
+
 /// What a timeline item holds, keyed by `kind`.
 public enum TimelineBody: Hashable, Sendable {
     case user(text: String)
@@ -197,12 +208,19 @@ public enum TimelineBody: Hashable, Sendable {
     case plan(text: String)
     case compact(trigger: String)
     case result(ok: Bool, durationMs: Int, error: String?, usage: TurnUsage?)
-    /// Why the agent went on without a prompt, or an error it went on after.
-    case notice(text: String?, error: String?)
+    /// Why the agent went on without a prompt, or an error it went on after. `switched` marks a harness switch;
+    /// `created` the notice standing for a new bot's hidden kickoff turn ("Bot created").
+    case notice(text: String?, error: String?, switched: HarnessSwitch? = nil, created: Bool? = nil)
     /// What pocketd told this chat about the sessions it delegated to.
     case delivery(ChildDelivery)
     /// A card asking the user to add a host.
     case hostLink(HostLink)
+    case connectorRequest(ConnectorRequest)
+    case file(SentFile)
+    case ask(BotAsk)
+    case handoff(BotHandoff)
+    /// What a bot this one handed work to sent back; the item's `via` says which.
+    case report(text: String)
     case unknown(kind: String)
 
     public var kind: String {
@@ -218,8 +236,57 @@ public enum TimelineBody: Hashable, Sendable {
         case .notice: "notice"
         case .delivery: "delivery"
         case .hostLink: "host_link"
+        case .connectorRequest: "connector_request"
+        case .file: "file"
+        case .ask: "ask"
+        case .handoff: "handoff"
+        case .report: "report"
         case .unknown(let kind): kind
         }
+    }
+}
+
+/// A permission a bot asks its owner for, answered with `permission.resolve` while `answer` is nil.
+public struct BotAsk: Codable, Hashable, Sendable {
+    /// `n` of the `total` asks open in the chat.
+    public struct Place: Codable, Hashable, Sendable {
+        public var n: Int
+        public var total: Int
+        public init(n: Int, total: Int) {
+            self.n = n
+            self.total = total
+        }
+    }
+
+    public var requestId: String
+    public var toolName: String
+    public var detail: ToolDetail
+    /// once, always, denied, or gone when nobody answered in time.
+    public var answer: String?
+    public var of: Place?
+    public init(requestId: String, toolName: String, detail: ToolDetail, answer: String? = nil, of: Place? = nil) {
+        self.requestId = requestId
+        self.toolName = toolName
+        self.detail = detail
+        self.answer = answer
+        self.of = of
+    }
+}
+
+/// Work a bot handed to bot `to`, stopped with `bot.worker.stop`. `state` is working, done, failed or stopped.
+public struct BotHandoff: Codable, Hashable, Sendable {
+    public var taskId: String
+    public var to: String
+    public var brief: String
+    public var state: String
+    /// Unix milliseconds.
+    public var startedAt: Int
+    public init(taskId: String, to: String, brief: String, state: String, startedAt: Int) {
+        self.taskId = taskId
+        self.to = to
+        self.brief = brief
+        self.state = state
+        self.startedAt = startedAt
     }
 }
 
@@ -231,25 +298,96 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
     public var ts: Int
     /// The tool call that spawned the sub-agent this item belongs to.
     public var parentToolUseId: String?
-    /// Who wrote a user item pocketd sent itself: wake, question or context. Nil on the user's own.
+    /// Who wrote a user item pocketd sent itself: wake, question, context or handoff. Nil on the user's own.
     public var origin: String?
     public var handoff: HandoffChange?
+    /// A hand-off's: the name of the bot that handed the work over.
+    public var from: String?
+    /// What the owner's message in a bot's chat replies to.
+    public var replyTo: ReplyTo?
+    /// The files the owner's message to a bot carries, read with `bot.attachment`.
+    public var files: [File]?
+    /// On a bot's result item: who stopped the turn.
+    public var stopped: Stopped?
+    /// The bot whose chat this item came from.
+    public var via: Via?
     public var body: TimelineBody
 
-    public init(id: String, seq: Int, ts: Int, parentToolUseId: String? = nil, origin: String? = nil, handoff: HandoffChange? = nil, body: TimelineBody) {
+    public init(
+        id: String, seq: Int, ts: Int, parentToolUseId: String? = nil, origin: String? = nil, from: String? = nil, replyTo: ReplyTo? = nil,
+        files: [File]? = nil, stopped: Stopped? = nil, via: Via? = nil, handoff: HandoffChange? = nil, body: TimelineBody
+    ) {
         self.id = id
         self.seq = seq
         self.ts = ts
         self.parentToolUseId = parentToolUseId
         self.origin = origin
+        self.from = from
+        self.replyTo = replyTo
+        self.files = files
+        self.stopped = stopped
+        self.via = via
         self.handoff = handoff
         self.body = body
     }
 
+    /// The item a message replies to: item `itemId` of session `agentId`, quoted as `snippet`.
+    public struct ReplyTo: Codable, Hashable, Sendable {
+        public var agentId: String
+        public var itemId: String
+        public var snippet: String
+        public init(agentId: String, itemId: String, snippet: String) {
+            self.agentId = agentId
+            self.itemId = itemId
+            self.snippet = snippet
+        }
+    }
+
+    /// `kind` is image or file; `width` and `height` are an image's, when its format tells them.
+    public struct File: Codable, Hashable, Sendable {
+        public var fileId: String
+        public var name: String
+        public var kind: String
+        public var width: Int?
+        public var height: Int?
+        public init(fileId: String, name: String, kind: String, width: Int? = nil, height: Int? = nil) {
+            self.fileId = fileId
+            self.name = name
+            self.kind = kind
+            self.width = width
+            self.height = height
+        }
+    }
+
+    /// `by` is "owner" or a bot's id.
+    public struct Stopped: Codable, Hashable, Sendable {
+        public var by: String
+        public init(by: String) { self.by = by }
+    }
+
+    /// `kind` is handoff, on the user item it started, or report, on what came back; `from` is the bot's id.
+    public struct Via: Codable, Hashable, Sendable {
+        public var kind: String
+        public var from: String
+        /// The hand-off's task.
+        public var taskId: String?
+        public var brief: String?
+        public init(kind: String, from: String, taskId: String? = nil, brief: String? = nil) {
+            self.kind = kind
+            self.from = from
+            self.taskId = taskId
+            self.brief = brief
+        }
+    }
+
     enum Keys: String, CodingKey {
-        case kind, id, seq, ts, parentToolUseId, origin, handoff, text, call, items, trigger, ok, durationMs, error, usage
+        case kind, id, seq, ts, parentToolUseId, origin, handoff, from, replyTo, files, stopped, text, call, items, trigger, ok, durationMs, error, usage
         case taskIds, childIds, titles, agents, outcome, question
         case environmentId, hint, reason
+        case prs, name, botId, fileId, size
+        case switched = "switch"
+        case created
+        case via
     }
 
     public init(from decoder: any Decoder) throws {
@@ -259,6 +397,11 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         ts = try c.decode(Int.self, forKey: .ts)
         parentToolUseId = try c.decodeIfPresent(String.self, forKey: .parentToolUseId)
         origin = try c.decodeIfPresent(String.self, forKey: .origin)
+        from = try c.decodeIfPresent(String.self, forKey: .from)
+        replyTo = try c.decodeIfPresent(ReplyTo.self, forKey: .replyTo)
+        files = try c.decodeIfPresent([File].self, forKey: .files)
+        stopped = try c.decodeIfPresent(Stopped.self, forKey: .stopped)
+        via = try c.decodeIfPresent(Via.self, forKey: .via)
         let kind = try c.decode(String.self, forKey: .kind)
         let text = { try c.decode(String.self, forKey: .text) }
         switch kind {
@@ -278,7 +421,10 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
                 error: try c.decodeIfPresent(String.self, forKey: .error),
                 usage: try c.decodeIfPresent(TurnUsage.self, forKey: .usage))
         case "notice":
-            body = .notice(text: try c.decodeIfPresent(String.self, forKey: .text), error: try c.decodeIfPresent(String.self, forKey: .error))
+            body = .notice(
+                text: try c.decodeIfPresent(String.self, forKey: .text), error: try c.decodeIfPresent(String.self, forKey: .error),
+                switched: try c.decodeIfPresent(HarnessSwitch.self, forKey: .switched),
+                created: try c.decodeIfPresent(Bool.self, forKey: .created))
         case "delivery":
             body = .delivery(
                 ChildDelivery(
@@ -287,13 +433,26 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
                     titles: try c.decode([String].self, forKey: .titles),
                     agents: try c.decode([String].self, forKey: .agents),
                     outcome: try c.decode(ChildDelivery.Outcome.self, forKey: .outcome),
-                    question: try c.decodeIfPresent(String.self, forKey: .question)))
+                    question: try c.decodeIfPresent(String.self, forKey: .question),
+                    prs: try c.decodeIfPresent([ChildDelivery.TaskPR].self, forKey: .prs)))
         case "host_link":
             body = .hostLink(
                 HostLink(
                     environmentId: try c.decodeIfPresent(String.self, forKey: .environmentId),
                     hint: try c.decodeIfPresent(String.self, forKey: .hint),
                     reason: try c.decodeIfPresent(String.self, forKey: .reason)))
+        case "connector_request":
+            body = .connectorRequest(ConnectorRequest(name: try c.decode(String.self, forKey: .name), reason: try c.decode(String.self, forKey: .reason)))
+        case "file":
+            body = .file(
+                SentFile(
+                    botId: try c.decode(String.self, forKey: .botId),
+                    fileId: try c.decode(String.self, forKey: .fileId),
+                    name: try c.decode(String.self, forKey: .name),
+                    size: try c.decode(Int.self, forKey: .size)))
+        case "ask": body = .ask(try BotAsk(from: decoder))
+        case "handoff": body = .handoff(try BotHandoff(from: decoder))
+        case "report": body = .report(text: try text())
         default: body = .unknown(kind: kind)
         }
     }
@@ -306,11 +465,16 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
         try c.encode(ts, forKey: .ts)
         try c.encodeIfPresent(parentToolUseId, forKey: .parentToolUseId)
         try c.encodeIfPresent(origin, forKey: .origin)
+        try c.encodeIfPresent(from, forKey: .from)
+        try c.encodeIfPresent(replyTo, forKey: .replyTo)
+        try c.encodeIfPresent(files, forKey: .files)
+        try c.encodeIfPresent(stopped, forKey: .stopped)
+        try c.encodeIfPresent(via, forKey: .via)
         switch body {
         case .user(let text):
             try c.encode(text, forKey: .text)
             try c.encodeIfPresent(handoff, forKey: .handoff)
-        case .assistant(let text), .thinking(let text), .plan(let text):
+        case .assistant(let text), .thinking(let text), .plan(let text), .report(let text):
             try c.encode(text, forKey: .text)
         case .tool(let call): try c.encode(call, forKey: .call)
         case .tasks(let items): try c.encode(items, forKey: .items)
@@ -320,9 +484,11 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
             try c.encode(durationMs, forKey: .durationMs)
             try c.encodeIfPresent(error, forKey: .error)
             try c.encodeIfPresent(usage, forKey: .usage)
-        case .notice(let text, let error):
+        case .notice(let text, let error, let switched, let created):
             try c.encodeIfPresent(text, forKey: .text)
             try c.encodeIfPresent(error, forKey: .error)
+            try c.encodeIfPresent(switched, forKey: .switched)
+            try c.encodeIfPresent(created, forKey: .created)
         case .delivery(let d):
             try c.encode(d.taskIds, forKey: .taskIds)
             try c.encode(d.childIds, forKey: .childIds)
@@ -330,10 +496,21 @@ public struct TimelineItem: Codable, Hashable, Sendable, Identifiable {
             try c.encode(d.agents, forKey: .agents)
             try c.encode(d.outcome, forKey: .outcome)
             try c.encodeIfPresent(d.question, forKey: .question)
+            try c.encodeIfPresent(d.prs, forKey: .prs)
         case .hostLink(let l):
             try c.encodeIfPresent(l.environmentId, forKey: .environmentId)
             try c.encodeIfPresent(l.hint, forKey: .hint)
             try c.encodeIfPresent(l.reason, forKey: .reason)
+        case .connectorRequest(let r):
+            try c.encode(r.name, forKey: .name)
+            try c.encode(r.reason, forKey: .reason)
+        case .file(let f):
+            try c.encode(f.botId, forKey: .botId)
+            try c.encode(f.fileId, forKey: .fileId)
+            try c.encode(f.name, forKey: .name)
+            try c.encode(f.size, forKey: .size)
+        case .ask(let a): try a.encode(to: encoder)
+        case .handoff(let h): try h.encode(to: encoder)
         case .unknown: break
         }
     }
@@ -366,15 +543,24 @@ public struct PermissionRequest: Codable, Hashable, Sendable, Identifiable {
     public var options: [PermissionOption]?
     /// Set when a deny can carry a message back to the agent.
     public var feedback: Bool?
+    /// Set when a member's request shows on its chain root: `agentId` is the root's session, this the member that asked.
+    public var fromAgentId: String?
+    /// The bot name of the member that asked, beside `fromAgentId`.
+    public var fromBot: String?
 
     public var id: String { requestId }
 
-    public init(requestId: String, agentId: String, toolName: String, detail: ToolDetail, options: [PermissionOption]? = nil, feedback: Bool? = nil) {
+    public init(
+        requestId: String, agentId: String, toolName: String, detail: ToolDetail, options: [PermissionOption]? = nil,
+        feedback: Bool? = nil, fromAgentId: String? = nil, fromBot: String? = nil
+    ) {
         self.requestId = requestId
         self.agentId = agentId
         self.toolName = toolName
         self.detail = detail
         self.options = options
         self.feedback = feedback
+        self.fromAgentId = fromAgentId
+        self.fromBot = fromBot
     }
 }

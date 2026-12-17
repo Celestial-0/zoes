@@ -1,0 +1,15 @@
+{
+  "type": "agent.stream",
+  "agentId": "a1",
+  "epoch": 1,
+  "item": {
+    "kind": "file",
+    "id": "i12",
+    "seq": 12,
+    "ts": 21,
+    "botId": "bot-1",
+    "fileId": "F4K2",
+    "name": "report.pdf",
+    "size": 5
+  }
+}

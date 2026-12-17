@@ -642,6 +642,13 @@ func (a *Agent) Prompted() {
 	a.prompted = true
 }
 
+// Starting says whether a prompt was sent whose turn hasn't shown yet.
+func (a *Agent) Starting() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.prompted
+}
+
 // Sent notes the user sent what the agent's input held, a stopped prompt it
 // put back included.
 func (a *Agent) Sent() {
@@ -927,7 +934,7 @@ func (a *Agent) SetOrigin(origin string) {
 
 func (a *Agent) SetChatOnly(chatOnly bool) { a.update(false, func() { a.chatOnly = chatOnly }) }
 
-// SetBot names the Software house Bot the agent runs as; nil for none.
+// SetBot names the bot the agent runs as; nil for none.
 func (a *Agent) SetBot(b *proto.Bot) { a.update(false, func() { a.bot = b }) }
 
 func (a *Agent) SetActivity(text string) { a.update(false, func() { a.activity = text }) }
@@ -955,7 +962,7 @@ func (a *Agent) Record(e timeline.Event) {
 		a.contextEcho(&e)
 		a.Timeline.StartEpoch()
 		a.update(false, func() {
-			if a.title == "" {
+			if a.title == "" && !proto.IsBotKickoff(e.Text) {
 				a.title = firstLine(e.Text)
 			}
 		})

@@ -160,6 +160,12 @@ pub(crate) fn type_quote(input: &Entity<TextareaState>, token: InlineToken, then
     });
 }
 
+/// Takes `held`'s marker out of the input, and the spaces that leaves at its end.
+pub(crate) fn drop_quote(input: &Entity<TextareaState>, held: &HeldQuote, window: &mut Window, cx: &mut App) {
+    let words = input.read(cx).value().replace(&marker(held.id), "").trim_end().to_string();
+    input.update(cx, |s, cx| s.set_value(words, window, cx));
+}
+
 /// Puts back the tokens of the held quotes whose markers lost theirs.
 pub(crate) fn retoken(input: &Entity<TextareaState>, held: &[HeldQuote], cx: &mut App) {
     let content = input.read(cx).content();

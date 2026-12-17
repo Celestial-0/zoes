@@ -22,7 +22,7 @@ import { HostsClient, HostsServer } from "./hosts.js";
 import { BoatClient, BoatServer } from "./boat.js";
 import { CloudClient, CloudServer } from "./cloud.js";
 import { RegistryClient, RegistryServer } from "./registry.js";
-import { TeamClient, TeamServer } from "./teams.js";
+import { BotClient, BotServer } from "./bots.js";
 import { CheckpointClient, CheckpointServer } from "./checkpoint.js";
 
 export const ProjectListRequest = Schema.Struct({ type: Schema.Literal("project.list"), id: Schema.String });
@@ -87,6 +87,9 @@ export const ClientMessage = Schema.Union(
     text: Schema.String,
     /** Wait for the turn to end instead of steering into it. */
     queue: Schema.optional(Schema.Boolean),
+    /** To a bot's Home chat only: the message it answers (pocketd writes its own `snippet`), and the files put with bot.attachment.put. */
+    replyTo: Schema.optional(Schema.Struct({ agentId: Schema.String, itemId: Schema.String, snippet: Schema.optional(Schema.String) })),
+    files: Schema.optional(Schema.Array(Schema.String)),
   }),
   Schema.Struct({
     type: Schema.Literal("agent.handoff.preview"),
@@ -150,6 +153,7 @@ export const ClientMessage = Schema.Union(
   }),
   Schema.Struct({ type: Schema.Literal("agent.pin"), id: Schema.String, agentId: Schema.String, pinned: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("agent.retitle"), id: Schema.String, agentId: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("agent.rename"), id: Schema.String, agentId: Schema.String, title: Schema.String }),
   Schema.Struct({
     type: Schema.Literal("agent.view"),
     id: Schema.String,
@@ -220,8 +224,8 @@ export const ClientMessage = Schema.Union(
   ...FsClient,
   ...PushClient,
   ...HostsClient,
+  ...BotClient,
   ...BoatClient,
-  ...TeamClient,
   ...CloudClient,
   ...CheckpointClient,
 );
@@ -384,8 +388,8 @@ export const ServerMessage = Schema.Union(
   ...GhServer,
   ...FsServer,
   ...HostsServer,
+  ...BotServer,
   ...BoatServer,
-  ...TeamServer,
   ...CloudServer,
   ...CheckpointServer,
 );

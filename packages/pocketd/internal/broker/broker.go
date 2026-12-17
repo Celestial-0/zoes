@@ -2,6 +2,7 @@
 package broker
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -10,11 +11,16 @@ import (
 	"sync"
 	"time"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/hub"
 	"pocketd/internal/proto"
 )
 
+// Timeout is how long a watched session's request waits for an answer before it is denied.
 var Timeout = 10 * time.Minute
+
+// UnattendedTimeout is how long a request from a run nobody watches (an automation's) waits before it is denied.
+var UnattendedTimeout = 24 * time.Hour
 
 type pending struct {
 	seq    int
@@ -29,19 +35,31 @@ type pending struct {
 type Answer struct {
 	Decision, Option, Message string
 	Who                       string
-	Answers                   map[string]string
+	// Gone is a deny nobody gave: the request timed out, or its session ended.
+	Gone    bool
+	Answers map[string]string
 }
 
 type Broker struct {
 	// OnAsk runs after each new request is shown, outside the lock. Set it before the first Ask.
 	OnAsk func(proto.PermissionRequest)
-	// OnClose runs after a request closes, answered or not, outside the lock. Set it before the first Ask.
-	OnClose func(proto.PermissionRequest)
+	// OnClose runs after a request closes, outside the lock, with the proto.Ask answer it got. Set it before the
+	// first Ask.
+	OnClose func(req proto.PermissionRequest, answer string)
+	// Bot is the bot session runs as, a worker as the bot it works for; false for one that is no bot. Nil on a host
+	// with none. Set it before the first Ask.
+	Bot func(session string) (Bot, bool)
 
 	mu   sync.Mutex
 	hub  *hub.Hub
 	seq  int
 	open map[string]*pending
+}
+
+// Bot is a bot whose session asks: Allow are its commands without asking.
+type Bot struct {
+	Name  string
+	Allow []string
 }
 
 // newRequestID is random so a phone can't answer a request it was never shown.
@@ -56,8 +74,23 @@ func New(h *hub.Hub) *Broker { return &Broker{hub: h, open: map[string]*pending{
 // Ask shows req on every phone and returns its answer, whose Decision is
 // "allow" or "deny", or "" when the desktop answered first (see Dismiss).
 // key identifies the same request as seen by the provider, so Dismiss can
-// find it. Ask assigns req.RequestID.
+// find it. Ask assigns req.RequestID. It is denied after Timeout.
 func (b *Broker) Ask(ctx context.Context, req proto.PermissionRequest, key string) Answer {
+	return b.AskFor(ctx, req, key, Timeout)
+}
+
+// AskFor is Ask with its own deadline, after which the request is denied.
+func (b *Broker) AskFor(ctx context.Context, req proto.PermissionRequest, key string, timeout time.Duration) Answer {
+	if bot, ok := b.botOf(req); ok {
+		if bots.Allows(bot.Allow, req.Detail.Command) {
+			return Answer{Decision: "allow"}
+		}
+		// The owner's rules for a bot live with the bot, so the harness's own lasting answers are left out.
+		req.Options = nil
+		if _, ok := bots.AllowRule(req.Detail.Command); ok {
+			req.Options = []proto.PermissionOption{{ID: proto.OptionBotAlways, Label: "Always for " + bot.Name}}
+		}
+	}
 	b.mu.Lock()
 	b.seq++
 	req.RequestID = newRequestID()
@@ -71,7 +104,7 @@ func (b *Broker) Ask(ctx context.Context, req proto.PermissionRequest, key strin
 		b.OnAsk(p.req)
 	}
 
-	timer := time.NewTimer(Timeout)
+	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
 	case d := <-p.answer:
@@ -83,16 +116,30 @@ func (b *Broker) Ask(ctx context.Context, req proto.PermissionRequest, key strin
 	}
 }
 
+// Allowed says the bot asking req runs it without asking, so nobody is told and Ask answers at once.
+func (b *Broker) Allowed(req proto.PermissionRequest) bool {
+	bot, ok := b.botOf(req)
+	return ok && bots.Allows(bot.Allow, req.Detail.Command)
+}
+
+// botOf is the bot that asks to use a tool in req; false for a question and for pocketd's own machine approvals.
+func (b *Broker) botOf(req proto.PermissionRequest) (Bot, bool) {
+	if b.Bot == nil || req.ToolName == "AskUserQuestion" || req.Machine != nil {
+		return Bot{}, false
+	}
+	return b.Bot(Asker(req))
+}
+
 // giveUp denies p unless an answer already won the race to close it.
 func (b *Broker) giveUp(p *pending, decision string) Answer {
-	if _, ok := b.finish(p.req.RequestID, "deny"); !ok {
+	if _, ok := b.finish(p.req.RequestID, "deny", proto.AnswerGone); !ok {
 		return <-p.answer
 	}
-	return Answer{Decision: decision}
+	return Answer{Decision: decision, Gone: true}
 }
 
 // finish closes the request for every phone; false if it was already closed.
-func (b *Broker) finish(requestID, decision string) (*pending, bool) {
+func (b *Broker) finish(requestID, decision, answer string) (*pending, bool) {
 	b.mu.Lock()
 	p, ok := b.open[requestID]
 	delete(b.open, requestID)
@@ -100,35 +147,54 @@ func (b *Broker) finish(requestID, decision string) (*pending, bool) {
 	if ok {
 		b.hub.Publish(proto.NewPermissionResolved(requestID, decision))
 		if b.OnClose != nil {
-			b.OnClose(p.req)
+			b.OnClose(p.req, answer)
 		}
 	}
 	return p, ok
 }
 
 func (b *Broker) Resolve(requestID string, a Answer) bool {
-	p, ok := b.finish(requestID, a.Decision)
+	p, ok := b.finish(requestID, a.Decision, answered(a))
 	if ok {
 		p.answer <- a
 	}
 	return ok
 }
 
+func answered(a Answer) string {
+	switch {
+	case a.Decision != "allow":
+		return proto.AnswerDenied
+	case a.Option == proto.OptionBotAlways:
+		return proto.AnswerAlways
+	}
+	return proto.AnswerOnce
+}
+
 // Dismiss closes the oldest open request with key, which the desktop
 // already answered; its Ask returns "".
 func (b *Broker) Dismiss(key, decision string) {
 	for _, id := range b.match(func(p *pending) bool { return p.key == key }) {
-		if p, ok := b.finish(id, decision); ok {
+		if p, ok := b.finish(id, decision, answered(Answer{Decision: decision})); ok {
 			p.answer <- Answer{}
 			return
 		}
 	}
 }
 
+// DenyAll denies every open request agentID asked or that shows on agentID's chat, as the session ends.
 func (b *Broker) DenyAll(agentID string) {
-	for _, id := range b.match(func(p *pending) bool { return p.req.AgentID == agentID }) {
-		b.Resolve(id, Answer{Decision: "deny"})
+	for _, id := range b.match(func(p *pending) bool { return p.req.AgentID == agentID || p.req.FromAgentID == agentID }) {
+		if p, ok := b.finish(id, "deny", proto.AnswerGone); ok {
+			p.answer <- Answer{Decision: "deny", Gone: true}
+		}
 	}
+}
+
+// Asker is the session that asked req: the member for a request re-published on its chain root, else the
+// session it shows on.
+func Asker(req proto.PermissionRequest) string {
+	return cmp.Or(req.FromAgentID, req.AgentID)
 }
 
 func (b *Broker) match(ok func(*pending) bool) []string {

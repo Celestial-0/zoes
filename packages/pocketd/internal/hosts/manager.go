@@ -46,6 +46,8 @@ type Manager struct {
 	name string
 	// Mirror, set before Start, keeps here the sessions this Mac starts on its hosts.
 	Mirror Mirror
+	// BotsWork, set before Start, hears that a host's sessions or their asks changed (BotWork).
+	BotsWork func()
 	// Boat, set before Start, is the Boat account's client, or nil while no key is saved.
 	Boat func() *boat.Client
 

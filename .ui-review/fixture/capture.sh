@@ -5,9 +5,6 @@ set -e
 unset POCKETD_SOCK POCKETD_PTY POCKETD_PARENT
 root=$(cd "$(dirname "$0")/../.." && pwd)
 ~/.cargo/bin/cargo build -q --release -p pocket --features capture --manifest-path "$root/packages/desktop/Cargo.toml"
-# The design renders with -webkit-font-smoothing: antialiased; CoreGraphics' stroke dilation would thicken every glyph.
-defaults write pocket-desktop AppleFontSmoothing -int 0
-trap 'defaults delete pocket-desktop AppleFontSmoothing' EXIT
 out=$1; shift
 mkdir -p "$out"
 for spec in "$@"; do
@@ -42,7 +39,23 @@ for spec in "$@"; do
     machines*) scenario=sessions extra="FIXTURE_CLOUD=in FIXTURE_MACHINES=1" ;;
     settings-projects*|settings-hosts*|settings-accounts*) scenario=sessions extra=FIXTURE_HOST_FILES=1 ;;
     automations-empty*) scenario=sessions extra=FIXTURE_NO_AUTOMATIONS=1 ;;
-    bots-empty*) scenario=sessions extra=FIXTURE_NO_TEAMS=1 ;;
+    botlist-empty*) scenario=sessions extra=FIXTURE_BOTS_V2=1 ;;
+    botlist-stale*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_FILE_STALE=1" ;;
+    botlist-first*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_FIRST_RUN=1" ;;
+    botlist-handoff*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_HANDOFF=1" ;;
+    botlist-host*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_HOST=1" ;;
+    botlist-p4*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_P4=1" ;;
+    botproto*)
+      scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1"
+      case ${spec%%=*} in
+        botproto-messages-*) extra="$extra FIXTURE_BOT_P5=1" ;;
+        botproto-cards-*) extra="$extra FIXTURE_BOT_P6=1 FIXTURE_BOT_P7=1" ;;
+        botproto-welcome*) extra="$extra FIXTURE_BOT_LIST=alone" ;;
+        botproto-wait-*) extra="$extra FIXTURE_BOT_LIST=loading" ;;
+      esac ;;
+    botlist-chat*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_CHAT=1 FIXTURE_CHAT=long-markdown" ;;
+    botlist*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1" ;;
+    bots-empty*) scenario=sessions extra=FIXTURE_BOTS_V2=1 ;;
     bots*) scenario=sessions extra=FIXTURE_BOTS=1 ;;
     settings-cloud-signed-in*) scenario=sessions extra=FIXTURE_CLOUD=in ;;
     sign-in*) scenario=sessions extra=FIXTURE_CLOUD=out ;;

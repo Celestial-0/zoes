@@ -7,7 +7,9 @@ import (
 	"unicode"
 
 	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
 	"pocketd/internal/config"
+	"pocketd/internal/providers"
 	"pocketd/internal/state"
 )
 
@@ -22,8 +24,18 @@ func Resume(t state.Terminal, args config.AgentArgs, b Bots) ([]string, *Failure
 	if t.Launch != nil {
 		l = *t.Launch
 	}
-	if f := b.bot(t.Provider, l.Bot); f != nil {
+	if f := b.bot(t.Provider, t.Chat, l.Bot); f != nil {
 		return nil, invalidResume(f.Message)
+	}
+	if l.Bot != nil {
+		run, f := b.restore(l.Bot)
+		if f != nil {
+			return nil, invalidResume(f.Message)
+		}
+		if botAdapters[t.Provider].presetSession() {
+			t.ConversationID = run.SessionID
+		}
+		l.Access = botAccess(t.Provider, botstore.Strictest(l.Access, run.EffectiveMode))
 	}
 	if !resumeID.MatchString(t.ConversationID) {
 		return nil, invalidResume("conversation id")
@@ -33,12 +45,19 @@ func Resume(t state.Terminal, args config.AgentArgs, b Bots) ([]string, *Failure
 		return nil, invalidResume("provider " + t.Provider)
 	}
 	if argv, ok := c.chatResume(t, l); ok {
+		if l.Bot != nil && t.Provider == providers.Codex.ID {
+			argv = append(argv, l.Carried()...)
+		}
 		return argv, ValidResume(argv)
 	}
 	argv := append(append([]string{command(t.Provider)}, args.Resume...), t.ConversationID)
 	argv = c.resume(t, l, argv)
 	if l.Bot != nil {
-		argv = append(argv, b.flags(*l.Bot)...)
+		flags, f := b.flags(t.Provider, *l.Bot, true)
+		if f != nil {
+			return nil, invalidResume(f.Message)
+		}
+		argv = append(argv, flags...)
 	}
 	if len(args.Resume) == 0 {
 		return nil, &Failure{Code: "resume_not_accepted", Message: "This agent has no resume args in Settings"}
@@ -97,5 +116,5 @@ func resumeCmd(saved state.Terminal, args config.AgentArgs, b Bots, shell, exe s
 	if saved.Launch != nil {
 		bot = saved.Launch.Bot
 	}
-	return shell, wrap(shell, exe, "", argv, account, b.github(bot, saved.LaunchDir)), ""
+	return shell, wrap(shell, exe, "", argv, account, b.launchEnv(saved.Provider, bot, saved.LaunchDir)), ""
 }

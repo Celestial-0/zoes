@@ -18,6 +18,19 @@ public struct RestoreOutcome: OpenString {
     public static let failed: Self = "failed"
 }
 
+/// A session's bot: its role, the name a client shows for it, and its bot id (nil for a session saved before bots had ids).
+public struct Bot: Codable, Hashable, Sendable {
+    public var role: String
+    public var name: String
+    public var botId: String?
+
+    public init(role: String, name: String, botId: String? = nil) {
+        self.role = role
+        self.name = name
+        self.botId = botId
+    }
+}
+
 /// An agent's `/goal`. `status` is Codex's (active, paused, blocked, usageLimited, budgetLimited, complete) or "failed".
 public struct Goal: Codable, Hashable, Sendable {
     public var objective: String
@@ -89,7 +102,7 @@ public struct AgentSummary: Codable, Hashable, Sendable, Identifiable {
     public var createdBy: String?
     public var delegation: DelegationRef?
     public var recap: Recap?
-    /// The Software house Bot the session runs as.
+    /// The Bot the session runs as.
     public var bot: Bot?
 
     public init(
@@ -362,10 +375,24 @@ extension ClientMessage {
         public var text: String
         /// On `agent.prompt`: wait for the turn to end instead of steering it.
         public var queue: Bool?
-        public init(agentId: String, text: String, queue: Bool? = nil) {
+        /// On `agent.prompt` to a bot's home chat: the message it answers, and the files put with `bot.attachment.put`.
+        public var replyTo: ItemRef?
+        public var files: [String]?
+        public init(agentId: String, text: String, queue: Bool? = nil, replyTo: ItemRef? = nil, files: [String]? = nil) {
             self.agentId = agentId
             self.text = text
             self.queue = queue
+            self.replyTo = replyTo
+            self.files = files
+        }
+
+        public struct ItemRef: Codable, Hashable, Sendable {
+            public var agentId: String
+            public var itemId: String
+            public init(agentId: String, itemId: String) {
+                self.agentId = agentId
+                self.itemId = itemId
+            }
         }
     }
 
@@ -420,6 +447,16 @@ extension ClientMessage {
         public init(agentId: String, pinned: Bool) {
             self.agentId = agentId
             self.pinned = pinned
+        }
+    }
+
+    /// `agent.rename`: the title a client gives a session, which pocketd keeps over the provider's own.
+    public struct AgentRename: Codable, Hashable, Sendable {
+        public var agentId: String
+        public var title: String
+        public init(agentId: String, title: String) {
+            self.agentId = agentId
+            self.title = title
         }
     }
 

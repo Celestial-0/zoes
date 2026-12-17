@@ -775,6 +775,23 @@ func TestAMessagePocketdSendsShowsWithItsOriginAndTheUsersOwnWithNone(t *testing
 	}
 }
 
+func TestAHandOffsTurnShowsWithTheBotThatSentIt(t *testing.T) {
+	tl := New()
+	tl.ExpectFrom("Hand-off from PM: test the login form", "handoff", "PM", &proto.Via{Kind: proto.ViaHandoff, From: "bot_pm", Brief: "test the login form"})
+	item, _ := tl.Apply(Event{Kind: "user", Text: "Hand-off from PM: test the login form"}, 1)
+	if item.Origin != "handoff" || item.From != "PM" || item.Via == nil || item.Via.From != "bot_pm" {
+		t.Fatalf("hand-off item = %+v", item)
+	}
+	b, _ := json.Marshal(item)
+	if !strings.Contains(string(b), `"origin":"handoff","from":"PM"`) {
+		t.Fatalf("wire = %s", b)
+	}
+	var back proto.Item
+	if err := json.Unmarshal(b, &back); err != nil || back.From != "PM" {
+		t.Fatalf("read back = %+v, %v", back, err)
+	}
+}
+
 func TestTwoIdenticalMessagesPocketdSendsBothShowWithTheirOrigin(t *testing.T) {
 	tl := New()
 	wake := "Delegated task t1 reached a terminal state."
@@ -801,6 +818,20 @@ func TestUnseenDropsANoteAStoredTimelineKeptAsThinking(t *testing.T) {
 	}
 }
 
+// A new bot's kickoff turn shows as the "Bot created" notice, never as the owner's message, and the owner's own
+// message after it shows as theirs.
+func TestABotsKickoffTurnShowsAsTheCreatedNotice(t *testing.T) {
+	tl := New()
+	tl.Expect(proto.BotKickoff, "")
+	kick, _ := tl.Apply(Event{Kind: "user", Text: proto.BotKickoff + "\n"}, 1)
+	if want := (proto.Item{ID: kick.ID, Seq: kick.Seq, Ts: 1, Kind: "notice", Text: "Bot created", Created: true}); !reflect.DeepEqual(kick, want) {
+		t.Fatalf("kickoff = %+v", kick)
+	}
+	if mine, _ := tl.Apply(Event{Kind: "user", Text: "Watch example.com"}, 2); mine.Kind != "user" || mine.Created {
+		t.Fatalf("the owner's message = %+v", mine)
+	}
+}
+
 func TestACutDropsTheItemsFromItsSeqOnAndKeepsCounting(t *testing.T) {
 	tl := New()
 	tl.Apply(Event{Kind: "user", Text: "one"}, 1)
@@ -820,6 +851,71 @@ func TestACutDropsTheItemsFromItsSeqOnAndKeepsCounting(t *testing.T) {
 	}
 	if it, _ := tl.Apply(Event{Kind: "user", Text: "three"}, 5); it.Seq != 5 {
 		t.Fatalf("a new item took seq %d", it.Seq)
+	}
+}
+
+func TestAStopWhosePromptNeverShowedIsNotPinnedOnTheNextTurnsFailure(t *testing.T) {
+	tl := New()
+	tl.StoppedBy(proto.StoppedByOwner, true)
+	tl.Apply(Event{Kind: "user", Text: "next"}, 1)
+	if it, _ := tl.Apply(Event{Kind: "result", Error: "overloaded"}, 2); it.Stopped != nil {
+		t.Fatalf("stopped %+v", it.Stopped)
+	}
+}
+
+func TestAStopBetweenATurnsStartAndItsPromptShowingStillSaysWho(t *testing.T) {
+	tl := New()
+	tl.Apply(Event{Kind: "user", Text: "first"}, 1)
+	tl.Apply(Event{Kind: "result", OK: true}, 2)
+	tl.StoppedBy(proto.StoppedByOwner, false)
+	tl.Apply(Event{Kind: "user", Text: "second"}, 3)
+	if it, _ := tl.Apply(Event{Kind: "result", Error: "interrupted"}, 4); it.Stopped == nil || it.Stopped.By != proto.StoppedByOwner {
+		t.Fatalf("stopped %+v", it.Stopped)
+	}
+}
+
+func TestAnAskKeepsItsPlaceAndTakesItsAnswer(t *testing.T) {
+	tl := New()
+	ask := func(a proto.Ask) (proto.Item, bool) { return tl.Apply(Event{Kind: "ask", Ask: &a}, 1) }
+	first, _ := ask(proto.Ask{RequestID: "r1", ToolName: "Bash", Of: &proto.AskPlace{N: 1, Total: 2}})
+	ask(proto.Ask{RequestID: "r2", ToolName: "Bash"})
+	if _, changed := ask(proto.Ask{RequestID: "r1", ToolName: "Bash", Of: &proto.AskPlace{N: 1, Total: 2}}); changed {
+		t.Error("the same ask changed its item")
+	}
+	it, changed := ask(proto.Ask{RequestID: "r1", ToolName: "Bash", Answer: proto.AnswerOnce})
+	if items, _ := tl.Page(0, 9); !changed || it.ID != first.ID || len(items) != 2 || items[0].Ask.Answer != proto.AnswerOnce || items[1].Ask.Answer != "" {
+		t.Fatalf("%v %+v", changed, items)
+	}
+}
+
+func TestAHandOffEndsOnceAndReportsOnce(t *testing.T) {
+	tl := New()
+	handoff := func(task, state string) bool {
+		_, changed := tl.Apply(Event{Kind: "handoff", Handoff: &proto.Handoff{TaskID: task, To: "bot_qa", State: state}}, 1)
+		return changed
+	}
+	report := func() bool {
+		_, changed := tl.Apply(Event{Kind: "report", Text: "Works", Via: &proto.Via{Kind: proto.ViaReport, From: "bot_qa", TaskID: "t1"}}, 1)
+		return changed
+	}
+	for _, c := range []struct {
+		name          string
+		changed, want bool
+	}{
+		{"starts", handoff("t1", proto.HandoffWorking), true},
+		{"still works", handoff("t1", proto.HandoffWorking), false},
+		{"is done", handoff("t1", proto.HandoffDone), true},
+		{"a late word that it works", handoff("t1", proto.HandoffWorking), false},
+		{"reports", report(), true},
+		{"reports again", report(), false},
+		{"another, over before it showed", handoff("t2", proto.HandoffDone), false},
+	} {
+		if c.changed != c.want {
+			t.Errorf("%s: changed %v", c.name, c.changed)
+		}
+	}
+	if items, _ := tl.Page(0, 9); len(items) != 2 || items[0].Handoff.State != proto.HandoffDone || items[1].Text != "Works" {
+		t.Fatalf("%+v", items)
 	}
 }
 

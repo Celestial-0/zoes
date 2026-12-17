@@ -4,7 +4,7 @@ use crate::checkpoints;
 use crate::hosts;
 use crate::ids::{
     BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, MOVE, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, SUGGEST, auto_id, board_id,
-    boat_id, cloud_id, delete_id, host_id, inspect_id, login_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
+    boat_id, cloud_id, delete_id, host_id, inspect_id, login_id, prompt_id, queue_id, registry_id, request_id,
 };
 use crate::locals::Local;
 use crate::registry::Shared;
@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
+
+mod bots;
 
 /// A reply to a permission ask. pocketd interrupts the turn on a deny.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -129,6 +131,23 @@ impl Outbox {
     pub fn prompt_queued(&self, agent_id: &str, text: &str) -> String {
         let id = prompt_id();
         self.send(json!({"type": "agent.prompt", "id": id, "agentId": agent_id, "text": text, "queue": true}));
+        id
+    }
+
+    /// Prompts a bot's home chat with what the owner's message replies to, as `(agent, item)`, and the files sent with it.
+    pub fn prompt_bot(&self, agent_id: &str, text: &str, queue: bool, reply_to: Option<(&str, &str)>, files: &[String]) -> String {
+        let id = prompt_id();
+        let mut m = json!({"type": "agent.prompt", "id": id, "agentId": agent_id, "text": text});
+        if queue {
+            m["queue"] = json!(true);
+        }
+        if let Some((agent, item)) = reply_to {
+            m["replyTo"] = json!({"agentId": agent, "itemId": item});
+        }
+        if !files.is_empty() {
+            m["files"] = json!(files);
+        }
+        self.send(m);
         id
     }
 
@@ -259,6 +278,11 @@ impl Outbox {
             Decision::Always => "allow",
         };
         self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": decision}));
+    }
+
+    /// Allows the ask with the allow variant `option` it offered, as a bot's "bot-always".
+    pub fn allow_with(&self, request_id: &str, option: &str) {
+        self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": "allow", "option": option}));
     }
 
     /// Allows an AskUserQuestion with `answers`, keyed by question, in place of its dialog's.
@@ -471,24 +495,6 @@ impl Outbox {
         self.send(json!({"type": "board.limit", "id": board_id(), "limit": limit}));
     }
 
-    /// Asks pocketd to make team `team_id` in the project at `project`, or in a new Scratch folder for none, its PM working on auto.
-    pub fn team_create(&self, team_id: &str, project: Option<&str>) {
-        let mut m = json!({"type": "team.create", "id": team_request_id(), "teamId": team_id, "access": "full"});
-        if let Some(project) = project {
-            m["project"] = json!(project);
-        }
-        self.send(m);
-    }
-
-    /// Starts team `team_id`'s PM over on a new conversation.
-    pub fn team_reset(&self, team_id: &str) {
-        self.send(json!({"type": "team.reset", "id": team_request_id(), "teamId": team_id}));
-    }
-
-    pub fn team_delete(&self, team_id: &str) {
-        self.send(json!({"type": "team.delete", "id": team_request_id(), "teamId": team_id}));
-    }
-
     /// Creates the automation, or replaces the one with the draft's `id`.
     pub fn automation_save(&self, draft: AutomationDraft) {
         self.send(json!({"type": "automation.save", "id": auto_id(), "automation": draft}));
@@ -678,17 +684,6 @@ mod tests {
     }
 
     #[test]
-    fn team_verbs_name_the_team_and_a_create_with_no_project_leaves_it_out() {
-        assert_eq!(
-            sent_but_id(|o| o.team_create("team-a1", Some("/w/app"))),
-            json!({"type": "team.create", "teamId": "team-a1", "project": "/w/app", "access": "full"})
-        );
-        assert_eq!(sent_but_id(|o| o.team_create("team-a1", None)), json!({"type": "team.create", "teamId": "team-a1", "access": "full"}));
-        assert_eq!(sent_but_id(|o| o.team_reset("team-a1")), json!({"type": "team.reset", "teamId": "team-a1"}));
-        assert_eq!(sent_but_id(|o| o.team_delete("team-a1")), json!({"type": "team.delete", "teamId": "team-a1"}));
-    }
-
-    #[test]
     fn resolve_sends_permission_resolve_with_the_decision() {
         let (tx, rx) = channel();
         let out = Outbox(tx);
@@ -702,6 +697,16 @@ mod tests {
                 json!({"type": "permission.resolve", "id": "resolve", "requestId": "q2", "decision": "deny"}),
             ]
         );
+    }
+
+    #[test]
+    fn allow_with_sends_the_option_as_the_golden_does() {
+        let (tx, rx) = channel();
+        Outbox(tx).allow_with("q1", "always");
+        let mut want: Value =
+            serde_json::from_str(include_str!("../../../../pocketd/internal/proto/testdata/golden/client/permission_resolve_option.json")).unwrap();
+        want["id"] = json!("resolve");
+        assert_eq!(rx.try_iter().collect::<Vec<Value>>(), vec![want]);
     }
 
     #[test]
@@ -740,6 +745,10 @@ mod tests {
             base: String::new(),
             model: String::new(),
             effort: String::new(),
+            bot_id: String::new(),
+            time_zone: String::new(),
+            results_to: String::new(),
+            only_when_found: false,
         };
         out.automation_save(draft);
         out.automation_enable("au1", false);
@@ -853,6 +862,16 @@ mod tests {
             }),
             without_id(golden!("client/agent_prompt.json"))
         );
+    }
+
+    #[test]
+    fn a_prompt_to_a_bot_carries_what_it_replies_to_and_its_files_as_the_golden_does() {
+        let files = ["f4k2".to_string()];
+        assert_eq!(
+            sent_but_id(|o| _ = o.prompt_bot("a1", "Why that one?", false, Some(("a0", "i4")), &files)),
+            without_id(golden!("client/agent_prompt_bot.json"))
+        );
+        assert_eq!(sent_but_id(|o| _ = o.prompt_bot("a1", "hi", false, None, &[])), without_id(golden!("client/agent_prompt.json")));
     }
 
     #[test]

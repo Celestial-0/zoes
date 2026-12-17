@@ -6222,9 +6222,11 @@ dependencies = [
  "gpui-kit",
  "handoff",
  "hosts",
+ "html5ever 0.27.0",
  "ignore",
  "image",
  "keys",
+ "markup5ever_rcdom",
  "noise",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
@@ -6249,6 +6251,7 @@ dependencies = [
  "tree-sitter-vue-next",
  "ttf-parser",
  "ui",
+ "ureq",
  "url",
  "web",
  "workspace",
@@ -8952,6 +8955,7 @@ name = "ui"
 version = "0.0.0"
 dependencies = [
  "gpui-kit",
+ "image",
  "theme",
 ]
 

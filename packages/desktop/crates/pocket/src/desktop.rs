@@ -108,7 +108,7 @@ pub struct Desktop {
     pub(crate) activity: Entity<Activity>,
     pub(crate) handoff: Entity<crate::handoff::HandoffState>,
     pub(crate) automations: Entity<Automations>,
-    pub(crate) bots: Entity<crate::bots::Bots>,
+    pub(crate) bot_screens: crate::bots::BotScreens,
     pub(crate) board: Entity<Board>,
     pub(crate) toasts: Entity<Toasts>,
     pub(crate) root: FocusHandle,
@@ -189,6 +189,7 @@ impl Desktop {
         let new_subs = Self::watch_new_form(&new_form, window, cx);
         let repo_form = cx.new(|cx| add_project::RepoForm::new(window, cx));
         let repo_subs = cx.subscribe_in(&repo_form, window, Self::on_repo_event);
+        let (bot_screens, bot_screens_subs) = crate::bots::BotScreens::new(window, cx);
         let host_finder = cx.new(|cx| crate::modals::host_finder::HostFinder::new(cx));
         let host_finder_subs = cx.subscribe_in(&host_finder, window, Self::on_finder_event);
         let confirm = cx.new(|_| crate::modals::confirm::ConfirmSheet::default());
@@ -198,8 +199,6 @@ impl Desktop {
         let (geometry, geometry_subs) = Geometry::new(window, cx);
         let automations = cx.new(|cx| Automations::new(window, cx));
         let automations_subs = Self::watch_automations(&automations, window, cx);
-        let bots = cx.new(|_| crate::bots::Bots::default());
-        let bots_subs = Self::watch_bots(&bots, window, cx);
         let board_start = Self::board_start_hook(cx);
         let shortcut_record = Self::shortcut_record_hook(cx);
         let board = cx.new(|cx| Board::new(window, cx));
@@ -270,6 +269,7 @@ impl Desktop {
         _subs.extend(sidebar_subs);
         _subs.extend(settings_subs);
         _subs.extend(fleet_subs);
+        _subs.extend(bot_screens_subs);
         _subs.extend(chips_subs);
         _subs.extend(chat_subs);
         _subs.extend(chats_subs);
@@ -288,7 +288,6 @@ impl Desktop {
         _subs.push(add_to_subs);
         _subs.extend(geometry_subs);
         _subs.extend(automations_subs);
-        _subs.extend(bots_subs);
         _subs.push(board_start);
         _subs.push(shortcut_record);
         _subs.push(board_subs);
@@ -309,7 +308,7 @@ impl Desktop {
             creates,
             removals: Removals::default(),
             renames: Renames::default(),
-            agents: Agents::default(),
+            agents: Agents { bots_enabled: store.bots.enabled, ..Default::default() },
             models: Models::default(),
             project: store.projects.first().cloned(),
             store,
@@ -338,7 +337,7 @@ impl Desktop {
             activity,
             handoff,
             automations,
-            bots,
+            bot_screens,
             board,
             palette,
             sidebar,
@@ -375,6 +374,9 @@ impl Desktop {
     pub fn focus_agent(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let id = &self.delegated_show(id);
         let Some(term) = self.agents.get(id).map(|a| a.terminal_id.clone()) else { return };
+        if self.show_bot_home(&term, window, cx) {
+            return;
+        }
         let Some(tree) = self.terminals.read(cx).sessions.get(&term).and_then(|s| self.place_of(&s.info, cx)) else { return };
         self.show_tree(&tree, cx);
         self.workspace(&tree, cx, |w| {
@@ -585,7 +587,7 @@ impl Desktop {
             || self.pr.read(cx).menu_open()
             || self.sidebar.read(cx).menu_open(cx)
             || self.automations.read(cx).menu_open()
-            || self.bots.read(cx).menu_open()
+            || self.bots_menu_open(cx)
             || self.explorer.read(cx).menu_open()
             || self.terminal.menu.is_some()
             || self.accounts.menu.is_some()
@@ -605,7 +607,7 @@ impl Desktop {
         self.pr.update(cx, |p, cx| p.shut_menus(cx));
         self.sidebar.update(cx, |s, cx| s.shut_menus(cx));
         self.automations.update(cx, |a, cx| a.shut_menu(cx));
-        self.bots.update(cx, |b, cx| b.shut_menu(cx));
+        self.shut_bots_menus(cx);
         self.board.update(cx, |b, _| b.close_menu());
         self.activity.update(cx, |a, _| a.menu = None);
         self.accounts.menu = None;
@@ -680,7 +682,7 @@ impl Desktop {
         self.store.agents.label(provider).unwrap_or_else(|| theme::provider_name(provider).into())
     }
 
-    /// The page, and whether it is a session's panes or the New session page, which frame themselves on the window's background.
+    /// The page, and whether it frames itself on the window's background.
     fn main_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (Div, bool) {
         let now = Instant::now();
         // The hand-back ends on time even when another page covers it, since it keeps the panes hidden.
@@ -720,6 +722,10 @@ impl Desktop {
                 self.new_session_page(window, cx)
             }
             None => match self.screen_view(window, cx) {
+                Some(page) if self.screen == Screen::Bots => {
+                    panes = true;
+                    crate::panels::shell(None, [page.into_any_element()], [])
+                }
                 Some(page) => page,
                 None => self.blank_page(cx),
             },
@@ -864,7 +870,7 @@ impl Render for Desktop {
         });
         // The finder opened from the new-session page has no overlay under it.
         let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(nav_width, window, cx))).flatten();
-        let overlay = if shown { self.overlay_view(cx).or_else(|| self.host_finder_view(cx)) } else { None };
+        let overlay = if shown { self.overlay_view(window, cx).or_else(|| self.host_finder_view(cx)) } else { None };
         let consent = shown.then(|| self.consent_view()).flatten();
         div()
             .relative()
@@ -886,7 +892,7 @@ impl Render for Desktop {
                 if crate::explorer::toast::is_undo(&ev.keystroke, || window.context_stack()) && this.undo_trash(cx) {
                     return cx.stop_propagation();
                 }
-                if this.type_tree_menu(&ev.keystroke, cx) {
+                if this.thread_key(&ev.keystroke, window, cx) || this.type_tree_menu(&ev.keystroke, cx) {
                     return cx.stop_propagation();
                 }
                 // The open image preview takes its own Esc.
@@ -915,7 +921,7 @@ impl Render for Desktop {
                     || this.escape_unzooms(window) && this.panels.update(cx, |p, cx| p.unzoom(cx))
                 {
                     cx.notify();
-                } else if this.overlay.is_some_and(|o| o != Overlay::Palette) {
+                } else if this.overlay.as_ref().is_some_and(|o| *o != Overlay::Palette) {
                     this.close_overlay(window, cx);
                 } else if this.overlay.is_none() && this.new_form.read(cx).shown() && this.screen == Screen::Sessions && !this.idle_page(cx) {
                     this.leave_new_session(window, cx);
@@ -941,10 +947,16 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::go_to_file))
                 .on_action(cx.listener(Self::search_in_files))
                 .on_action(cx.listener(Self::new_worktree))
-                .on_action(cx.listener(Self::open_settings))
+                .on_action(cx.listener(Self::settings_key))
                 .on_action(cx.listener(Self::focus_settings_search))
                 .on_action(cx.listener(Self::settings_up))
                 .map(|root| pages::on_actions(root, cx))
+                .on_action(cx.listener(|this, _: &crate::bots::NewBot, window, cx| this.open(Overlay::NewBot, window, cx)))
+                .on_action(cx.listener(|this, _: &crate::bots::ToggleBotPanel, window, cx| {
+                    if this.bots_listed() {
+                        this.toggle_bot_panel(window, cx);
+                    }
+                }))
                 .on_action(cx.listener(Self::check_for_updates))
                 .on_action(cx.listener(Self::next_needs_you))
                 .on_action(cx.listener(Self::go_to_up_next))

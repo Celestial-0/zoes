@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"pocketd/internal/github"
+	"pocketd/internal/peer"
 	"pocketd/internal/proto"
 	"pocketd/internal/worktree"
 )
@@ -100,6 +101,10 @@ func (c *conn) ghVerb(m proto.ClientMessage) error {
 	case "gh.pr.create":
 		go c.ghPRCreate(m)
 	case "gh.pr.merge":
+		if m.Revision != "" {
+			go c.ghAck(m, func(ctx context.Context) error { return c.mergeWorker(ctx, m) })
+			return nil
+		}
 		go c.ghAck(m, func(ctx context.Context) error { return c.s.GitHub.Merge(ctx, m.Tree, m.Number, m.Method) })
 	case "gh.pr.ready":
 		go c.ghAck(m, func(ctx context.Context) error { return c.s.GitHub.Ready(ctx, m.Tree, m.Number) })
@@ -162,4 +167,27 @@ func ghError(id string, err error) proto.Error {
 		return proto.NewCodedError(id, e.Code, e.Message, e.Detail)
 	}
 	return proto.NewErrorCode(id, proto.CodeGhFailed, err.Error())
+}
+
+func (c *conn) mergeWorker(ctx context.Context, m proto.ClientMessage) error {
+	if !c.who.Has(peer.Own) || c.s.Proof == nil || c.s.Orch == nil || m.Method != "squash" || !slices.Contains(c.caps, proto.CapBotsV2) {
+		return errors.New("Only the owner can merge this worker’s changes")
+	}
+	service, ok := c.s.GitHub.(interface {
+		MergeReviewed(context.Context, string, proto.PRRef, string) error
+	})
+	if !ok {
+		return errors.New("Reviewed merge is unavailable")
+	}
+	p, err := c.s.Proof(ctx, m.BotID, m.TaskID)
+	if err != nil {
+		return err
+	}
+	if p.PR == nil || p.PR.Number != m.Number || p.PR.Repo == "" || p.Tree != m.Tree || p.Commit == "" || p.Problem != "" || p.Gate != "ready" || p.Revision != m.Revision {
+		return errors.New("The PR or its checks changed. Review the latest changes before merging")
+	}
+	if err := service.MergeReviewed(ctx, p.Tree, p.PR.PRRef, p.Commit); err != nil {
+		return err
+	}
+	return c.s.Orch.Store().SaveMerge(m.TaskID, *p.PR)
 }

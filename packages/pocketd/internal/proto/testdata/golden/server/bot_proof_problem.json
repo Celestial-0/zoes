@@ -1,0 +1,9 @@
+{
+  "type": "bot.proof",
+  "id": "pf",
+  "botId": "bot-1",
+  "taskId": "task1",
+  "problem": "noPR",
+  "behind": 0,
+  "flags": []
+}

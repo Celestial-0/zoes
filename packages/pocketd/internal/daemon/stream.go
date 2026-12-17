@@ -423,6 +423,11 @@ func (c streamDriver) Prompt(text string) error {
 			return err
 		}
 	}
+	if _, _, cmd := slashCommand(text); !cmd && c.d.TurnPrefix != nil {
+		if p := c.d.TurnPrefix(c.t.Info().ID, c.a.Timeline.Origin(text)); p != "" {
+			text = claude.TurnNote(p, text)
+		}
+	}
 	c.a.Prompted()
 	c.pr.stream.send(promptLine(text))
 	return nil

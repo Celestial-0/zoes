@@ -1,0 +1,1 @@
+{"type":"bot.update","id":"bu","botId":"bot-1","patch":{"name":"Ranker","project":"","model":"opus","effort":"high","access":"edits","githubIdentity":"","avatar":"chart","paused":true,"askers":["owner"],"tools":["Read","Grep"],"disallowedTools":["Bash(git push *)"]},"ackOwnLogin":true}

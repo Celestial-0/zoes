@@ -1,0 +1,13 @@
+{
+  "type": "agent.stream",
+  "agentId": "a1",
+  "epoch": 1,
+  "item": {
+    "kind": "connector_request",
+    "id": "i11",
+    "seq": 11,
+    "ts": 20,
+    "name": "jira",
+    "reason": "Read the sprint's tickets."
+  }
+}

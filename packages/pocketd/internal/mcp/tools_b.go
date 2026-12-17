@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
@@ -67,9 +68,11 @@ func groupB() []Tool {
 			Schema:      `{"type":"object","properties":{"threadId":{"type":"string"},"title":{"type":"string"},"regenerateTitle":{"type":"boolean"},"clientRequestId":{"type":"string"}}}`,
 			Run:         threadUpdate},
 		{Name: "schedule_task", Group: "B",
-			Description: "Create or update a schedule: an Automation that runs a prompt on a schedule or a local webhook. Bound to a session, it posts there. enabled false pauses it.",
-			Schema: `{"type":"object","required":["prompt"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"prompt":{"type":"string"},"agent":{"type":"string"},"schedule":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["days","interval"]},"days":{"type":"array","items":{"type":"integer","minimum":0,"maximum":6},"description":"days only: 0 is Sunday, 6 is Saturday."},"time":{"type":"string","description":"days only: HH:MM, 24-hour, this ` + machine.Word + `'s local time."},"everyMin":{"type":"integer","minimum":5,"maximum":10080,"description":"interval only: minutes between runs."}},"description":"days: on the listed days of the week at time. interval: every everyMin minutes. Leave it out only with webhook true."},` +
-				`"bindToThisSession":{"type":"boolean"},"webhook":{"type":"boolean"},"webhookSecret":{"type":"string"},"enabled":{"type":"boolean"}}}`,
+			Description: "Create or update a schedule: an Automation that runs a prompt on a schedule or a local webhook. Bound to a session, it posts there. enabled false pauses it. " +
+				"From a bot, it runs as that bot (or as bot, any bot on the host) and is saved paused until the user turns it on; a bot changes only the schedules it made.",
+			Schema: `{"type":"object","required":["prompt"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"prompt":{"type":"string"},"agent":{"type":"string"},"schedule":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["days","interval"]},"days":{"type":"array","items":{"type":"integer","minimum":0,"maximum":6},"description":"days only: 0 is Sunday, 6 is Saturday."},"time":{"type":"string","description":"days only: HH:MM, 24-hour, in timeZone, else this Mac's local time."},"everyMin":{"type":"integer","minimum":5,"maximum":10080,"description":"interval only: minutes between runs."}},"description":"days: on the listed days of the week at time. interval: every everyMin minutes. Leave it out only with webhook true."},` +
+				`"timeZone":{"type":"string","description":"days only: the IANA zone time is in, such as Asia/Ho_Chi_Minh; omitted keeps the one it has, else this Mac's."},"bindToThisSession":{"type":"boolean"},"webhook":{"type":"boolean"},"webhookSecret":{"type":"string"},"enabled":{"type":"boolean"},` +
+				`"bot":{"type":"string","description":"Bots only: the name of any bot on this host (list_bots names them), to run the schedule as; omitted runs it as you."}}}`,
 			Run: scheduleTask},
 		{Name: "list_scheduled_tasks", Group: "B",
 			Description: "List schedules (Automations), with who made each.",
@@ -157,6 +160,10 @@ func environmentUnlink(ctx context.Context, c *Call) (any, error) {
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
+	// The user linked the host, so a bot never asks to unlink it, even through a card.
+	if isBot(c) {
+		return nil, fail(orch.CodeForbidden, "A bot cannot unlink a host: the user linked it, so only the user's own sessions unlink it. Ask the user in your reply instead")
+	}
 	envs, err := environments(c)
 	if err != nil {
 		return nil, err
@@ -223,6 +230,9 @@ func threadTransfer(ctx context.Context, c *Call) (any, error) {
 		}
 		return map[string]any{"threadId": src.ID, "link": Link(src.ID), "transfers": ts}, nil
 	case "fork":
+		if err := noLaunch(c); err != nil {
+			return nil, err
+		}
 		if err := ceiling(c, src); err != nil {
 			return nil, err
 		}
@@ -340,6 +350,30 @@ func schedule(c *Call, s Schedules, id string) (proto.Automation, error) {
 	return a, nil
 }
 
+// scheduleBot is who a schedule call acts for: caller, the bot the calling session runs as ("" for a session that
+// is no bot), and as, the bot a schedule it makes runs as: the caller, or name, any bot on the host. A session
+// shown as a bot whose run can't be found is refused, never taken for a plain one.
+func scheduleBot(c *Call, name string) (caller, as string, err error) {
+	var hop orch.Hop
+	if e := c.Host.Engine(); e != nil && e.Bots != nil {
+		hop = e.Bots(c.Caller.ID, name)
+	}
+	switch {
+	case hop.Caller == nil && c.Caller.Bot != nil, hop.Caller != nil && hop.Caller.BotID == "":
+		return "", "", fail(orch.CodeForbidden, "This bot's run can't be found, so it can't change schedules")
+	case hop.Caller == nil && name != "":
+		return "", "", fail(orch.CodeInvalid, "Only a bot names a bot to run a schedule as")
+	case hop.Caller == nil:
+		return "", "", nil
+	case name == "":
+		return hop.Caller.BotID, hop.Caller.BotID, nil
+	case hop.Target == "":
+		return "", "", fail(proto.CodeUnknownBot, "No bot on this host is named "+name+"; list_bots names them")
+	}
+	// A hand-off refusal doesn't apply: a schedule's run starts on its own, when it is due.
+	return hop.Caller.BotID, hop.Target, nil
+}
+
 func scheduleTask(ctx context.Context, c *Call) (any, error) {
 	var p struct {
 		ID            string          `json:"id"`
@@ -347,10 +381,12 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 		Prompt        string          `json:"prompt"`
 		Agent         string          `json:"agent"`
 		Schedule      *proto.Schedule `json:"schedule"`
+		TimeZone      string          `json:"timeZone"`
 		Bind          bool            `json:"bindToThisSession"`
 		Webhook       bool            `json:"webhook"`
 		WebhookSecret string          `json:"webhookSecret"`
 		Enabled       *bool           `json:"enabled"`
+		Bot           string          `json:"bot"`
 	}
 	if err := c.args(&p); err != nil {
 		return nil, err
@@ -359,11 +395,26 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	caller, as, err := scheduleBot(c, p.Bot)
+	if err != nil {
+		return nil, err
+	}
+	if caller != "" && p.Bind {
+		return nil, fail(orch.CodeForbidden, "A bot's schedule starts a new run of the bot; it can't post into this session")
+	}
 	a := proto.Automation{Enabled: true, Access: c.Caller.Access, CreatedBy: c.Caller.ID}
+	wasOn := false
 	if p.ID != "" {
 		if a, err = schedule(c, s, p.ID); err != nil {
 			return nil, err
 		}
+		if caller != "" && a.CreatedByBot != caller {
+			return nil, fail(orch.CodeForbidden, "A bot changes only the schedules it made")
+		}
+		wasOn = a.Enabled
+	}
+	if caller != "" && (p.ID == "" || p.Bot != "") {
+		a.BotID, a.CreatedByBot = as, caller
 	}
 	a.Name = cmp.Or(p.Name, cmp.Or(a.Name, clip(firstLine(p.Prompt), 60)))
 	a.Prompt = cmp.Or(p.Prompt, a.Prompt)
@@ -385,6 +436,9 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 	if p.Schedule != nil {
 		a.Schedule = *p.Schedule
 	}
+	if p.TimeZone != "" {
+		a.TimeZone = p.TimeZone
+	}
 	if p.Bind {
 		a.Bound = c.Caller.ID
 	}
@@ -395,8 +449,23 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 			a.Schedule = proto.Schedule{Kind: "webhook"}
 		}
 	}
+	// Only days have a clock: the zone an earlier days schedule had goes with it, but one asked for beside an interval is refused.
+	if p.TimeZone == "" && a.Schedule.Kind != "days" {
+		a.TimeZone = ""
+	}
 	if p.Enabled != nil {
 		a.Enabled = *p.Enabled
+	}
+	switch {
+	case caller != "":
+		// A bot never turns a schedule on: the user does, from a client, and a bot's edit pauses it until then.
+		a.Enabled = false
+	case a.BotID != "" && !wasOn:
+		// Nor does any session turn on a schedule that runs as a bot.
+		a.Enabled = false
+	case a.Enabled && (!wasOn || p.Enabled != nil && a.BotID == ""):
+		// A session's own schedule is turned on for the person whose session it is: the owner, today.
+		a.EnabledBy, a.EnabledAt = botstore.Owner, time.Now().UnixMilli()
 	}
 	saved, err := s.Save(a)
 	if errors.Is(err, registry.ErrUnknownProject) {
@@ -457,8 +526,16 @@ func deleteSchedule(ctx context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := schedule(c, s, p.ID); err != nil {
+	caller, _, err := scheduleBot(c, "")
+	if err != nil {
 		return nil, err
+	}
+	a, err := schedule(c, s, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	if caller != "" && a.CreatedByBot != caller {
+		return nil, fail(orch.CodeForbidden, "A bot deletes only the schedules it made")
 	}
 	if err := s.Delete(p.ID); err != nil {
 		return nil, fail(orch.CodeNotFound, err.Error())
@@ -477,8 +554,19 @@ func runScheduleNow(ctx context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := schedule(c, s, p.ID); err != nil {
+	caller, _, err := scheduleBot(c, "")
+	if err != nil {
 		return nil, err
+	}
+	if caller != "" {
+		return nil, fail(orch.CodeForbidden, "A bot doesn't run a schedule now; its schedules run once the user turns them on")
+	}
+	a, err := schedule(c, s, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	if a.BotID != "" && !a.Enabled {
+		return nil, fail(orch.CodeForbidden, "This schedule runs as a bot and the user hasn't turned it on")
 	}
 	run, err := s.RunNow(p.ID)
 	if err != nil {

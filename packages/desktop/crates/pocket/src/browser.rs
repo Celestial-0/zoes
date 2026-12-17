@@ -177,7 +177,7 @@ impl Desktop {
         if web::OFFSCREEN {
             return false;
         }
-        self.overlay.is_some_and(|o| o != Overlay::More) || self.covers_under_overlay(cx)
+        self.overlay.as_ref().is_some_and(|o| *o != Overlay::More) || self.covers_under_overlay(cx)
     }
 
     /// GPUI content other than an overlay that covers the panes, and so the page preview too.

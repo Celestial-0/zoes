@@ -574,7 +574,7 @@ func (t *Tracker) Rewind(ctx context.Context, session string, seq int64, files b
 		// may contain history the user omitted or edited at the last handoff.
 		title := a.Summary().Title
 		for i := len(kept) - 1; i >= 0; i-- {
-			if kept[i].Handoff != nil {
+			if kept[i].ContextChange != nil {
 				title, kept = "Current conversation", kept[i:]
 				break
 			}

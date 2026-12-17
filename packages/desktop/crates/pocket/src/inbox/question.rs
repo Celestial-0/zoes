@@ -22,24 +22,29 @@ pub(crate) struct Wizard {
 }
 
 impl Wizard {
-    pub(super) fn new(questions: usize) -> Self {
+    pub(crate) fn new(questions: usize) -> Self {
         Self { page: 0, picked: vec![Vec::new(); questions], typed: vec![String::new(); questions] }
     }
 
-    pub(super) fn page(&self) -> usize {
+    pub(crate) fn page(&self) -> usize {
         self.page
     }
 
-    fn is_picked(&self, option: usize) -> bool {
+    pub(crate) fn is_picked(&self, option: usize) -> bool {
         self.picked[self.page].contains(&option)
     }
 
-    fn has_pick(&self) -> bool {
+    pub(crate) fn has_pick(&self) -> bool {
         !self.picked[self.page].is_empty()
     }
 
+    /// Whether the page has a pick or typed words, either of which lets it move on.
+    pub(crate) fn has_answer(&self) -> bool {
+        self.has_pick() || !self.typed[self.page].trim().is_empty()
+    }
+
     /// Picks `option` on the page, or lets a multi-select pick go; true when the pick moves on by itself.
-    pub(super) fn pick(&mut self, questions: &[Question], option: usize) -> bool {
+    pub(crate) fn pick(&mut self, questions: &[Question], option: usize) -> bool {
         let Some(q) = questions.get(self.page).filter(|q| option < q.options.len()) else { return false };
         self.typed[self.page].clear();
         let picked = &mut self.picked[self.page];
@@ -58,11 +63,11 @@ impl Wizard {
         self.page == page && self.picked[page] == [option]
     }
 
-    pub(super) fn type_answer(&mut self, text: String) {
+    pub(crate) fn type_answer(&mut self, text: String) {
         self.typed[self.page] = text;
     }
 
-    pub(super) fn next(&mut self, questions: &[Question]) -> Option<(HashMap<String, String>, String)> {
+    pub(crate) fn next(&mut self, questions: &[Question]) -> Option<(HashMap<String, String>, String)> {
         if self.page + 1 < questions.len() {
             self.page += 1;
             return None;
@@ -75,7 +80,7 @@ impl Wizard {
         Some((answers, line))
     }
 
-    pub(super) fn back(&mut self) {
+    pub(crate) fn back(&mut self) {
         self.page = self.page.saturating_sub(1);
     }
 
@@ -256,5 +261,15 @@ mod tests {
         w.back();
         assert_eq!(w.page(), 0);
         assert!(!w.pick(&qs, 5));
+    }
+
+    #[test]
+    fn a_page_answered_in_words_still_has_its_answer_after_going_back() {
+        let qs = [question("Which suites?", &["Web", "Go"], true), question("Where?", &["main"], false)];
+        let mut w = Wizard::new(2);
+        w.type_answer("Web and iOS".into());
+        assert!(w.next(&qs).is_none());
+        w.back();
+        assert!(w.has_answer() && !w.has_pick());
     }
 }

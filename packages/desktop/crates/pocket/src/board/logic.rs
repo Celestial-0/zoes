@@ -178,6 +178,7 @@ pub(crate) enum Field {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum FilterCat {
     Status,
+    Filer,
     Agent,
     Project,
     Priority,
@@ -186,11 +187,13 @@ pub(crate) enum FilterCat {
 }
 
 impl FilterCat {
-    pub(crate) const ALL: [FilterCat; 6] = [FilterCat::Status, FilterCat::Priority, FilterCat::Label, FilterCat::Agent, FilterCat::Project, FilterCat::Base];
+    pub(crate) const ALL: [FilterCat; 7] =
+        [FilterCat::Status, FilterCat::Priority, FilterCat::Label, FilterCat::Filer, FilterCat::Agent, FilterCat::Project, FilterCat::Base];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
             FilterCat::Status => "Status",
+            FilterCat::Filer => "Filed by",
             FilterCat::Agent => "Agent",
             FilterCat::Project => "Project",
             FilterCat::Priority => "Priority",
@@ -314,9 +317,51 @@ impl<T: PartialEq> Choice<T> {
     }
 }
 
+/// Who filed a ticket, as the "Filed by" filter names them: the owner, any bot, or one bot.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) enum FiledBy {
+    You,
+    AnyBot,
+    Bot(String),
+}
+
+impl FiledBy {
+    pub(crate) fn filed(&self, t: &Ticket) -> bool {
+        match self {
+            FiledBy::You => t.filed_by.is_empty(),
+            FiledBy::AnyBot => !t.filed_by.is_empty(),
+            FiledBy::Bot(id) => t.filed_by == *id,
+        }
+    }
+
+    /// How a saved view keeps it.
+    pub(crate) fn key(&self) -> String {
+        match self {
+            FiledBy::You => "you".into(),
+            FiledBy::AnyBot => "bots".into(),
+            FiledBy::Bot(id) => format!("bot:{id}"),
+        }
+    }
+
+    pub(crate) fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "you" => Some(FiledBy::You),
+            "bots" => Some(FiledBy::AnyBot),
+            _ => key.strip_prefix("bot:").filter(|id| !id.is_empty()).map(|id| FiledBy::Bot(id.to_string())),
+        }
+    }
+}
+
+/// The name a column says it is empty by: "No bot tickets" while only bots' tickets are asked for.
+pub(crate) fn empty_text(col: Col, filters: &Filters) -> &'static str {
+    let only_bots = !filters.filer.not && !filters.filer.values.is_empty() && !filters.filer.values.contains(&FiledBy::You);
+    if only_bots { "No bot tickets" } else { col.hint() }
+}
+
 #[derive(Clone, PartialEq, Debug, Default)]
 pub(crate) struct Filters {
     pub(crate) status: Choice<Col>,
+    pub(crate) filer: Choice<FiledBy>,
     pub(crate) agent: Choice<String>,
     pub(crate) project: Choice<String>,
     pub(crate) priority: Choice<u8>,
@@ -334,6 +379,7 @@ impl Filters {
     pub(crate) fn count(&self, cat: FilterCat) -> usize {
         match cat {
             FilterCat::Status => self.status.values.len(),
+            FilterCat::Filer => self.filer.values.len(),
             FilterCat::Agent => self.agent.values.len(),
             FilterCat::Project => self.project.values.len(),
             FilterCat::Priority => self.priority.values.len(),
@@ -345,6 +391,7 @@ impl Filters {
     pub(crate) fn is_not(&self, cat: FilterCat) -> bool {
         match cat {
             FilterCat::Status => self.status.not,
+            FilterCat::Filer => self.filer.not,
             FilterCat::Agent => self.agent.not,
             FilterCat::Project => self.project.not,
             FilterCat::Priority => self.priority.not,
@@ -356,6 +403,7 @@ impl Filters {
     pub(crate) fn set_not(&mut self, cat: FilterCat, not: bool) {
         match cat {
             FilterCat::Status => self.status.not = not,
+            FilterCat::Filer => self.filer.not = not,
             FilterCat::Agent => self.agent.not = not,
             FilterCat::Project => self.project.not = not,
             FilterCat::Priority => self.priority.not = not,
@@ -367,6 +415,7 @@ impl Filters {
     pub(crate) fn clear(&mut self, cat: FilterCat) {
         match cat {
             FilterCat::Status => self.status = Choice::default(),
+            FilterCat::Filer => self.filer = Choice::default(),
             FilterCat::Agent => self.agent = Choice::default(),
             FilterCat::Project => self.project = Choice::default(),
             FilterCat::Priority => self.priority = Choice::default(),
@@ -379,6 +428,7 @@ impl Filters {
         let words: Vec<_> = self.query.split_whitespace().map(str::to_lowercase).collect();
         move |t| {
             self.status.keeps(|c| *c == shown(t))
+                && self.filer.keeps(|f| f.filed(t))
                 && self.agent.keeps(|a| *a == t.provider)
                 && self.project.keeps(|p| *p == t.folder)
                 && self.priority.keeps(|p| *p == t.priority)
@@ -700,6 +750,8 @@ pub(crate) enum Action {
     Labels,
     Agent,
     Project,
+    /// Hands a ticket that hasn't started to a bot.
+    AskBot,
     Select,
     Deselect,
     /// The selection's own menu of statuses; a ticket's offers Queue and MoveBack directly.
@@ -794,6 +846,11 @@ pub(crate) fn action_field(action: Action) -> Option<Field> {
     }
 }
 
+/// The toast once a ticket is handed to a bot.
+pub(crate) fn handed_note(number: u64, bot: &str) -> String {
+    if number > 0 { format!("Handed #{number} to {bot}") } else { format!("Handed the ticket to {bot}") }
+}
+
 pub(crate) fn closed_note(key: &str, n: usize) -> String {
     match n {
         1 => format!("Closed {key}"),
@@ -829,14 +886,16 @@ pub(crate) fn status_actions(col: Col) -> Vec<Action> {
     }
 }
 
-/// A ticket's menu: its actions, and its properties until it is over.
-pub(crate) fn menu_items(t: &Ticket, reach: Reach, picked: bool) -> Vec<Action> {
+/// A ticket's menu: its actions, and its properties until it is over. `bots` is whether a bot could take it.
+pub(crate) fn menu_items(t: &Ticket, reach: Reach, picked: bool, bots: bool) -> Vec<Action> {
     let items = actions(t, reach);
     let col = column(t);
     if col.finished() {
         return items;
     }
-    ahead_of_separator(with_properties(items, col.lifts()), [if picked { Action::Deselect } else { Action::Select }])
+    let ask = (bots && col.lifts()).then_some(Action::AskBot);
+    let select = if picked { Action::Deselect } else { Action::Select };
+    ahead_of_separator(with_properties(items, col.lifts()), ask.into_iter().chain([select]))
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -928,6 +987,9 @@ mod tests {
             priority: 0,
             labels: Vec::new(),
             picked: String::new(),
+            filed_by: String::new(),
+            filed_by_name: String::new(),
+            filed_run_at: 0,
         }
     }
 
@@ -957,18 +1019,32 @@ mod tests {
     fn a_tickets_agent_and_project_are_offered_only_until_it_has_a_session() {
         use Action::*;
         let reach = Reach::default();
-        let todo = menu_items(&ticket("a", State::Todo, Status::None), reach, false);
+        let todo = menu_items(&ticket("a", State::Todo, Status::None), reach, false, false);
         assert_eq!(todo, vec![Start, Edit, Priority, Agent, Project, Labels, Select, Separator, Close, Delete]);
-        let working = menu_items(&live(Status::Working), Reach { session: true, tree: false }, false);
+        let working = menu_items(&live(Status::Working), Reach { session: true, tree: false }, false, false);
         assert!(working.contains(&Priority) && !working.contains(&Agent) && !working.contains(&Project));
     }
 
     #[test]
     fn a_picked_ticket_offers_to_be_let_go_and_a_finished_one_offers_neither() {
         let reach = Reach::default();
-        assert!(menu_items(&ticket("a", State::Todo, Status::None), reach, true).contains(&Action::Deselect));
-        let closed = menu_items(&ticket("a", State::Closed, Status::None), reach, false);
+        assert!(menu_items(&ticket("a", State::Todo, Status::None), reach, true, false).contains(&Action::Deselect));
+        let closed = menu_items(&ticket("a", State::Closed, Status::None), reach, false, false);
         assert!(!closed.contains(&Action::Select) && !closed.contains(&Action::Deselect));
+    }
+
+    #[test]
+    fn a_ticket_offers_a_bot_only_before_it_starts_and_while_a_bot_could_take_it() {
+        let reach = Reach::default();
+        let offers = |t: &Ticket, bots| menu_items(t, reach, false, bots).contains(&Action::AskBot);
+        assert!(offers(&ticket("a", State::Todo, Status::None), true));
+        assert!(offers(&ticket("a", State::Queued, Status::None), true));
+        assert!(!offers(&ticket("a", State::Todo, Status::None), false), "no bot, no offer");
+        assert!(!offers(&live(Status::Working), true));
+        assert!(!offers(&ticket("a", State::Closed, Status::None), true));
+        let todo = menu_items(&ticket("a", State::Todo, Status::None), reach, false, true);
+        let at = |a| todo.iter().position(|x| *x == a).unwrap();
+        assert!(at(Action::Labels) < at(Action::AskBot) && at(Action::AskBot) < at(Action::Separator));
     }
 
     #[test]
@@ -1186,6 +1262,57 @@ mod tests {
         let got = |f: Filters| arrange(&tickets, &f, Order::Activity)[Col::Todo as usize].clone();
         assert_eq!(got(Filters { priority: Choice { values: vec![1, 2], not: false }, ..Default::default() }), vec![0, 1]);
         assert_eq!(got(Filters { priority: Choice { values: vec![1, 2], not: true }, ..Default::default() }), vec![2]);
+    }
+
+    fn filed_by(mut t: Ticket, bot: &str) -> Ticket {
+        t.filed_by = bot.into();
+        t
+    }
+
+    #[test]
+    fn filed_by_keeps_the_owners_tickets_any_bots_or_one_bots() {
+        let tickets = [
+            filed_by(ticket("mine", State::Todo, Status::None), ""),
+            filed_by(ticket("ci", State::Todo, Status::None), "bot_ci"),
+            filed_by(ticket("dep", State::Todo, Status::None), "bot_dep"),
+        ];
+        let got = |values: Vec<FiledBy>, not| {
+            arrange(&tickets, &Filters { filer: Choice { values, not }, ..Default::default() }, Order::Activity)[Col::Todo as usize].clone()
+        };
+        let sorted = |mut v: Vec<usize>| {
+            v.sort_unstable();
+            v
+        };
+        assert_eq!(sorted(got(vec![FiledBy::You], false)), vec![0]);
+        assert_eq!(sorted(got(vec![FiledBy::AnyBot], false)), vec![1, 2]);
+        assert_eq!(sorted(got(vec![FiledBy::Bot("bot_dep".into())], false)), vec![2]);
+        assert_eq!(sorted(got(vec![FiledBy::You, FiledBy::Bot("bot_ci".into())], false)), vec![0, 1]);
+        assert_eq!(sorted(got(vec![FiledBy::AnyBot], true)), vec![0]);
+    }
+
+    #[test]
+    fn the_toast_names_the_bot_a_ticket_was_handed_to() {
+        assert_eq!(handed_note(23, "CI Watch"), "Handed #23 to CI Watch");
+        assert_eq!(handed_note(0, "CI Watch"), "Handed the ticket to CI Watch");
+    }
+
+    #[test]
+    fn a_saved_view_reads_back_who_filed_what_it_kept() {
+        for by in [FiledBy::You, FiledBy::AnyBot, FiledBy::Bot("bot_ci".into())] {
+            assert_eq!(FiledBy::from_key(&by.key()), Some(by));
+        }
+        assert_eq!(FiledBy::from_key("bot:"), None);
+        assert_eq!(FiledBy::from_key("nonsense"), None);
+    }
+
+    #[test]
+    fn a_column_with_no_match_says_no_bot_tickets_only_while_bots_are_what_was_asked_for() {
+        let with = |values: Vec<FiledBy>, not| Filters { filer: Choice { values, not }, ..Default::default() };
+        assert_eq!(empty_text(Col::Queued, &with(vec![FiledBy::AnyBot], false)), "No bot tickets");
+        assert_eq!(empty_text(Col::Queued, &with(vec![FiledBy::Bot("bot_ci".into())], false)), "No bot tickets");
+        assert_eq!(empty_text(Col::Queued, &with(vec![FiledBy::You, FiledBy::AnyBot], false)), Col::Queued.hint());
+        assert_eq!(empty_text(Col::Queued, &with(vec![FiledBy::AnyBot], true)), Col::Queued.hint());
+        assert_eq!(empty_text(Col::Queued, &Filters::default()), Col::Queued.hint());
     }
 
     #[test]

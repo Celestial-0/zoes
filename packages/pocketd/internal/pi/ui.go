@@ -78,7 +78,9 @@ func (s *Session) ask(id string, req proto.PermissionRequest, reply func(broker.
 	c := s.c
 	go func() {
 		defer cancel()
-		s.sink.NeedsYou()
+		if !s.broker.Allowed(req) {
+			s.sink.NeedsYou()
+		}
 		a := s.broker.Ask(ctx, req, s.agentID+"\x00"+id)
 		s.mu.Lock()
 		_, mine := s.asks[id]

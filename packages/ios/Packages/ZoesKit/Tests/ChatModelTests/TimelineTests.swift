@@ -28,6 +28,27 @@ func aUserItemStartsATurnAndAResultEndsIt() {
     #expect(t.turns[1].end == nil)
 }
 
+@Test("a wake's quiet reply is left out of the chat but a finding is not")
+func aWakesQuietReplyIsLeftOutOfTheChatButAFindingIsNot() {
+    let ask = #"Check CI.\n\nReport only if you found something. If you found nothing, reply with one line that starts with \u201cQuiet:\u201d and says why, and nothing else."#
+    let quiet = fold(items(#"[{"kind": "user", "text": "\#(ask)"}, {"kind": "assistant", "text": "Quiet: CI is green."}, {"kind": "result", "ok": true}]"#))
+    #expect(quiet.turns.count == 1 && quiet.turns[0].blocks.isEmpty)
+    let found = fold(items(#"[{"kind": "user", "text": "\#(ask)"}, {"kind": "assistant", "text": "CI failed on main: 3 tests."}, {"kind": "result", "ok": true}]"#))
+    #expect(found.turns[0].blocks.count == 1)
+    let multi = fold(items(#"[{"kind": "user", "text": "\#(ask)"}, {"kind": "assistant", "text": "Quiet: CI is green.\nBut look."}]"#))
+    #expect(multi.turns[0].blocks.count == 1)
+    for separator in [#"\u2028"#, #"\r\n"#, #"\u0085"#] {
+        let split = fold(items(#"[{"kind": "user", "text": "\#(ask)"}, {"kind": "assistant", "text": "Quiet: CI is green.\#(separator)But deploy failed."}]"#))
+        #expect(split.turns[0].blocks.count == 1)
+    }
+}
+
+@Test("a reply that says quiet to a prompt that never asked for it stays")
+func aReplyThatSaysQuietToAPromptThatNeverAskedForItStays() {
+    let t = fold(items(#"[{"kind": "user", "text": "How was the build?"}, {"kind": "assistant", "text": "Quiet: nothing to report."}]"#))
+    #expect(t.turns[0].blocks.count == 1)
+}
+
 @Test("items before the first prompt form a turn without one")
 func itemsBeforeTheFirstPromptFormATurnWithoutOne() {
     let t = fold(items(#"""

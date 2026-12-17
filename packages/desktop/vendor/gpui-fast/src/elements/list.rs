@@ -1895,11 +1895,11 @@ impl Element for List {
             padding,
         );
 
-        // The view rendered against the height `viewport_bounds` gave it; show it the new one at the next frame rather
+        // The view rendered against the size `viewport_bounds` gave it; show it the new one at the next frame rather
         // than at whatever next redraws the window.
         if state
             .last_layout_bounds
-            .is_some_and(|last_bounds| last_bounds.size.height != bounds.size.height)
+            .is_some_and(|last_bounds| last_bounds.size != bounds.size)
         {
             window.request_animation_frame();
         }

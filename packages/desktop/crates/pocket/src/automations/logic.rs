@@ -1,7 +1,8 @@
 use crate::desktop::chrome::Screen;
-use agents::automations::{Automation, Run, RunStatus, Schedule};
+use agents::automations::{Automation, Automations as Snapshot, Run, RunStatus, Schedule};
 use chrono::{DateTime, Datelike, TimeZone, Timelike};
 use std::fmt::Display;
+use std::sync::Arc;
 
 pub const DEFAULT_TIME: &str = "09:00";
 pub const DEFAULT_EVERY: &str = "60";
@@ -16,6 +17,16 @@ const WEEK_MS: i64 = 7 * 24 * 60 * 60_000;
 const FEED: usize = 25;
 /// The space between cards, across and down.
 pub const GAP: f32 = 12.;
+
+/// The automations of no bot, with their runs: a bot's wakes show on the bot's own page.
+pub(crate) fn without_wakes(data: Arc<Snapshot>) -> Arc<Snapshot> {
+    if data.items.iter().all(|a| a.bot_id.is_empty()) {
+        return data;
+    }
+    let items: Vec<Automation> = data.items.iter().filter(|a| a.bot_id.is_empty()).cloned().collect();
+    let runs = data.runs.iter().filter(|r| items.iter().any(|a| a.id == r.automation_id)).cloned().collect();
+    Arc::new(Snapshot { items, runs, loaded: data.loaded })
+}
 
 /// The enabled automations due soonest, at most `n`, as indices into `autos`.
 pub fn up_next(autos: &[Automation], n: usize) -> Vec<usize> {
@@ -262,6 +273,10 @@ mod tests {
             bound: String::new(),
             webhook: false,
             webhook_url: String::new(),
+            bot_id: String::new(),
+            time_zone: String::new(),
+            results_to: String::new(),
+            only_when_found: false,
         }
     }
 
@@ -279,6 +294,7 @@ mod tests {
             terminal_id: String::new(),
             access: String::new(),
             worktree: String::new(),
+            quiet: false,
         }
     }
 
@@ -436,5 +452,19 @@ mod tests {
     #[test]
     fn as_many_cards_fit_across_as_their_least_width_allows_and_never_none() {
         assert_eq!([columns(1124., 330.), columns(700., 330.), columns(300., 330.), columns(1124., 260.)], [3, 2, 1, 4]);
+    }
+
+    #[test]
+    fn a_bots_wakes_and_their_runs_leave_the_automations_screen() {
+        let wake = Automation { bot_id: "bot_1".into(), ..auto("wake", true, 0) };
+        let data = Arc::new(Snapshot {
+            items: vec![auto("own", true, 0), wake],
+            runs: vec![run("r1", "own", RunStatus::Succeeded, 1), run("r2", "wake", RunStatus::Succeeded, 2)],
+            loaded: true,
+        });
+        let shown = without_wakes(data);
+        assert_eq!(shown.items.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["own"]);
+        assert_eq!(shown.runs.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["r1"]);
+        assert!(shown.loaded);
     }
 }

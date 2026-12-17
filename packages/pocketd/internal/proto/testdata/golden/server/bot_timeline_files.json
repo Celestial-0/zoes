@@ -1,0 +1,46 @@
+{
+  "type": "bot.timeline",
+  "id": "tl",
+  "botId": "bot-1",
+  "chats": [
+    {
+      "agentId": "a2",
+      "startedAt": 5,
+      "items": [
+        {
+          "kind": "user",
+          "id": "i3",
+          "seq": 3,
+          "ts": 7,
+          "files": [
+            {
+              "fileId": "f4k2",
+              "name": "chart.png",
+              "kind": "image",
+              "width": 640,
+              "height": 400
+            },
+            {
+              "fileId": "f4k3",
+              "name": "export.csv",
+              "kind": "file"
+            }
+          ],
+          "text": "Is this the page?"
+        },
+        {
+          "kind": "result",
+          "id": "i4",
+          "seq": 4,
+          "ts": 9,
+          "stopped": {
+            "by": "owner"
+          },
+          "ok": false,
+          "durationMs": 2
+        }
+      ]
+    }
+  ],
+  "hasOlder": false
+}

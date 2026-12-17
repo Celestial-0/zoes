@@ -20,7 +20,7 @@ pub(super) const HOSTS_CAP: &str = "hosts.v1";
 pub(super) const REGISTRY_CAP: &str = "registry.v2";
 pub(super) const WORKTREES_CAP: &str = "worktrees.v1";
 pub(super) const DELIVERY_CAP: &str = "delivery.v1";
-pub(super) const BOTS_CAP: &str = "bots.v1";
+pub(super) const BOTS_V2_CAP: &str = "bots.v2";
 pub(super) const REMOTE_CONTROL_STATE_CAP: &str = "remote-control-state.v1";
 pub(super) const CLOUD_CAP: &str = "cloud.v1";
 pub(super) const PORTS_CAP: &str = "ports.v1";
@@ -29,7 +29,7 @@ pub(super) const BOAT_CAP: &str = "boat.v1";
 pub(super) const SUGGEST_CAP: &str = "suggest.v1";
 
 /// What this client understands beyond protocol 3.
-pub(super) const CAPS: [&str; 44] = [
+pub(super) const CAPS: [&str; 45] = [
     PAIR_CAP,
     "session-move.v1",
     "scopes.v1",
@@ -64,7 +64,8 @@ pub(super) const CAPS: [&str; 44] = [
     WORKTREES_CAP,
     DELIVERY_CAP,
     crate::chat_handoff::CAP,
-    BOTS_CAP,
+    "gh.v1",
+    BOTS_V2_CAP,
     REMOTE_CONTROL_STATE_CAP,
     PORTS_CAP,
     SIM_CAP,
@@ -115,7 +116,8 @@ fn shared_desktop_capabilities_match_the_wire_contract() {
             "worktrees.v1",
             "delivery.v1",
             "chat-handoff.v1",
-            "bots.v1",
+            "gh.v1",
+            "bots.v2",
             "remote-control-state.v1",
             "ports.v1",
             "sim.v1",

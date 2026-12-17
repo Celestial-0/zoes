@@ -514,6 +514,9 @@ impl ChatComposer {
 
 impl Desktop {
     pub(crate) fn add_to_chat(&mut self, _: &AddToChat, window: &mut Window, cx: &mut Context<Self>) {
+        if self.screen == crate::desktop::chrome::Screen::Bots {
+            return self.add_bot_selection(window, cx);
+        }
         let pane = self.focused_pane(cx);
         match self.pane_tab(pane, cx) {
             Some(Tab::Doc(Doc::Diff(_) | Doc::CompareFile { .. })) => {

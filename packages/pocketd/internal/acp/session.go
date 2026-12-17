@@ -69,6 +69,7 @@ const (
 // Session is one agent's ACP session: it sends the prompts, maps what the
 // agent says to timeline events, and answers what it asks.
 type Session struct {
+	Bot *Bot
 	// MCP gives Zoes's MCP server entries for the agent; nil gives none.
 	MCP func() []any
 	// Shown is whether the agent already shows the session's history, as one
@@ -100,8 +101,8 @@ type Session struct {
 	launch state.Launch
 	// startedOn is the access whose _meta session/new took, which the session keeps.
 	startedOn string
-	// openedWith are the MCP servers the session opened with, which a restart's new session takes too.
-	openedWith []any
+	// openedWith holds the session parameters, which a restart's new session takes too.
+	openedWith map[string]any
 	// carry is the conversation a rewind kept, which the next prompt takes ahead of its text.
 	carry   string
 	options []configOption
@@ -284,6 +285,10 @@ func (r opened) models() []string {
 func (s *Session) Open(w jsonrpc.Wire, cwd, saved string, l state.Launch, left Left) (unsent []string, err error) {
 	c := Connect(w, s)
 	s.mu.Lock()
+	// Ordinary fx chats use auto even at Ask. A bot has no pre-tool guard.
+	if s.Bot != nil && s.provider == providers.Fx.ID {
+		s.f.modes = map[string]string{"ask": "ask"}
+	}
 	s.c, s.launch, s.cwd = c, l, cwd
 	s.launch.Options = maps.Clone(l.Options)
 	s.mu.Unlock()
@@ -331,26 +336,6 @@ func (s *Session) Open(w jsonrpc.Wire, cwd, saved string, l state.Launch, left L
 	return nil, nil
 }
 
-// servers is Zoes's MCP server for session/new and session/load, when the
-// agent's initialize says it takes MCP over HTTP; none otherwise.
-func (s *Session) servers(init json.RawMessage) []any {
-	if s.MCP == nil {
-		return []any{}
-	}
-	var r struct {
-		AgentCapabilities struct {
-			McpCapabilities struct {
-				HTTP bool `json:"http"`
-			} `json:"mcpCapabilities"`
-		} `json:"agentCapabilities"`
-	}
-	json.Unmarshal(init, &r)
-	if !r.AgentCapabilities.McpCapabilities.HTTP {
-		return []any{}
-	}
-	return s.MCP()
-}
-
 func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) (opened, error) {
 	caps := map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": false}
 	for k, v := range s.f.caps {
@@ -364,9 +349,13 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 	s.mu.Lock()
 	s.steers = steers(init)
 	s.mu.Unlock()
-	servers := s.servers(init)
+	params, err := s.sessionParams(init, cwd)
+	if err != nil {
+		return opened{}, err
+	}
 	s.mu.Lock()
-	s.openedWith = servers
+	s.openedWith = maps.Clone(params)
+	s.cwd = params["cwd"].(string)
 	s.mu.Unlock()
 	if s.f.auth != nil {
 		if params := s.f.auth(init); params != nil {
@@ -388,7 +377,8 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 		s.mu.Unlock()
 	}()
 	if saved != "" {
-		params := map[string]any{"sessionId": saved, "cwd": cwd, "mcpServers": servers}
+		params := maps.Clone(params)
+		params["sessionId"] = saved
 		res, err := s.call(c, OpenWait, "session/load", params)
 		// Hermes answers null for a session it doesn't have, and would resume it as a new one without a word.
 		gone := err == nil && string(res) == "null"
@@ -419,7 +409,6 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 		s.saved = ""
 		s.mu.Unlock()
 	}
-	params := map[string]any{"cwd": cwd, "mcpServers": servers}
 	startedOn := ""
 	if meta := s.f.newMeta[l.Access]; meta != nil && !l.Plan {
 		params["_meta"], startedOn = meta, l.Access
@@ -1753,11 +1742,7 @@ func (s *Session) Restart(carry string) error {
 	}
 	s.mu.Lock()
 	c, l, running := s.c, s.launch, s.running
-	servers := s.openedWith
-	if servers == nil {
-		servers = []any{}
-	}
-	params := map[string]any{"cwd": s.cwd, "mcpServers": servers}
+	params := maps.Clone(s.openedWith)
 	s.mu.Unlock()
 	if running {
 		return fmt.Errorf("%s is in a turn", s.name)

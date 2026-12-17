@@ -115,3 +115,16 @@ func TestOnlyTwoCommitsJoinedByTwoDotsAreARange(t *testing.T) {
 		}
 	}
 }
+
+func TestAWorkersDiffCountsItsBranchAndWhatItHasNotCommitted(t *testing.T) {
+	repo := forked(t)
+	write(t, repo, "b", "b\nmore\n")
+	d, err := service().WorkDiff(repo)
+	if want := (proto.WorkDiff{Additions: 3, Deletions: 1, Files: 2}); err != nil || d != want {
+		t.Fatalf("%+v, %v", d, err)
+	}
+	sh(t, repo, "checkout", "-qf", "main")
+	if d, err := service().WorkDiff(repo); err != nil || d != (proto.WorkDiff{}) {
+		t.Fatalf("on the base branch: %+v, %v", d, err)
+	}
+}

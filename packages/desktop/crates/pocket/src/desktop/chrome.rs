@@ -63,7 +63,7 @@ pub enum Column {
     Projects,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Overlay {
     Palette,
     AddRepo,
@@ -72,6 +72,23 @@ pub enum Overlay {
     Confirm,
     PairPhone,
     Handoff,
+    NewBot,
+    /// The settings sheet of a bot, by id.
+    BotSettings(String),
+    /// By bot id.
+    DeleteBot(String),
+    /// The merge of a bot worker's PR, by task id, asked once more.
+    MergeBotPr(String),
+    BotFeedback,
+    BotActivity,
+    BotNotes,
+    BotSchedules,
+    BotWelcome,
+    BotSearch,
+    AllThreads,
+    NewThread,
+    WorkerLog(String),
+    WakeEditor,
     Boat,
     AddTo,
     /// The preview of an HTML page the agent left.
@@ -119,8 +136,6 @@ pub enum Confirm {
     Relaunch(usize),
     OpenExternal(String),
     DeleteAutomation(String),
-    /// A Software house team, by its id.
-    DeleteTeam(String),
     DeleteTicket(String),
     ResetSection(Section),
     RevokeDevice {

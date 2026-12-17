@@ -1,0 +1,16 @@
+{
+  "type": "permission.request",
+  "request": {
+    "requestId": "r2",
+    "agentId": "a1",
+    "toolName": "Bash",
+    "detail": {
+      "kind": "shell",
+      "command": "rm x",
+      "description": "remove"
+    },
+    "feedback": true,
+    "fromAgentId": "a2",
+    "fromBot": "Tech Lead"
+  }
+}

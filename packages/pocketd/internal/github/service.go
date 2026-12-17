@@ -282,7 +282,19 @@ func (s *Service) PR(ctx context.Context, tree string) (*proto.PR, Problem) {
 	case problem != "" && !had:
 		return nil, problem
 	}
-	pr, problem, err := s.ask(ctx, true, tree)
+	return s.refresh(ctx, true, tree)
+}
+
+// Fresh is PR asking gh now, however recent the cached answer, and waiting for gh's turn however long the queue.
+func (s *Service) Fresh(ctx context.Context, tree string) (*proto.PR, Problem) {
+	return s.refresh(ctx, false, tree)
+}
+
+func (s *Service) refresh(ctx context.Context, queued bool, tree string) (*proto.PR, Problem) {
+	s.mu.Lock()
+	a := s.cache.byTree[tree]
+	s.mu.Unlock()
+	pr, problem, err := s.ask(ctx, queued, tree)
 	if err != nil {
 		// Busy: what is cached, however old, rather than another gh at once.
 		return wire(a.pr), a.problem

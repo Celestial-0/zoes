@@ -1,0 +1,34 @@
+{
+  "type": "bot.library",
+  "id": "lb",
+  "botId": "bot-1",
+  "entries": [
+    {
+      "id": 9,
+      "kind": "pin",
+      "title": "I'd drop the old sitemap",
+      "at": 9,
+      "agentId": "a1",
+      "itemId": "i4"
+    },
+    {
+      "id": 8,
+      "kind": "link",
+      "title": "example.com/rankings",
+      "url": "https://example.com/rankings",
+      "at": 8,
+      "agentId": "a1",
+      "itemId": "i3"
+    },
+    {
+      "id": 7,
+      "kind": "image",
+      "title": "chart.png",
+      "fileId": "f4k2",
+      "at": 7,
+      "agentId": "a1",
+      "itemId": "i2"
+    }
+  ],
+  "hasMore": true
+}

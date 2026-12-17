@@ -1,0 +1,41 @@
+{
+  "type": "template.list",
+  "id": "r1",
+  "templates": [
+    {
+      "id": "tpl_abcdefghijklmnop",
+      "name": "Crew",
+      "source": "user",
+      "description": "Plans, builds and ships a product with you.",
+      "githubIdentity": "app",
+      "members": [
+        {
+          "key": "pm",
+          "name": "PM",
+          "model": "opus",
+          "skills": [
+            "triage"
+          ]
+        },
+        {
+          "key": "dev",
+          "name": "Developer",
+          "skills": []
+        }
+      ],
+      "connectors": [
+        "jira"
+      ],
+      "automations": 1
+    },
+    {
+      "id": "tpl-1",
+      "name": "SEO desk",
+      "source": "user",
+      "githubIdentity": "owner",
+      "members": [],
+      "connectors": [],
+      "automations": 0
+    }
+  ]
+}

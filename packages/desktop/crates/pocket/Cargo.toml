@@ -26,9 +26,11 @@ gpui-kit.workspace = true
 handoff.workspace = true
 hosts.workspace = true
 ignore.workspace = true
-image = { workspace = true, features = ["tiff"] }
+html5ever = "0.27"
+image = { workspace = true, features = ["tiff", "ico"] }
 keys.workspace = true
 noise.workspace = true
+markup5ever_rcdom = "0.3"
 percent-encoding.workspace = true
 petname.workspace = true
 project.workspace = true
@@ -48,6 +50,7 @@ tree-sitter-swift.workspace = true
 tree-sitter-vue-next.workspace = true
 ttf-parser.workspace = true
 ui.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 url.workspace = true
 web.workspace = true
 workspace.workspace = true

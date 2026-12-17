@@ -229,3 +229,85 @@ func TestOnAskSeesEachRequestOnceItIsOpen(t *testing.T) {
 		t.Fatalf("%+v %+v", req, open)
 	}
 }
+
+// askAs opens a request that showRoot shows and fromAgent asked, with its own deadline.
+func askAs(b *Broker, showRoot, fromAgent string, timeout time.Duration) <-chan string {
+	out := make(chan string, 1)
+	go func() {
+		req := proto.PermissionRequest{AgentID: showRoot, FromAgentID: fromAgent, ToolName: "Bash", Detail: proto.ToolDetail{Kind: "shell", Command: "ls"}}
+		out <- b.AskFor(context.Background(), req, "k", timeout).Decision
+	}()
+	return out
+}
+
+// An unattended run's request outlives the attended deadline and can still be answered.
+func TestARequestWithItsOwnDeadlineOutlivesTheAttendedOne(t *testing.T) {
+	old := Timeout
+	Timeout = 20 * time.Millisecond
+	t.Cleanup(func() { Timeout = old })
+	b := New(hub.New())
+	got := askAs(b, "pm", "", time.Minute)
+	open := waitOpen(t, b, 1)
+	time.Sleep(60 * time.Millisecond)
+	if len(b.Open()) != 1 {
+		t.Fatal("the request closed at the attended deadline")
+	}
+	b.Resolve(open[0].RequestID, Answer{Decision: "allow"})
+	if d := <-got; d != "allow" {
+		t.Fatalf("decision %q, want allow", d)
+	}
+}
+
+// When its own deadline passes the request is denied, never allowed.
+func TestARequestPastItsOwnDeadlineIsDenied(t *testing.T) {
+	b := New(hub.New())
+	if d := <-askAs(b, "pm", "", 30*time.Millisecond); d != "deny" {
+		t.Fatalf("decision %q, want deny", d)
+	}
+	if n := len(b.Open()); n != 0 {
+		t.Fatalf("%d still open", n)
+	}
+}
+
+// A member that ends takes back the request it asked, though it shows on the chain root.
+func TestDenyAllDeniesWhatAMemberAskedOnTheRoot(t *testing.T) {
+	b := New(hub.New())
+	got := askAs(b, "pm", "tech-lead", time.Minute)
+	waitOpen(t, b, 1)
+	b.DenyAll("tech-lead")
+	if d := <-got; d != "deny" {
+		t.Fatalf("decision %q, want deny", d)
+	}
+}
+
+// The root that ends denies what shows on it too, as before.
+func TestDenyAllOfTheRootDeniesWhatShowsOnIt(t *testing.T) {
+	b := New(hub.New())
+	got := askAs(b, "pm", "tech-lead", time.Minute)
+	waitOpen(t, b, 1)
+	b.DenyAll("pm")
+	if d := <-got; d != "deny" {
+		t.Fatalf("decision %q, want deny", d)
+	}
+}
+
+// A session unrelated to the request leaves it open.
+func TestDenyAllLeavesOtherSessionsRequestsOpen(t *testing.T) {
+	b := New(hub.New())
+	askAs(b, "pm", "tech-lead", time.Minute)
+	waitOpen(t, b, 1)
+	b.DenyAll("designer")
+	if n := len(b.Open()); n != 1 {
+		t.Fatalf("%d open, want 1", n)
+	}
+}
+
+// The asker of a routed request is the member; of any other request, the session it shows on.
+func TestTheAskerOfARoutedRequestIsTheMember(t *testing.T) {
+	if got := Asker(proto.PermissionRequest{AgentID: "pm", FromAgentID: "tech-lead"}); got != "tech-lead" {
+		t.Fatalf("routed: %q", got)
+	}
+	if got := Asker(proto.PermissionRequest{AgentID: "pm"}); got != "pm" {
+		t.Fatalf("plain: %q", got)
+	}
+}

@@ -10,6 +10,7 @@ mod cloud_machines;
 mod deferred;
 mod diff;
 pub(crate) mod dropdown;
+mod experiments;
 pub(crate) mod fields;
 mod files;
 mod general;
@@ -66,6 +67,7 @@ pub enum Section {
     Notifications,
     Keyboard,
     Privacy,
+    Experiments,
     Agents,
     Accounts,
     Automations,
@@ -84,12 +86,13 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 18] = [
+    pub const ALL: [Section; 19] = [
         Section::General,
         Section::Appearance,
         Section::Notifications,
         Section::Keyboard,
         Section::Privacy,
+        Section::Experiments,
         Section::Agents,
         Section::Accounts,
         Section::Automations,
@@ -112,6 +115,7 @@ impl Section {
             Section::Notifications => "Notifications & Sounds",
             Section::Keyboard => "Keyboard",
             Section::Privacy => "Privacy",
+            Section::Experiments => "Experiments",
             Section::Agents => "Agents",
             Section::Accounts => "Accounts",
             Section::Automations => "Automations",
@@ -137,6 +141,7 @@ impl Section {
             Section::Notifications => "notifications",
             Section::Keyboard => "keyboard",
             Section::Privacy => "privacy",
+            Section::Experiments => "experiments",
             Section::Agents => "agents",
             Section::Accounts => "accounts",
             Section::Automations => "automations",
@@ -156,7 +161,7 @@ impl Section {
 
     fn group(self) -> &'static str {
         match self {
-            Section::General | Section::Appearance | Section::Notifications | Section::Keyboard | Section::Privacy => "App",
+            Section::General | Section::Appearance | Section::Notifications | Section::Keyboard | Section::Privacy | Section::Experiments => "App",
             Section::Agents | Section::Accounts | Section::Automations | Section::Provider(_) => "Agents",
             Section::Cloud | Section::Hosts | Section::Phone => "Machines",
             Section::Projects | Section::Terminal | Section::Files | Section::Browser | Section::Sidebar => "Projects",
@@ -170,6 +175,7 @@ impl Section {
             Section::Appearance => "Theme, color and type for the app. The terminal has its own font and colors.",
             Section::Notifications => "How agents reach you, by urgency: Needs you, Failed, Done.",
             Section::Keyboard => "Every shortcut, grouped by what it does. Click one to change it.",
+            Section::Experiments => "Try new features on this computer before they’re available by default.",
             Section::Privacy => {
                 "Crash reports and usage statistics. Both are off unless you turn them on, and Zoes never sends what you type, your code, or anything from your terminals."
             }
@@ -197,6 +203,7 @@ impl Section {
             Section::Notifications => "bell",
             Section::Keyboard => "keyboard",
             Section::Privacy => "shield-keyhole",
+            Section::Experiments => "flask",
             Section::Agents | Section::Provider(_) => "bot",
             Section::Accounts => "shield",
             Section::Automations => "clock",
@@ -220,6 +227,7 @@ impl Section {
             Section::Notifications => notifications::ROWS,
             Section::Keyboard => keybindings::ROWS,
             Section::Privacy => privacy::ROWS,
+            Section::Experiments => experiments::ROWS,
             Section::Agents => agents::ROWS,
             Section::Accounts => accounts::ROWS,
             Section::Automations => automations::ROWS,
@@ -786,7 +794,7 @@ thread_local! {
     static DECOR: std::cell::RefCell<Option<Decor>> = const { std::cell::RefCell::new(None) };
 }
 
-fn row(title: impl IntoElement, hint: Option<&str>, control: impl IntoElement) -> Div {
+pub(crate) fn row(title: impl IntoElement, hint: Option<&str>, control: impl IntoElement) -> Div {
     let decor = DECOR.with_borrow_mut(Option::take).unwrap_or_default();
     let hint = decor.hint.or_else(|| hint.map(|h| h.to_string().into_any_element()));
     let control = if decor.off {
@@ -843,7 +851,7 @@ fn ring_around<E: InteractiveElement + Styled>(e: E, radius: f32) -> E {
 }
 
 /// The title of a row that belongs to the one above it.
-fn sub_title(label: &'static str) -> Div {
+pub(crate) fn sub_title(label: &'static str) -> Div {
     div().flex().items_center().gap(px(10.)).child(div().w(px(16.)).flex().child(icon("corner-down-right", 14., TEXT_4))).child(label)
 }
 
@@ -873,20 +881,20 @@ fn hero(section: Section, subtitle: SharedString) -> Div {
 }
 
 /// A line of small print under a card.
-fn footnote(text: impl Into<SharedString>) -> Div {
+pub(crate) fn footnote(text: impl Into<SharedString>) -> Div {
     div().mt(px(-12.)).ml(px(2.)).text_size(px(12.)).line_height(px(17.)).text_color(TEXT_3).child(text.into())
 }
 
-fn group(title: &str, rows: Vec<Div>) -> Div {
+pub(crate) fn group(title: &str, rows: Vec<Div>) -> Div {
     titled(title, card(rows))
 }
 
-fn titled(title: &str, body: Div) -> Div {
+pub(crate) fn titled(title: &str, body: Div) -> Div {
     titled_with(title, None, body)
 }
 
 /// `titled`, with `aside` at the title's right end.
-fn titled_with(title: &str, aside: Option<Div>, body: Div) -> Div {
+pub(crate) fn titled_with(title: &str, aside: Option<Div>, body: Div) -> Div {
     div()
         .flex()
         .flex_col()
@@ -909,7 +917,7 @@ fn titled_with(title: &str, aside: Option<Div>, body: Div) -> Div {
 /// GPUI clips overflow to a rectangle, so a row with a hover fill in a card's corner rounds that corner itself.
 const CARD_RADIUS: f32 = 12.;
 
-fn card(rows: Vec<Div>) -> Div {
+pub(crate) fn card(rows: Vec<Div>) -> Div {
     let rows = rows.into_iter().enumerate().map(|(i, r)| r.when(i > 0, |r| r.border_t(px(0.5)).border_color(SEPARATOR)));
     div()
         .flex()
@@ -922,7 +930,7 @@ fn card(rows: Vec<Div>) -> Div {
 }
 
 /// A button; it takes focus, and Space or Enter presses it.
-fn action(id: impl Into<ElementId>, label: impl IntoElement) -> Stateful<Div> {
+pub(crate) fn action(id: impl Into<ElementId>, label: impl IntoElement) -> Stateful<Div> {
     let button = div()
         .id(id)
         .h(px(26.))
@@ -1579,6 +1587,7 @@ impl Desktop {
 
     pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
         self.screen = self.settings.read(cx).back_to();
+        self.leave_unoffered_bots();
         cx.notify();
     }
 
@@ -1805,14 +1814,14 @@ mod tests {
 
     #[test]
     fn sections_follow_the_spec_order() {
-        assert_eq!(Section::ALL.map(Section::label)[..6], ["General", "Appearance", "Notifications & Sounds", "Keyboard", "Privacy", "Agents"]);
-        assert_eq!(Section::ALL.len(), 18);
+        assert_eq!(Section::ALL.map(Section::label)[..7], ["General", "Appearance", "Notifications & Sounds", "Keyboard", "Privacy", "Experiments", "Agents"]);
+        assert_eq!(Section::ALL.len(), 19);
     }
 
     #[test]
     fn the_nav_groups_sections_by_what_they_set() {
         let groups: Vec<_> = nav_groups().into_iter().map(|(g, s)| (g, s.len())).collect();
-        assert_eq!(groups, [("App", 5), ("Agents", 3), ("Machines", 3), ("Projects", 5), ("Git", 2)]);
+        assert_eq!(groups, [("App", 6), ("Agents", 3), ("Machines", 3), ("Projects", 5), ("Git", 2)]);
         let workspace = nav_groups().into_iter().find(|(g, _)| *g == "Projects").map(|(_, s)| s.into_iter().map(Section::label).collect::<Vec<_>>());
         assert_eq!(workspace.unwrap(), ["Projects", "Terminal", "Files & Editor", "Browser", "Sidebar & Inbox"]);
     }

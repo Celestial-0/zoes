@@ -296,7 +296,7 @@ impl MarkdownPlugin for Paths {
     }
 }
 
-fn style() -> TextViewStyle {
+pub(crate) fn style() -> TextViewStyle {
     let accent = Hsla::from(ACCENT_FILL);
     // Columns sized to their measured content, so a short one isn't squeezed letter by letter. Framed as a code block
     // is, so a table too wide to fit ends at the frame, not mid-column on the page; a shade stronger, having no fill.

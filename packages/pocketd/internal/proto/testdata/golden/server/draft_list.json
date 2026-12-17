@@ -1,0 +1,58 @@
+{
+  "type": "draft.list",
+  "drafts": [
+    {
+      "id": "drf-1",
+      "kind": "skill",
+      "proposerBotId": "bot-1",
+      "status": "open",
+      "why": "You asked for this twice",
+      "skill": {
+        "name": "weekly-report",
+        "body": "Every Monday, list the pages that fell."
+      },
+      "createdAt": 1,
+      "expiresAt": 1209600001
+    },
+    {
+      "id": "drf-2",
+      "kind": "bot",
+      "proposerBotId": "bot-1",
+      "status": "expired",
+      "bot": {
+        "name": "Scout",
+        "soul": "Finds pages.",
+        "skills": [
+          {
+            "name": "crawl",
+            "body": "Crawl the sitemap."
+          }
+        ],
+        "connectors": [
+          "linear"
+        ]
+      },
+      "createdAt": 1,
+      "expiresAt": 2
+    },
+    {
+      "id": "drf-3",
+      "kind": "bot",
+      "proposerBotId": "bot-1",
+      "status": "accepted",
+      "bot": {
+        "name": "Scout",
+        "soul": "",
+        "skills": [],
+        "connectors": []
+      },
+      "result": {
+        "botIds": [
+          "bot-3"
+        ]
+      },
+      "createdAt": 1,
+      "expiresAt": 2
+    }
+  ]
+}

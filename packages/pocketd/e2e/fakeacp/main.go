@@ -17,6 +17,7 @@
 //	                as hermes, reply "echo: took back <summary>" of each transcript tail it holds
 //	think <text>    think first, then reply
 //	put-file <path> <text>  write text to path under its cwd, then reply "echo: wrote <path>"
+//	instructions    as opencode, reply with the MCP server names and AGENTS.md the session opened with
 //	history         reply the prompts the session holds before this one, those a context block carried first,
 //	                as "echo: a | b"; a prompt that starts with <context …>…</context> and a blank line carries them
 //	plan <a>, <b>   tell a plan of those entries, then reply "echo: planned"
@@ -33,6 +34,9 @@
 // As agy, a prompt sent while a turn runs steers it: the prompt under way is
 // answered at once, and the turn says "echo: <text>" after its step and
 // answers the steer as it ends.
+//
+// A prompt that carries the previous chat history after a harness switch is
+// read as its "Current user message:" alone.
 //
 // With $HOME/.acp-fake/start it never opens a session: "exit <message>" has
 // it say message and exit 1, "refuse <message>" refuse session/new with it.
@@ -63,7 +67,8 @@ import (
 type agent struct {
 	name string // hermes, opencode, …
 
-	start string // what $HOME/.acp-fake/start says
+	start        string // what $HOME/.acp-fake/start says
+	instructions string
 
 	mu      sync.Mutex
 	out     *json.Encoder
@@ -270,8 +275,7 @@ func (a *agent) handle(id json.RawMessage, method string, p map[string]any) {
 			mode, prefix = "build", "ses_"
 		}
 		a.session = &session{ID: prefix + hex(8), Model: models[0], Mode: mode}
-		servers, _ := p["mcpServers"].([]any)
-		a.useMCP(servers)
+		a.useMCP(p)
 		a.save()
 		note("session: %s", a.session.ID)
 		res := a.opened()
@@ -296,10 +300,9 @@ func (a *agent) handle(id json.RawMessage, method string, p map[string]any) {
 		// A sub-agent's session loads beside the one open.
 		if a.session == nil {
 			a.session = s
+			a.useMCP(p)
 		}
 		note("load: %s", s.ID)
-		servers, _ := p["mcpServers"].([]any)
-		a.useMCP(servers)
 		a.mu.Lock()
 		history := slices.Clone(s.History)
 		a.mu.Unlock()
@@ -435,6 +438,9 @@ func (a *agent) turn(id json.RawMessage, text string, stop chan struct{}, t *ste
 		a.mu.Unlock()
 		text = rest
 	}
+	if _, rest, ok := strings.Cut(text, "\n\nCurrent user message:\n"); ok && strings.HasPrefix(text, "Previous chat history follows.") {
+		text = rest
+	}
 	note("prompt: %s", text)
 	if a.name == "opencode" && text == "/compact" {
 		// The real one keeps its summary as a reply no prompt asked for.
@@ -466,6 +472,8 @@ func (a *agent) turn(id json.RawMessage, text string, stop chan struct{}, t *ste
 		os.MkdirAll(filepath.Dir(filepath.Join(cwd, path)), 0o755)
 		os.WriteFile(filepath.Join(cwd, path), []byte(body+"\n"), 0o644)
 		a.say("wrote " + path)
+	} else if a.name == "opencode" && text == "instructions" {
+		a.say(a.instructions)
 	} else if text == "history" {
 		a.mu.Lock()
 		said := slices.Clone(a.session.Carried)

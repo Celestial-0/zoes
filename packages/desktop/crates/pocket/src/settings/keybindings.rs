@@ -817,10 +817,12 @@ impl Settings {
         let words = super::catalog::words(&self.keyboard.search.read(cx).value());
         let found = self.keyboard.find.clone().flatten();
         let filter = self.keyboard.filter;
-        let counts =
-            (SHORTCUTS.len(), model::changed_rows(&SHORTCUTS, &c).len(), SHORTCUTS.iter().filter(|r| r.set.is_none() && r.keys(&c).is_empty()).count());
+        let visible = |r: &Shortcut| self.store.bots.enabled || r.id != "desktop::ToggleBotPanel";
+        let rows = SHORTCUTS.iter().filter(|r| visible(r));
+        let counts = (rows.clone().count(), rows.clone().filter(|r| r.changed(&c)).count(), rows.filter(|r| r.set.is_none() && r.keys(&c).is_empty()).count());
         let listed: Vec<usize> = find(&SHORTCUTS, &c, &words)
             .into_iter()
+            .filter(|r| visible(r))
             .filter_map(|r| SHORTCUTS.iter().position(|x| std::ptr::eq(x, r)))
             .filter(|&i| {
                 let r = &SHORTCUTS[i];

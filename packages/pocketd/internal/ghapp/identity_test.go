@@ -186,3 +186,40 @@ func TestABotsEveryShellDropsTheUsersGitHubTokenAndKeepsTheirSetup(t *testing.T)
 		t.Errorf("a bot's Bash tool call runs with %q, want the App's gh config folder %q", got, want)
 	}
 }
+
+// An own-login bot keeps the owner's gh login as the launch env has it, and its skills learn it is "owner".
+func TestAnOwnLoginBotKeepsTheOwnersGhLoginAndSaysSo(t *testing.T) {
+	env := OwnerEnv("/repo")
+	if v, ok := lookup(env.Set, IdentityVar); !ok || v != "owner" {
+		t.Errorf("%s = %q, %v; want owner", IdentityVar, v, ok)
+	}
+	if !slices.Contains(env.Unset, Mode) || !slices.Contains(env.Unset, Why) {
+		t.Errorf("unset = %q; want the App mode's %s and %s gone", env.Unset, Mode, Why)
+	}
+	for _, kv := range env.Set {
+		k, _, _ := strings.Cut(kv, "=")
+		if k != IdentityVar {
+			t.Errorf("sets %s; own-login mode must leave the owner's own git, gh and shell config alone", kv)
+		}
+	}
+	for _, v := range tokenVars {
+		if slices.Contains(env.Unset, v) {
+			t.Errorf("unsets %s, the owner's own login", v)
+		}
+	}
+}
+
+// Every App-mode env says "app", whether the App acts or there are no credentials at all.
+func TestAnAppModeBotSaysItsIdentityIsTheApp(t *testing.T) {
+	withApp, _, _ := service(t, "123", "git@github.com:o/r.git")
+	noApp, _, _ := service(t, "", "git@github.com:o/r.git")
+	for name, env := range map[string]Env{
+		"the App":       withApp.Env(context.Background(), "/repo", "Dev"),
+		"no App":        noApp.Env(context.Background(), "/repo", "Dev"),
+		"no own folder": NoCreds("Dev", "no state folder"),
+	} {
+		if v, _ := lookup(env.Set, IdentityVar); v != "app" {
+			t.Errorf("%s: %s = %q, want app", name, IdentityVar, v)
+		}
+	}
+}

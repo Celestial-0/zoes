@@ -37,6 +37,7 @@ var Needs = map[string]Scope{
 	"ws:agent.settings":          Drive,
 	"ws:agent.pin":               Drive,
 	"ws:agent.retitle":           Drive,
+	"ws:agent.rename":            Drive,
 	"ws:agent.btw":               Drive,
 	"ws:agent.suggest":           Drive,
 	"ws:agent.remote_control":    Drive,
@@ -123,9 +124,45 @@ var Needs = map[string]Scope{
 	"ws:board.comments":          Own,
 	"ws:board.comment":           Own,
 	"ws:board.comment.file":      Own,
-	"ws:team.create":             Own,
-	"ws:team.reset":              Own,
-	"ws:team.delete":             Own,
+	"ws:bot.create":              Own,
+	"ws:bot.update":              Own,
+	"ws:bot.delete":              Own,
+	"ws:bot.open":                Own,
+	"ws:bot.kickoff.retry":       Own,
+	"ws:bot.file.read":           Own,
+	"ws:bot.file.write":          Own,
+	"ws:bot.skill.approve":       Own,
+	"ws:bot.skill.reject":        Own,
+	"ws:group.create":            Own,
+	"ws:group.update":            Own,
+	"ws:group.move":              Own,
+	"ws:group.delete":            Own,
+	"ws:draft.accept":            Own,
+	"ws:draft.dismiss":           Own,
+	"ws:template.list":           Own,
+	"ws:template.save":           Own,
+	"ws:template.delete":         Own,
+	"ws:bot.connector.set":       Own,
+	"ws:bot.connector.delete":    Own,
+	"ws:bot.memory":              Own,
+	"ws:bot.activity":            Own,
+	"ws:bot.timeline":            Own,
+	"ws:bot.read":                Own,
+	"ws:bot.attachment":          Own,
+	"ws:bot.memory.set":          Own,
+	"ws:bot.memory.undo":         Own,
+	"ws:bot.thread":              Own,
+	"ws:bot.ticket.hand":         Own,
+	"ws:bot.react":               Own,
+	"ws:bot.pin":                 Own,
+	"ws:bot.library":             Own,
+	"ws:bot.attachment.put":      Own,
+	"ws:bot.stop":                Own,
+	"ws:bot.worker.stop":         Own,
+	"ws:bot.proof":               Own,
+	"ws:bots.stop":               Own,
+	"ws:bot.host.open":           Own,
+	"ws:bot.host.pull":           Own,
 	"ws:terminal.list":           Observe,
 	"ws:terminal.attach":         Observe,
 	"ws:terminal.detach":         Observe,
@@ -276,14 +313,14 @@ func (p Principal) Check(verb, asking, text string) *Refusal {
 
 // BotSession is the session a PTY peer's Terminal runs, as far as a github-token request needs it.
 type BotSession struct {
-	// Bot is whether the session runs as a Software house Bot.
+	// Bot is whether the session runs as a bot.
 	Bot bool
 	// Repo is "owner/name" of the github.com repository the session's checkout came from; "" when
 	// pocketd can't tell, which refuses the request.
 	Repo string
 }
 
-// BotToken refuses who the bots' GitHub App token for repo unless who is a Software house Bot's own
+// BotToken refuses who the bots' GitHub App token for repo unless who is a bot's own
 // terminal asking for its own checkout's repository. It is the only way a PTY peer gets a token: an
 // ordinary session's terminal, a user's own shell inside Pocket, and a Bot naming another repository are
 // all refused, as every PTY peer was before. It fails closed, so a peer of any other kind is refused and
@@ -295,7 +332,7 @@ func BotToken(who Principal, repo string, sess BotSession) *Refusal {
 	case who.Terminal == "":
 		return &Refusal{proto.CodeScopeDenied, "github-token needs owner; this process runs in no Pocket session"}
 	case !sess.Bot:
-		return &Refusal{proto.CodeScopeDenied, "session " + who.Terminal + " is no Software house bot, so it has no GitHub App credentials"}
+		return &Refusal{proto.CodeScopeDenied, "session " + who.Terminal + " is no bot, so it has no GitHub App credentials"}
 	case sess.Repo == "":
 		return &Refusal{proto.CodeScopeDenied, "pocketd can't tell which github.com repository session " + who.Terminal + " is checked out on"}
 	case !strings.EqualFold(repo, sess.Repo):

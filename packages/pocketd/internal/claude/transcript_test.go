@@ -350,6 +350,22 @@ func TestACLIPromptShowsItsPastedImagesAndText(t *testing.T) {
 	}
 }
 
+// What pocketd tells a bot ahead of a turn is no one's message: the chat shows only the prompt, with the origin
+// pocketd marked for it.
+func TestATurnsNoteShowsOnlyThePromptWithItsOrigin(t *testing.T) {
+	tl := timeline.New()
+	tl.Expect("Review PR 7", "automation")
+	text := TurnNote("## First-run setup\n\nLoad the `zoes:bot-setup` skill.", "Review PR 7")
+	line, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"content": []map[string]string{{"type": "text", "text": text}}}})
+	for _, e := range Map(line) {
+		tl.Apply(e, 1)
+	}
+	items, _ := tl.Page(0, 10)
+	if len(items) != 1 || items[0].Kind != "user" || items[0].Text != "Review PR 7" || items[0].Origin != "automation" {
+		t.Fatalf("got %+v", items)
+	}
+}
+
 func TestAPasteTagOnlyUnwrapsWhereItCloses(t *testing.T) {
 	got := Map([]byte(`{"type":"user","message":{"content":"the bug report sits in <pasted_content id=\"c859\">, then"}}`))
 	if len(got) != 1 || got[0].Text != `the bug report sits in <pasted_content id="c859">, then` {

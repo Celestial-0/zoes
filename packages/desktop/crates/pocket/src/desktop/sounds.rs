@@ -1,9 +1,10 @@
+use crate::bots::origin::quiet_done;
 use crate::desktop::Desktop;
 use crate::status::Status;
 use crate::util::now_ms;
 use agents::Summary;
 use gpui_kit::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 use store::{Sound, Sounds};
@@ -101,8 +102,8 @@ impl Chime {
     }
 
     /// Takes a snapshot; returns true when it opened a window, which the caller closes with `flush` after `COALESCE_MS`.
-    pub fn heard(&mut self, agents: &[Summary], seen: &[String], on: &Sounds, now_ms: i64) -> bool {
-        let now: HashMap<String, Status> = agents.iter().filter_map(|a| Some((a.id.clone(), crate::status::alert_status(a)?))).collect();
+    pub fn heard(&mut self, agents: &[Summary], seen: &[String], on: &Sounds, quiet: &HashSet<String>, now_ms: i64) -> bool {
+        let now: HashMap<String, Status> = agents.iter().filter_map(|a| Some((a.id.clone(), crate::status::alert_status(a, quiet)?))).collect();
         let before = &self.statuses;
         let cue = agents
             .iter()
@@ -135,7 +136,8 @@ impl Desktop {
             return;
         }
         let seen = if self.store.notifications.on_screen { Vec::new() } else { self.alerts.viewing.clone().unwrap_or_default() };
-        if !self.chime.heard(&self.agents.list, &seen, &self.store.sounds, now_ms()) {
+        let quiet = quiet_done(&self.agents);
+        if !self.chime.heard(&self.agents.list, &seen, &self.store.sounds, &quiet, now_ms()) {
             return;
         }
         cx.spawn(async move |this, cx| {
@@ -205,6 +207,7 @@ pub(crate) fn play(sound: &Sound, volume: u32, cx: &App) {
 mod tests {
     use super::{BUILT_IN, Chime, Cue, FRESH_MS, gain, players, sound_name};
     use agents::Summary;
+    use std::collections::HashSet;
     use store::{Sound, Sounds};
 
     const NOW: i64 = 1_000_000;
@@ -215,14 +218,14 @@ mod tests {
 
     fn primed(agents: &[Summary]) -> Chime {
         let mut c = Chime::new();
-        c.heard(agents, &[], &Sounds::default(), NOW);
+        c.heard(agents, &[], &Sounds::default(), &HashSet::new(), NOW);
         c
     }
 
     #[test]
     fn the_first_snapshot_is_silent() {
         let mut c = Chime::new();
-        assert!(!c.heard(&[agent("a", "needsYou")], &[], &Sounds::default(), NOW));
+        assert!(!c.heard(&[agent("a", "needsYou")], &[], &Sounds::default(), &HashSet::new(), NOW));
         assert_eq!(c.flush(), None);
     }
 
@@ -230,38 +233,38 @@ mod tests {
     fn a_reconnect_is_silent() {
         let mut c = primed(&[agent("a", "working")]);
         c.rebase();
-        assert!(!c.heard(&[agent("a", "needsYou")], &[], &Sounds::default(), NOW));
-        assert!(c.heard(&[agent("a", "done")], &[], &Sounds::default(), NOW));
+        assert!(!c.heard(&[agent("a", "needsYou")], &[], &Sounds::default(), &HashSet::new(), NOW));
+        assert!(c.heard(&[agent("a", "done")], &[], &Sounds::default(), &HashSet::new(), NOW));
     }
 
     #[test]
     fn the_highest_cue_wins_a_window() {
         let mut c = primed(&[agent("a", "working"), agent("b", "working"), agent("f", "working")]);
-        assert!(c.heard(&[agent("a", "done"), agent("b", "working"), agent("f", "working")], &[], &Sounds::default(), NOW));
+        assert!(c.heard(&[agent("a", "done"), agent("b", "working"), agent("f", "working")], &[], &Sounds::default(), &HashSet::new(), NOW));
         let failed = Summary { failed: true, ..agent("f", "done") };
-        assert!(!c.heard(&[agent("a", "done"), agent("b", "needsYou"), failed], &[], &Sounds::default(), NOW));
+        assert!(!c.heard(&[agent("a", "done"), agent("b", "needsYou"), failed], &[], &Sounds::default(), &HashSet::new(), NOW));
         assert_eq!((c.flush(), c.flush()), (Some(Cue::Failed), None));
     }
 
     #[test]
     fn seen_sessions_stay_silent() {
         let mut c = primed(&[agent("a", "working")]);
-        assert!(!c.heard(&[agent("a", "done")], &["a".into()], &Sounds::default(), NOW));
+        assert!(!c.heard(&[agent("a", "done")], &["a".into()], &Sounds::default(), &HashSet::new(), NOW));
     }
 
     #[test]
     fn a_stale_done_is_silent() {
         let mut c = primed(&[agent("a", "working")]);
         let stale = Summary { updated_at: NOW - FRESH_MS - 1, ..agent("a", "done") };
-        assert!(!c.heard(&[stale], &[], &Sounds::default(), NOW));
+        assert!(!c.heard(&[stale], &[], &Sounds::default(), &HashSet::new(), NOW));
     }
 
     #[test]
     fn a_muted_cue_is_silent() {
         let mut c = primed(&[agent("a", "working"), agent("b", "working")]);
         let on = Sounds { needs_you: false, ..Sounds::default() };
-        assert!(!c.heard(&[agent("a", "needsYou"), agent("b", "working")], &[], &on, NOW));
-        assert!(c.heard(&[agent("a", "needsYou"), agent("b", "done")], &[], &on, NOW));
+        assert!(!c.heard(&[agent("a", "needsYou"), agent("b", "working")], &[], &on, &HashSet::new(), NOW));
+        assert!(c.heard(&[agent("a", "needsYou"), agent("b", "done")], &[], &on, &HashSet::new(), NOW));
         assert_eq!(c.flush(), Some(Cue::Done));
     }
 
@@ -297,6 +300,6 @@ mod tests {
     fn muting_all_sounds_silences_every_cue() {
         let mut c = primed(&[agent("a", "working"), agent("b", "working"), agent("c", "working")]);
         let on = Sounds { all: false, ..Sounds::default() };
-        assert!(!c.heard(&[agent("a", "needsYou"), agent("b", "done"), agent("c", "failed")], &[], &on, NOW));
+        assert!(!c.heard(&[agent("a", "needsYou"), agent("b", "done"), agent("c", "failed")], &[], &on, &HashSet::new(), NOW));
     }
 }

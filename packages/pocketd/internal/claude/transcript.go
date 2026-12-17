@@ -677,6 +677,7 @@ func userEvents(content json.RawMessage) []timeline.Event {
 			}
 		}
 	}
+	text = withoutNote(text)
 	name := tag(text, "command-name")
 	switch {
 	case strings.HasPrefix(text, "[Request interrupted by user"):
@@ -690,6 +691,25 @@ func userEvents(content json.RawMessage) []timeline.Event {
 		return events
 	}
 	return append(events, timeline.Event{Kind: "user", Text: unwrapPastes(text)})
+}
+
+// noteTag wraps what pocketd tells a session ahead of a turn's prompt (TurnNote): no one typed it.
+const noteTag = "zoes-note"
+
+// TurnNote is the prompt text with pocketd's note ahead of it, marked so the chat shows only text.
+func TurnNote(note, text string) string {
+	return "<" + noteTag + ">\n" + note + "\n</" + noteTag + ">\n\n" + text
+}
+
+// withoutNote is text without the TurnNote at its head.
+func withoutNote(text string) string {
+	if !strings.HasPrefix(text, "<"+noteTag+">") {
+		return text
+	}
+	if _, rest, ok := strings.Cut(text, "</"+noteTag+">"); ok {
+		return strings.TrimLeft(rest, "\n")
+	}
+	return text
 }
 
 // unwrapPastes keeps the text of each block pasted into Claude's input, which it writes between

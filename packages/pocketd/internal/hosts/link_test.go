@@ -3,6 +3,7 @@ package hosts
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -199,4 +200,28 @@ func TestAnOnlineHostThatStopsAnsweringForAWhileStaysOnline(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+func TestAForwardClosedWithTheStatusUnreadIsPocketdGone(t *testing.T) {
+	dir, err := os.MkdirTemp(socketBase(), "hl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "p.sock")
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			time.Sleep(50 * time.Millisecond)
+			c.Close()
+		}
+	}()
+	if _, err := status(socket, "", time.Second); !errors.Is(err, errClosed) {
+		t.Fatalf("err = %v", err)
+	}
 }

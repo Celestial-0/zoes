@@ -23,7 +23,7 @@
     "bot": {
       "role": "pm",
       "name": "PM",
-      "team": "team-a1b2c3"
+      "botId": "bot-1"
     }
   }
 }

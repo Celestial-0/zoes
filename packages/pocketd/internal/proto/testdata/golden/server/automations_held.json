@@ -1,0 +1,13 @@
+{
+  "type": "automations",
+  "automations": [],
+  "runs": [
+    {
+      "id": "r10",
+      "automationId": "au4",
+      "status": "held",
+      "trigger": "schedule",
+      "startedAt": 1791363600000
+    }
+  ]
+}

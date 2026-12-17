@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/providers"
 )
 
@@ -29,18 +30,20 @@ func with(f func(*AgentSummary)) AgentSummary {
 	return s
 }
 
-// providerInfos is every provider as agent.providers sends it, with codex not installed.
+// providerInfos is every provider as agent.providers sends it, with codex not installed; claude runs bots with the
+// guard, codex at ask.
 func providerInfos() []ProviderInfo {
+	bots := map[string]string{providers.Claude.ID: GuardHook, providers.Codex.ID: GuardAsk}
 	var list []ProviderInfo
 	for _, p := range providers.All {
-		list = append(list, ProviderInfo{ID: p.ID, Available: p != &providers.Codex, Efforts: p.Efforts, Plan: p.Plan, NeverAsks: p.NeverAsks, Chat: p.Chat})
+		list = append(list, ProviderInfo{ID: p.ID, Available: p != &providers.Codex, Efforts: p.Efforts, Plan: p.Plan, NeverAsks: p.NeverAsks, Chat: p.Chat, Bots: bots[p.ID]})
 	}
 	return list
 }
 
 var serverGolden = map[string]any{
 	"agent_handoff_preview": map[string]any{"type": "agent.handoff.preview", "id": "context-preview-1", "agentId": "a1", "preview": ContextPreview{Revision: "r1", Context: "User: Keep tests", Included: 1, Limit: 64000}},
-	"stream_handoff":        NewAgentStream("a1", 2, Item{ID: "i4", Seq: 4, Ts: 13, Kind: "user", Text: "Continue", Handoff: &ContextChange{FromProvider: "claude", ToProvider: "codex", From: "opus", To: "gpt-5", Bytes: 14, Edited: true}}),
+	"stream_handoff":        NewAgentStream("a1", 2, Item{ID: "i4", Seq: 4, Ts: 13, Kind: "user", Text: "Continue", ContextChange: &ContextChange{FromProvider: "claude", ToProvider: "codex", From: "opus", To: "gpt-5", Bytes: 14, Edited: true}}),
 
 	"hello_ok": NewHelloOK("h1", "mac", 3, []string{"pair.v1"}),
 	"hello_ok_remote_control_state": func() HelloOK {
@@ -98,6 +101,7 @@ var serverGolden = map[string]any{
 	"error_agent_resuming": NewErrorCode("p1", CodeAgentResuming, "This session is still resuming"),
 	"stream_user":          NewAgentStream("a1", 1, Item{ID: "i1", Seq: 1, Ts: 10, Kind: "user", Text: "hi"}),
 	"stream_user_wake":     NewAgentStream("a1", 1, Item{ID: "i1", Seq: 1, Ts: 10, Kind: "user", Text: "Delegated task t1 reached a terminal state.", Origin: "wake"}),
+	"stream_user_handoff":  NewAgentStream("a1", 1, Item{ID: "i2", Seq: 2, Ts: 11, Kind: "user", Text: "Test the login form.", Origin: "handoff", From: "PM"}),
 	"stream_tool_running": NewAgentStream("a1", 1, Item{ID: "i2", Seq: 2, Ts: 11, Kind: "tool", Call: &ToolCall{
 		ToolUseID: "t1", Name: "Bash", Status: "running", Detail: ToolDetail{Kind: "shell", Command: "ls"},
 	}}),
@@ -117,11 +121,14 @@ var serverGolden = map[string]any{
 	"stream_workflow_agent": NewAgentStream("a1", 1, Item{ID: "i9", Seq: 9, Ts: 18, Kind: "tool", ParentToolUseID: "t6", Call: &ToolCall{
 		ToolUseID: "a7", Name: "Agent", Status: "running", Detail: ToolDetail{Kind: "task", Description: "probe-1", Model: "claude-haiku-4-5", Phase: "Probe"},
 	}}),
-	"stream_tasks":        NewAgentStream("a1", 1, Item{ID: "i4", Seq: 4, Ts: 13, Kind: "tasks", Tasks: []TaskItem{{Text: "x", Status: "in_progress"}}}),
-	"stream_compact":      NewAgentStream("a1", 1, Item{ID: "i5", Seq: 5, Ts: 14, Kind: "compact", Trigger: "manual"}),
-	"stream_result":       NewAgentStream("a1", 1, Item{ID: "i6", Seq: 6, Ts: 15, Kind: "result", OK: false, Error: "interrupted"}),
-	"stream_notice":       NewAgentStream("a1", 1, Item{ID: "i7", Seq: 7, Ts: 16, Kind: "notice", Text: "Stop hook: 3 tests fail"}),
-	"stream_notice_error": NewAgentStream("a1", 1, Item{ID: "i8", Seq: 8, Ts: 17, Kind: "notice", Error: "API Error: 500"}),
+	"stream_tasks":   NewAgentStream("a1", 1, Item{ID: "i4", Seq: 4, Ts: 13, Kind: "tasks", Tasks: []TaskItem{{Text: "x", Status: "in_progress"}}}),
+	"stream_compact": NewAgentStream("a1", 1, Item{ID: "i5", Seq: 5, Ts: 14, Kind: "compact", Trigger: "manual"}),
+	"stream_result":  NewAgentStream("a1", 1, Item{ID: "i6", Seq: 6, Ts: 15, Kind: "result", OK: false, Error: "interrupted"}),
+	"stream_notice":  NewAgentStream("a1", 1, Item{ID: "i7", Seq: 7, Ts: 16, Kind: "notice", Text: "Stop hook: 3 tests fail"}),
+	"stream_notice_switch": NewAgentStream("a1", 1, Item{ID: "i9", Seq: 9, Ts: 18, Kind: "notice", Text: "Switched from Claude Code to Codex",
+		Switch: &HarnessSwitch{From: "claude", To: "codex"}}),
+	"stream_notice_created": NewAgentStream("a1", 1, Item{ID: "i6", Seq: 6, Ts: 15, Kind: "notice", Text: "Bot created", Created: true}),
+	"stream_notice_error":   NewAgentStream("a1", 1, Item{ID: "i8", Seq: 8, Ts: 17, Kind: "notice", Error: "API Error: 500"}),
 	"timeline": NewAgentTimeline("t1", "a1", 1, []Item{
 		{ID: "i1", Seq: 1, Ts: 10, Kind: "assistant", Text: "hey"},
 		{ID: "i2", Seq: 2, Ts: 11, Kind: "result", OK: true, DurationMs: 5, Usage: &TurnUsage{InputTokens: 1, OutputTokens: 2}},
@@ -143,6 +150,11 @@ var serverGolden = map[string]any{
 		{ID: "au3", Name: "Weekday check", Prompt: "check the build", Provider: "codex", Folder: "/Users/me/app", Schedule: Schedule{Kind: "days", Days: []int{1, 2, 3, 4, 5}, Time: "09:00"}, Enabled: true,
 			NextRunAt: 1791450000000, CreatedBy: "a1", Webhook: true, WebhookURL: "http://127.0.0.1:7123/hooks/au3"},
 	}, nil),
+	"automations_bot_wake": NewAutomations([]Automation{
+		{ID: "au4", Name: "Weekdays at 09:00", Prompt: "Do your job.", Provider: "claude", Folder: "/Users/me/app", Schedule: Schedule{Kind: "days", Days: []int{1, 2, 3, 4, 5}, Time: "09:00"},
+			TimeZone: "Asia/Ho_Chi_Minh", Enabled: true, NextRunAt: 1791450000000, BotID: "bot-1", ResultsTo: ResultsHome, OnlyWhenFound: true, EnabledBy: "owner", EnabledAt: 1791360000000},
+	}, []Run{{ID: "r9", AutomationID: "au4", Status: "succeeded", Trigger: "schedule", Summary: "Main was green, nothing to file", Quiet: true, StartedAt: 1791363600000, FinishedAt: 1791363631000}}),
+	"automations_held": NewAutomations(nil, []Run{{ID: "r10", AutomationID: "au4", Status: "held", Trigger: "schedule", StartedAt: 1791363600000}}),
 	"checkpoint_list": NewCheckpointList("c1", "a1", []Turn{
 		{ItemSeq: 4, Top: "/w", Start: "4b825dc6", End: "9f1c2e0a", Files: 3, Added: 120, Removed: 34, Status: "captured", At: 1},
 		{ItemSeq: 9, Top: "/w", Start: "9f1c2e0a", Status: "partial", At: 2},
@@ -157,24 +169,32 @@ var serverGolden = map[string]any{
 	"queue_list": NewQueueList("q1", "a1", []QueueEntry{
 		{ID: "e1", Text: "also fix the lint", Origin: "user", State: "pending", Order: 1},
 		{ID: "e2", Text: "Write the tests finished.", Origin: "wake", State: "pending", Order: 2},
+		{ID: "e3", Text: "Test the login form.", Origin: "handoff", State: "pending", Order: 3},
 	}),
 	"queue_update": NewQueueUpdate("a1", nil),
 	"stream_delivery": NewAgentStream("a1", 1, Item{ID: "i9", Seq: 9, Ts: 18, Kind: "delivery", Delivery: &Delivery{
 		TaskIDs: []string{"task1"}, ChildIDs: []string{"a2"}, Titles: []string{"Write the tests"}, Agents: []string{"codex"}, Outcome: "done"}}),
-	"permission_resolved":   NewPermissionResolved("r1", "allow"),
-	"ack":                   NewAck("p1"),
-	"agent_delivery":        NewAgentDelivery("prompt-k3x9-1", "a1", DeliveryStarted, ""),
-	"agent_delivery_failed": NewAgentDelivery("prompt-k3x9-2", "a1", DeliveryFailed, "This session is still resuming"),
-	"error":                 NewError("p1", "Unknown agent: zz"),
-	"agent_creating":        NewAgentCreating("c1", "r1", "t1", "/w/fix", true),
-	"agent_created":         NewAgentCreated("c1", "r1", "a1", "t1"),
-	"agent_progress":        NewAgentProgress("c1", "r1", StepFetch, "Couldn't fetch, using local main"),
-	"agent_providers":       NewAgentProviders("p1", providerInfos(), "full", "ask", "edits"),
-	"error_detail":          NewCodedError("create-r1", "spawn_failed", "Setup exited 1", "npm ERR! missing script: setup"),
-	"hello_ok_host":         helloOKHost(),
-	"host_changed":          NewHostChanged(HostState{Tailnet: true, KeepingAwake: true, Terminals: true}),
-	"error_coded":           NewErrorCode("h1", "client_too_old", "Update Pocket on this phone"),
-	"pair_ok":               NewPairOK("p1", "3fa9c1d2e5f60718293a4b5c6d7e8f90", "dG9rZW4tdG9rZW4tdG9rZW4tdG9rZW4tdG9rZW4tdG9"),
+	"stream_delivery_pr": NewAgentStream("a1", 1, Item{ID: "i10", Seq: 10, Ts: 19, Kind: "delivery", Delivery: &Delivery{
+		TaskIDs: []string{"task1"}, ChildIDs: []string{"a2"}, Titles: []string{"Write the tests"}, Agents: []string{"claude"}, Outcome: "done",
+		PRs: []DeliveryPR{{TaskID: "task1", PRRef: PRRef{Repo: "acme/site", Number: 7}}}}}),
+	"stream_connector_request": NewAgentStream("a1", 1, Item{ID: "i11", Seq: 11, Ts: 20, Kind: "connector_request", ConnectorRequest: &ConnectorRequest{Name: "jira", Reason: "Read the sprint's tickets."}}),
+	"delegation_update_pr":     NewDelegationUpdate("a1", Delegation{TaskID: "task1", ParentID: "a1", ChildID: "a2", Title: "Write the tests", Agent: "claude", Status: "completed", CreatedAt: 1, SettledAt: 2, PR: PRRef{Repo: "acme/site", Number: 7}}),
+	"stream_file":              NewAgentStream("a1", 1, Item{ID: "i12", Seq: 12, Ts: 21, Kind: "file", File: &SentFile{BotID: "bot-1", FileID: "F4K2", Name: "report.pdf", Size: 5}}),
+	"bot_attachment":           BotAttachment{Type: "bot.attachment", ID: "ba", BotID: "bot-1", FileID: "F4K2", Name: "report.pdf", Data: []byte("%PDF-")},
+	"permission_resolved":      NewPermissionResolved("r1", "allow"),
+	"ack":                      NewAck("p1"),
+	"agent_delivery":           NewAgentDelivery("prompt-k3x9-1", "a1", DeliveryStarted, ""),
+	"agent_delivery_failed":    NewAgentDelivery("prompt-k3x9-2", "a1", DeliveryFailed, "This session is still resuming"),
+	"error":                    NewError("p1", "Unknown agent: zz"),
+	"agent_creating":           NewAgentCreating("c1", "r1", "t1", "/w/fix", true),
+	"agent_created":            NewAgentCreated("c1", "r1", "a1", "t1"),
+	"agent_progress":           NewAgentProgress("c1", "r1", StepFetch, "Couldn't fetch, using local main"),
+	"agent_providers":          NewAgentProviders("p1", providerInfos(), "full", "ask", "edits"),
+	"error_detail":             NewCodedError("create-r1", "spawn_failed", "Setup exited 1", "npm ERR! missing script: setup"),
+	"hello_ok_host":            helloOKHost(),
+	"host_changed":             NewHostChanged(HostState{Tailnet: true, KeepingAwake: true, Terminals: true}),
+	"error_coded":              NewErrorCode("h1", "client_too_old", "Update Pocket on this phone"),
+	"pair_ok":                  NewPairOK("p1", "3fa9c1d2e5f60718293a4b5c6d7e8f90", "dG9rZW4tdG9rZW4tdG9rZW4tdG9rZW4tdG9rZW4tdG9"),
 	"hello_ok_scopes": func() HelloOK {
 		h := NewHelloOK("h1", "mac", 3, []string{"pair.v1", "scopes.v1"})
 		h.Scopes = []string{"observe", "drive", "approve", "spawn", "owner"}
@@ -201,12 +221,143 @@ var serverGolden = map[string]any{
 	"naming_failed":    NewNamingFailed("a1"),
 	"local_list":       NewLocalList([]Local{{ID: "l1", Project: "/Users/me/dev/pocket", Name: "Local 2"}}),
 	"local_list_empty": NewLocalList(nil),
-	"team_list": NewTeamList([]Team{
-		{ID: "team-a1b2c3", Project: "/Users/me/dev/pocket", Kind: "software-house", PM: "a1", TerminalID: "t1", CreatedAt: 1},
-		{ID: "team-d4e5f6", Project: "/Users/me/.anywhere/sessions/team-d4e5f6", Kind: "software-house", CreatedAt: 2},
+	"bot_list": NewBotList([]BotInfo{
+		{ID: "bot-1", Name: "Tech Lead", Project: "/Users/me/dev/pocket", Template: "tpl_abcdefghijklmnop", Model: "opus", Effort: "high",
+			Access: "full", GitHubIdentity: "app", Paused: true, TerminalID: "t1", CreatedAt: 1, Connectors: []string{"linear", "search-console"},
+			CodeWork: "queued", OpenAtOnce: 3, TicketQuiet: []string{"closed"}, TicketOnlyFound: true, Tickets: true,
+			BotWakes: []BotWake{{From: "bot-2", About: "a test that fails after a bump", AnswerWithinHours: 24, Enabled: true}}},
+		{ID: "bot-2", Name: "Scout", Access: "ask", CreatedAt: 2, Unread: true, UnreadAgentID: "a1", UnreadItemID: "i4"},
 	}),
-	"team_list_empty":  NewTeamList(nil),
-	"agent_update_bot": NewAgentUpdate(with(func(s *AgentSummary) { s.Bot = &Bot{Role: "pm", Name: "PM", Team: "team-a1b2c3"} })),
+	"bot_list_empty": NewBotList(nil),
+	"bot_list_design": NewBotList([]BotInfo{
+		{ID: "bot-6", Name: "Scout", Project: "/Users/me/dev/zoes", Projects: []string{"/Users/me/dev/zoes", "/Users/me/dev/site", "/Users/me/dev/docs"},
+			Access: "ask", Avatar: "mascot:cap:mint", CreatedAt: 6, Pinned: true, PinnedAt: 7, Job: "Finds pages that fell in search and says why.",
+			NewWork: "now", Folders: []string{"apps/web/**"}, Allow: []string{"pnpm vitest run apps/web", "git status*"}},
+	}),
+	"bot_marks": NewBotMarks("bot-1", []botstore.Mark{
+		{AgentID: "a1", ItemID: "i3", Kind: botstore.MarkReact, Value: "👍", At: 1},
+		{AgentID: "a2", ItemID: "i1", Kind: botstore.MarkPin, At: 2},
+		{AgentID: "a1", ItemID: "i3", Kind: botstore.MarkReact, Value: "🎉", At: 3},
+	}),
+	"bot_marks_empty": NewBotMarks("bot-2", nil),
+	"bot_timeline_reply": NewBotTimeline("tl", "bot-1", []BotChat{
+		{AgentID: "a2", StartedAt: 5, Items: []Item{{ID: "i2", Seq: 2, Ts: 6, Kind: "user", Text: "Why that one?",
+			ReplyTo: &ReplyTo{AgentID: "a1", ItemID: "i4", Snippet: "I'd drop the old sitemap"}}}},
+	}, false),
+	"bot_timeline_files": NewBotTimeline("tl", "bot-1", []BotChat{
+		{AgentID: "a2", StartedAt: 5, Items: []Item{
+			{ID: "i3", Seq: 3, Ts: 7, Kind: "user", Text: "Is this the page?", Files: []ItemFile{
+				{FileID: "f4k2", Name: "chart.png", Kind: FileImage, Width: 640, Height: 400}, {FileID: "f4k3", Name: "export.csv", Kind: FileOther}}},
+			{ID: "i4", Seq: 4, Ts: 9, Kind: "result", DurationMs: 2, Stopped: &Stopped{By: StoppedByOwner}},
+		}},
+	}, false),
+	"bot_library": NewBotLibrary("lb", "bot-1", []LibraryEntry{
+		{ID: 9, Kind: "pin", Title: "I'd drop the old sitemap", At: 9, AgentID: "a1", ItemID: "i4"},
+		{ID: 8, Kind: "link", Title: "example.com/rankings", URL: "https://example.com/rankings", At: 8, AgentID: "a1", ItemID: "i3"},
+		{ID: 7, Kind: "image", Title: "chart.png", FileID: "f4k2", At: 7, AgentID: "a1", ItemID: "i2"},
+	}, true),
+	"bot_library_empty":   NewBotLibrary("lb", "bot-1", nil, false),
+	"bot_attachment_done": NewBotAttachmentDone("ap", "bot-1", "f4k2"),
+	"bots_stopped":        NewBotsStopped("st", 1, 2, 3),
+	"bot_notice":          NewBotNotice("bot-1", "Saved to Scout's settings"),
+	"bot_proof": NewBotProof("pf", "bot-1", "task1", BotProof{Tree: "/w/fix",
+		PR:     &ProofPR{PRRef: PRRef{Repo: "acme/site", Number: 809}, Title: "Retry uploads", URL: "https://github.com/acme/site/pull/809", Base: "main", Head: "fix/retry"},
+		Checks: &Checks{Passed: 11, Failed: 1}, Mergeable: "MERGEABLE", Behind: 2, Diff: &WorkDiff{Additions: 48, Deletions: 12, Files: 3},
+		Flags: []ProofFlag{{Kind: FlagSkippedTest, Text: "retries twice"}, {Kind: FlagOutsideFolders, Paths: []string{"README.md"}}}}),
+	"bot_proof_problem": NewBotProof("pf", "bot-1", "task1", BotProof{Problem: "noPR"}),
+	"delegation_update_steps": NewDelegationUpdate("a1", Delegation{TaskID: "task1", ParentID: "a1", ChildID: "a2", Title: "Retry uploads", Agent: "claude", Status: "working", CreatedAt: 1,
+		Steps:   []WorkStep{{Text: "Read the uploader", State: "done"}, {Text: "Add the retry", State: "cur"}, {Text: "Run the tests", State: "todo"}},
+		Earlier: 2, Total: 6, Branch: "fix/retry", Ask: &WorkAsk{RequestID: "r1", AgentID: "a2", Command: "pnpm vitest run apps/web"}}),
+	"delegation_update_diff": NewDelegationUpdate("a1", Delegation{TaskID: "task1", ParentID: "a1", ChildID: "a2", Title: "Retry uploads", Agent: "claude", Status: "failed", CreatedAt: 1, SettledAt: 2,
+		Steps: []WorkStep{{Text: "Run the tests", State: "fail"}}, Total: 1, Branch: "fix/retry", Diff: &WorkDiff{Additions: 48, Deletions: 12, Files: 3}}),
+	"delegation_update_queued": NewDelegationUpdate("a1", Delegation{TaskID: "task1", ParentID: "a1", Title: "Retry uploads", Agent: "claude", Status: "queued", CreatedAt: 1, QueuedFor: QueuedForStart}),
+	"bot_timeline_work": NewBotTimeline("tl", "bot-1", []BotChat{
+		{AgentID: "a2", StartedAt: 5, Items: []Item{
+			{ID: "i1", Seq: 1, Ts: 6, Kind: "ask", Ask: &Ask{RequestID: "r1", ToolName: "Bash", Detail: ToolDetail{Kind: "shell", Command: "make deploy"}, Of: &AskPlace{N: 1, Total: 2}}},
+			{ID: "i2", Seq: 2, Ts: 7, Kind: "ask", Ask: &Ask{RequestID: "r0", ToolName: "Bash", Detail: ToolDetail{Kind: "shell", Command: "git status"}, Answer: AnswerAlways}},
+			{ID: "i3", Seq: 3, Ts: 8, Kind: "handoff", Handoff: &Handoff{TaskID: "task2", To: "bot-2", Brief: "Review PR 809", State: "done", StartedAt: 8}},
+			{ID: "i4", Seq: 4, Ts: 9, Kind: "report", Text: "Looks good.", Via: &Via{Kind: ViaReport, From: "bot-2", TaskID: "task2"}},
+			{ID: "i5", Seq: 5, Ts: 10, Kind: "user", Text: "Check the sitemap", Origin: "handoff", From: "Reviewer", Via: &Via{Kind: ViaHandoff, From: "bot-2", TaskID: "task3", Brief: "Check the sitemap"}},
+		}},
+	}, false),
+	"bot_list_work": NewBotList([]BotInfo{{ID: "bot-1", Name: "Scout", Access: "ask", CreatedAt: 1, Running: 3, Needs: "Wants to run make deploy"}}),
+	"bot_list_harness": NewBotList([]BotInfo{
+		{ID: "bot-4", Name: "Reviewer", Agent: "codex", Model: "gpt-5.5", Workers: []string{"codex", "claude"}, Access: "ask", CreatedAt: 4},
+	}),
+	"bot_list_host": NewBotList([]BotInfo{
+		{ID: "bot-5", Name: "Builder", Access: "auto", CreatedAt: 5, Host: "devbox", HomeAgentID: "devbox/a9"},
+		{ID: "bot-6", Name: "Nightly", Access: "auto", CreatedAt: 6, Host: "devbox", HostError: "Couldn't reach devbox"},
+	}),
+	"group_list": NewGroupList([]GroupInfo{
+		{ID: "team-a1b2c3", Name: "Crew", Project: "/Users/me/dev/pocket", Template: "tpl_abcdefghijklmnop",
+			Members: []string{"bot-1", "bot-2"}, CreatedAt: 1},
+		{ID: "group-2", Name: "Scouts", GitHubIdentity: "owner", CreatedAt: 2},
+	}),
+	"bot_list_first_run": NewBotList([]BotInfo{{ID: "bot-3", Name: "SEO watcher", Access: "ask", Avatar: "🔎", FirstRun: true, Kickoff: KickoffRunning, TerminalID: "t-3", CreatedAt: 3}}),
+	"bot_list_kickoff_failed": NewBotList([]BotInfo{{ID: "bot-3", Name: "SEO watcher", Access: "ask", FirstRun: true, Kickoff: KickoffNoReply,
+		KickoffError: "Invalid API key · Please run /login", TerminalID: "t-3", CreatedAt: 3}}),
+	"bot_file":         NewBotFile("r1", "bot-1", "SOUL.md", "I watch rankings.\n", "a1b2c3"),
+	"bot_file_new":     NewBotFile("r2", "bot-1", "skills/seo/SKILL.md", "", ""),
+	"bot_skills":       NewBotSkills("bot-1", []SkillInfo{{Name: "weekly-report", Sha: "a1b2", Approved: true}, {Name: "crawl", Sha: "c3d4"}}),
+	"bot_skills_empty": NewBotSkills("bot-2", nil),
+	"bot_memory": NewBotMemory("m1", "bot-1", []MemoryFact{
+		{ID: "mem-2", Text: "login.spec.ts is flaky: about 1 run in 6 on main", State: "new", Source: MemorySource{Kind: "run", Label: "run Dec 1 9:00"}, CreatedAt: 3, ChangedAt: 3},
+		{ID: "mem-1", Text: "Never merge without asking", State: "kept", Source: MemorySource{Kind: "chat", Label: "home chat"}, CreatedAt: 1, ChangedAt: 2},
+	}, []MemoryEntry{
+		{ID: "mch-3", FactID: "mem-2", Change: "added", Actor: "bot", Text: "login.spec.ts is flaky: about 1 run in 6 on main", At: 3, Undoable: true},
+		{ID: "mch-2", FactID: "mem-1", Change: "kept", Actor: "owner", Text: "Never merge without asking", At: 2, Undoable: true},
+		{ID: "mch-1", FactID: "mem-1", Change: "added", Actor: "bot", Text: "Never merge without asking", At: 1},
+	}),
+	"bot_memory_empty": NewBotMemory("", "bot-2", nil, nil),
+	"bot_memory_tidied": NewBotMemory("", "bot-1", []MemoryFact{
+		{ID: "mem-4", Text: "Never merge, even when CI is green; ask first", State: "kept", Source: MemorySource{Kind: "chat", Label: "home chat"}, CreatedAt: 1, ChangedAt: 9},
+		{ID: "mem-3", Text: "CI uses Node 18", State: "archived", Source: MemorySource{Kind: "run", Label: "run Nov 27 9:00"}, CreatedAt: 3, ChangedAt: 9},
+	}, []MemoryEntry{
+		{ID: "tdy-1", Change: "tidied", Actor: "tidy", Text: "Tidied 2 lines: 1 merged, 1 moved to archive", At: 9, Undoable: true,
+			Merged:   []MemoryMerge{{From: []string{"Never merge without asking", "Don't merge even when CI is green"}, Into: "Never merge, even when CI is green; ask first"}},
+			Archived: []string{"CI uses Node 18"}},
+		{ID: "mch-1", FactID: "mem-3", Change: "added", Actor: "bot", Text: "CI uses Node 18", At: 3},
+	}),
+	"bot_activity": NewBotActivity("a1", "bot-1", []ActivityEntry{
+		{ID: "memory:mch-3", Kind: ActivityMemory, At: 6, Title: "Remembered “login.spec.ts is flaky”", State: "added", Detail: "run Dec 1 9:00", Undo: "mch-3"},
+		{ID: "run:run-2", Kind: ActivityRun, At: 5, Title: "Woke because #42 merged: main is green again", State: "done", Trigger: TriggerTicket, AgentID: "a1", EndedAt: 5},
+		{ID: "ticket:t-42", Kind: ActivityTicket, At: 4, Title: "Fix flaky login test", State: "live", Status: "idle", TicketID: "t-42", Number: 42},
+		{ID: "handoff:task-1", Kind: ActivityHandoff, At: 3, Title: "Asked Dep Review: did Renovate PR #417 touch login", State: "answered", Detail: "only devDependencies changed"},
+		{ID: "run:run-1", Kind: ActivityRun, At: 2, Title: "Woke on schedule: gh isn't signed in", State: "failed", Trigger: TriggerSchedule, AutomationID: "auto-1", EndedAt: 2},
+		{ID: "ticket:t-38", Kind: ActivityTicket, At: 1, Title: "Retry flaky websocket test", State: "closed", ClosedWhy: "closed", TicketID: "t-38", Number: 38},
+	}),
+	"bot_activity_empty": NewBotActivity("", "bot-2", nil),
+	"bot_activity_work": NewBotActivity("a2", "bot-1", []ActivityEntry{
+		{ID: "worker:task-3", Kind: ActivityWorker, At: 9, Title: "Fix the login", State: "completed", Detail: "Opened the pull request", AgentID: "a2", EndedAt: 9, Bucket: BucketDone, PR: PRRef{Repo: "acme/site", Number: 7}},
+		{ID: "worker:task-4", Kind: ActivityWorker, At: 8, Title: "Bump the SDK", State: "queued", Bucket: BucketNext},
+		{ID: "handoff:task-2", Kind: ActivityHandoff, At: 7, Title: "Asked QA: check the login", State: "sent", Bucket: BucketNow},
+	}),
+	"bot_timeline": NewBotTimeline("tl", "bot-1", []BotChat{
+		{AgentID: "a1", StartedAt: 1, Items: []Item{{ID: "i1", Seq: 1, Ts: 1, Kind: "user", Text: "hi"}}},
+		{AgentID: "a2", StartedAt: 5, Items: []Item{{ID: "i1", Seq: 1, Ts: 5, Kind: "assistant", Text: "hello"}}},
+	}, true),
+	"bot_timeline_empty": NewBotTimeline("tl", "bot-2", nil, false),
+	"draft_list": NewDraftList([]DraftInfo{
+		{ID: "drf-1", Kind: DraftSkill, ProposerBotID: "bot-1", Status: DraftOpen, Why: "You asked for this twice",
+			DraftBody: DraftBody{Skill: &SkillDraft{Name: "weekly-report", Body: "Every Monday, list the pages that fell."}}, CreatedAt: 1, ExpiresAt: 1209600001},
+		{ID: "drf-2", Kind: DraftBot, ProposerBotID: "bot-1", Status: DraftExpired,
+			DraftBody: DraftBody{Bot: &BotDraft{Name: "Scout", Soul: "Finds pages.", Skills: []SkillDraft{{Name: "crawl", Body: "Crawl the sitemap."}}, Connectors: []string{"linear"}}},
+			CreatedAt: 1, ExpiresAt: 2},
+		{ID: "drf-3", Kind: DraftBot, ProposerBotID: "bot-1", Status: DraftAccepted,
+			DraftBody: DraftBody{Bot: &BotDraft{Name: "Scout"}},
+			Result:    &DraftResult{BotIDs: []string{"bot-3"}}, CreatedAt: 1, ExpiresAt: 2},
+	}),
+	"draft_list_empty": NewDraftList(nil),
+	"template_list": NewTemplateList("r1", []TemplateInfo{
+		{ID: "tpl_abcdefghijklmnop", Name: "Crew", Source: TemplateUser, Description: "Plans, builds and ships a product with you.",
+			GitHubIdentity: IdentityApp, Members: []TemplateMemberInfo{{Key: "pm", Name: "PM", Model: "opus", Skills: []string{"triage"}}, {Key: "dev", Name: "Developer"}},
+			Connectors: []string{"jira"}, Automations: 1},
+		{ID: "tpl-1", Name: "SEO desk", Source: TemplateUser, GitHubIdentity: IdentityOwner},
+	}),
+	"template_list_push": NewTemplateList("", nil),
+	"permission_request_from": NewPermissionRequest(PermissionRequest{RequestID: "r2", AgentID: "a1", ToolName: "Bash",
+		Detail: ToolDetail{Kind: "shell", Command: "rm x", Description: "remove"}, Feedback: true, FromAgentID: "a2", FromBot: "Tech Lead"}),
+	"agent_update_bot": NewAgentUpdate(with(func(s *AgentSummary) { s.Bot = &Bot{Role: "pm", Name: "PM", ID: "bot-1"} })),
 	"agent_update_placed": NewAgentUpdate(with(func(s *AgentSummary) {
 		s.ProjectID, s.Tree = "p1a2b3c4d5e6f7a8", "/Users/me/.anywhere/worktrees/pocket/calm-otter"
 	})),
@@ -368,18 +519,14 @@ func TestDecodeClientRejects(t *testing.T) {
 		`{"type":"local.create","id":"1","localId":"l1","project":"","name":"n"}`,
 		`{"type":"local.create","id":"1","localId":"l1","name":"n"}`,
 		`{"type":"local.rename","id":"1","localId":"l1","title":null}`,
+		`{"type":"agent.rename","id":"1","agentId":"a1","title":""}`,
+		`{"type":"agent.rename","id":"1","title":"x"}`,
+		`{"type":"agent.rename","id":"1","agentId":"a1"}`,
 		`{"type":"local.rename","id":"1","title":"x"}`,
 		`{"type":"local.delete","id":"1"}`,
 		`{"type":"agent.create","id":"1","requestId":"r","spec":{"project":"/p","checkout":{"worktree":"/w","local":"l1"},"provider":"claude","access":"ask","plan":false}}`,
 		`{"type":"agent.create","id":"1","requestId":"r","spec":{"project":"/p","checkout":{"local":"/x"},"provider":"claude","access":"ask","plan":false}}`,
 		`{"type":"agent.create","id":"1","requestId":"r","spec":{"project":"/p","checkout":{"local":""},"provider":"claude","access":"ask","plan":false}}`,
-		`{"type":"team.create","id":"1"}`,
-		`{"type":"team.create","id":"1","teamId":"a1"}`,
-		`{"type":"team.create","id":"1","teamId":"team-../x"}`,
-		`{"type":"team.create","id":"1","teamId":"team-a1","access":"root"}`,
-		`{"type":"team.create","id":"1","teamId":"team-a1","project":null}`,
-		`{"type":"team.reset","id":"1"}`,
-		`{"type":"team.delete","id":"1","teamId":""}`,
 		`null`,
 	} {
 		if _, err := DecodeClient([]byte(raw)); err != ErrMalformed {
@@ -419,6 +566,9 @@ func TestDecodeClientAcceptsWhatTheSchemaAccepts(t *testing.T) {
 func TestTeamVerbsAreUnknown(t *testing.T) {
 	for _, raw := range []string{
 		`{"type":"team.list","id":"1"}`,
+		`{"type":"team.create","id":"1","teamId":"team-a1"}`,
+		`{"type":"team.reset","id":"1","teamId":"team-a1"}`,
+		`{"type":"team.delete","id":"1","teamId":"team-a1"}`,
 		`{"type":"team.start","id":"1","lead":"a1","tasks":[]}`,
 		`{"type":"team.stop","id":"1","lead":"a1","task":"t1"}`,
 		`{"type":"team.merge","id":"1","lead":"a1"}`,
@@ -439,7 +589,7 @@ func TestASpecCannotNameATeamOrParent(t *testing.T) {
 }
 
 func TestServerCapsLackTeam(t *testing.T) {
-	if slices.Contains(ServerCaps, "team.v1") {
+	if slices.Contains(ServerCaps, "team.v1") || slices.Contains(ServerCaps, "bots.v1") {
 		t.Fatalf("ServerCaps = %v", ServerCaps)
 	}
 }

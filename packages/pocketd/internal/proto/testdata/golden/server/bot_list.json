@@ -1,0 +1,46 @@
+{
+  "type": "bot.list",
+  "bots": [
+    {
+      "id": "bot-1",
+      "name": "Tech Lead",
+      "project": "/Users/me/dev/pocket",
+      "template": "tpl_abcdefghijklmnop",
+      "model": "opus",
+      "effort": "high",
+      "access": "full",
+      "githubIdentity": "app",
+      "paused": true,
+      "terminalId": "t1",
+      "createdAt": 1,
+      "connectors": [
+        "linear",
+        "search-console"
+      ],
+      "codeWork": "queued",
+      "openAtOnce": 3,
+      "ticketQuiet": [
+        "closed"
+      ],
+      "ticketOnlyFound": true,
+      "tickets": true,
+      "botWakes": [
+        {
+          "from": "bot-2",
+          "about": "a test that fails after a bump",
+          "answerWithinHours": 24,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "id": "bot-2",
+      "name": "Scout",
+      "access": "ask",
+      "createdAt": 2,
+      "unread": true,
+      "unreadAgentId": "a1",
+      "unreadItemId": "i4"
+    }
+  ]
+}
