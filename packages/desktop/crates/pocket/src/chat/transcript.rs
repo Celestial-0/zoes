@@ -1300,18 +1300,20 @@ impl View {
                             Some(all) if text.contains("/pull/") => pr_link::within(all, text),
                             _ => Default::default(),
                         };
-                        let doc = view.docs.get(&id, text, reveal.is_some() || live(t, *turn), cx);
+                        let (doc, reply) = view.docs.get(&id, text, reveal.is_some() || live(t, *turn), cx, |doc| {
+                            let reply =
+                                markdown::block(TextView::new(doc), open.clone()).plugin(pr_link::PrLinks { peeks, open: open.clone(), view: this.clone() });
+                            // An image amid text draws as TextView draws it, which reads a file only under an `image_base`.
+                            let reply = if files.local() { reply.image_base(Path::new(&side.agent.cwd)) } else { reply };
+                            reply.plugin(images::ReplyImages {
+                                cwd: side.agent.cwd.clone(),
+                                files: files.clone(),
+                                group: SharedString::from(format!("{id}-reply")),
+                                view: this.clone(),
+                            })
+                        });
                         finding::paint(&mut view.finding, ix, &id, false, &doc, window, cx);
-                        let reply =
-                            markdown::block(TextView::new(&doc), open.clone()).plugin(pr_link::PrLinks { peeks, open: open.clone(), view: this.clone() });
-                        // An image amid text draws as TextView draws it, which reads a file only under an `image_base`.
-                        let reply = if files.local() { reply.image_base(Path::new(&side.agent.cwd)) } else { reply };
-                        div().child(reply.plugin(images::ReplyImages {
-                            cwd: side.agent.cwd.clone(),
-                            files: files.clone(),
-                            group: SharedString::from(format!("{id}-reply")),
-                            view: this.clone(),
-                        }))
+                        div().child(reply)
                     }
                 };
                 let plan = range.start == 0
@@ -1345,8 +1347,8 @@ impl View {
                     .map(|at| {
                         let said = if drawn && sums_up != Some(at) { answer(t, at..at + 1) } else { String::new() };
                         let answer = (!said.is_empty()).then(|| {
-                            let doc = view.docs.get(&format!("{id}|{at}"), &said, false, cx);
-                            markdown::block(TextView::new(&doc), open.clone()).text_size(px(13.)).line_height(px(20.)).text_color(TEXT_2).into_any_element()
+                            let (_, answer) = view.docs.get(&format!("{id}|{at}"), &said, false, cx, |doc| markdown::block(TextView::new(doc), open.clone()));
+                            answer.text_size(px(13.)).line_height(px(20.)).text_color(TEXT_2).into_any_element()
                         });
                         crate::delegated::Report { key: format!("{id}-{at}"), deliveries: delivered_in(&t.turns[at..at + 1]).collect(), answer }
                     })

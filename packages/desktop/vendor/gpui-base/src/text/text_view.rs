@@ -696,6 +696,11 @@ impl TextView {
         self
     }
 
+    /// The extensions this view hands its state when drawn.
+    pub fn extensions(&self) -> Arc<MarkdownExtensions> {
+        self.markdown_extensions.clone()
+    }
+
     /// Set the motion policy; see [`TextViewMotion`]. Without one, the
     /// state's own policy applies, which plays no motion by default.
     pub fn motion(mut self, motion: TextViewMotion) -> Self {
