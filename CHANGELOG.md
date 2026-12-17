@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.98
+
+- Show progress while the first prompt transfers chat context (#832): (9cd209a0)
+- Chat hides the empty reply footer after context compaction (#831): (b2043ba3)
+- fix(desktop): keep long slash commands inside the suggestion menu (#830): (7276c8ce)
+- The landing page gains a filterable Board and an animated headline (#829): (ef3e7b6b)
+- Keep the borders of stacked chat composer cards continuous (#828): (43ec40c8)
+- Long chats update faster while replies stream and Find is open (#822): (5f20d6e7)
+- Document how to switch chat providers with editable context (#827): (b4981122)
+- docs(web): clarify Conductor comparison for Mac users (#825): (7c9e441c)
+- Chats can switch providers with an editable context handoff (#817): (22e66f79)
+- Let users dismiss Agent updates before and during updates (#823): (b1decb3b)
+- iOS can preview HTML pages rendered outside the project (#816): (f59ae2d5)
+- HTML previews open at the right size and keep the controls clear (#815): (4f042022)
+- The iPhone composer keeps its text above the pills with an image attached (#818): (9174676b)
+- The landing page scrolls cleanly on phones and shows its demos as desktop miniatures (#819): (dd63d2be)
+
 ## 0.1.97
 
 - Mac browser tabs open dev servers on linked hosts (#805): (d0c8306e3)
