@@ -1,9 +1,11 @@
 package launch
 
 import (
+	"context"
 	"errors"
 	"log"
 	"sync"
+	"time"
 
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
@@ -92,8 +94,17 @@ func (l *Launcher) openHome(b botstore.Bot, group string, start func(proto.Launc
 			return HomeChat{}, err
 		}
 	}
+	if spec.Prompt != "" {
+		// The chat reads idle until its first turn shows, so a hand-off sent now would go out beside that turn.
+		if a, err := l.d.Agents.Get(r.AgentID); err == nil {
+			a.AwaitStart(context.Background(), 0, firstTurnShows)
+		}
+	}
 	return HomeChat{AgentID: r.AgentID, TerminalID: r.TerminalID, Started: true}, nil
 }
+
+// firstTurnShows is how long a new Home chat waits for the agent to say its first turn began.
+const firstTurnShows = 2 * time.Second
 
 // remoteHome is home for bot b on the host it runs on.
 func (l *Launcher) remoteHome(b botstore.Bot, group string, start func(proto.LaunchSpec) Result) (HomeChat, error) {

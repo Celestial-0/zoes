@@ -348,20 +348,8 @@ func (h *Host) prompt(ctx context.Context, a *agent.Agent, p orch.TurnPayload) (
 // turnShows is how long a prompt's turn start waits for the agent to say its turn began.
 const turnShows = 2 * time.Second
 
-// began waits, turnShows at most, for a turn after the agent's starts-th or the agent
-// to ask: until then the session reads idle, and a message sent to it would go out beside that turn.
-func began(ctx context.Context, a *agent.Agent, starts int) {
-	deadline := time.After(turnShows)
-	for a.Starts() == starts && a.Turn() != "needsYou" {
-		select {
-		case <-ctx.Done():
-			return
-		case <-deadline:
-			return
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-}
+// began waits, turnShows at most, for a turn after the agent's starts-th or the agent to ask.
+func began(ctx context.Context, a *agent.Agent, starts int) { a.AwaitStart(ctx, starts, turnShows) }
 
 // forward runs an effect on a host's session there: the four a parent's tools raise; the rest are refused.
 func (h *Host) forward(ctx context.Context, e orch.Effect) error {

@@ -3,6 +3,7 @@ package agent
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -528,6 +529,21 @@ func (a *Agent) Starts() int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.starts
+}
+
+// AwaitStart waits, wait at most, for a turn after the starts-th or for the agent to ask: until then the agent reads
+// idle, and a message sent to it would go out beside that turn.
+func (a *Agent) AwaitStart(ctx context.Context, starts int, wait time.Duration) {
+	deadline := time.After(wait)
+	for a.Starts() == starts && a.Turn() != "needsYou" {
+		select {
+		case <-ctx.Done():
+			return
+		case <-deadline:
+			return
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 }
 
 // enter moves to phase. The activity belonged to the phase left, so it goes too.
