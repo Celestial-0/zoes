@@ -59,7 +59,8 @@ var kickoffSettle = 2 * time.Second
 
 // TurnEnded judges a turn that ended in the chat in terminal at once, so a reply already drafted counts before the
 // owner's next message, and again once it settled, when a kickoff with no reply fails: serve sets
-// Daemon.OnTurnEnded to it.
+// Daemon.OnTurnEnded to it. It returns with those judgments noted for Judged, so the daemon calls it before it
+// reports the chat idle.
 func (l *Launcher) TurnEnded(terminal string, a *agent.Agent) {
 	if l.Bots.Store == nil {
 		return
@@ -70,8 +71,34 @@ func (l *Launcher) TurnEnded(terminal string, a *agent.Agent) {
 			log.Printf("bots: judging a turn of %s: %v", terminal, err)
 		}
 	}
-	go judge(false)
-	time.AfterFunc(kickoffSettle, func() { judge(true) })
+	first, settled := make(chan struct{}), make(chan struct{})
+	if run, err := l.Bots.Store.RunOfTerminal(terminal); err == nil && run.Kind == botstore.KindChat {
+		l.judging.Store(run.BotID, [2]chan struct{}{first, settled})
+	}
+	go func() {
+		defer close(first)
+		judge(false)
+	}()
+	time.AfterFunc(kickoffSettle, func() {
+		defer close(settled)
+		judge(true)
+	})
+}
+
+// Judged waits until the turns that ended in bot id's Home chat have been judged, for as long as its first run lasts:
+// a copy of the bot taken before then can tell the first run is over later than it is. The second judgment, after
+// kickoffSettle, waits only for a first run the first didn't end.
+func (l *Launcher) Judged(id string) {
+	v, ok := l.judging.Load(id)
+	if !ok || l.Bots.Store == nil {
+		return
+	}
+	for _, done := range v.([2]chan struct{}) {
+		<-done
+		if b, err := l.Bots.Store.Bot(id); err != nil || !b.FirstRun {
+			return
+		}
+	}
 }
 
 // turnEnded is TurnEnded for the Home chat of a bot in its first run, with the chat's items and whether its harness

@@ -30,19 +30,23 @@ func (c *conn) botHostVerb(m proto.ClientMessage) error {
 			c.send(proto.BotHostOpened{Type: "bot.host.opened", ID: m.ID, AgentID: agent})
 		}()
 	case "bot.host.pull":
-		b, err := c.s.Bots.Bot(m.BotID)
-		if err == nil && b.Host == "" {
-			err = botstore.ErrUnknown
-		}
-		var sh botstore.Shipment
-		if err == nil {
-			sh, err = c.s.Bots.Ship(m.BotID)
-		}
-		if err != nil {
-			c.botDone(m.ID, err)
-			return nil
-		}
-		c.send(proto.BotHostShipment{Type: "bot.host.shipment", ID: m.ID, Shipment: sh})
+		go func() {
+			// The owner's computer pulls as the bot's turn ends: its first run is over once that turn is judged.
+			c.s.Launch.Judged(m.BotID)
+			b, err := c.s.Bots.Bot(m.BotID)
+			if err == nil && b.Host == "" {
+				err = botstore.ErrUnknown
+			}
+			var sh botstore.Shipment
+			if err == nil {
+				sh, err = c.s.Bots.Ship(m.BotID)
+			}
+			if err != nil {
+				c.botDone(m.ID, err)
+				return
+			}
+			c.send(proto.BotHostShipment{Type: "bot.host.shipment", ID: m.ID, Shipment: sh})
+		}()
 	}
 	return nil
 }
