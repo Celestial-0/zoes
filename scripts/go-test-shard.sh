@@ -20,12 +20,21 @@ if [ "${3:-1}" -gt 1 ]; then
   pids=
   stop() {
     set +m
+    # A holder a test froze (SIGSTOP) takes the TERM only once it runs again.
     for p in $pids; do
       kill -TERM -- "-$p" 2>/dev/null || true
+      kill -CONT -- "-$p" 2>/dev/null || true
     done
     # Terminal holders leave the group (setsid); they run from the part's TMPDIR, where TestMain builds pocketd.
     pkill -f "^$logs/" 2>/dev/null || true
+    pkill -CONT -f "^$logs/" 2>/dev/null || true
     wait 2>/dev/null
+  }
+  running() {
+    for p in $pids; do
+      kill -0 "$p" 2>/dev/null && return 0
+    done
+    return 1
   }
   trap 'stop; rm -rf "$logs"' EXIT
   trap 'exit 130' INT TERM
@@ -36,7 +45,7 @@ if [ "${3:-1}" -gt 1 ]; then
     pids="$pids $!"
     j=$((j + 1))
   done
-  until [ "$(cat "$logs"/*.exit 2>/dev/null | grep -c .)" -eq "$3" ] || cat "$logs"/*.exit 2>/dev/null | grep -qvx 0; do
+  until [ "$(cat "$logs"/*.exit 2>/dev/null | grep -c .)" -eq "$3" ] || cat "$logs"/*.exit 2>/dev/null | grep -qvx 0 || ! running; do
     sleep 1
   done
   stop
@@ -47,6 +56,10 @@ if [ "${3:-1}" -gt 1 ]; then
       code=1
     fi
   done
+  if [ "$code" = 0 ] && [ "$(cat "$logs"/*.exit | grep -c .)" -ne "$3" ]; then
+    echo "An e2e part was killed before it reported." >&2
+    code=1
+  fi
   [ "$code" = 1 ] || cat "$logs"/*.log
   exit "$code"
 fi
