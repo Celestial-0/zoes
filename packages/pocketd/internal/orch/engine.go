@@ -219,7 +219,7 @@ func (e *Engine) Dispatch(cmd Command) (Receipt, error) {
 	if cmd.Kind == CmdQueueUnsent || cmd.Kind == CmdQueueSent && startedNoTurn(cmd) {
 		e.catchUp(cmd.Session)
 	}
-	if cmd.Kind == CmdQueueSent && startedNoTurn(cmd) {
+	if cmd.Kind == CmdQueueSent && (startedNoTurn(cmd) || e.turnOver(cmd)) {
 		e.dispatch(Command{Kind: CmdQueueDrain, Session: cmd.Session})
 	}
 	for _, ev := range d.Events {
@@ -436,6 +436,19 @@ func putDelegation(tx *Tx, t Delegation) error {
 const queuedAfter = `SELECT EXISTS (SELECT 1 FROM queue q WHERE q.session_id = ?1 AND (q.state = 'pending' OR q.state IN ('sending', 'sent') AND EXISTS (
 	SELECT 1 FROM outbox o WHERE o.session_id = ?1 AND o.kind = '` + EffTurnStart + `' AND json_extract(o.payload, '$.key') = q.id
 		AND o.created_at >= (SELECT ended_at FROM turns WHERE id = ?2))))`
+
+// turnOver says the turn a queued prompt started had ended by the time the agent said it took the prompt. That turn's
+// end found the prompt still sending, so it sent nothing queued behind it.
+func (e *Engine) turnOver(cmd Command) bool {
+	id, ok := strings.CutPrefix(cmd.ID, "after:")
+	if !ok {
+		return false
+	}
+	var over bool
+	err := e.store.db.QueryRow(`SELECT 1 FROM outbox o JOIN turns t ON t.id = (SELECT MAX(id) FROM turns WHERE session_id = o.session_id)
+		WHERE o.id = ? AND t.started_at >= o.created_at AND t.ended_at > 0`, id).Scan(&over)
+	return err == nil && over
+}
 
 func startedNoTurn(cmd Command) bool {
 	var p struct {

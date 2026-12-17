@@ -16,6 +16,7 @@ The desktop follows Zed's split. Model crates hold domain logic with no renderin
 | Crate | Owns |
 |---|---|
 | `pocket` | the binary: app bootstrap, window, the `Desktop` shell and feature views |
+| `update-scene` | the mascot animation and GPU renderer for the separate update window |
 | `workspace` | the pane tree of a worktree: panes, their tabs, splits; `panel` the panels (Sessions, Files, Changes, PR, Browser, Terminal) a pane opens as tabs, and where each opens |
 | `git` | git reads and writes; `git/diff` diffs of two texts, word by word; `git/graph` the commit graph, its lanes and branch tips |
 | `daemon` | the pocketd socket client |

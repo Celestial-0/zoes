@@ -15,6 +15,7 @@ DESKTOP="$ROOT/packages/desktop"
 TARGET="${CARGO_TARGET_DIR:-$DESKTOP/target}"
 OUT="$DESKTOP/target/release-mac"
 APP="$OUT/Anywhere.app"
+BUNDLE_ID=dev.mingo.anywhere
 DMG="$OUT/Zoes.dmg"
 REPO=mingo023/anywhere
 DOWNLOADS=https://dl.zoes.dev
@@ -29,15 +30,24 @@ fail() {
 build() {
   "$ROOT/scripts/build-ghostty.sh"
   for triple in aarch64-apple-darwin x86_64-apple-darwin; do
-    (cd "$DESKTOP" && ANYWHERE_CHANNEL=release ANYWHERE_VERSION="$VERSION" cargo build --profile dist -p pocket --target "$triple")
+    (cd "$DESKTOP" && ANYWHERE_CHANNEL=release ANYWHERE_VERSION="$VERSION" cargo build --profile dist -p pocket -p update-scene --target "$triple")
+    case "$triple" in
+      aarch64-*) arch=arm64 ;;
+      x86_64-*) arch=x86_64 ;;
+    esac
+    swiftc -O -parse-as-library -target "$arch-apple-macosx13.0" -framework Metal -framework QuartzCore \
+      -import-objc-header "$DESKTOP/crates/update-scene/scene.h" "$DESKTOP/notch/Sources/ZoesUpdate/"*.swift \
+      "$TARGET/$triple/dist/libupdate_scene.a" -o "$OUT/zoes-update-$arch"
   done
   lipo -create -output "$OUT/pocket-desktop" \
     "$TARGET/aarch64-apple-darwin/dist/pocket-desktop" "$TARGET/x86_64-apple-darwin/dist/pocket-desktop"
   set -- -c release --arch arm64 --arch x86_64 --package-path "$DESKTOP/notch"
   swift build "$@"
-  cp "$(swift build "$@" --show-bin-path)/anywhere-notch" "$OUT/anywhere-notch"
-  # SwiftPM leaves local symbols and a debug map pointing at this machine's .o files.
-  strip -Sx "$OUT/anywhere-notch"
+  swift_out="$(swift build "$@" --show-bin-path)"
+  cp "$swift_out/anywhere-notch" "$OUT/anywhere-notch"
+  lipo -create -output "$OUT/zoes-update" "$OUT/zoes-update-arm64" "$OUT/zoes-update-x86_64"
+  # Strip local symbols and debug maps that contain build paths.
+  strip -Sx "$OUT/anywhere-notch" "$OUT/zoes-update"
   for arch in arm64 amd64; do
     (cd "$ROOT/packages/pocketd" && CGO_ENABLED=1 GOARCH="$arch" go build -trimpath \
       -ldflags "-s -w -X main.version=$VERSION -X pocketd/internal/config.channel=release -X pocketd/internal/crashreport.dsn=${ZOES_SENTRY_DSN:-}" -o "$OUT/pocketd-$arch" ./cmd/pocketd)
@@ -46,17 +56,39 @@ build() {
   rm "$OUT/pocketd-arm64" "$OUT/pocketd-amd64"
 }
 
+# The overlay needs its own bundle ID or Sparkle quits it along with the desktop.
+assemble_update() {
+  update="$APP/Contents/Library/Helpers/ZoesUpdate.app/Contents"
+  mkdir -p "$update/MacOS"
+  cp "$OUT/zoes-update" "$update/MacOS/"
+  cat > "$update/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID.update</string>
+  <key>CFBundleExecutable</key><string>zoes-update</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>LSUIElement</key><true/>
+</dict>
+</plist>
+PLIST
+  plutil -lint "$update/Info.plist"
+}
+
 assemble() {
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/en.lproj"
   cp "$OUT/pocket-desktop" "$APP/Contents/MacOS/pocket-desktop"
   cp "$OUT/anywhere-notch" "$APP/Contents/MacOS/anywhere-notch"
+  assemble_update
   cp "$DESKTOP/assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
   cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>dev.mingo.anywhere</string>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
   <key>CFBundleName</key><string>Anywhere</string>
   <key>CFBundleDisplayName</key><string>Anywhere</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
@@ -66,7 +98,7 @@ assemble() {
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
-  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>dev.mingo.anywhere</string><key>CFBundleURLSchemes</key><array><string>zoes</string></array></dict></array>
+  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>$BUNDLE_ID</string><key>CFBundleURLSchemes</key><array><string>zoes</string></array></dict></array>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
 </dict>
@@ -112,6 +144,7 @@ sign_sparkle() {
 
 sign() {
   sign_sparkle
+  codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP/Contents/Library/Helpers/ZoesUpdate.app"
   codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP/Contents/Library/Helpers/AnywhereDaemon.app"
   codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP/Contents/MacOS/anywhere-notch"
   codesign --force --timestamp --options runtime \

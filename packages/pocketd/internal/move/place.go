@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"sync"
 
 	"github.com/klauspost/compress/zstd"
 	"pocketd/internal/ops"
@@ -13,6 +14,18 @@ import (
 type Placed struct {
 	Path, Project, Branch string
 	MadeBranch            bool
+}
+
+// placing holds one *sync.Mutex per project.
+var placing sync.Map
+
+// lockProject serializes placements into project. Git's fetch and worktree add read every worktree's
+// files, and fail on one a concurrent worktree add is still writing.
+func lockProject(project string) (unlock func()) {
+	m, _ := placing.LoadOrStore(project, new(sync.Mutex))
+	mu := m.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 func WriteInPieces(h *Host, file string, data []byte, piece int) error {
@@ -72,6 +85,7 @@ func PlaceAt(h *Host, project, file, bundle string, p Pack) (Placed, error) {
 	return PlaceBranchAt(h, project, file, bundle, p, p.Branch)
 }
 func PlaceBranchAt(h *Host, project, file, bundle string, p Pack, branch string) (Placed, error) {
+	defer lockProject(project)()
 	placed := Placed{Project: project, Branch: branch}
 	if !validBranch(branch) || !validPack(p) {
 		return placed, errors.New("invalid bundle references")

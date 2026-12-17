@@ -33,6 +33,11 @@ define_class!(
             let _ = self.ivars().tx.unbounded_send(Event::Ready(version.to_string()));
             Bool::YES
         }
+
+        #[unsafe(method(updater:didAbortWithError:))]
+        fn did_abort(&self, _updater: &AnyObject, _error: &AnyObject) {
+            let _ = self.ivars().tx.unbounded_send(Event::Aborted);
+        }
     }
 );
 

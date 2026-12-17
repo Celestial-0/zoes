@@ -9050,6 +9050,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
+name = "update-scene"
+version = "0.0.0"
+dependencies = [
+ "bytemuck",
+ "fastrand",
+ "image",
+ "pollster 0.4.0",
+ "wgpu",
+]
+
+[[package]]
 name = "ureq"
 version = "3.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

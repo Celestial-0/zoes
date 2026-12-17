@@ -60,9 +60,9 @@ gpui-fast-wgpu = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
-objc2-app-kit = { workspace = true, features = ["NSEvent", "NSGraphics"] }
+objc2-app-kit = { workspace = true, features = ["NSEvent", "NSGraphics", "NSWindow"] }
 block2.workspace = true
-objc2-foundation = { workspace = true, features = ["NSBundle", "NSError", "NSFileManager", "NSURL"] }
+objc2-foundation = { workspace = true, features = ["NSBundle", "NSDistributedNotificationCenter", "NSNotification", "NSError", "NSFileManager", "NSURL"] }
 objc2-user-notifications = "0.3"
 
 [lints]

@@ -1494,6 +1494,36 @@ func TestAQueuedMessageTheAgentRefusesStaysQueued(t *testing.T) {
 	})
 }
 
+func TestAMessageQueuedBehindATurnThatEndedBeforeItsPromptCountedAsSentStillGoesOut(t *testing.T) {
+	s := openTest(t)
+	putSession(t, s, Session{ID: "a", Agent: "claude", Status: "idle"})
+	f := &fakeEffector{}
+	f.result = func(x Effect) (map[string]any, error) {
+		var p TurnPayload
+		json.Unmarshal(x.Payload, &p)
+		if x.Kind == EffTurnStart && p.Text == "first" {
+			// The agent answers before pocketd hears it took the prompt: its turn's end finds the prompt still sending.
+			now := time.Now().UnixMilli()
+			if _, err := s.db.Exec(`INSERT INTO turns (session_id, state, started_at, ended_at) VALUES ('a', 'done', ?, ?)`, now, now); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]any{"started": true}, nil
+	}
+	e := NewEngine(s, f)
+	e.Agent = agents
+	defer e.Close()
+	for _, text := range []string{"first", "second"} {
+		if _, err := e.Dispatch(NewCommand("", CmdMessageSend, "a", SendPayload{Text: text, Mode: "queue"})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, func() bool {
+		q, _ := s.Queue("a", true)
+		return len(q) == 0
+	})
+}
+
 func TestAQueuedMessageWaitsForATurnStillStartingInsteadOfGoingOutBesideIt(t *testing.T) {
 	s := openTest(t)
 	putSession(t, s, Session{ID: "a", Agent: "claude", Status: "working"})

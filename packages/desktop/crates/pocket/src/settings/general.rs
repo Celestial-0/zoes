@@ -268,9 +268,6 @@ impl Settings {
         let control = match self.side.update {
             Update::Ready { .. } => Some(
                 action("settings-restart-update", "Restart to update")
-                    .bg(TEXT)
-                    .text_color(ON_TEXT)
-                    .hover(|d| d.bg(TEXT))
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::RestartToUpdate))),
             ),
             _ if self.side.updates_available => {

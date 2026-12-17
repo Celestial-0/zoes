@@ -303,6 +303,12 @@ jobs:
         working-directory: packages/desktop
         run: cargo test --workspace
 
+      - name: Link the update helper
+        working-directory: packages/desktop
+        run: |
+          swiftc -parse-as-library -import-objc-header crates/update-scene/scene.h notch/Sources/ZoesUpdate/*.swift \
+            target/debug/libupdate_scene.a -framework Metal -framework QuartzCore -o "$RUNNER_TEMP/zoes-update"
+
       # CEF's C++ wrapper builds with ninja, which the runner may lack.
       - name: Chromium
         working-directory: packages/desktop

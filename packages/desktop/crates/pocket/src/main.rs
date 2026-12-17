@@ -168,6 +168,10 @@ fn main() {
             capture::Capture::hide(&mut opts);
         }
         let window = cx.open_window(opts, move |window, cx| {
+            #[cfg(target_os = "macos")]
+            if channel::is_release() && !capturing && store.seen_version.as_deref() != Some(channel::version()) {
+                updates::transition::when_presented(window);
+            }
             let view = cx.new(|cx| {
                 cx.spawn_in(window, async move |this, cx| {
                     while let Some(m) = rx.next().await {

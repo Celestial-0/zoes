@@ -3,10 +3,13 @@ use crate::desktop::Desktop;
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui_kit::*;
+use std::time::Duration;
 use store::Store;
 
 #[cfg(target_os = "macos")]
 mod sparkle;
+#[cfg(target_os = "macos")]
+pub(crate) mod transition;
 
 /// A version's release page, for "What's new".
 pub fn release_url(version: &str) -> String {
@@ -57,18 +60,31 @@ pub fn launch(version: &str, seen: &mut Option<String>, announce: bool) -> Updat
 #[cfg_attr(not(target_os = "macos"), expect(dead_code, reason = "only Sparkle sends one"))]
 pub enum Event {
     Ready(String),
+    Aborted,
 }
+
+/// Sparkle usually quits the app as soon as the installer starts.
+const QUIT_WITHIN: Duration = Duration::from_secs(6);
 
 /// The sidebar's update state, and Sparkle when this build carries it.
 pub struct Updates {
     pub update: Update,
     sparkle: Option<sparkle::Sparkle>,
+    installing: Option<Task<()>>,
+    #[cfg(target_os = "macos")]
+    cover: Option<transition::Cover>,
 }
 
 impl Updates {
     /// Starts Sparkle in a release build; dev builds have no feed.
     pub fn new(store: &mut Store, cx: &mut Context<Desktop>) -> Self {
-        let mut updates = Self { update: Update::Idle, sparkle: None };
+        let mut updates = Self {
+            update: Update::Idle,
+            sparkle: None,
+            installing: None,
+            #[cfg(target_os = "macos")]
+            cover: None,
+        };
         if !channel::is_release() {
             return updates;
         }
@@ -111,8 +127,36 @@ impl Updates {
         }
     }
 
-    fn installer(&self) -> Option<Box<dyn FnOnce()>> {
-        self.sparkle.as_ref().and_then(|s| s.installer())
+    fn restart(&mut self, cx: &mut Context<Desktop>) {
+        if self.installing.is_some() {
+            return;
+        }
+        let Some(install) = self.sparkle.as_ref().and_then(|s| s.installer()) else { return };
+        #[cfg(target_os = "macos")]
+        let shown = transition::show(&self.update, cx).map(|pending| {
+            self.cover = Some(pending.cover);
+            pending.visible
+        });
+        // Sparkle terminates the app inside the call, and AppKit's terminate re-enters GPUI, so it can't run inside this update.
+        self.installing = Some(cx.spawn(async move |this, cx| {
+            #[cfg(target_os = "macos")]
+            if let Some(shown) = shown
+                && !shown.await
+            {
+                let _ = this.update(cx, |d, _| d.updates.cover.take().map(transition::Cover::dismiss));
+            }
+            install();
+            cx.background_executor().timer(QUIT_WITHIN).await;
+            let _ = this.update(cx, |d, _| d.updates.abandon_install());
+        }));
+    }
+
+    fn abandon_install(&mut self) {
+        self.installing = None;
+        #[cfg(target_os = "macos")]
+        if let Some(cover) = self.cover.take() {
+            cover.dismiss();
+        }
     }
 }
 
@@ -140,6 +184,7 @@ impl Desktop {
     fn on_update(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
             Event::Ready(version) => self.updates.update.ready(version),
+            Event::Aborted => self.updates.abandon_install(),
         }
         cx.notify();
     }
@@ -149,9 +194,7 @@ impl Desktop {
     }
 
     pub(crate) fn restart_to_update(&mut self, cx: &mut Context<Self>) {
-        let Some(install) = self.updates.installer() else { return };
-        // Sparkle terminates the app inside the call, and AppKit's terminate re-enters GPUI, so it can't run inside this update.
-        cx.spawn(async move |_, _| install()).detach();
+        self.updates.restart(cx);
     }
 
     pub(crate) fn dismiss_whats_new(&mut self, cx: &mut Context<Self>) {

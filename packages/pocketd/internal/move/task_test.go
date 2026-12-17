@@ -1,8 +1,11 @@
 package move
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -191,5 +194,25 @@ func TestATaskCannotStartWhenItsCodeCannotBeSent(t *testing.T) {
 	}
 	if git(t, project, "branch", "--show-current") != "main" {
 		t.Fatal("ran on other code")
+	}
+}
+
+func TestTenTasksPlacedAtOnceIntoOneProjectAllGetTheirWorktree(t *testing.T) {
+	src, cwd, dst, project := repos(t)
+	packs := make([]Pack, 10)
+	for i := range packs {
+		var err error
+		if packs[i], err = PackFor(src, cwd, dst, project, fmt.Sprintf("many%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	errs := make([]error, len(packs))
+	var wg sync.WaitGroup
+	for i, p := range packs {
+		wg.Go(func() { _, errs[i] = PlaceTask(dst, project, fmt.Sprintf("many%d", i), p) })
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
 	}
 }
