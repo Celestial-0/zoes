@@ -179,14 +179,14 @@ fn unlisted_host<'a>(list: &[Summary], agent: &'a str) -> Option<&'a str> {
 }
 
 /// The name of the linked host a working task's session runs on, while that host's link is down. A host still connecting, or not listed (the list may not have arrived), isn't flagged.
-fn unreachable_host(d: &Delegation, list: &[Host], links: &Links) -> Option<String> {
+pub(crate) fn unreachable_host(d: &Delegation, list: &[Host], links: &Links) -> Option<String> {
     let host = hosts::session::untag(&d.child_id).0.filter(|_| d.phase() == Phase::Working)?;
     let host = list.iter().find(|h| h.id == host)?;
     matches!(links.get(&host.id), Some(Link::Retrying(_) | Link::Failed(_) | Link::Unknown)).then(|| host.name.clone())
 }
 
 /// What a task's row says in place of its phase while its host is down.
-fn unreachable_label(host: &str) -> String {
+pub(crate) fn unreachable_label(host: &str) -> String {
     format!("Host {host} unreachable")
 }
 

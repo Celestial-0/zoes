@@ -750,3 +750,25 @@ func TestABotsWorkerRunsOnlyOnAHarnessItsOwnerAllows(t *testing.T) {
 		t.Fatalf("a harness not allowed: %v", err)
 	}
 }
+
+func TestOnlyAnOwnerThreadMayDelegateFromAnIdleHome(t *testing.T) {
+	st := botState(0, "bot_pm")
+	st.Session.Status = "idle"
+	p := DelegatePayload{Agent: "claude", Brief: "Review"}
+	if _, err := decide(st, NewCommand("a", CmdDelegate, "p", p)); err == nil {
+		t.Fatal("agent delegated between turns")
+	}
+	p.OwnerThread = true
+	if _, err := decide(parentState("idle", 0), NewCommand("b", CmdDelegate, "p", p)); err == nil {
+		t.Fatal("a plain session created a bot thread")
+	}
+	d, err := decide(st, NewCommand("c", CmdDelegate, "p", p))
+	if err != nil || len(d.Delegations) != 1 || d.Delegations[0].Status != TaskStarting {
+		t.Fatalf("immediate start: %+v %v", d, err)
+	}
+	st.Hop.AskStart = true
+	d, err = decide(st, NewCommand("d", CmdDelegate, "p", p))
+	if err != nil || len(d.Delegations) != 1 || !d.Delegations[0].AwaitsStart || len(d.Effects) != 0 {
+		t.Fatalf("ask first: %+v %v", d, err)
+	}
+}

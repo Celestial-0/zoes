@@ -26,8 +26,11 @@ var botVerbs = map[string]verbDecoder{
 		m.BotPatch = new(BotPatch)
 		return botRef(f, m) && strict(f["patch"], m.BotPatch) && m.BotPatch.valid() && f.optionalBool("ackOwnLogin", &m.AckOwnLogin)
 	},
-	"bot.delete":        botRef,
-	"bot.open":          botRef,
+	"bot.delete": botRef,
+	"bot.open":   botRef,
+	"bot.thread": func(f fields, m *ClientMessage) bool {
+		return botRef(f, m) && f.text("agentId", &m.AgentID) && f.text("taskId", &m.TaskID) && ValidLocalID(m.TaskID) && f.text("title", &m.Title) && f.text("text", &m.Text) && f.optionalString("project", &m.Project)
+	},
 	"bot.kickoff.retry": botRef,
 	"bot.file.read":     func(f fields, m *ClientMessage) bool { return botRef(f, m) && botPath(f, m) },
 	"bot.file.write": func(f fields, m *ClientMessage) bool {
@@ -70,6 +73,10 @@ var botVerbs = map[string]verbDecoder{
 			f.optional("limit", &m.Limit) && (m.Limit == nil || *m.Limit >= 1 && *m.Limit <= 500) && (m.AgentID == "") == (m.BeforeSeq == nil)
 	},
 	"bot.memory.set": func(f fields, m *ClientMessage) bool {
+		if f["notes"] != nil || f["previousNotes"] != nil {
+			return botRef(f, m) && f["factId"] == nil && f["state"] == nil && f["text"] == nil && f["forget"] == nil &&
+				f.get("previousNotes", &m.PreviousNotes) && m.PreviousNotes != nil && f.get("notes", &m.Notes) && m.Notes != nil
+		}
 		return botRef(f, m) && f.text("factId", &m.FactID) && f.optionalString("state", &m.FactState) &&
 			f.optionalString("text", &m.Text) && f.optionalBool("forget", &m.Forget) &&
 			(m.FactState == "" || slices.Contains(FactStates, m.FactState)) && oneOf(m.FactState != "", m.Text != "", m.Forget)

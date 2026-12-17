@@ -9,19 +9,19 @@ pub(crate) mod pixels;
 pub(crate) mod proof;
 pub(crate) mod proposal;
 mod question;
+pub(crate) mod review;
 mod text;
 pub(crate) mod threads;
 mod tray;
 mod workers;
 
-pub(crate) use cards::elapsed as worker_elapsed;
-pub(crate) use workers::{step_list as worker_steps, tag as worker_tag, tag_pill as worker_tag_pill};
+pub(crate) use workers::{earlier as worker_earlier, tag as worker_tag, tag_pill as worker_tag_pill};
 
 use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use crate::lightbox::Gallery as _;
 use agents::bots::BotInfo;
-use agents::bots::thread::{self, Entry, Kind};
+use agents::bots::thread::{self, Entry, Kind, Quote};
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::*;
 use logic::Row;
@@ -46,9 +46,36 @@ pub(crate) enum Menu {
     Plus { at: Point<Pixels> },
 }
 
-type RowsKey = (String, u64, usize, Option<String>, usize, bool, bool);
+type RowsKey = (String, u64, usize, Option<String>, usize, bool, bool, bool);
+
+#[derive(Default)]
+struct Draft {
+    text: String,
+    reply: Option<Reply>,
+    held: Option<crate::composer::quotes::HeldQuote>,
+    files: Vec<crate::board::DraftFile>,
+    sent: Vec<Entry>,
+    after: Option<String>,
+}
+
+pub(crate) const BAR_HEIGHT: f32 = 60.;
+const RISE: Duration = Duration::from_millis(220);
+
+struct Rise {
+    start: Instant,
+    shift: f32,
+}
+
+impl Rise {
+    fn progress(&self) -> f32 {
+        let t = self.start.elapsed().as_secs_f32() / RISE.as_secs_f32();
+        ui::ease::cubic_bezier(0.3, 0.1, 0.25, 1.)(t.min(1.))
+    }
+}
 
 pub(crate) struct BotChat {
+    drafts: HashMap<String, Draft>,
+    rising: HashMap<String, Rise>,
     pub(crate) input: Entity<TextareaState>,
     list: ListState,
     showing: String,
@@ -58,11 +85,6 @@ pub(crate) struct BotChat {
     /// The composer's height at its last paint, as its pill will end its glide: the list runs under it, so its last row
     /// leaves this much room.
     pub(crate) composer_h: Rc<Cell<f32>>,
-    /// The composer's text field's height at its last paint, and whether its text sits over + and send.
-    input_h: Rc<Cell<f32>>,
-    /// The empty field's height: one line.
-    one_line_h: f32,
-    stacked: bool,
     /// The composer pill's content height at its last paint, and the height the pill eases to it with.
     pill_h: Rc<Cell<f32>>,
     pill_glide: Option<crate::glide::Glide>,
@@ -71,9 +93,12 @@ pub(crate) struct BotChat {
     rows: Rc<Vec<Row>>,
     /// The agent, revision, delegations, divider, unsent count, unfolding and working state the rows were made from.
     made: Option<RowsKey>,
+    queued: Vec<agents::queue::Entry>,
     entries: Rc<Vec<Entry>>,
-    /// What the owner sent, with how many entries there were then, until pocketd echoes it.
-    sent: Vec<(String, usize)>,
+    sent: Vec<Entry>,
+    after: Option<String>,
+    next_send: usize,
+    saving_roles: HashMap<String, (String, String)>,
     pub(crate) reply: Option<Reply>,
     /// The reply's message, typed as a quote token at the head of the composer, as the session composer quotes.
     held: Option<crate::composer::quotes::HeldQuote>,
@@ -87,6 +112,7 @@ pub(crate) struct BotChat {
     down: Option<crate::glide::Glide>,
     /// A message to jump to once the rows that hold it are made.
     jump: Option<String>,
+    inset_jump: bool,
     /// Expanded hand-offs and permission receipts by entry id.
     pub(crate) open: HashSet<String>,
     /// What the owner attached to the next message.
@@ -140,22 +166,25 @@ impl BotChat {
             _ => {}
         })];
         let chat = Self {
+            drafts: HashMap::new(),
+            rising: HashMap::new(),
             input,
             list: ListState::new(0, ListAlignment::Top, px(600.)),
             showing: String::new(),
             positions: HashMap::new(),
             pane: Rc::new(Cell::new(0.)),
             composer_h: Rc::new(Cell::new(44.)),
-            input_h: Rc::new(Cell::new(0.)),
-            one_line_h: 0.,
             pill_h: Rc::new(Cell::new(0.)),
             pill_glide: None,
             rest_pill_h: 0.,
-            stacked: false,
             rows: Rc::new(Vec::new()),
             made: None,
+            queued: Vec::new(),
             entries: Rc::new(Vec::new()),
             sent: Vec::new(),
+            after: None,
+            next_send: 0,
+            saving_roles: HashMap::new(),
             reply: None,
             held: None,
             unfold: false,
@@ -163,6 +192,7 @@ impl BotChat {
             at_end: true,
             down: None,
             jump: None,
+            inset_jump: false,
             open: HashSet::new(),
             attached: Vec::new(),
             images: attach::Images::default(),
@@ -183,10 +213,36 @@ impl BotChat {
         (chat, subs)
     }
 
-    fn switch_to(&mut self, bot: &str) {
+    fn switch_to(&mut self, bot: &str, window: &mut Window, cx: &mut App) {
         if self.showing == bot {
             return;
         }
+        let text = self.input.read(cx).value().to_string();
+        if !text.is_empty() || !self.attached.is_empty() || !self.sent.is_empty() {
+            self.drafts.insert(
+                self.showing.clone(),
+                Draft {
+                    text,
+                    reply: self.reply.take(),
+                    held: self.held.take(),
+                    files: std::mem::take(&mut self.attached),
+                    sent: std::mem::take(&mut self.sent),
+                    after: self.after.take(),
+                },
+            );
+        }
+        let draft = self.drafts.remove(bot).unwrap_or_default();
+        self.reply = draft.reply;
+        self.held = draft.held;
+        self.attached = draft.files;
+        self.input.update(cx, |s, cx| s.set_value(draft.text, window, cx));
+        crate::composer::quotes::retoken(&self.input, self.held.as_slice(), cx);
+        self.sent = draft.sent;
+        self.after = draft.after;
+        self.inset_jump = false;
+        (self.menu, self.lit, self.paged_at, self.jump) = (None, None, None, None);
+        self.seen = 0;
+        self.rising.clear();
         let top = self.list.logical_scroll_top();
         if !self.list.is_following_tail()
             && let Some(row) = self.rows.get(top.item_ix)
@@ -228,12 +284,25 @@ impl BotChat {
         self.lit.as_ref().is_some_and(|(l, at)| l == id && at.elapsed() < LIT_FOR)
     }
 
-    /// A newly shown bot starts with no reply, menu, highlight or unfolded days from the last one.
-    pub(crate) fn leave(&mut self) {
-        (self.reply, self.held, self.menu, self.lit, self.paged_at, self.jump) = (None, None, None, None, None, None);
-        self.seen = 0;
-        self.sent.clear();
-        self.attached.clear();
+    fn send(&mut self, text: &str, reply: Option<Quote>, files: Vec<agents::ItemFile>) -> String {
+        if self.sent.is_empty() {
+            self.after = logic::last_owner(&self.entries);
+        }
+        self.next_send += 1;
+        let id = format!("sending-{}", self.next_send);
+        // Only a full, tail-following chat moves on send. A shrinking draft already frees some room.
+        let shift = if self.at_end && self.list.scroll_px_offset_for_scrollbar().y < px(0.) && files.is_empty() {
+            let joined = matches!(self.rows.as_slice(), [.., Row::Entry(Entry { kind: Kind::Owner { .. }, .. }, _), Row::Typing { .. }]);
+            let freed = (self.pill_h.get() - self.rest_pill_h).max(0.);
+            message::send_shift(text, joined, freed)
+        } else {
+            0.
+        };
+        self.rising.insert(id.clone(), Rise { start: Instant::now(), shift });
+        self.sent.push(Entry { id: id.clone(), seq: 0, at: crate::util::now_ms(), joined: Vec::new(), kind: Kind::Owner { text: text.into(), reply, files } });
+        self.made = None;
+        self.list.set_follow_mode(FollowMode::Tail);
+        id
     }
 
     /// The "N new messages" pill's count: what the bot said since the chat was last at its end, which it is again now.
@@ -255,7 +324,19 @@ impl BotChat {
 
     fn light(&mut self, id: &str, cx: &mut Context<Desktop>) -> bool {
         let Some(ix) = self.rows.iter().position(|r| r.key() == id) else { return false };
-        self.list.scroll_to_reveal_item(ix);
+        let viewport = self.list.viewport_bounds();
+        let visible = self
+            .list
+            .bounds_for_item(ix)
+            .is_some_and(|b| b.top() >= viewport.top() + px(message::TOP) && b.bottom() <= viewport.bottom() - px(self.composer_h.get()));
+        if !visible {
+            self.list.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) });
+            // Offscreen rows above the target may have no height until the list prepaints.
+            self.inset_jump = ix > 0 && !self.list.laid_out(ix - 1);
+            if ix > 0 && !self.inset_jump {
+                self.list.scroll_by(-px(message::TOP));
+            }
+        }
         self.lit = Some((id.to_string(), Instant::now()));
         cx.spawn(async |this, cx| {
             cx.background_executor().timer(LIT_FOR).await;
@@ -280,8 +361,10 @@ impl Desktop {
         let divider = self.bot_divider(&bot.id);
         let working = agent.and_then(|a| self.agents.get(a)).is_some_and(|a| a.status == "working");
         let chat = &self.bot_screens.chat;
-        let key = (agent.unwrap_or_default().to_string(), revision, shape, divider.clone(), chat.sent.len(), chat.unfold, working);
-        if chat.made.as_ref() == Some(&key) {
+        let offer = bot.first_run && bot.job.trim().is_empty() && bot.kickoff() == agents::bots::Kickoff::Replied;
+        let key = (agent.unwrap_or_default().to_string(), revision, shape, divider.clone(), chat.sent.len(), chat.unfold, working, offer);
+        let queued = agent.map_or(&[][..], |id| self.agents.queues.of(id));
+        if chat.made.as_ref() == Some(&key) && chat.queued == queued {
             return;
         }
         let items = match &merged {
@@ -301,12 +384,23 @@ impl Desktop {
             }
         }
         let chat = &mut self.bot_screens.chat;
-        chat.sent.retain(|(t, from)| !entries.iter().skip(*from).any(|e| matches!(&e.kind, Kind::Owner { text, .. } if text.trim() == t.trim())));
-        let key = (key.0, key.1, key.2, key.3, chat.sent.len(), key.5, key.6);
-        let sending = logic::unsent(&chat.sent, &entries);
-        let mut rows = logic::rows(&entries, &sending, divider.as_deref(), crate::util::now_ms(), chat.unfold);
-        if working {
-            rows.push(Row::Typing);
+        logic::echoes(&mut chat.after, &entries, &mut chat.sent, |from, to| {
+            if let Some(rise) = chat.rising.remove(&from) {
+                chat.rising.insert(to.to_string(), rise);
+            }
+        });
+        let key = (key.0, key.1, key.2, key.3, chat.sent.len(), key.5, key.6, key.7);
+        queued.clone_into(&mut chat.queued);
+        let now = crate::util::now_ms();
+        let pending = logic::pending_messages(&chat.sent, queued, now);
+        let mut rows = logic::rows(&entries, &pending, divider.as_deref(), now, chat.unfold);
+        logic::onboarding(&mut rows, offer, crate::util::now_ms());
+        let active = working
+            || (bot.first_run
+                && matches!(bot.kickoff(), agents::bots::Kickoff::Starting | agents::bots::Kickoff::Running)
+                && !entries.iter().any(|e| matches!(e.kind, Kind::Bot { .. })));
+        if active || !rows.is_empty() {
+            rows.push(Row::Typing { active });
         }
         chat.entries = Rc::new(entries);
         chat.set_rows(rows);
@@ -329,17 +423,39 @@ impl Desktop {
         let agent = self.live_chat(bot);
         self.ask_bot_history();
         self.mark_bot_read();
-        self.bot_screens.chat.switch_to(&bot.id);
+        self.bot_screens.chat.switch_to(&bot.id, window, cx);
+        let rising = &mut self.bot_screens.chat.rising;
+        rising.retain(|_, rise| !cx.reduce_motion() && rise.start.elapsed() < RISE);
+        let shift = rising.values().map(|rise| rise.shift * (1. - rise.progress())).sum::<f32>();
+        if !rising.is_empty() {
+            window.request_animation_frame();
+        }
+        if let Some(id) = agent.as_deref()
+            && self.agents.holds_queue(id)
+            && self.agents.queues.ask(id)
+        {
+            self.outbox.queue_list(id);
+        }
         self.bot_chat_rows(bot, agent.as_deref(), cx);
+        if let Some(id) = self.bot_screens.pane.locate.take() {
+            self.locate_attachment(&id, cx);
+        }
         self.page_older_at_top(agent.as_deref());
-        let chat = &self.bot_screens.chat;
+        let chat = &mut self.bot_screens.chat;
+        let inset_list = std::mem::take(&mut chat.inset_jump).then(|| chat.list.clone());
         let pane = chat.pane.clone();
-        let rows = list(chat.list.clone(), cx.processor(|this: &mut Desktop, ix: usize, _, cx| this.bot_chat_row(ix, cx)))
+        let rows = list(chat.list.clone(), cx.processor(move |this: &mut Desktop, ix: usize, _, cx| this.bot_chat_row(ix, shift, cx)))
             .with_sizing_behavior(ListSizingBehavior::Auto)
             .flex_grow(1.)
             .size_full();
         let empty = chat.rows.is_empty();
-        let body = if empty { self.bot_chat_empty(bot, cx).into_any_element() } else { rows.into_any_element() };
+        let body = if empty {
+            self.bot_chat_empty(bot, cx).into_any_element()
+        } else if theme::see_through() {
+            crate::chat::below(BAR_HEIGHT, rows).into_any_element()
+        } else {
+            rows.into_any_element()
+        };
         let menu = self.bot_chat_menu(cx);
         let unseen = self.bot_screens.chat.unseen();
         let composer = self.bot_composer(bot, unseen, window, cx);
@@ -350,6 +466,10 @@ impl Desktop {
             .flex()
             .flex_col()
             .on_children_prepainted(move |bounds, window, _| {
+                if let Some(list) = &inset_list {
+                    list.scroll_by(-px(message::TOP));
+                    window.request_animation_frame();
+                }
                 let w = bounds.first().map_or(0., |b| f32::from(b.size.width));
                 if pane.replace(w) != w {
                     window.request_animation_frame();
@@ -374,7 +494,13 @@ impl Desktop {
             .justify_center()
             .gap(px(8.))
             .px(px(24.))
-            .child(ui::mascot(ui::Look::decode(&bot.avatar), 84., ui::Mood::Idle))
+            .child(ui::mascot::preview(
+                SharedString::from(format!("empty-preview-{}", bot.id)),
+                ui::Look::decode(&bot.avatar),
+                84.,
+                ui::Mood::Idle,
+                cx.reduce_motion(),
+            ))
             .child(div().mt(px(2.)).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(bot.name.clone()))
             .child(div().max_w(px(420.)).text_center().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_2).child(line))
             .children(self.bot_chips(bot, cx))
@@ -410,6 +536,15 @@ impl Desktop {
             cx.notify();
             return;
         }
+        if !chip && !files && self.bot_screens.chat.reply.as_ref().is_some_and(|r| r.id == question::ROLE_ID) && self.bot_screens.chat.rows.contains(&Row::Role)
+        {
+            self.choose_role(&bot, typed.trim(), cx);
+            let chat = &mut self.bot_screens.chat;
+            chat.reply = None;
+            chat.held = None;
+            chat.input.update(cx, |s, cx| s.set_value("", window, cx));
+            return;
+        }
         let reply = self.bot_screens.chat.reply.take();
         self.bot_screens.chat.held = None;
         let (text, to) = match &reply {
@@ -417,37 +552,66 @@ impl Desktop {
             None => (typed.trim().to_string(), None),
         };
         let chat = &mut self.bot_screens.chat;
-        chat.sent.push((text.clone(), chat.entries.len()));
-        chat.made = None;
+        let quote = reply.zip(to.clone()).map(|(r, to)| Quote { id: r.id, snippet: r.text, to });
+        let previews = if files { chat.attached.iter().map(|f| agents::ItemFile { name: f.name(), ..Default::default() }).collect() } else { Vec::new() };
+        let pending = chat.send(&text, quote, previews);
         chat.input.update(cx, |s, cx| s.set_value("", window, cx));
         // The list lays out before the composer measures itself, so the new row's room under it would be the sent
         // draft's for a frame and the chat would overshoot, then snap back.
         if chat.rest_pill_h > 0. {
             chat.composer_h.set(chat.composer_h.get() - chat.pill_h.get() + chat.rest_pill_h);
         }
-        chat.list.set_follow_mode(FollowMode::Tail);
-        let queue = self.agents.get(&agent).is_some_and(|a| a.status == "working") && self.agents.holds_queue(&agent);
         if files {
-            self.bot_send_files(agent, text, queue, to, window, cx);
+            self.bot_send_files(agent, text, pending, to, window, cx);
         } else {
+            let queue = self.agents.holds_queue(&agent);
             self.outbox.prompt_bot(&agent, &text, queue, to.as_ref().map(|(a, i)| (a.as_str(), i.as_str())), &[]);
         }
         cx.notify();
     }
 
+    pub(crate) fn role_saved(&mut self, request: &str, ok: bool, cx: &mut Context<Self>) {
+        let Some((id, role)) = self.bot_screens.chat.saving_roles.remove(request) else {
+            return;
+        };
+        if !ok {
+            return;
+        }
+        let text = format!("{}{role}", logic::ROLE_PREFIX);
+        if self.shown_bot().is_some_and(|b| b.id == id) {
+            self.bot_resend(&text, None, vec![], cx);
+        } else if let Some(agent) = self.agents.bots.bot(&id).and_then(|b| self.live_chat(b)) {
+            self.outbox.prompt_bot(&agent, &text, false, None, &[]);
+        }
+    }
+
     /// Sends a message again as it was first sent, its files already with pocketd, leaving the composer as it is.
-    pub(crate) fn bot_resend(&mut self, text: &str, to: Option<&(String, String)>, files: &[String], cx: &mut Context<Self>) {
+    pub(crate) fn bot_resend(&mut self, text: &str, reply: Option<Quote>, files: Vec<agents::ItemFile>, cx: &mut Context<Self>) {
         let Some(agent) = self.shown_bot().and_then(|b| self.live_chat(&b)) else { return };
         let chat = &mut self.bot_screens.chat;
-        chat.sent.push((text.to_string(), chat.entries.len()));
-        chat.made = None;
-        chat.list.set_follow_mode(FollowMode::Tail);
-        let queue = self.agents.get(&agent).is_some_and(|a| a.status == "working") && self.agents.holds_queue(&agent);
-        self.outbox.prompt_bot(&agent, text, queue, to.map(|(a, i)| (a.as_str(), i.as_str())), files);
+        let to = reply.as_ref().map(|r| r.to.clone());
+        let ids: Vec<_> = files.iter().map(|f| f.file_id.clone()).collect();
+        chat.send(text, reply, files);
+        let queue = self.agents.holds_queue(&agent);
+        self.outbox.prompt_bot(&agent, text, queue, to.as_ref().map(|(a, i)| (a.as_str(), i.as_str())), &ids);
         cx.notify();
     }
 
     /// Scrolls to message `id` and lights it; one in a folded day unfolds them first, and one not loaded yet does nothing.
+    pub(crate) fn locate_attachment(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(bot) = self.shown_bot() else { return };
+        if self.bot_screens.chat.entries.iter().any(|e| e.id == id) {
+            self.bot_jump(id, cx);
+        } else if self.agents.bots.history.get(&bot.id).is_some_and(|h| h.has_older)
+            && let Some(agent) = self.live_chat(&bot)
+        {
+            self.bot_screens.pane.locate = Some(id.to_string());
+            self.chat_reached_top(&agent);
+        } else {
+            self.fail("The original message is no longer available", cx)
+        }
+    }
+
     pub(crate) fn bot_jump(&mut self, id: &str, cx: &mut Context<Self>) {
         let chat = &mut self.bot_screens.chat;
         if !chat.light(id, cx) && chat.entries.iter().any(|e| e.id == id) {

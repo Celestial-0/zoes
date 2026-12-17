@@ -193,6 +193,11 @@ func (s *Server) promptNote(m proto.ClientMessage) (orch.Note, error) {
 	bot := ""
 	if s.Bots != nil && s.Orch != nil {
 		bot = s.Orch.Store().HomeBot(m.AgentID)
+		if bot == "" {
+			if run, err := s.Bots.RunOfAgent(m.AgentID); err == nil && run.Kind == botstore.KindWorker {
+				bot = run.BotID
+			}
+		}
 	}
 	if bot == "" {
 		return orch.Note{}, errors.New("Only a bot's chat takes replies and files")
@@ -204,6 +209,16 @@ func (s *Server) promptNote(m proto.ClientMessage) (orch.Note, error) {
 	var n orch.Note
 	switch r := m.ReplyTo; {
 	case r == nil:
+	case s.Orch.Store().HomeBot(m.AgentID) == "":
+		if r.AgentID != m.AgentID {
+			return orch.Note{}, errNotItsChat
+		}
+		items := s.chatItems(r.AgentID, false)
+		i := slices.IndexFunc(items, func(it proto.Item) bool { return it.ID == r.ItemID })
+		if i < 0 {
+			return orch.Note{}, errNoItem
+		}
+		n.ReplyTo = &proto.ReplyTo{AgentID: r.AgentID, ItemID: r.ItemID, Snippet: orch.Snippet(items[i])}
 	case b.Host != "":
 		// From the computer that keeps the bot, which has the chat it names and quoted it already.
 		n.ReplyTo = r

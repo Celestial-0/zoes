@@ -1,6 +1,6 @@
 use crate::bots::origin::{alert_title, origin, quiet_done};
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Confirm, Screen};
+use crate::desktop::chrome::{Confirm, Overlay, Screen};
 use crate::desktop::dock::Badge;
 use crate::renames::Feed;
 use crate::status::{self, Alert, Status};
@@ -314,7 +314,6 @@ impl Desktop {
     /// Handles an event that answers one request or feeds one feature and changes nothing else; gives back the rest.
     fn on_agent_reply(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) -> Option<Event> {
         match ev {
-            ev @ Event::BotFile { .. } if self.instruct_new_bot(&ev) => {}
             ev @ (Event::BotFile { .. } | Event::BotError(_)) if self.soul_owns(&ev, cx) => self.on_soul_reply(ev, window, cx),
             ev @ (Event::BotFile { .. } | Event::BotError(_)) if self.settings_sheet_owns(&ev, cx) => self.on_settings_sheet_reply(ev, window, cx),
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
@@ -351,6 +350,7 @@ impl Desktop {
                 cx.notify();
             }
             Event::PromptFailed { agent, request, reason } => {
+                self.feedback_reply(&request, Some(&reason), window, cx);
                 // A chat not yet opened has no send to fail.
                 if let Some(v) = self.chats.views.get(&agent) {
                     v.update(cx, |v, _| v.send_failed(&request, &reason));
@@ -358,6 +358,9 @@ impl Desktop {
                 cx.notify();
             }
             Event::PromptState { agent, request, state } => {
+                if state == agents::PromptState::Taken {
+                    self.feedback_reply(&request, None, window, cx);
+                }
                 if let Some(v) = self.chats.views.get(&agent) {
                     v.update(cx, |v, _| v.prompt_state(&request, state));
                 }
@@ -530,8 +533,13 @@ impl Desktop {
                         panes.clear()
                     }
                 }
-                View::Inbox | View::Activity => panes.clear(),
-                View::Home => {}
+                View::Home => {
+                    if let Some(Overlay::WorkerLog(task)) = &self.overlay
+                        && let Some(home) = self.shown_bot().and_then(|b| self.live_chat(&b))
+                    {
+                        worker = self.agents.delegations.of(&home).iter().find(|d| &d.task_id == task).map(|d| d.child_id.clone());
+                    }
+                }
             }
         }
         if let Some(ids) = self.alerts.view(&panes, &self.agents.list, worker.as_deref()) {

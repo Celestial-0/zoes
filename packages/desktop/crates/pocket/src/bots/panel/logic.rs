@@ -13,14 +13,6 @@ const MINUTE_MS: i64 = 60_000;
 const DAY_MS: i64 = 1440 * MINUTE_MS;
 const WEEK_MS: i64 = 7 * DAY_MS;
 
-/// What the panel shows: its home with the two tabs, or the log of one of the bot's workers, by task id.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) enum View {
-    #[default]
-    Home,
-    Worker(String),
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Section {
     Now,

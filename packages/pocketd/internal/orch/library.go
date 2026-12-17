@@ -7,7 +7,9 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"pocketd/internal/proto"
@@ -274,4 +276,21 @@ func (s *Store) HomeBot(session string) string {
 	var bot string
 	s.db.QueryRow(`SELECT bot_id FROM sessions WHERE id = ?`, session).Scan(&bot)
 	return bot
+}
+
+func mergeKey(pr proto.PRRef) string {
+	return "merged:" + pr.Repo + "#" + strconv.Itoa(pr.Number)
+}
+
+func (s *Store) MergedPR(parent string, pr proto.PRRef) bool {
+	var found int
+	return s.db.QueryRow(`SELECT 1 FROM bot_library WHERE session_id=? AND item_id=?`, parent, mergeKey(pr)).Scan(&found) == nil
+}
+
+func (s *Store) SaveMerge(task string, pr proto.ProofPR) error {
+	_, err := s.db.Exec(`INSERT INTO bot_library(session_id,item_id,kind,title,url,at)
+ SELECT parent_id,?1,'link',?2,?3,?4 FROM delegations WHERE task_id=?5 AND NOT EXISTS
+ (SELECT 1 FROM bot_library WHERE session_id=parent_id AND item_id=?1)`,
+		mergeKey(pr.PRRef), "Merged "+pr.Repo+"#"+strconv.Itoa(pr.Number)+" · "+pr.Title, pr.URL, time.Now().UnixMilli(), task)
+	return err
 }

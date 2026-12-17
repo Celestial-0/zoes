@@ -1,14 +1,13 @@
-//! A worker's log in the panel, in place of its home: Back, the worker's title, its status tag, when it started and its
-//! PR, its steps, the command it asks to run, and Stop worker while it runs.
+//! The worker timeline, scoped to one task in the current bot's home chat.
 
-use super::logic::{View, can_bring};
+use super::logic::can_bring;
+use crate::bot_chat::pixels::{PixelMark, worker_mark};
 use crate::bots::colors::*;
 use crate::desktop::Desktop;
-use agents::bots::BotInfo;
+use crate::desktop::chrome::Overlay;
 use agents::delegations::Delegation;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use theme::{MONO, icon};
+use theme::MONO;
 use ui::Variant;
 
 impl Desktop {
@@ -27,9 +26,8 @@ impl Desktop {
         cx.spawn_in(window, async move |this, cx| {
             let (tree, repo) = read.await;
             this.update_in(cx, |d, window, cx| {
-                let in_panel = d.bot_screens.panel != Some(false) && matches!(&d.bot_screens.pane.view, View::Worker(id) if id == &task);
-                let inline = d.bot_screens.chat.open.contains(&format!("worker-{task}"));
-                if !(inline || in_panel) || d.shown_bot().and_then(|b| d.live_chat(&b)).as_ref() != Some(&home) {
+                let log = matches!(&d.overlay,Some(Overlay::WorkerLog(id)) if id==&task);
+                if !log || d.shown_bot().and_then(|b| d.live_chat(&b)).as_ref() != Some(&home) {
                     return;
                 }
                 let Some(worker) = d.agents.delegations.of(&home).iter().find(|w| w.task_id == task) else { return };
@@ -40,6 +38,7 @@ impl Desktop {
                     d.fail(format!("Can't open a pull request from {}", worker.branch), cx);
                     return;
                 };
+                d.close_overlay(window, cx);
                 d.repos.insert(tree.clone(), repo.into());
                 d.show_tree(&tree, cx);
                 d.open_pr_composer(window, cx);
@@ -49,156 +48,133 @@ impl Desktop {
         .detach();
     }
 
-    /// The log of the bot's worker `task`; none once the worker is gone from its chat, so the panel shows its home.
-    pub(super) fn bot_worker_log(&mut self, bot: &BotInfo, task: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let home = self.live_chat(bot)?;
-        let d = self.agents.delegations.of(&home).iter().find(|d| d.task_id == task)?.clone();
-        let round = |id: &'static str, glyph: &str| {
-            div().id(id).size(px(32.)).rounded_full().flex().items_center().justify_center().bg(FILL_2).hover(|s| s.bg(FILL_4)).child(icon(glyph, 16., TEXT_2))
-        };
-        let back = round("bot-log-back", "arrow-left").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.bot_screens.pane.view = View::Home;
-            cx.notify();
-        }));
-        let close = round("bot-log-close", "x").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.bot_screens.pane.view = View::Home;
-            this.bot_screens.panel = Some(false);
-            cx.notify();
-        }));
-        let chat = round("bot-log-chat", "split-right").on_click(self.open_thread_action(bot, &d, cx));
-        let top =
-            crate::desktop::chrome::drag_area(div()).h(px(56.)).flex().items_center().gap(px(8.)).child(back).child(div().flex_1()).child(chat).child(close);
-        let body = self.worker_detail(bot, &d, true, cx);
-        Some(div().id("bot-panel-log").size_full().overflow_y_scroll().px(px(14.)).pb(px(28.)).child(top).child(body).into_any_element())
+    pub(crate) fn worker_log_sheet(&mut self, task: &str, cx: &mut Context<Self>) -> Div {
+        let close = ui::icon_button_sized("log-close", "x", 32., TEXT_2)
+            .rounded_full()
+            .bg(FILL_2)
+            .on_click(cx.listener(|this, _: &ClickEvent, w, cx| this.close_overlay(w, cx)));
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .text_size(px(20.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(TEXT)
+            .child("Worker log")
+            .child(close);
+        let sheet = ui::sheet(
+            div().occlude().w(px(456.)).max_w(relative(0.92)).max_h(relative(0.86)).flex().flex_col().gap(px(16.)).px(px(24.)).pt(px(22.)).pb(px(20.)),
+        )
+        .rounded(px(theme::R_DIALOG))
+        .bg(SEARCH_SURFACE)
+        .child(header);
+        let mut root = div().absolute().inset_0().flex().items_center().justify_center();
+        let data = self
+            .shown_bot()
+            .and_then(|b| self.live_chat(&b).and_then(|home| self.agents.delegations.of(&home).iter().find(|d| d.task_id == task).cloned()).map(|d| (b, d)));
+        let Some((bot, d)) = data else { return root.child(sheet.child("Worker unavailable")) };
+        let open = ui::button("log-open", Variant::Primary, Some("split-right"), "Open thread")
+            .h(px(36.))
+            .rounded_full()
+            .on_click(self.open_thread_action(&bot, &d, cx));
+        let mut footer = div().flex().flex_wrap().gap(px(8.)).justify_end();
+        if !d.phase().settled() {
+            footer = footer.child(self.stop_worker_button(&bot, &d, cx).h(px(36.)))
+        }
+        root = root.child(sheet.child(div().id("log-body").min_h_0().overflow_y_scroll().child(self.worker_detail(&d, cx))).child(footer.child(open)));
+        root
     }
 
-    pub(crate) fn worker_detail(&mut self, bot: &BotInfo, d: &Delegation, panel: bool, cx: &mut Context<Self>) -> Div {
-        let now = crate::util::now_ms();
-        let scope = if panel { "panel" } else { "inline" };
-        let key = |part: &str| SharedString::from(format!("bot-log-{scope}-{}-{part}", d.task_id));
-        let child = d.child_id.clone();
-        let head = div()
-            .id(key("title"))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .when(!child.is_empty(), |h| {
-                h.cursor_pointer().on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.delegated_open(&child, window, cx)))
-            })
-            .child(crate::bot_chat::pixels::worker_mark(d, scope, cx))
-            .child(div().min_w_0().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(d.title.clone()));
-        let tag = crate::bot_chat::worker_tag_pill(d);
-        let pr = d.pr.clone().map(|p| {
-            let url = format!("https://github.com/{}/pull/{}", p.repo, p.number);
-            div().id(key("pr")).cursor_pointer().text_color(MENTION).child(format!("#{}", p.number)).on_click(move |_, _, cx| cx.open_url(&url))
-        });
-        let started = (d.created_at > 0).then(|| format!("{} · {}", bot.name, crate::bot_chat::worker_elapsed(d.elapsed_ms(now))));
-        let meta = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(6.))
-            .text_size(px(12.))
-            .text_color(TEXT_3)
-            .children(started)
-            .child(tag)
-            .children(pr.map(|p| div().flex().gap(px(6.)).child("\u{b7}").child(p)));
-        let steps = (!d.steps.is_empty() || d.earlier > 0).then(|| {
-            let fold = format!("log-{}", d.task_id);
-            let expanded = !self.bot_screens.chat.open.contains(&fold);
-            let toggle = div()
-                .id(key("fold"))
+    pub(crate) fn worker_detail(&self, d: &Delegation, cx: &mut Context<Self>) -> Div {
+        let mut body = div().flex().flex_col().gap(px(12.)).text_size(px(14.)).text_color(TEXT).child(
+            div()
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .cursor_pointer()
-                .text_size(px(13.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(TEXT_BODY)
-                .child(icon("terminal", 15., TEXT_2))
-                .child("Worker log")
-                .child(div().flex_1())
-                .child(icon(if expanded { "chevron-up" } else { "chevron-down" }, 14., TEXT_3))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    let open = &mut this.bot_screens.chat.open;
-                    if !open.remove(&fold) {
-                        open.insert(fold.clone());
+                .child(worker_mark(d, "log", cx))
+                .child(div().flex_1().min_w_0().font_weight(FontWeight::MEDIUM).child(d.title.clone()))
+                .child(self.thread_badge(d)),
+        );
+        let items = self.agents.timelines.get(&d.child_id).map_or(&[][..], Vec::as_slice);
+        let brief = items
+            .iter()
+            .find(|it| it.kind == "user" && it.ts >= d.created_at)
+            .map(|it| it.text.clone())
+            .or_else(|| self.start_request(d).map(|(_, brief)| brief));
+        if let Some(text) = brief {
+            body = body.child(div().text_color(TEXT_2).child(text));
+        }
+        let mut lines = vec![("Thread created".to_string(), false)];
+        if let Some(text) = crate::bot_chat::worker_earlier(d.earlier) {
+            lines.push((text, false));
+        }
+        let mut command = None;
+        for item in items.iter().filter(|it| it.ts >= d.created_at && (d.settled_at == 0 || it.ts <= d.settled_at)) {
+            if item.kind == "ask" {
+                command = Some(agents::bots::thread::asked(item));
+                lines.push((
+                    match item.answer.as_str() {
+                        "once" => "Allowed once",
+                        "always" => "Always allowed",
+                        "denied" => "Denied",
+                        "gone" => "Expired",
+                        _ => "Permission requested",
                     }
-                    cx.notify();
-                }));
-            div()
-                .py(px(12.))
-                .border_y(px(1.))
-                .border_color(SEPARATOR)
-                .flex()
-                .flex_col()
-                .gap(px(16.))
-                .child(toggle)
-                .when(expanded, |v| v.child(crate::bot_chat::worker_steps(d)))
-        });
-        let ask = d.ask.as_ref().filter(|_| d.phase() == agents::delegations::Phase::Asking).map(|a| {
-            let body = self.bot_ask_body(bot, &format!("{scope}-{}", d.task_id), &a.request_id, &a.command, cx);
-            let source = if d.branch.is_empty() { bot.name.clone() } else { d.branch.clone() };
-            let header = div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .text_size(px(12.))
-                .text_color(TEXT_2)
-                .child(crate::bot_chat::pixels::worker_mark(d, &format!("{scope}-request"), cx))
-                .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_color(TEXT).child(source));
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .child(div().text_size(px(14.)).line_height(px(21.)).text_color(TEXT).child(format!("{} needs permission to run this command.", bot.name)))
-                .child(div().p(px(12.)).rounded(px(12.)).bg(FILL_1).flex().flex_col().gap(px(12.)).child(header).child(body))
-        });
-        let receipt = if ask.is_none() {
-            self.agents
-                .timelines
-                .get(&d.child_id)
-                .and_then(|items| items.iter().rev().find(|it| it.kind == "ask" && !it.answer.is_empty()))
-                .map(|it| self.bot_receipt(&format!("{scope}-{}", it.request_id), &bot.name, &agents::bots::thread::asked(it), &it.answer, cx))
-        } else {
-            None
-        };
-        let question = (d.ask.is_none() && d.phase() == agents::delegations::Phase::Asking && !d.question.is_empty())
-            .then(|| div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_BODY).child(d.question.clone()));
-        let summary = (d.phase().settled() && !d.summary.trim().is_empty())
-            .then(|| div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_BODY).child(d.summary.trim().to_string()));
-        let stop = (!d.phase().settled()).then(|| {
-            let (bot_id, task) = (bot.id.clone(), d.task_id.clone());
-            ui::button(key("stop"), Variant::Ghost, None, "Stop worker").h(px(28.)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.outbox.local.bot_worker_stop(&bot_id, &task);
-                cx.notify();
-            }))
-        });
-        let bring = self.worker_pr_tree(d).map(|tree| {
-            let home = d.parent_id.clone();
-            let task = d.task_id.clone();
-            let tree = tree.to_owned();
-            ui::button(key("bring"), Variant::Ghost, None, "Bring into the project").h(px(28.)).on_click(cx.listener(
-                move |this, _: &ClickEvent, window, cx| {
-                    this.bring_worker(home.clone(), task.clone(), tree.clone(), window, cx);
-                },
-            ))
-        });
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .p(px(16.))
-            .rounded(px(16.))
-            .bg(SURFACE_SOLID)
-            .shadow(vec![ui::ring(SEPARATOR, 1.)])
-            .child(div().flex().flex_col().gap(px(4.)).child(head).child(meta))
-            .children(steps)
-            .children(ask)
-            .children(receipt)
-            .children(question)
-            .children(summary)
-            .when(stop.is_some() || bring.is_some(), |b| b.child(div().flex().flex_wrap().justify_between().gap(px(4.)).children(bring).children(stop)))
+                    .to_string(),
+                    false,
+                ));
+            }
+        }
+        lines.extend(d.steps.iter().map(|s| (s.text.clone(), s.state == "cur" && !d.phase().settled())));
+        if let Some(a) = &d.ask {
+            command = Some(a.command.clone());
+        }
+        if !d.question.is_empty() {
+            lines.push((d.question.clone(), true));
+        }
+        if d.phase().settled() {
+            lines.push((crate::bot_chat::worker_tag(d).0.to_owned(), false));
+        }
+        let timeline = div().relative().py(px(6.)).child(div().absolute().left(px(7.)).top(px(6.)).bottom(px(6.)).w(px(1.)).bg(SEPARATOR_STRONG)).children(
+            lines.into_iter().enumerate().map(|(i, (text, active))| {
+                let mark = [PixelMark::Violet, PixelMark::Blue, PixelMark::Green, PixelMark::Cyan, PixelMark::Pink][i % 5];
+                div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .min_h(px(40.))
+                    .gap(px(16.))
+                    .child(mark.render(("log-step", i), active, cx))
+                    .child(div().flex_1().min_w_0().child(text))
+            }),
+        );
+        body = body.child(timeline);
+        if let Some(cmd) = command {
+            body = body.child(div().p(px(12.)).rounded(px(10.)).font_family(MONO).text_size(px(13.)).bg(FILL_1).child(cmd));
+        }
+        if !d.summary.trim().is_empty() {
+            body = body.child(div().p(px(12.)).rounded(px(10.)).font_family(MONO).text_size(px(13.)).bg(FILL_1).child(d.summary.clone()));
+        }
+        if let Some(pr) = &d.pr {
+            let url = format!("https://github.com/{}/pull/{}", pr.repo, pr.number);
+            body = body.child(
+                div()
+                    .id("worker-pr")
+                    .cursor_pointer()
+                    .text_color(MENTION)
+                    .child(format!("{} #{}", pr.repo, pr.number))
+                    .on_click(move |_, _, cx| cx.open_url(&url)),
+            );
+        }
+        if d.phase() == agents::delegations::Phase::Done
+            && let Some(tree) = self.worker_pr_tree(d).map(str::to_owned)
+        {
+            let (home, task) = (d.parent_id.clone(), d.task_id.clone());
+            body = body.child(
+                ui::button("log-bring", Variant::Ghost, None, "Bring into the project")
+                    .on_click(cx.listener(move |this, _: &ClickEvent, w, cx| this.bring_worker(home.clone(), task.clone(), tree.clone(), w, cx))),
+            );
+        }
+        body
     }
 }

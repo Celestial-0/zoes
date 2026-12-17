@@ -1,6 +1,3 @@
-//! What the New bot steps and the bot settings sheet both ask, over plain data: the projects on a computer, how new
-//! work starts, the folders a bot keeps to, and its job and instructions as SOUL.md holds them.
-
 use crate::bots::soul::settings::{Choice, Harness};
 
 /// How a bot's new work starts, as (wire, label, what it means).
@@ -20,20 +17,22 @@ pub(crate) struct Choices {
     pub(crate) computers: Vec<Choice>,
     pub(crate) projects: Vec<String>,
     pub(crate) harnesses: Vec<Harness>,
+    pub(crate) remote: std::collections::HashMap<String, Vec<Harness>>,
 }
 
 impl Choices {
-    pub(crate) fn pickable_harnesses(&self) -> usize {
-        self.harnesses.iter().filter(|h| h.pickable()).count()
+    pub(crate) fn available(&self, computer: &str) -> &[Harness] {
+        if computer.is_empty() {
+            return &self.harnesses;
+        }
+        if !self.computers.iter().any(|c| c.computer.id == computer && c.state == Some("Online")) {
+            return &[];
+        }
+        self.remote.get(computer).map_or(&[], Vec::as_slice)
     }
 
-    /// The harness a new bot gets when only one can run it; pocketd's default, Claude, may not be installed.
-    pub(crate) fn sole_harness(&self) -> Option<String> {
-        let mut pickable = self.harnesses.iter().filter(|h| h.pickable());
-        match (pickable.next(), pickable.next()) {
-            (Some(h), None) => Some(h.id.to_string()),
-            _ => None,
-        }
+    pub(crate) fn default_harness(&self) -> Option<String> {
+        self.harnesses.iter().filter(|h| h.pickable()).min_by_key(|h| h.id != "claude").map(|h| h.id.to_string())
     }
 }
 
@@ -98,22 +97,35 @@ pub(crate) fn soul_of(job: &str, instructions: &str) -> String {
     }
 }
 
-/// A new bot's SOUL.md with the owner's `instructions` put right under its job, above what its first chat fills in.
-pub(crate) fn soul_with_instructions(soul: &str, instructions: &str) -> String {
-    let (job, rest) = split_job(soul);
-    soul_of(&job, &format!("{}\n\n{}", instructions.trim(), rest.trim()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_lone_installed_harness_is_picked_and_two_leave_the_pick_open() {
+    fn prefer_installed_claude_then_any_installed_bot_harness() {
         let h = |id, installed| Harness { id, runs_bots: true, installed, ..Default::default() };
         let of = |harnesses| Choices { harnesses, ..Default::default() };
-        assert_eq!(of(vec![h("claude", false), h("codex", true)]).sole_harness().as_deref(), Some("codex"));
-        assert_eq!(of(vec![h("claude", true), h("codex", true)]).sole_harness(), None);
+        assert_eq!(of(vec![h("claude", false), h("codex", true)]).default_harness().as_deref(), Some("codex"));
+        assert_eq!(of(vec![h("claude", true), h("codex", true)]).default_harness().as_deref(), Some("claude"));
+        assert_eq!(of(vec![h("codex", true), h("claude", false), h("pi", true)]).default_harness().as_deref(), Some("codex"));
+        assert_eq!(of(vec![h("claude", false)]).default_harness(), None);
+    }
+
+    #[test]
+    fn an_unreachable_host_never_uses_local_or_stale_permissions() {
+        use crate::bots::soul::settings::Computer;
+        let local = Harness { id: "claude", installed: true, runs_bots: true, ..Default::default() };
+        let remote = Harness { ask_only: true, ..local.clone() };
+        let mut choices = Choices {
+            computers: vec![Choice { computer: Computer { id: "remote".into(), name: "Build".into() }, state: Some("Asleep") }],
+            remote: [("remote".into(), vec![remote])].into(),
+            harnesses: vec![local],
+            ..Default::default()
+        };
+        assert!(choices.available("remote").is_empty());
+        choices.computers[0].state = Some("Online");
+        assert!(choices.available("remote")[0].ask_only);
+        assert!(!choices.available("")[0].ask_only);
     }
 
     #[test]
@@ -131,12 +143,6 @@ mod tests {
         assert_eq!(split_job(&soul), ("Keeps main green".into(), "Never force-push.\n\n- Ask first.\n".into()));
         assert_eq!(soul_of("Job", "  "), "Job\n");
         assert_eq!(split_job(&soul_of(" ", "Use pnpm.")), (NO_JOB.into(), "Use pnpm.\n".into()));
-    }
-
-    #[test]
-    fn instructions_on_a_new_bot_go_under_its_job_and_above_its_starter_heading() {
-        let starter = "Finds bugs\n\n## How I work\n\nNot written yet.\n";
-        assert_eq!(soul_with_instructions(starter, "Use pnpm."), "Finds bugs\n\nUse pnpm.\n\n## How I work\n\nNot written yet.\n");
     }
 
     #[test]

@@ -119,12 +119,12 @@ fn lift(shift: f32) -> f32 {
 /// Paints `child` only below `top`, where a stuck prompt's card or a see-through page's breadcrumb ends, so the chat's
 /// background shows there rather than transcript text cut off by them. Only the paint is cut: the list under it still
 /// takes the wheel there.
-pub(super) struct Below {
+pub(crate) struct Below {
     top: Pixels,
     child: AnyElement,
 }
 
-pub(super) fn below(top: f32, child: impl IntoElement) -> Below {
+pub(crate) fn below(top: f32, child: impl IntoElement) -> Below {
     Below { top: px(top), child: child.into_any_element() }
 }
 

@@ -149,6 +149,7 @@ var Needs = map[string]Scope{
 	"ws:bot.attachment":          Own,
 	"ws:bot.memory.set":          Own,
 	"ws:bot.memory.undo":         Own,
+	"ws:bot.thread":              Own,
 	"ws:bot.ticket.hand":         Own,
 	"ws:bot.react":               Own,
 	"ws:bot.pin":                 Own,

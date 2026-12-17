@@ -1,16 +1,14 @@
-//! The workers a bot started, a row each through its whole life: queued, working on its live step, waiting on the
-//! owner with its ask inside, then settled with its last steps, what it found and its change size. Two or more waiting
-//! gather in the tray over the composer.
+//! A group of threads started together. Each row opens the conversation that owns its controls.
 
-use super::cards::{code_chip, elapsed, small};
+use super::pixels::worker_mark;
 use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use agents::bots::BotInfo;
 use agents::delegations::{Delegation, Phase};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use theme::{MONO, Token, icon};
-use ui::{StepMark, Variant};
+use theme::{Token, icon};
+use ui::StepMark;
 
 /// What opens under a worker's row.
 #[derive(Debug, PartialEq)]
@@ -28,7 +26,7 @@ pub(crate) fn tag(d: &Delegation) -> (&'static str, Token, Token) {
     match d.phase() {
         Phase::Starting if d.status == "queued" => ("Queued", TEXT_2, FILL_3),
         Phase::Starting => ("Starting", TEXT_2, FILL_3),
-        Phase::Working => ("Working", WORKING, WORKING_BG),
+        Phase::Working => ("Running", WORKING, WORKING_BG),
         Phase::Asking => ("Needs you", WAITING_TEXT, WAITING_BG),
         Phase::Done => ("Done", SUCCESS_TEXT, SUCCESS_BG),
         Phase::Failed => ("Failed", FAILED_TEXT, FAILED_BG),
@@ -72,7 +70,10 @@ pub(crate) fn waiting(list: &[Delegation]) -> Vec<&Delegation> {
 }
 
 pub(crate) fn tag_pill(d: &Delegation) -> Div {
-    let (label, fg, bg) = tag(d);
+    pill(tag(d))
+}
+
+fn pill((label, fg, bg): (&'static str, Token, Token)) -> Div {
     div()
         .h(px(20.))
         .px(px(8.))
@@ -109,140 +110,109 @@ pub(crate) fn step_list(d: &Delegation) -> Div {
 }
 
 impl Desktop {
-    pub(super) fn bot_workers(&mut self, bot: &BotInfo, tasks: &[String], cx: &mut Context<Self>) -> Div {
-        let Some(home) = self.live_chat(bot) else { return div() };
-        let now = crate::util::now_ms();
-        let list: Vec<Delegation> = self.agents.delegations.of(&home).iter().filter(|d| tasks.contains(&d.task_id)).cloned().collect();
-        let rows: Vec<_> = list
-            .iter()
-            .map(|d| {
-                let key = format!("worker-{}", d.task_id);
-                if self.bot_screens.chat.open.contains(&key) {
-                    let collapse = small(format!("{key}-close"), Variant::Ghost, Some("chevron-up"), "Collapse").on_click(cx.listener(
-                        move |this, _: &ClickEvent, _, cx| {
-                            this.bot_screens.chat.open.remove(&key);
-                            cx.notify();
-                        },
-                    ));
-                    div().flex().flex_col().gap(px(4.)).child(self.worker_detail(bot, d, false, cx)).child(div().flex().justify_end().child(collapse))
-                } else {
-                    div().rounded(px(14.)).bg(CARD).shadow(vec![ui::ring(SEPARATOR, 1.)]).overflow_hidden().child(self.bot_worker_row(bot, d, now, cx))
-                }
-            })
-            .collect();
-        div().w_full().flex().flex_col().gap(px(8.)).children(rows)
+    pub(crate) fn thread_badge(&self, d: &Delegation) -> Div {
+        if d.phase() == Phase::Done && d.pr.is_some() && !self.proof_for(&d.task_id).is_some_and(|p| p.merged) {
+            pill(("Review", WORKING, WORKING_BG))
+        } else {
+            tag_pill(d)
+        }
     }
 
-    fn bot_worker_row(&mut self, bot: &BotInfo, d: &Delegation, now: i64, cx: &mut Context<Self>) -> Stateful<Div> {
-        let child = self.agents.get(&d.child_id);
-        let branch = Some(d.branch.clone())
-            .filter(|b| !b.is_empty())
-            .or_else(|| child.and_then(|c| std::path::Path::new(&c.tree).file_name().map(|n| n.to_string_lossy().to_string())))
-            .filter(|b| !b.is_empty());
-        let activity = child.map(|c| c.activity.clone()).unwrap_or_default();
-        let queued = d.status == "queued";
-        let time = if queued { "\u{2014}".to_string() } else { elapsed(d.elapsed_ms(now)) };
-        let task = d.task_id.clone();
-        let under = match under(d) {
-            Some(Under::Ask) => d.ask.as_ref().map(|a| {
-                let body = self.bot_ask_body(bot, &format!("worker-{}", d.task_id), &a.request_id, &a.command, cx);
-                div().pt(px(8.)).child(body).into_any_element()
-            }),
-            Some(Under::Question) => (!d.question.is_empty())
-                .then(|| div().pt(px(6.)).text_size(px(13.)).line_height(px(19.)).text_color(TEXT_BODY).child(d.question.clone()).into_any_element()),
-            Some(Under::Steps) => Some(
-                div()
-                    .pt(px(8.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(step_list(d))
-                    .when(!d.summary.trim().is_empty(), |c| {
-                        c.child(div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_BODY).child(d.summary.trim().to_string()))
-                    })
-                    .into_any_element(),
-            ),
-            None => None,
-        };
-        let foot = d.phase().settled().then(|| {
-            let open = task.clone();
-            let log = small(format!("worker-{}-log", d.task_id), Variant::Ghost, None, "Open log").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                this.open_worker_log(&open, cx);
-            }));
+    pub(super) fn bot_workers(&self, bot: &BotInfo, tasks: &[String], cx: &mut Context<Self>) -> Div {
+        let Some(home) = self.live_chat(bot) else { return div() };
+        let list = self.agents.delegations.of(&home);
+        let rows = list.iter().filter(|d| tasks.contains(&d.task_id)).enumerate().map(|(i, d)| {
+            let activity = self.agents.get(&d.child_id).map_or("", |a| &a.activity);
+            let detail = match under(d) {
+                Some(Under::Ask) => "Permission requested".into(),
+                Some(Under::Question) => d.question.clone(),
+                Some(Under::Steps) if !d.summary.trim().is_empty() => d.summary.replace("**", "").replace('`', ""),
+                _ if d.queued_for == "start" => "Waiting for Start".into(),
+                _ => line(d, activity, crate::util::now_ms()),
+            };
             div()
-                .pt(px(8.))
+                .id(SharedString::from(format!("worker-{}", d.task_id)))
                 .flex()
                 .items_center()
+                .px(px(14.))
+                .py(px(13.))
                 .gap(px(10.))
-                .text_size(px(12.))
-                .text_color(TEXT_3)
-                .children(d.step_of().map(|(n, of)| div().child(format!("Step {n} of {of}"))))
-                .children(d.diff.map(|df| ui::change_size(df.additions, df.deletions, df.files, 12.)))
-                .child(div().flex_1())
-                .child(log)
+                .when(i > 0, |v| v.border_t_1().border_color(HAIRLINE))
+                .cursor_pointer()
+                .hover(|s| s.bg(FILL_1))
+                .child(worker_mark(d, "group", cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(div().truncate().text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(d.title.clone()))
+                        .child(div().truncate().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2).child(detail)),
+                )
+                .child(self.thread_badge(d))
+                .child(icon("chevron-right", 14., TEXT_2))
+                .on_click(self.open_thread_action(bot, d, cx))
         });
-        div()
-            .id(SharedString::from(format!("worker-{}", d.task_id)))
-            .px(px(16.))
-            .py(px(14.))
+        div().w_full().rounded(px(14.)).bg(CARD).shadow(vec![ui::ring(SEPARATOR, 1.)]).overflow_hidden().children(rows)
+    }
+
+    pub(super) fn task_card(&self, d: &Delegation, cx: &mut Context<Self>) -> Div {
+        let task = d.task_id.clone();
+        let head = div()
             .flex()
-            .items_start()
-            .gap(px(10.))
-            .cursor_pointer()
-            .hover(|s| s.bg(FILL_1))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.bot_screens.chat.open.insert(format!("worker-{task}"));
-                cx.notify();
-            }))
-            .child(div().mt(px(3.)).child(super::pixels::worker_mark(d, "row", cx)))
+            .items_center()
+            .gap(px(8.))
+            .text_size(px(13.))
+            .line_height(px(18.))
+            .text_color(TEXT)
+            .child(worker_mark(d, "task", cx))
+            .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(d.title.clone()))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .id(SharedString::from(format!("worker-thread-{}", d.task_id)))
-                            .on_click(self.open_thread_action(bot, d, cx))
-                            .child(div().min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(d.title.clone()))
-                            .child(tag_pill(d)),
-                    )
-                    .child(
-                        div()
-                            .mt(px(4.))
-                            .flex()
-                            .items_center()
-                            .gap(px(7.))
-                            .text_size(px(12.))
-                            .text_color(TEXT_3)
-                            .children(d.pr.as_ref().map(|p| code_chip(format!("#{}", p.number))))
-                            .children(branch.map(code_chip))
-                            .child(div().min_w_0().truncate().child(line(d, &activity, now))),
-                    )
-                    .children(under)
-                    .children(foot),
-            )
-            .child(
-                div()
-                    .mt(px(2.))
-                    .flex_none()
+                    .id(SharedString::from(format!("task-log-{task}")))
+                    .cursor_pointer()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .font_family(MONO)
-                    .text_size(px(11.5))
-                    .text_color(TEXT_3)
-                    .child(time)
-                    .child(icon("chevron-down", 14., TEXT_3)),
-            )
+                    .gap(px(6.))
+                    .text_color(TEXT_2)
+                    .hover(|s| s.text_color(TEXT))
+                    .child(icon("activity", 14., TEXT_2))
+                    .child("Log")
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_worker_log(&task, window, cx))),
+            );
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .p(px(15.))
+            .rounded(px(16.))
+            .bg(CARD)
+            .border_1()
+            .border_color(HAIRLINE)
+            .text_size(px(14.))
+            .text_color(TEXT)
+            .child(head)
+    }
+
+    pub(crate) fn stop_worker_button(&self, bot: &BotInfo, d: &Delegation, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (id, task) = (bot.id.clone(), d.task_id.clone());
+        ui::button("thread-stop", ui::Variant::Secondary, None, "Stop worker")
+            .h(px(28.))
+            .px(px(12.))
+            .rounded_full()
+            .text_size(px(13.))
+            .text_color(FAILED_TEXT)
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if this.shown_bot().is_some_and(|b| b.id == id && this.thread_list(&b).iter().any(|t| t.task_id == task && !t.phase().settled())) {
+                    this.outbox.local.bot_worker_stop(&id, &task);
+                    cx.notify();
+                }
+            }))
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::{Under, earlier, line, tag, under, waiting};

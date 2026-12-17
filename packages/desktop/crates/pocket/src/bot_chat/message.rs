@@ -18,8 +18,17 @@ use ui::Look;
 
 /// How much of the column a bot's bubble may take.
 const BOT_W: f32 = 0.65;
+const OWNER_PAD: f32 = 9.;
+const ROW_PAD: f32 = 5.;
+const JOIN_GAP: f32 = 4.;
+
+pub(super) fn send_shift(text: &str, joined: bool, freed: f32) -> f32 {
+    let padding = OWNER_PAD * 2. + if joined { JOIN_GAP } else { ROW_PAD * 2. };
+    (text.lines().count() as f32 * LINE + padding - freed).clamp(0., LINE + padding)
+}
+
 /// The toolbar floats over the chat's first rows.
-const TOP: f32 = 68.;
+pub(super) const TOP: f32 = 68.;
 
 /// A row's place in the centred column.
 pub(super) fn column(inner: impl IntoElement) -> Div {
@@ -91,24 +100,19 @@ fn quoted(text: &str) -> (Option<String>, &str) {
     if quote.is_empty() { (None, text) } else { (Some(quote.join(" ")), text[end..].trim_start()) }
 }
 
-/// The thin outlined pill above the owner's bubble saying what it answers, tucked under the bubble's top; a click
-/// jumps to `to`, the message answered.
 fn replied(id: &str, text: &str, to: Option<String>, cx: &mut Context<Desktop>) -> Stateful<Div> {
     div()
         .id(SharedString::from(format!("{id}-replied")))
-        .max_w(px(320.))
-        .h(px(42.))
-        .mb(px(-20.))
-        .px(px(13.))
-        .pb(px(12.))
-        .flex()
-        .items_center()
-        .rounded(px(15.))
-        .border_1()
-        .border_color(SEPARATOR_STRONG)
-        .text_size(px(13.))
-        .text_color(TEXT_3)
-        .when(to.is_some(), |d| d.cursor_pointer().hover(|s| s.bg(FILL_1).text_color(TEXT_2)))
+        .max_w_full()
+        .mb(px(6.))
+        .px(px(8.))
+        .py(px(2.))
+        .border_l(px(2.))
+        .border_color(owner_ink())
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .opacity(0.7)
+        .when(to.is_some(), |d| d.cursor_pointer().hover(|s| s.opacity(1.)))
         .child(div().min_w_0().truncate().child(text.to_string()))
         .when_some(to, |d, to| d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_jump(&to, cx))))
 }
@@ -160,7 +164,7 @@ fn stopped_chip() -> Div {
 }
 
 impl Desktop {
-    pub(super) fn bot_chat_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn bot_chat_row(&mut self, ix: usize, shift: f32, cx: &mut Context<Self>) -> AnyElement {
         let rows = self.bot_screens.chat.rows.clone();
         let Some(bot) = self.shown_bot() else { return div().into_any_element() };
         let Some(row) = rows.get(ix) else { return div().into_any_element() };
@@ -168,12 +172,28 @@ impl Desktop {
             Row::Day(d) | Row::Time(d) => day(d),
             Row::Earlier(n) => self.bot_earlier(*n, cx),
             Row::NewMessages => new_messages(),
-            Row::Sending(text, run) => self.bot_owner_message(&bot, &format!("sending-{ix}"), text, None, &[], *run, true, cx),
-            Row::Typing => column(div().px(px(16.)).py(px(10.)).child(typing())),
+            Row::WelcomeTime(text) => day(text).pb(px(11.)),
+            Row::Role => self.role_card(&bot, cx),
+            Row::RoleAnswer(answer) => column(
+                div()
+                    .px(px(16.))
+                    .py(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(9.))
+                    .text_size(px(13.))
+                    .text_color(TEXT_2)
+                    .child(icon("check", 16., SUCCESS_TEXT))
+                    .child(div().flex_1().truncate().child(answer.clone())),
+            ),
+            Row::Typing { active } => column(div().px(px(16.)).h(px(40.)).pt(px(6.)).when(*active, |d| d.child(typing()))),
             Row::Entry(e, run) => self.bot_entry(&bot, e, *run, cx),
         };
         let last = ix + 1 == rows.len();
-        let el = el.when(ix == 0, |d| d.pt(px(TOP))).when(last, |d| d.pb(px(self.bot_screens.chat.composer_h.get() - super::composer::TUCK + 16.)));
+        let el = el
+            .when(ix == 0, |d| d.pt(px(TOP)))
+            .when(!last && shift > 0., |d| d.relative().top(px(shift)))
+            .when(last, |d| d.pb(px(self.bot_screens.chat.composer_h.get() - super::composer::TUCK + 16.)));
         div().w_full().flex().justify_center().child(div().w_full().max_w(self.bot_column()).child(el)).into_any_element()
     }
 
@@ -232,7 +252,7 @@ impl Desktop {
 
     fn bot_entry(&mut self, bot: &BotInfo, e: &Entry, run: Run, cx: &mut Context<Self>) -> Div {
         match &e.kind {
-            Kind::Owner { text, reply, files } => self.bot_owner_message(bot, &e.id, text, reply.as_ref(), files, run, false, cx),
+            Kind::Owner { text, reply, files } => self.bot_owner_message(bot, &e.id, text, reply.as_ref(), files, run, cx),
             Kind::Bot { text, via, stopped, .. } => self.bot_message(bot, e, text, via.as_ref(), *stopped, run, cx),
             Kind::Act { icon, text } => act(icon, text),
             Kind::NewChat => day(&format!("New chat · {}", logic::day(e.at, crate::util::now_ms()))),
@@ -259,12 +279,13 @@ impl Desktop {
                 .id(SharedString::from(format!("{id}-tool-{name}")))
                 .size(px(28.))
                 .flex_none()
-                .rounded(px(8.))
+                .rounded_full()
                 .flex()
                 .items_center()
                 .justify_center()
+                .cursor_pointer()
                 .hover(|s| s.bg(FILL_3))
-                .child(icon(glyph, 15., TEXT_3))
+                .child(icon(glyph, if name == "reply" { 19. } else { 16. }, TEXT_2))
         };
         let mid = id.to_string();
         let who = if mine { "You".to_string() } else { bot.name.clone() };
@@ -275,11 +296,11 @@ impl Desktop {
             button("more", "more"),
             showing_more,
             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                this.bot_screens.chat.menu = Some(Menu::Message { id: mid.clone(), at: e.position + point(px(0.), px(16.)) });
+                this.bot_screens.chat.menu = Some(Menu::Message { id: mid.clone(), at: e.position + point(px(-70.), px(22.)) });
                 cx.notify();
             }),
         );
-        let row = div().flex_none().flex().items_center().gap(px(2.));
+        let row = div().flex_none().flex().items_center();
         let row = if mine { row.child(more).child(reply) } else { row.child(reply).child(more) };
         row.when(!showing_more, |d| d.invisible().group_hover(group, |s| s.visible()))
     }
@@ -296,8 +317,8 @@ impl Desktop {
                 .relative()
                 .w_full()
                 .px(px(16.))
-                .pt(px(if run.join { 4. } else { 5. }))
-                .pb(px(if run.lead { 0. } else { 5. }))
+                .pt(px(if run.join { JOIN_GAP } else { ROW_PAD }))
+                .pb(px(if run.lead { 0. } else { ROW_PAD }))
                 .rounded(px(16.))
                 .when(lit, |d| d.bg(ACCENT_TINT))
                 .on_mouse_down(
@@ -312,33 +333,25 @@ impl Desktop {
     }
 
     #[expect(clippy::too_many_arguments, reason = "a message's parts, each drawn once")]
-    fn bot_owner_message(
-        &mut self,
-        bot: &BotInfo,
-        id: &str,
-        text: &str,
-        reply: Option<&Quote>,
-        files: &[ItemFile],
-        run: Run,
-        sending: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn bot_owner_message(&mut self, bot: &BotInfo, id: &str, text: &str, reply: Option<&Quote>, files: &[ItemFile], run: Run, cx: &mut Context<Self>) -> Div {
         let (quote, body) = quoted(text);
         let pill = match reply {
             Some(q) => Some(replied(id, &q.snippet, Some(q.id.clone()), cx)),
             None => quote.map(|q| replied(id, &q, None, cx)),
         };
-        let mut tools = Some(self.bot_tools(bot, id, body, true, cx));
-        let beside = |el: Div, tools: Option<Div>| div().w_full().flex().justify_end().items_center().gap(px(6.)).children(tools).child(el);
-        let bubble = (!body.is_empty()).then(|| {
+        let sending = id.starts_with("sending-");
+        let mut tools = (!sending).then(|| self.bot_tools(bot, id, body, true, cx));
+        let beside = |el: Div, tools: Option<Div>| div().w_full().flex().justify_end().items_center().gap(px(4.)).children(tools).child(el);
+        let bubble = (!body.is_empty() || pill.is_some()).then(|| {
             let b = corners(div().min_w_0().max_w(relative(0.78)), 18., run, false)
                 .bg(OWNER_FILL)
                 .px(px(14.))
-                .py(px(9.))
+                .py(px(OWNER_PAD))
                 .text_size(px(SIZE))
                 .line_height(px(LINE))
                 .text_color(owner_ink())
-                .child(body.to_string());
+                .children(pill)
+                .children((!body.is_empty()).then(|| body.to_string()));
             beside(b, tools.take())
         });
         // No "Sending" line: pocketd echoes the message within a moment, and the line going would drop the chat a step.
@@ -357,10 +370,13 @@ impl Desktop {
             .flex()
             .flex_col()
             .items_end()
-            .children(pill)
             .children(bubble)
             .children((!files.is_empty()).then(|| beside(self.bot_files(&bot.id, id, files, true, cx), tools.take()).mt(px(8.))))
             .children(state);
+        let col = col.when_some(self.bot_screens.chat.rising.get(id), |d, rise| {
+            let progress = rise.progress();
+            d.when(rise.shift == 0., |d| d.relative().top(px(6. * (1. - progress)))).opacity(progress)
+        });
         self.bot_frame(id, col, run, cx)
     }
 
@@ -401,7 +417,7 @@ impl Desktop {
             .shadow(vec![ui::ring(SEPARATOR, 0.5)])
             .child(body);
         let tools = self.bot_tools(bot, &id, text, false, cx);
-        let line = div().w_full().flex().items_center().gap(px(6.)).child(bubble).child(tools);
+        let line = div().w_full().flex().items_center().gap(px(4.)).child(bubble).child(tools);
         let col = div().flex().flex_col().items_start().gap(px(8.)).children(head).child(line).children(stopped.then(stopped_chip));
         self.bot_frame(&id, col, run, cx)
     }
@@ -415,7 +431,8 @@ impl Desktop {
         });
         let (at, el): (Point<Pixels>, AnyElement) = match menu {
             Menu::Message { id, at } => {
-                let entry = self.bot_screens.chat.entries.iter().find(|e| e.id == id).cloned();
+                let chat = &self.bot_screens.chat;
+                let entry = chat.entries.iter().chain(&chat.sent).find(|e| e.id == id).cloned();
                 let text = match entry.map(|e| e.kind) {
                     Some(Kind::Owner { text, .. }) => quoted(&text).1.to_string(),
                     Some(Kind::Bot { text, .. }) => text,
@@ -475,7 +492,15 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{OWNER_FILL, OWNER_INK, OWNER_INK_HIGH_CONTRAST, contrast};
+    use super::{OWNER_FILL, OWNER_INK, OWNER_INK_HIGH_CONTRAST, contrast, send_shift};
+
+    #[test]
+    fn sending_moves_only_the_room_not_freed_by_the_composer() {
+        assert_eq!(send_shift("hi", false, 0.), 52.);
+        assert_eq!(send_shift("again", true, 0.), 46.);
+        assert_eq!(send_shift("one\ntwo\nthree", false, 80.), 20.);
+        assert_eq!(send_shift("hi", false, 80.), 0.);
+    }
 
     #[test]
     fn owner_messages_use_the_playground_palette_and_keep_mint_legible_in_high_contrast() {

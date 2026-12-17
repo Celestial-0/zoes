@@ -15,6 +15,24 @@ import (
 	"pocketd/internal/proto"
 )
 
+func (s *Server) createThread(m proto.ClientMessage) error {
+	b, err := s.Bots.Bot(m.BotID)
+	if err != nil {
+		return err
+	}
+	if b.Paused || s.Orch == nil || s.homeOf(b) != m.AgentID || s.Orch.Store().HomeBot(m.AgentID) != b.ID {
+		return errors.New("Open the bot's active home chat to create a thread")
+	}
+	if m.Project != "" && (s.Registry == nil || !slices.Contains(s.Registry.Load().Projects, m.Project)) {
+		return errors.New("Choose a project on this computer")
+	}
+	id := "thread-" + m.TaskID
+	_, err = s.Orch.Dispatch(orch.NewCommand(id, orch.CmdDelegate, m.AgentID, orch.DelegatePayload{
+		TaskID: id, OwnerThread: true, Agent: b.WorkerHarnesses()[0], Project: m.Project, Title: m.Title, Brief: m.Text,
+	}))
+	return err
+}
+
 // botTask serves bot.worker.stop and bot.proof: to the owner's clients, and to the owner's pocketd on another computer
 // for a bot of its that runs here.
 func (c *conn) botTask(m proto.ClientMessage) error {

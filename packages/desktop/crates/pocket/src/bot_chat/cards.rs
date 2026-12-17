@@ -93,25 +93,51 @@ pub(super) fn code_chip(text: String) -> Div {
     div().flex_none().px(px(5.)).rounded(px(4.)).bg(FILL_2).font_family(MONO).text_size(px(11.5)).text_color(TEXT_2).child(text)
 }
 
-pub(crate) fn elapsed(ms: i64) -> String {
-    let s = (ms / 1000).max(0);
-    if s < 60 { format!("{s}s") } else { format!("{}m {:02}s", s / 60, s % 60) }
-}
-
 impl Desktop {
     /// A card's text as markdown, at the card's size.
     pub(super) fn bot_card_text(&self, key: &str, text: &str, cx: &mut Context<Self>) -> Div {
         let Some(bot) = self.shown_bot() else { return body(text.to_string()) };
         let ctx = self.bot_text_ctx(&bot, cx);
-        div().child(super::text::prose(key, text.to_string(), &ctx.bots, &ctx.follow).text_size(px(13.5)).line_height(px(21.)))
+        div().child(super::text::prose(key, text.to_string(), &ctx.bots, &ctx.follow, TEXT).text_size(px(13.5)).line_height(px(21.)))
     }
 
     pub(super) fn bot_card(&mut self, bot: &BotInfo, e: &Entry, cx: &mut Context<Self>) -> AnyElement {
         let id = e.id.clone();
         match &e.kind {
             Kind::Workers { tasks } => self.bot_workers(bot, tasks, cx).into_any_element(),
-            Kind::Delivered { outcome: Outcome::Done, task_id, pr: Some(pr), .. } => self.bot_proof_card(bot, &id, task_id, pr, cx).into_any_element(),
+            Kind::Delivered { outcome: Outcome::Done, task_id, pr: Some(pr), .. } => self.bot_proof_card(bot, &id, task_id, pr, false, cx).into_any_element(),
             Kind::Delivered { outcome, title, question, task_id, child_id, pr } => {
+                if let Some(d) = self.live_chat(bot).and_then(|home| self.agents.delegations.of(&home).iter().find(|d| d.task_id == *task_id)) {
+                    let text = if !question.is_empty() {
+                        question.clone()
+                    } else if !d.summary.trim().is_empty() {
+                        d.summary.replace("**", "").replace('`', "")
+                    } else {
+                        super::workers::tag(d).0.into()
+                    };
+                    return div()
+                        .id(SharedString::from(format!("result-{id}")))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .rounded(px(14.))
+                        .bg(CARD)
+                        .shadow(vec![ui::ring(HAIRLINE, 1.)])
+                        .cursor_pointer()
+                        .hover(|s| s.bg(WELL))
+                        .p(px(12.))
+                        .child(super::pixels::worker_mark(d, "delivery", cx))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .child(div().truncate().text_size(px(13.)).text_color(TEXT).child(text))
+                                .child(div().truncate().text_size(px(12.)).text_color(TEXT_2).child(title.clone())),
+                        )
+                        .child(icon("split-right", 16., TEXT_BODY))
+                        .on_click(self.open_thread_action(bot, d, cx))
+                        .into_any_element();
+                }
                 self.bot_delivered(&id, *outcome, title, question, task_id, child_id, pr.as_ref(), cx).into_any_element()
             }
             Kind::Question { questions, output, open } => self.bot_question(bot, &id, questions, output, *open, cx),
@@ -154,14 +180,12 @@ impl Desktop {
         // Only a turn the owner opened can be tried again; a wake, hand-off or report after their message opened another.
         let opened = |e: &&Entry| matches!(&e.kind, Kind::Owner { .. } | Kind::Brief { .. } | Kind::Bot { via: Some(_), .. });
         let last = entries[..at].iter().rev().find(opened).and_then(|e| match &e.kind {
-            Kind::Owner { text, reply, files } => {
-                Some((text.clone(), reply.as_ref().map(|q| q.to.clone()), files.iter().map(|f| f.file_id.clone()).collect::<Vec<_>>()))
-            }
+            Kind::Owner { text, reply, files } => Some((text.clone(), reply.clone(), files.clone())),
             _ => None,
         });
         let again = last.map(|(text, reply, files)| {
             small(format!("{id}-again"), Variant::Secondary, None, "Try again").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.bot_resend(&text, reply.as_ref(), &files, cx);
+                this.bot_resend(&text, reply.clone(), files.clone(), cx);
             }))
         });
         let switch = small(format!("{id}-switch"), Variant::Ghost, None, "Switch harness").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {

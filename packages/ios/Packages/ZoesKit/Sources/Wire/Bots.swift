@@ -965,6 +965,15 @@ extension ClientMessage {
         }
     }
 
+    public struct BotThread: Codable, Hashable, Sendable {
+        public var botId: String
+        public var agentId: String
+        public var taskId: String
+        public var title: String
+        public var text: String
+        public var project: String?
+    }
+
     /// One of a bot's workers or hand-offs.
     public struct WorkerRef: Codable, Hashable, Sendable {
         public var botId: String

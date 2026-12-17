@@ -31,7 +31,7 @@ pub(crate) fn steps(bot: &BotInfo) -> Option<[Step; 3]> {
     })
 }
 
-fn failed(steps: &[Step; 3]) -> bool {
+pub(super) fn failed(steps: &[Step; 3]) -> bool {
     steps.iter().any(|s| matches!(s, Step::Failed(_)))
 }
 
@@ -82,7 +82,7 @@ impl Desktop {
             .justify_center()
             .gap(px(14.))
             .p(px(24.))
-            .child(ui::mascot(Look::decode(&bot.avatar), 64., mood))
+            .child(ui::mascot::preview(SharedString::from(format!("setup-preview-{}", bot.id)), Look::decode(&bot.avatar), 64., mood, cx.reduce_motion()))
             .child(
                 div()
                     .flex()

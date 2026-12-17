@@ -3,6 +3,8 @@
 
 pub(crate) mod draft;
 
+use crate::bots::colors::*;
+use crate::bots::soul::settings::ACCESSES;
 use crate::bots::soul::settings::Harness;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
@@ -12,11 +14,10 @@ use draft::{Fields, Save};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use theme::*;
-use ui::{Acc, Body, Look, Mood, Variant};
+use theme::{MONO, icon};
+use ui::{Acc, Look, Mood, Variant};
 
-const SHEET_TOP: f32 = 80.;
-const WIDTH: f32 = 560.;
+const WIDTH: f32 = 456.;
 const SOUL: &str = "SOUL.md";
 
 /// The row whose choices show under it.
@@ -26,6 +27,7 @@ enum Row {
     Harness,
     Workers,
     Computer,
+    Access,
     NewWork,
 }
 
@@ -48,7 +50,8 @@ pub(crate) struct BotSettingsForm {
     open: Option<Row>,
     error: Option<String>,
     name: Entity<InputState>,
-    job: Entity<InputState>,
+    job: Entity<TextareaState>,
+    advanced: bool,
     folders: Entity<InputState>,
     instructions: Entity<TextareaState>,
     _subs: Vec<Subscription>,
@@ -59,14 +62,14 @@ impl EventEmitter<BotSettingsEvent> for BotSettingsForm {}
 impl BotSettingsForm {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("Name"));
-        let job = cx.new(|cx| InputState::new(window, cx).placeholder("What it\u{2019}s for, e.g. Bug triager"));
+        let job = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 2));
         let folders = cx.new(|cx| InputState::new(window, cx).placeholder("apps/web/**, packages/ui/**"));
         let instructions = cx.new(|cx| TextareaState::new(window, cx).placeholder("Stack, habits, things to avoid. Sent with every turn.").auto_grow(3, 10));
         let typed = |this: &mut Self, _, _: &InputEvent, cx: &mut Context<Self>| {
             this.error = None;
             cx.notify();
         };
-        let subs = vec![cx.subscribe(&name, typed), cx.subscribe(&job, typed), cx.subscribe(&folders, typed)];
+        let subs = vec![cx.subscribe(&name, typed), cx.subscribe(&folders, typed)];
         Self {
             bot: BotInfo::default(),
             bots: Vec::new(),
@@ -79,6 +82,7 @@ impl BotSettingsForm {
             error: None,
             name,
             job,
+            advanced: false,
             folders,
             instructions,
             _subs: subs,
@@ -88,12 +92,16 @@ impl BotSettingsForm {
     /// Opens on `bot` as it is now, and asks for its SOUL.md for the instructions.
     pub(crate) fn reset(&mut self, bot: &BotInfo, bots: Vec<BotInfo>, choices: Choices, window: &mut Window, cx: &mut Context<Self>) {
         let fields = Fields::of(bot);
+        self.advanced = false;
         self.bot = bot.clone();
         self.bots = bots;
         self.choices = choices;
         (self.was, self.now) = (fields.clone(), fields.clone());
         (self.revision, self.reading, self.open, self.error) = (None, None, None, None);
-        self.name.update(cx, |s, cx| s.set_value(fields.name.clone(), window, cx));
+        self.name.update(cx, |s, cx| {
+            s.set_value(fields.name.clone(), window, cx);
+            s.focus(window, cx);
+        });
         self.job.update(cx, |s, cx| s.set_value(fields.job.clone(), window, cx));
         self.folders.update(cx, |s, cx| s.set_value(fields.folders.join(", "), window, cx));
         self.instructions.update(cx, |s, cx| s.set_value(String::new(), window, cx));
@@ -135,7 +143,17 @@ impl BotSettingsForm {
     }
 
     fn submit(&mut self, cx: &mut Context<Self>) {
-        let now = self.fields(cx);
+        let mut now = self.fields(cx);
+        let provider = self.provider();
+        if provider.is_none() && (self.was.computer != now.computer || self.was.harness != now.harness || self.was.access != now.access) {
+            self.error = Some("Choose an available computer and harness.".into());
+            cx.notify();
+            return;
+        }
+        if provider.is_some_and(|p| p.ask_only) {
+            now.access.clone_from(&self.was.access);
+        }
+
         match draft::save(&self.bot, &self.was, &now, &self.bots) {
             Ok(Save { patch, soul }) => {
                 let soul = soul.zip(self.revision.clone());
@@ -152,6 +170,7 @@ impl BotSettingsForm {
     }
 
     fn set(&mut self, change: impl FnOnce(&mut Fields), cx: &mut Context<Self>) {
+        self.error = None;
         change(&mut self.now);
         cx.notify();
     }
@@ -162,34 +181,51 @@ impl BotSettingsForm {
             let on = look.acc == acc;
             div()
                 .id(("bot-set-acc", i))
-                .size(px(38.))
+                .size(px(50.))
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded(px(10.))
                 .cursor_pointer()
-                .when(on, |d| d.bg(SURFACE).shadow(vec![ui::ring(TEXT, 1.5)]))
+                .when(on, |d| d.bg(SEARCH_FIELD).border_2().border_color(TEXT))
                 .when(!on, |d| d.hover(|s| s.bg(FILL_2)))
-                .child(ui::mascot(Look { acc, ..look }, 28., Mood::Idle))
+                .child(ui::mascot(Look { acc, ..look }, 38., Mood::Idle))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set(|f| f.look.acc = acc, cx)))
         });
-        let bodies = Body::ALL.into_iter().enumerate().map(|(i, body)| {
-            let on = look.body == body;
-            div()
-                .id(("bot-set-body", i))
-                .size(px(20.))
-                .rounded_full()
-                .cursor_pointer()
-                .bg(body.tint())
-                .shadow(if on { vec![ui::ring(SURFACE, 2.), ui::ring(TEXT, 3.5)] } else { vec![ui::ring(HAIRLINE, 1.)] })
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set(|f| f.look.body = body, cx)))
-        });
-        div()
+        div().flex().flex_wrap().gap(px(5.)).justify_center().children(accs)
+    }
+
+    fn provider(&self) -> Option<&Harness> {
+        self.choices.available(&self.now.computer).iter().find(|h| h.id == self.now.harness && h.pickable())
+    }
+
+    fn selector(&self, row: Row, title: &str, value: String, enabled: bool, cx: &mut Context<Self>) -> Div {
+        let open = self.open == Some(row) && enabled;
+        let button = div()
+            .id(SharedString::from(format!("bot-set-{row:?}")))
+            .h(px(38.))
             .flex()
-            .flex_col()
-            .gap(px(10.))
-            .child(div().flex().flex_wrap().gap(px(4.)).children(accs))
-            .child(div().flex().flex_wrap().gap(px(12.)).px(px(4.)).children(bodies))
+            .items_center()
+            .px(px(12.))
+            .gap(px(6.))
+            .text_color(TEXT)
+            .text_size(px(14.))
+            .child(div().flex_1().truncate().child(value))
+            .when(enabled, |d| {
+                d.cursor_pointer()
+                    .hover(|s| s.bg(FILL_1))
+                    .child(icon(if open { "chevron-up" } else { "chevron-down" }, 14., TEXT_2))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle(row, cx)))
+            });
+        field(
+            title,
+            div()
+                .bg(SEARCH_FIELD)
+                .rounded(px(11.))
+                .overflow_hidden()
+                .child(button)
+                .when(open, |d| d.child(div().p(px(5.)).flex().flex_col().children(self.choices_of(row, cx)))),
+        )
     }
 
     fn row(&self, row: Row, key: &str, value: impl IntoElement, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -228,9 +264,21 @@ impl BotSettingsForm {
                     })
                     .collect()
             }
+            Row::Access => ACCESSES
+                .into_iter()
+                .enumerate()
+                .map(|(i, (wire, name))| {
+                    pick(("bot-set-access", i), div().into_any_element(), name.into(), now.access == wire)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.open = None;
+                            this.set(|f| f.access = wire.into(), cx)
+                        }))
+                        .into_any_element()
+                })
+                .collect(),
             Row::Harness => self
                 .choices
-                .harnesses
+                .available(&now.computer)
                 .iter()
                 .filter(|h| h.pickable())
                 .enumerate()
@@ -245,9 +293,9 @@ impl BotSettingsForm {
                 })
                 .collect(),
             Row::Workers => {
-                let order: Vec<&'static str> = self.choices.harnesses.iter().filter(|h| h.runs_bots).map(|h| h.id).collect();
+                let order: Vec<&'static str> = self.choices.available(&now.computer).iter().filter(|h| h.runs_bots).map(|h| h.id).collect();
                 self.choices
-                    .harnesses
+                    .available(&now.computer)
                     .iter()
                     .filter(|h| h.runs_bots)
                     .enumerate()
@@ -266,13 +314,18 @@ impl BotSettingsForm {
                 .enumerate()
                 .map(|(i, c)| {
                     let id = c.computer.id.clone();
+                    let ready = id.is_empty() || c.state == Some("Online");
                     let lead = icon(if id.is_empty() { "laptop" } else { "server" }, 13., TEXT_2).into_any_element();
                     pick(("bot-set-computer", i), lead, c.computer.name.clone(), now.computer == id)
                         .children(c.state.map(|s| div().flex_none().text_size(px(11.5)).text_color(TEXT_3).child(s)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.open = None;
-                            let id = id.clone();
-                            this.set(|f| f.computer = id, cx)
+                            if ready {
+                                this.set(|f| f.computer = id.clone(), cx)
+                            } else {
+                                this.error = Some("This computer is offline.".into());
+                                cx.notify();
+                            }
                         }))
                         .into_any_element()
                 })
@@ -313,31 +366,19 @@ impl BotSettingsForm {
 
     fn rows(&self, cx: &mut Context<Self>) -> Div {
         let now = self.now.clone();
-        let computer = self.choices.computers.iter().find(|c| c.computer.id == now.computer).map_or(now.computer.clone(), |c| c.computer.name.clone());
-        let workers: Vec<&'static str> = self.choices.harnesses.iter().filter(|h| now.may_start(h.id)).map(|h| h.id).collect();
+
+        let workers: Vec<&'static str> = self.choices.available(&now.computer).iter().filter(|h| now.may_start(h.id)).map(|h| h.id).collect();
         let workers_value =
             div().flex().items_center().gap(px(10.)).children(
                 workers.iter().map(|w| div().flex().items_center().gap(px(5.)).child(theme::provider_icon(w, 13., TEXT)).child(theme::provider_name(w))),
             );
-        let entries: [(Row, &str, AnyElement); 5] = [
+        let entries: [(Row, &str, AnyElement); 3] = [
             (
                 Row::Projects,
                 "Projects",
                 div().flex().items_center().gap(px(6.)).child(icon("folder", 14., TEXT_2)).child(projects_value(&now.projects)).into_any_element(),
             ),
-            (
-                Row::Harness,
-                "Harness",
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(theme::provider_icon(&now.harness, 13., TEXT))
-                    .child(theme::provider_name(&now.harness))
-                    .into_any_element(),
-            ),
             (Row::Workers, "Workers", workers_value.into_any_element()),
-            (Row::Computer, "Computer", div().flex().items_center().gap(px(6.)).child(icon("laptop", 14., TEXT_2)).child(computer).into_any_element()),
             (Row::NewWork, "New work", div().child(new_work_label(&now.new_work)).into_any_element()),
         ];
         let mut list = div().flex().flex_none().flex_col().rounded(px(12.)).bg(CARD).shadow(vec![ui::ring(HAIRLINE, 0.5)]).overflow_hidden();
@@ -375,31 +416,74 @@ impl BotSettingsForm {
 }
 
 fn label(text: &str) -> Div {
-    div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(text.to_string())
+    div().text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(text.to_string())
 }
 
 fn field(name: &str, input: impl IntoElement) -> Div {
-    div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).child(label(name)).child(input)
+    div().flex_none().flex().flex_col().gap(px(7.)).child(label(name)).child(input)
 }
 
 impl Render for BotSettingsForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let close = ui::icon_button("bot-set-close", "x").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BotSettingsEvent::Close)));
+        let close = ui::icon_button("bot-set-close", "x")
+            .size(px(32.))
+            .rounded_full()
+            .bg(FILL_2)
+            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BotSettingsEvent::Close)));
         let header = div()
             .flex()
             .items_center()
-            .gap(px(10.))
-            .child(ui::mascot(self.now.look, 34., Mood::Idle))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(self.bot.name.clone()))
+            .flex_none()
+            .justify_between()
+            .mx(px(24.))
+            .text_size(px(20.))
+            .font_weight(FontWeight::BOLD)
+            .text_color(TEXT)
+            .child("Bot settings")
             .child(close);
-        let input = |state: &Entity<InputState>| ui::field_box().child(Input::new(state).appearance(false).flex_1().mx(px(-10.)).text_size(px(13.5)));
-        let names = div().flex().gap(px(12.)).child(field("Name", input(&self.name))).child(field("Job", input(&self.job)));
+        let input = |state: &Entity<InputState>, cx: &App| {
+            div()
+                .h(px(38.))
+                .rounded(px(11.))
+                .flex()
+                .items_center()
+                .px(px(12.))
+                .bg(SEARCH_FIELD)
+                .when(state.read(cx).focus_handle(cx).is_focused(window), |d| d.shadow(vec![ui::ring(ACCENT_RING, 3.)]))
+                .child(Input::new(state).appearance(false).flex_1().mx(px(-10.)).text_size(px(14.)).text_color(TEXT))
+        };
+        let job = div()
+            .h(px(62.))
+            .flex()
+            .px(px(2.))
+            .py(px(2.))
+            .rounded(px(11.))
+            .bg(SEARCH_FIELD)
+            .child(Textarea::new(&self.job).appearance(false).flex_1().text_size(px(14.)).line_height(px(21.)).text_color(TEXT));
+        let computer =
+            self.choices.computers.iter().find(|c| c.computer.id == self.now.computer).map_or(self.now.computer.clone(), |c| c.computer.name.clone());
+        let available = self.choices.available(&self.now.computer).iter().any(Harness::pickable);
+        let access = match self.provider() {
+            None => "Unavailable",
+            Some(h) if h.ask_only => "Ask",
+            Some(_) => ACCESSES.iter().find(|(wire, _)| self.now.access == *wire).map_or("Ask", |(_, label)| *label),
+        };
+        let basic = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(self.looks(cx))
+            .child(field("Name", input(&self.name, cx)))
+            .child(field("Job", job))
+            .child(self.selector(Row::Computer, "Computer", computer, true, cx))
+            .child(self.selector(Row::Harness, "Harness", theme::provider_name(&self.now.harness).into(), available, cx))
+            .child(self.selector(Row::Access, "Permissions", access.into(), self.provider().is_some_and(|h| !h.ask_only), cx));
         let folders = div()
             .flex()
             .flex_col()
             .gap(px(6.))
             .child(label("Folders"))
-            .child(input(&self.folders))
+            .child(input(&self.folders, cx))
             .child(div().text_size(px(12.)).text_color(TEXT_3).child("Edits outside these get flagged before merge."));
         let instructions = div().flex().flex_col().gap(px(6.)).child(label("Instructions")).child(match self.now.instructions {
             Some(_) => ui::field_box()
@@ -425,23 +509,14 @@ impl Render for BotSettingsForm {
             )
             .child(ui::switch("bot-set-pin", pinned).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set(|f| f.pinned = !pinned, cx))));
         let allow = div().flex().flex_col().gap(px(6.)).child(label("Runs without asking")).child(self.allow_rows(cx));
-        let max_h = window.viewport_size().height - px(SHEET_TOP + 24.);
+        let advanced = div().flex().flex_col().gap(px(12.)).child(self.rows(cx)).child(folders).child(instructions).child(pin).child(allow);
         let body = div()
             .id("bot-set-scroll")
-            .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .px(px(22.))
-            .flex()
-            .flex_col()
-            .gap(px(16.))
-            .child(self.looks(cx))
-            .child(names)
-            .child(self.rows(cx))
-            .child(folders)
-            .child(instructions)
-            .child(pin)
-            .child(allow)
+            .px(px(24.))
+            .py(px(4.))
+            .child(if self.advanced { advanced } else { basic })
             .children(self.error.clone().map(|e| div().text_size(px(12.)).text_color(FAILED_TEXT).child(e)));
         let bot = self.bot.id.clone();
         let delete = ui::button("bot-set-delete", Variant::Ghost, None, "Delete\u{2026}")
@@ -450,17 +525,42 @@ impl Render for BotSettingsForm {
         let cancel = ui::large(ui::button("bot-set-cancel", Variant::Secondary, None, "Cancel"))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BotSettingsEvent::Close)));
         let save = ui::large(ui::button("bot-set-save", Variant::Primary, None, "Save")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.submit(cx)));
-        let footer = div().px(px(22.)).flex().items_center().gap(px(8.)).child(delete).child(div().flex_1()).child(cancel).child(save);
-        ui::sheet(div().w(px(WIDTH)).max_h(max_h).pt(px(18.)).pb(px(18.)).flex().flex_col().gap(px(16.)))
+        let more = ui::icon_button("bot-set-more", if self.advanced { "arrow-left" } else { "more" }).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            this.advanced = !this.advanced;
+            this.open = None;
+            cx.notify();
+        }));
+        let footer = div()
+            .px(px(24.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(more)
+            .when(self.advanced, |d| d.child(delete))
+            .child(div().flex_1())
+            .child(cancel)
+            .child(save);
+        div()
+            .w(px(WIDTH))
+            .max_h(window.viewport_size().height - px(32.))
+            .pt(px(20.))
+            .pb(px(20.))
+            .flex()
+            .flex_col()
+            .gap(px(17.))
+            .font_weight(FontWeight::NORMAL)
+            .bg(GLASS)
+            .shadow(vec![ui::ring(HAIRLINE, 1.)])
             .id("bot-settings")
-            .rounded(px(R_DIALOG))
+            .rounded(px(16.))
             .occlude()
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                 if ev.keystroke.key == "enter" && ev.keystroke.modifiers.platform {
                     this.submit(cx);
                 }
             }))
-            .child(header.px(px(22.)))
+            .child(header)
             .child(body)
             .child(footer)
     }
@@ -493,13 +593,21 @@ impl Desktop {
         let projects = self.store.projects.iter().filter(|key| hosts::split(key).0.is_none()).cloned().collect();
         Choices {
             computers: self.bot_computers(),
+            remote: self
+                .agents
+                .host_providers
+                .iter()
+                .map(|(host, list)| {
+                    (host.clone(), agents::providers::IDS.into_iter().filter_map(|id| list.iter().find(|p| p.id == id).map(|p| Harness::of(id, p))).collect())
+                })
+                .collect(),
             projects,
             harnesses: agents::providers::IDS.into_iter().map(|id| Harness::of(id, self.agents.provider_info(id))).collect(),
         }
     }
 
     pub(crate) fn bot_settings_view(&mut self) -> Div {
-        div().absolute().top(px(SHEET_TOP)).left_0().right_0().flex().justify_center().child(self.bot_screens.settings.clone())
+        div().absolute().inset_0().flex().items_center().justify_center().child(self.bot_screens.settings.clone())
     }
 
     pub(crate) fn settings_sheet_owns(&self, ev: &agents::Event, cx: &App) -> bool {

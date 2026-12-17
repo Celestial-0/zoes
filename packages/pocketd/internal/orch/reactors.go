@@ -131,8 +131,15 @@ func (e *Engine) settleChild(c TurnChange) {
 	e.running.Add(1)
 	go func() {
 		defer e.running.Done()
-		e.awaitTurnEnd(c.Session, c.Turn)
-		p.Summary, p.Turn = e.store.LatestReply(c.Session), c.Turn
+		// The child can go idle before its interrupted result reaches the timeline.
+		resultError := e.awaitTurnEnd(c.Session, c.Turn)
+		p.Summary, p.Turn = e.store.reply(c.Session, c.Turn), c.Turn
+		if resultError != "" && e.store.IsHome(t.ParentID) {
+			p.Status, p.Error = TaskFailed, resultError
+			if resultError == "interrupted" {
+				p.Status = TaskCancelled
+			}
+		}
 		if e.PR != nil && t.Isolation == "worktree" && t.Environment == "" {
 			p.PR = e.PR(c.Session)
 		}
@@ -393,21 +400,22 @@ const turnEndWait = 3 * time.Second
 // awaitTurnEnd waits, up to turnEndWait, for the session's turn (0 for its last) to reach its
 // timeline: a turn ends on the agent's stream, and its reply comes through
 // the transcript after.
-func (e *Engine) awaitTurnEnd(session string, turn int64) {
+func (e *Engine) awaitTurnEnd(session string, turn int64) string {
 	_, before := e.store.turn(session, turn)
 	deadline := time.Now().Add(turnEndWait)
 	for time.Now().Before(deadline) {
-		var n int
-		e.store.db.QueryRow(countResults, session).Scan(&n)
-		if n > before {
-			return
+		var result string
+		if e.store.db.QueryRow(`SELECT COALESCE(json_extract(body, '$.error'), '') FROM items
+			WHERE session_id = ? AND kind = 'result' AND parent_tool = '' ORDER BY seq LIMIT 1 OFFSET ?`, session, before).Scan(&result) == nil {
+			return result
 		}
 		select {
 		case <-e.ctx.Done():
-			return
+			return ""
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
+	return ""
 }
 
 // turn is the session's turn id (0 for its last) and how many results its timeline held as that turn began.

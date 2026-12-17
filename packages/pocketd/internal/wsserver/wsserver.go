@@ -862,7 +862,7 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.botSkillVerb(m)
 	case "draft.accept", "draft.dismiss":
 		return c.draftVerb(m)
-	case "bot.create", "bot.update", "bot.delete", "bot.open", "bot.kickoff.retry", "bot.file.read", "bot.file.write":
+	case "bot.create", "bot.update", "bot.delete", "bot.open", "bot.thread", "bot.kickoff.retry", "bot.file.read", "bot.file.write":
 		return c.botVerb(m)
 	case "bot.connector.set", "bot.connector.delete":
 		return c.connectorVerb(m)

@@ -179,7 +179,7 @@ func (s *Store) EndHandoff(session, task, state string) error {
 // Those of a linked host (a tagged id) may still wait there.
 func (s *Store) DropAsks() error {
 	_, err := s.db.Exec(`UPDATE items SET body = json_remove(json_set(CAST(body AS TEXT), '$.answer', '` + proto.AnswerGone + `'), '$.of')
-		WHERE kind = 'ask' AND session_id IN (SELECT id FROM sessions WHERE bot_id != '') AND session_id NOT LIKE '%/%'
+		WHERE kind = 'ask' AND session_id NOT LIKE '%/%'
 		AND json_extract(CAST(body AS TEXT), '$.answer') IS NULL`)
 	return err
 }

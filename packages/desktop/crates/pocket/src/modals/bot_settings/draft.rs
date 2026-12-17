@@ -14,6 +14,7 @@ pub(crate) struct Fields {
     pub(crate) job: String,
     pub(crate) projects: Vec<String>,
     pub(crate) harness: String,
+    pub(crate) access: String,
     pub(crate) workers: Vec<String>,
     pub(crate) computer: String,
     pub(crate) new_work: String,
@@ -33,6 +34,7 @@ impl Fields {
             job: bot.job.clone(),
             projects,
             harness: bot.harness().to_string(),
+            access: bot.access.clone(),
             workers: bot.workers.clone(),
             computer: bot.host.clone(),
             new_work: bot.new_work.clone(),
@@ -90,6 +92,7 @@ pub(crate) fn save(bot: &BotInfo, was: &Fields, now: &Fields, bots: &[BotInfo]) 
         avatar: (now.look != was.look).then(|| now.look.encode()),
         job: (soul.is_none() && job != was.job).then(|| job.clone()),
         projects: changed(&was.projects, &now.projects),
+        access: changed(&was.access, &now.access),
         agent: changed(&was.harness, &now.harness),
         workers: changed(&was.workers, &now.workers),
         host: changed(&was.computer, &now.computer),
@@ -168,6 +171,17 @@ mod tests {
         let was = Fields::of(&bot);
         let now = Fields { instructions: Some("New".into()), ..was.clone() };
         assert_eq!(save(&bot, &was, &now, &[]).unwrap().soul, None);
+    }
+
+    #[test]
+    fn changed_name_job_and_permissions_keep_the_avatar() {
+        let bot = scout();
+        let was = Fields::of(&bot);
+        let now = Fields { name: "Milo".into(), job: "Review code".into(), access: "auto".into(), ..was.clone() };
+        assert_eq!(
+            save(&bot, &was, &now, &[]).unwrap().patch,
+            Some(BotPatch { name: Some(now.name), job: Some(now.job), access: Some(now.access), ..Default::default() })
+        );
     }
 
     #[test]

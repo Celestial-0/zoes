@@ -25,6 +25,11 @@ var ghVerbs = map[string]verbDecoder{
 			f.optionalBool("draft", &m.Draft) && f.optionalString("base", &m.Base)
 	},
 	"gh.pr.merge": func(f fields, m *ClientMessage) bool {
+		if f["revision"] != nil || f["botId"] != nil || f["taskId"] != nil {
+			if !workerRef(f, m) || !f.text("revision", &m.Revision) {
+				return false
+			}
+		}
 		return f.text("tree", &m.Tree) && f.integer("number", &m.Number, 1, maxCount) && f.get("method", &m.Method) && slices.Contains(MergeMethods, m.Method)
 	},
 	"gh.pr.ready": func(f fields, m *ClientMessage) bool {

@@ -72,7 +72,42 @@ impl Gallery for Desktop {
     fn open_link(&mut self, _: String, _: &mut Window, _: &mut Context<Self>) {}
 }
 
+pub(super) fn pasted_files(item: &ClipboardItem) -> Option<Vec<DraftFile>> {
+    let files: Vec<DraftFile> = if let Some(paths) = copied_files(item) {
+        paths.paths().iter().cloned().map(DraftFile::Path).collect()
+    } else if let Some(path) = item.text().map(|t| PathBuf::from(t.trim())).filter(|p| p.is_absolute() && p.is_file()) {
+        vec![DraftFile::Path(path)]
+    } else {
+        vec![DraftFile::Image(std::sync::Arc::new(pasted_image(item)?))]
+    };
+    Some(files)
+}
+pub(super) fn read_files(files: Vec<DraftFile>) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let read = files
+        .into_iter()
+        .map(|f| match &f {
+            DraftFile::Path(path) => read_capped(path).map(|bytes| (f.name(), bytes)),
+            DraftFile::Image(image) => Ok((f.name(), image.bytes.clone())),
+        })
+        .collect::<std::io::Result<Vec<(String, Vec<u8>)>>>();
+    match read {
+        Ok(f) if f.iter().all(|(_, b)| b.len() <= MAX_BYTES) => Ok(f),
+        Ok(_) => Err("Files over 20 MB can't be attached.".to_string()),
+        Err(e) => Err(format!("Couldn't read the file: {e}")),
+    }
+}
 impl Desktop {
+    pub(super) fn put_chat_files(&self, bot: &str, files: Vec<(String, Vec<u8>)>) -> Vec<String> {
+        files
+            .iter()
+            .map(|(name, bytes)| {
+                let id = Outbox::bot_file_id();
+                self.outbox.local.bot_attachment_put(bot, &id, name, bytes);
+                id
+            })
+            .collect()
+    }
+
     /// Bot `bot`'s image `file_id`'s state, asking pocketd for its bytes the first time it is drawn.
     pub(crate) fn bot_image(&mut self, bot: &str, file_id: &str) -> Loaded {
         let loaded = &mut self.bot_screens.chat.images.loaded;
@@ -140,10 +175,10 @@ impl Desktop {
             })
             .collect();
         let grid = (!cells.is_empty()).then(|| div().flex().flex_wrap().gap(px(6.)).max_w(px(440.)).when(mine, |d| d.justify_end()).children(cells));
-        let others = files.iter().filter(|f| f.kind != "image").map(|f| {
+        let others = files.iter().enumerate().filter(|(_, f)| f.kind != "image").map(|(i, f)| {
             let (b, file) = (bot.to_string(), f.file_id.clone());
             div()
-                .id(SharedString::from(format!("{id}-file-{}", f.file_id)))
+                .id(SharedString::from(format!("{id}-file-{i}")))
                 .max_w(px(300.))
                 .h(px(40.))
                 .pl(px(8.))
@@ -158,7 +193,7 @@ impl Desktop {
                 .hover(|s| s.bg(FILL_2))
                 .child(icon("file", 15., TEXT_3))
                 .child(div().min_w_0().truncate().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(f.name.clone()))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, _| _ = this.outbox.local.bot_attachment(&b, &file)))
+                .when(!file.is_empty(), |d| d.on_click(cx.listener(move |this, _: &ClickEvent, _, _| _ = this.outbox.local.bot_attachment(&b, &file))))
         });
         div().flex().flex_col().gap(px(8.)).when(mine, |d| d.items_end()).children(grid).children(others.collect::<Vec<_>>())
     }
@@ -175,20 +210,21 @@ impl Desktop {
 
     pub(super) fn bot_pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.bot_screens.chat.menu = None;
-        self.pick_path(false, window, cx, |this, paths, _, cx| this.bot_attach(paths.into_iter().map(DraftFile::Path), cx));
+        let bot = self.bot_screens.chat.showing.clone();
+        self.pick_path(false, window, cx, move |this, paths, _, cx| {
+            let files = paths.into_iter().map(DraftFile::Path);
+            let chat = &mut this.bot_screens.chat;
+            if chat.showing == bot {
+                this.bot_attach(files, cx);
+            } else {
+                chat.drafts.entry(bot.clone()).or_default().files.extend(files);
+            }
+        });
     }
 
     /// For the composer's `on_paste`: copied files, a path or an image attach instead of pasting as text.
     pub(super) fn bot_pasted(&mut self, item: &ClipboardItem, cx: &mut Context<Self>) -> bool {
-        let files: Vec<DraftFile> = if let Some(paths) = copied_files(item) {
-            paths.paths().iter().cloned().map(DraftFile::Path).collect()
-        } else if let Some(path) = item.text().map(|t| PathBuf::from(t.trim())).filter(|p| p.is_absolute() && p.is_file()) {
-            vec![DraftFile::Path(path)]
-        } else if let Some(image) = pasted_image(item) {
-            vec![DraftFile::Image(std::sync::Arc::new(image))]
-        } else {
-            return false;
-        };
+        let Some(files) = pasted_files(item) else { return false };
         self.bot_attach(files, cx);
         true
     }
@@ -198,7 +234,7 @@ impl Desktop {
         &mut self,
         agent: String,
         text: String,
-        queue: bool,
+        pending: String,
         reply: Option<(String, String)>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -207,35 +243,16 @@ impl Desktop {
         let Some(bot) = self.shown_bot() else { return };
         let kept = files.clone();
         let from = bot.id.clone();
-        let read = cx.background_spawn(async move {
-            files
-                .into_iter()
-                .map(|f| match &f {
-                    DraftFile::Path(path) => read_capped(path).map(|bytes| (f.name(), bytes)),
-                    DraftFile::Image(image) => Ok((f.name(), image.bytes.clone())),
-                })
-                .collect::<std::io::Result<Vec<(String, Vec<u8>)>>>()
-        });
+        let read = cx.background_spawn(async move { read_files(files) });
         cx.spawn_in(window, async move |this, cx| {
             let read = read.await;
             this.update_in(cx, |this, window, cx| {
-                let why = match read {
-                    Ok(f) if f.iter().all(|(_, b)| b.len() <= MAX_BYTES) => Ok(f),
-                    Ok(_) => Err("Files over 20 MB can't be attached.".to_string()),
-                    Err(e) => Err(format!("Couldn't read the file: {e}")),
-                };
-                let files = match why {
+                let files = match read {
                     Ok(f) => f,
-                    Err(why) => return this.unsend(&from, &text, kept, why, window, cx),
+                    Err(why) => return this.unsend(&from, &pending, kept, why, window, cx),
                 };
-                let ids: Vec<String> = files
-                    .iter()
-                    .map(|(name, bytes)| {
-                        let id = Outbox::bot_file_id();
-                        this.outbox.local.bot_attachment_put(&bot.id, &id, name, bytes);
-                        id
-                    })
-                    .collect();
+                let ids = this.put_chat_files(&bot.id, files);
+                let queue = this.agents.holds_queue(&agent);
                 this.outbox.prompt_bot(&agent, &text, queue, reply.as_ref().map(|(a, i)| (a.as_str(), i.as_str())), &ids);
                 cx.notify();
             })
@@ -245,34 +262,52 @@ impl Desktop {
     }
 
     /// A message whose files couldn't be read: its row goes, and its text and files come back to an empty composer.
-    fn unsend(&mut self, bot: &str, text: &str, files: Vec<DraftFile>, why: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.shown_bot().is_some_and(|b| b.id != bot) {
+    fn unsend(&mut self, bot: &str, pending: &str, files: Vec<DraftFile>, why: String, window: &mut Window, cx: &mut Context<Self>) {
+        let chat = &mut self.bot_screens.chat;
+        let draft = chat.drafts.get_mut(bot);
+        let sent = match draft {
+            Some(ref d) => &d.sent,
+            None => &chat.sent,
+        };
+        let Some(i) = sent.iter().position(|e| e.id == pending) else { return self.fail(why, cx) };
+        if let Some(draft) = draft {
+            if let agents::bots::thread::Kind::Owner { text, .. } = draft.sent.remove(i).kind
+                && draft.text.is_empty()
+                && draft.files.is_empty()
+            {
+                draft.text = text;
+                draft.files = files;
+            }
             return self.fail(why, cx);
         }
-        let chat = &mut self.bot_screens.chat;
-        if let Some(i) = chat.sent.iter().rposition(|(t, _)| t == text) {
-            chat.sent.remove(i);
-        }
+        let agents::bots::thread::Kind::Owner { text, .. } = chat.sent.remove(i).kind else { unreachable!() };
         if chat.attached.is_empty() {
             chat.attached = files;
         }
         if chat.input.read(cx).value().is_empty() {
-            chat.input.update(cx, |s, cx| s.set_value(text.to_string(), window, cx));
+            chat.input.update(cx, |s, cx| s.set_value(text, window, cx));
         }
         self.fail(why, cx);
     }
 
     /// The attached files over the composer, each with ✕.
     pub(super) fn bot_attached(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let files = &self.bot_screens.chat.attached;
+        self.file_tray(&self.bot_screens.chat.attached, None, cx)
+    }
+    pub(super) fn file_tray(&self, files: &[DraftFile], task: Option<&str>, cx: &mut Context<Self>) -> Option<Div> {
         if files.is_empty() {
             return None;
         }
         let cards = files.iter().enumerate().map(|(i, f)| {
+            let task = task.map(str::to_owned);
             let remove = crate::composer::file_card::remove_button(
                 ("bot-attached-remove", i),
                 cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.bot_screens.chat.attached.remove(i);
+                    if let Some(task) = &task {
+                        this.remove_thread_file(task, i)
+                    } else {
+                        this.bot_screens.chat.attached.remove(i);
+                    }
                     cx.notify();
                 }),
             );

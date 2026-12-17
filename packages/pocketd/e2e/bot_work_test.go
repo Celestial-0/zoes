@@ -112,6 +112,7 @@ func TestACommandAllowedForABotOnClaudeRunsUnaskedOnCodex(t *testing.T) {
 	h := Start(t, launchReady(""))
 	phone := h.Owner(proto.CapBotsV2, proto.CapOrchestrator)
 	bot, home := startBot(phone, h, "Scout")
+	other := createBot(phone, h, "Other")
 	phone.Send(map[string]any{"type": "bot.update", "id": "set", "botId": bot, "patch": map[string]any{"access": "ask", "workers": []string{"claude", "codex"}}})
 	waitBot(phone, "the bot asking", bot, func(b proto.BotInfo) bool { return b.Access == "ask" && len(b.Workers) == 2 })
 
@@ -134,6 +135,29 @@ func TestACommandAllowedForABotOnClaudeRunsUnaskedOnCodex(t *testing.T) {
 	h.eventually("the Claude worker done", func() bool { return workOf(phone, home, "On Claude").Status == "completed" })
 	if got := botNow(h, bot).Allow; !slices.Equal(got, []string{"ls"}) {
 		t.Fatalf("allowed %q", got)
+	}
+
+	if got := botNow(h, other).Allow; len(got) != 0 {
+		t.Fatalf("other bot allowed %q", got)
+	}
+	h.eventually("the worker keeps one receipt", func() bool {
+		var items []proto.Item
+		if err := json.Unmarshal([]byte(itemsOf(phone, task.ChildID)), &items); err != nil {
+			return false
+		}
+		n := 0
+		for _, item := range items {
+			if item.Kind == "ask" && item.Ask.RequestID == ask.Request.RequestID {
+				if item.Ask.Answer != proto.AnswerAlways || item.Ask.Detail.Command != "ls" {
+					return false
+				}
+				n++
+			}
+		}
+		return n == 1
+	})
+	if got := homeItems(phone, bot, "no-duplicate", "ask"); len(got) > 0 {
+		t.Fatalf("worker approval also on home: %+v", got)
 	}
 
 	delegate("On Codex", "codex", "run ls")
@@ -304,4 +328,109 @@ func TestAlwaysForABotOnALinkedHostIsSavedOnItsOwnersComputer(t *testing.T) {
 	answerTo[Message](phone, "here", always)
 	mac.eventually("the rule saved here", func() bool { return slices.Equal(botNow(mac, bot).Allow, []string{"ls"}) })
 	there.WaitFor("the ask closed on the host", func(m Message) bool { return m.Type == "permission.resolved" })
+}
+
+func TestOwnerCreatesIdleThreadBeforeStartingWorker(t *testing.T) {
+	h := Start(t, launchReady(""))
+	phone := h.Owner(proto.CapBotsV2, proto.CapOrchestrator)
+	bot, home := startBot(phone, h, "Thread bot")
+	phone.Send(map[string]any{"type": "bot.update", "id": "ask", "botId": bot, "patch": map[string]any{"newWork": "ask"}})
+	waitBot(phone, "asking before starting", bot, func(b proto.BotInfo) bool { return b.NewWork == "ask" })
+	create := map[string]any{"type": "bot.thread", "botId": bot, "agentId": home, "title": "Owner task", "text": "await never", "project": h.Repo, "taskId": "ownertest"}
+	var m Message
+	create["id"] = "make"
+	phone.Send(create)
+	phone.WaitAll("thread and Start",
+		func(msg Message) bool {
+			if msg.ID != "make" {
+				return false
+			}
+			if msg.Type != "ack" {
+				t.Fatal(msg.Raw)
+			}
+			return true
+		},
+		func(msg Message) bool {
+			if !asked(msg) || msg.Request.AgentID != home {
+				return false
+			}
+			m = msg
+			return true
+		})
+	if !strings.Contains(m.Raw, "thread-ownertest") {
+		t.Fatal(m.Raw)
+	}
+	answerTo[Message](phone, "again", create)
+	if ds := delegationsOf(phone, home); len(ds) != 1 || ds[0].ChildID != "" || ds[0].QueuedFor != proto.QueuedForStart {
+		t.Fatalf("before Start: %+v", ds)
+	}
+	resolve(phone, m, map[string]any{"decision": "allow", "answers": map[string]string{"Start a worker on “Owner task”?": "Start"}})
+	h.eventually("single worker", func() bool {
+		ds := delegationsOf(phone, home)
+		return len(ds) == 1 && ds[0].Status == "working" && ds[0].ChildID != ""
+	})
+}
+
+func TestWorkerMergeIsBoundToTheReviewedCommitAndProof(t *testing.T) {
+	h := Start(t, launchReady(""), fakeGh)
+	phone := h.Owner(proto.CapBotsV2, proto.CapOrchestrator, proto.CapGitHub)
+	bot, home := startBot(phone, h, "Scout")
+	phone.Prompt(home, `mcp delegate_task {"task":"open it","title":"Fix","project":"`+h.Repo+`"}`)
+	h.eventually("the worker done", func() bool { return workOf(phone, home, "Fix").Status == "completed" })
+	task := workOf(phone, home, "Fix").TaskID
+	proof := func(id string) proto.BotProof {
+		return answerTo[proto.BotProof](phone, id, map[string]any{"type": "bot.proof", "botId": bot, "taskId": task})
+	}
+	first := proof("first")
+	if first.Commit != "abc" || first.Gate != "ready" || first.Revision == "" || len(first.Patches) != 2 || first.Patches[0].Name != "api/a_test.go" {
+		t.Fatalf("proof: %+v", first)
+	}
+	merge := func(id, revision string) Message {
+		phone.Send(map[string]any{"id": id, "type": "gh.pr.merge", "tree": first.Tree, "number": 7, "method": "squash", "botId": bot, "taskId": task, "revision": revision})
+		return phone.WaitFor(id, func(m Message) bool { return m.ID == id })
+	}
+	gh := filepath.Join(h.Home, "bin", "gh")
+	script, err := os.ReadFile(gh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	swap := func(script string) {
+		if err := os.WriteFile(gh, []byte(script), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changed := strings.ReplaceAll(string(script), "abc", "def")
+	changed = strings.Replace(changed, `*/pulls/7*)`, `*PUT*) echo "$*" >> "`+h.Home+`/merged"; echo '{"merged":true}' ;;
+*/pulls/7*)`, 1)
+	swap(changed)
+	if m := merge("stale", first.Revision); m.Type != "error" {
+		t.Fatal(m.Raw)
+	}
+	if _, e := os.Stat(filepath.Join(h.Home, "merged")); !os.IsNotExist(e) {
+		t.Fatal("merged a different revision")
+	}
+	swap(strings.Replace(changed, "MERGEABLE", "CONFLICTING", 1))
+	conflict := proof("conflict")
+	if conflict.Gate != "conflicts" || merge("blocked", conflict.Revision).Type != "error" {
+		t.Fatal("allowed a conflicting PR")
+	}
+	swap(strings.Replace(changed, "MERGEABLE", "UNKNOWN", 1))
+	if m := merge("unverified", proof("checking").Revision); m.Type != "error" {
+		t.Fatal("allowed an unverified PR")
+	}
+	swap(strings.Replace(changed, `{"merged":true}`, `{"merged":false}`, 1))
+	if m := merge("queued", proof("queueproof").Revision); m.Type != "error" || proof("unmerged").Merged {
+		t.Fatal("saved a result without confirmation")
+	}
+	swap(changed)
+	next := proof("next")
+	if m := merge("reviewed", next.Revision); m.Type != "ack" {
+		t.Fatal(m.Raw)
+	}
+	if body, e := os.ReadFile(filepath.Join(h.Home, "merged")); e != nil || !strings.Contains(string(body), "repos/acme/site/pulls/7/merge -f merge_method=squash -f sha=def") {
+		t.Fatalf("merge: %s %v", body, e)
+	}
+	if !proof("last").Merged {
+		t.Fatal("missing merge receipt")
+	}
 }

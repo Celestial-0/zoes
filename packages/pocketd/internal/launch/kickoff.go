@@ -29,6 +29,10 @@ func (l *Launcher) Kickoff(id, group string, start func(proto.LaunchSpec) Result
 	if !b.FirstRun || b.RunsOn != "" {
 		return errNoKickoff
 	}
+	// Opening a just-created bot can already have started its first turn.
+	if b.Kickoff == botstore.KickoffReplied || b.Kickoff == botstore.KickoffRunning || b.Kickoff == botstore.KickoffStarting {
+		return nil
+	}
 	home, err := l.Renew(b, group, start)
 	if err != nil {
 		return err

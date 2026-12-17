@@ -61,6 +61,10 @@ impl Outbox {
         self.bot_verb("bot.open", json!({"botId": bot_id}))
     }
 
+    pub fn bot_thread(&self, bot: &str, home: &str, task: &str, title: &str, text: &str, project: &str) -> String {
+        self.bot_verb("bot.thread", json!({"botId":bot, "agentId":home,"taskId":task,"title":title,"text":text,"project":project}))
+    }
+
     /// Runs the bot's failed kickoff again, in a new Home chat.
     pub fn bot_kickoff_retry(&self, bot_id: &str) -> String {
         self.bot_verb("bot.kickoff.retry", json!({"botId": bot_id}))
@@ -100,6 +104,14 @@ impl Outbox {
     /// Asks for the bot's memory; pocketd sends it again on each change.
     pub fn bot_memory(&self, bot_id: &str) -> String {
         self.bot_verb("bot.memory", json!({"botId": bot_id}))
+    }
+
+    pub fn bot_notes(&self, bot: &str, previous: &[String], notes: &[&str]) -> String {
+        self.bot_verb("bot.memory.set", json!({"botId":bot,"previousNotes":previous,"notes":notes}))
+    }
+
+    pub fn bot_schedule(&self, draft: crate::automations::AutomationDraft) -> String {
+        self.bot_verb("automation.save", json!({"automation":draft}))
     }
 
     pub fn bot_memory_set(&self, bot_id: &str, fact_id: &str, change: &FactChange) -> String {
@@ -222,6 +234,10 @@ impl Outbox {
     /// Squash-merges PR `number` from worktree `tree`, as a bot's merge check found it; pocketd acks or refuses it.
     pub fn bot_merge(&self, tree: &str, number: u32) -> String {
         self.bot_verb("gh.pr.merge", json!({"tree": tree, "number": number, "method": "squash"}))
+    }
+
+    pub fn merge_review(&self, p: &crate::bots::Proof, number: u32) -> String {
+        self.bot_verb("gh.pr.merge", json!({"botId":p.bot_id,"taskId":p.task_id,"tree":p.tree,"number":number,"method":"squash","revision":p.revision}))
     }
 
     /// Hands a To do or Queued ticket to the bot: it reads the ticket in its home chat, adds what it knows and starts it.

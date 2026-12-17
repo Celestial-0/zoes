@@ -108,6 +108,12 @@ type ProofPR struct {
 // BotProof answers bot.proof: what to check before merging the worker's PR, with gh.pr.merge on Tree. With a Problem
 // (missing, signedOut, noRemote, noPR or failed) only the PR is known, if that.
 type BotProof struct {
+	Commit   string      `json:"commit,omitempty"`
+	Revision string      `json:"revision,omitempty"`
+	Gate     string      `json:"gate,omitempty"`
+	Patches  []ProofFile `json:"patches,omitempty"`
+	Merged   bool        `json:"merged,omitempty"`
+
 	Type      string      `json:"type"`
 	ID        string      `json:"id"`
 	BotID     string      `json:"botId"`
@@ -135,3 +141,12 @@ type BotNotice struct {
 }
 
 func NewBotNotice(botID, text string) BotNotice { return BotNotice{"bot.notice", botID, text} }
+
+type ProofFile struct {
+	Name      string `json:"filename"`
+	Previous  string `json:"previous_filename,omitempty"`
+	Patch     string `json:"patch,omitempty"`
+	Status    string `json:"status,omitempty"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+}

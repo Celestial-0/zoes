@@ -5,13 +5,12 @@ use super::workers::{line, waiting};
 use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use agents::bots::BotInfo;
-use agents::bots::thread::Kind;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ui::Variant;
 
 impl Desktop {
-    /// The workers waiting on the owner, over the composer when two or more do; Show scrolls to each one's row.
+    /// The workers waiting on the owner, over the composer when two or more do; Show opens the worker's thread.
     pub(super) fn bot_waiting_tray(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Option<Div> {
         let home = self.live_chat(bot)?;
         let list = self.agents.delegations.of(&home);
@@ -19,12 +18,10 @@ impl Desktop {
         if waiting.is_empty() {
             return None;
         }
-        let entries = self.bot_screens.chat.entries.clone();
         let rows = waiting.into_iter().enumerate().map(|(i, d)| {
-            let at = entries.iter().find(|e| matches!(&e.kind, Kind::Workers { tasks } if tasks.contains(&d.task_id))).map(|e| e.id.clone());
             let what = line(d, "", 0);
             let show = small(format!("tray-{}", d.task_id), if i == 0 { Variant::Primary } else { Variant::Secondary }, None, "Show")
-                .when_some(at, |b, at| b.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_jump(&at, cx))));
+                .on_click(self.open_thread_action(bot, d, cx));
             div()
                 .px(px(16.))
                 .py(px(14.))

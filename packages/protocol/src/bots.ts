@@ -424,6 +424,12 @@ export const BotClient = [
     text: Schema.optional(Schema.String),
     forget: Schema.optional(Schema.Literal(true)),
   }),
+  Schema.Struct({
+    type: Schema.Literal("bot.memory.set"),
+    ...BotRef,
+    previousNotes: Schema.Array(Schema.String),
+    notes: Schema.Array(Schema.String),
+  }),
   /** Takes back a change, which must be the latest to its fact. */
   Schema.Struct({ type: Schema.Literal("bot.memory.undo"), ...BotRef, entryId: Schema.String }),
   /** Asks for a bot's activity; pocketd answers with bot.activity and sends it again after each change. */
@@ -464,6 +470,15 @@ export const BotClient = [
   /** Stops the bot's turns and workers and cancels its queued workers; bots.stop does so for every bot. Both are answered with bots.stopped. */
   Schema.Struct({ type: Schema.Literal("bot.stop"), ...BotRef }),
   Schema.Struct({ type: Schema.Literal("bots.stop"), id: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("bot.thread"),
+    ...BotRef,
+    agentId: Schema.String,
+    taskId: Schema.String,
+    title: Schema.String,
+    text: Schema.String,
+    project: Schema.optional(Schema.String),
+  }),
   /** Cancels one of the bot's workers or hand-offs, running or queued. */
   Schema.Struct({ type: Schema.Literal("bot.worker.stop"), ...BotRef, taskId: Schema.String }),
   /** Asks what to check before merging the PR of one of the bot's workers. */
@@ -530,6 +545,22 @@ export const BotServer = [
   /** The answer to bot.proof; `tree` is where gh.pr.merge merges it. With a `problem` only `pr` is known, if that. */
   Schema.Struct({
     type: Schema.Literal("bot.proof"),
+    commit: Schema.optional(Schema.String),
+    revision: Schema.optional(Schema.String),
+    gate: Schema.optional(Schema.String),
+    merged: Schema.optional(Schema.Boolean),
+    patches: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          filename: Schema.String,
+          previous_filename: Schema.optional(Schema.String),
+          status: Schema.optional(Schema.String),
+          patch: Schema.optional(Schema.String),
+          additions: Schema.Number,
+          deletions: Schema.Number,
+        }),
+      ),
+    ),
     id: Schema.String,
     botId: Schema.String,
     taskId: Schema.String,

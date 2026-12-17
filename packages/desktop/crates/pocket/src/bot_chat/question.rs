@@ -1,24 +1,18 @@
-//! The bot's questions in its chat. Options get number chips and keys 1–9 once the card has focus; two plain options
-//! are just two buttons; a pick-several question has checkboxes and Done; several questions page with Back and Next.
-//! ✕ skips it, and once answered the card shows each pick.
+//! Questions keep the last selection on each page until the owner confirms.
 
-use super::cards::{actions, shell, small};
+use super::cards::{shell, small};
 use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use crate::inbox::question::Wizard;
 use agents::Question;
 use agents::bots::BotInfo;
 use agents::bots::thread::Kind;
+use agents::delegations::Delegation;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashMap;
 use theme::icon;
 use ui::Variant;
-
-/// A single question with two options and nothing more to say about them reads as two buttons.
-pub(crate) fn two_buttons(questions: &[Question]) -> bool {
-    matches!(questions, [q] if !q.multi_select && q.options.len() == 2 && q.options.iter().all(|o| o.description.trim().is_empty()))
-}
 
 /// The option key `key` picks on a page of `options`: "1"–"9" the first nine.
 pub(crate) fn key_option(key: &str, options: usize) -> Option<usize> {
@@ -44,16 +38,106 @@ fn check(on: bool) -> Div {
     if on { b.bg(TEXT).child(icon("check", 11., ON_TEXT)) } else { b.border(px(1.5)).border_color(TEXT_3) }
 }
 
+pub(super) const ROLE_ID: &str = "new-bot-role";
+const ROLE_QUESTION: &str = "Bạn muốn mình phụ việc gì chính?";
+
+fn roles(bot: &BotInfo, pending: bool) -> [String; 5] {
+    let project = crate::modals::bot_fields::project_name(&bot.project);
+    let review = if project.is_empty() { "Review code".into() } else { format!("Review code cho {project}") };
+    let mut choices = [review, "Sắp xếp việc hằng ngày".into(), "Theo dõi việc cần duyệt".into(), super::logic::TRY.into(), "Việc khác…".into()];
+    let name = bot.name.to_lowercase();
+    let hints: &[&[&str]] = &[&["code", "review", "dev", "qa", "test"], &["daily", "personal", "trợ lý", "lịch"], &["status", "digest", "report", "tiến độ"]];
+    let first = hints.iter().position(|words| words.iter().any(|w| name.contains(w))).unwrap_or(if pending {
+        2
+    } else if project.is_empty() {
+        1
+    } else {
+        0
+    });
+    choices[..=first].rotate_right(1);
+    choices
+}
+
 impl Desktop {
+    pub(super) fn choose_role(&mut self, bot: &BotInfo, role: &str, cx: &mut Context<Self>) {
+        if self.live_chat(bot).is_none()
+            || self.bot_screens.chat.saving_roles.values().any(|(id, _)| id == &bot.id)
+            || !self.bot_screens.chat.rows.contains(&super::logic::Row::Role)
+        {
+            return;
+        }
+        if role == super::logic::TRY {
+            self.bot_resend(role, None, vec![], cx);
+            return;
+        }
+        let request = self.outbox.local.bot_update(&bot.id, &agents::bots::BotPatch { job: Some(role.into()), ..Default::default() });
+        self.bot_screens.chat.saving_roles.insert(request, (bot.id.clone(), role.into()));
+        cx.notify();
+    }
+
+    pub(super) fn role_card(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
+        let pending = self.thread_list(bot).iter().any(|d| matches!(d.phase(), agents::delegations::Phase::Asking));
+        let busy = self.bot_screens.chat.saving_roles.values().any(|(id, _)| id == &bot.id);
+        let choices = roles(bot, pending).into_iter().enumerate().map(|(i, text)| {
+            let key = div()
+                .size(px(24.))
+                .flex_none()
+                .rounded(px(8.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(FILL_1)
+                .border_1()
+                .border_color(HAIRLINE)
+                .text_size(px(12.))
+                .text_color(TEXT_2)
+                .child(((b'A' + i as u8) as char).to_string());
+            div()
+                .id(("role", i))
+                .flex()
+                .items_center()
+                .min_h(px(40.))
+                .gap(px(10.))
+                .p(px(8.))
+                .rounded(px(10.))
+                .text_size(px(14.))
+                .font_weight(FontWeight::NORMAL)
+                .text_color(if i == 4 { TEXT_2 } else { TEXT })
+                .child(key)
+                .child(div().flex_1().min_w_0().child(text.clone()))
+                .when(!busy, |d| {
+                    d.cursor_pointer().hover(|s| s.bg(FILL_2)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        let Some(bot) = this.shown_bot() else { return };
+                        if i == 4 {
+                            this.bot_set_reply(super::Reply { id: ROLE_ID.into(), who: bot.name, text: ROLE_QUESTION.into() }, window, cx);
+                        } else {
+                            this.choose_role(&bot, &text, cx);
+                        }
+                    }))
+                })
+        });
+        let width = if self.bot_screens.chat.pane.get() <= 600. { 1. } else { 0.65 };
+        super::message::column(
+            div().px(px(16.)).py(px(6.)).child(
+                div()
+                    .w(relative(width))
+                    .bg(COMPOSER_SURFACE)
+                    .rounded(px(22.))
+                    .shadow(vec![ui::ring(HAIRLINE, 1.)])
+                    .p(px(8.))
+                    .pt(px(16.))
+                    .child(div().mx(px(8.)).mb(px(10.)).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(ROLE_QUESTION))
+                    .children(choices),
+            ),
+        )
+    }
+
     fn bot_wizard(&mut self, request: &str, questions: usize) -> &mut Wizard {
         self.bot_screens.chat.wizards.entry(request.to_string()).or_insert_with(|| Wizard::new(questions))
     }
 
-    /// Picks `option` on the open page, and sends the answers once the last page is picked or done.
     fn bot_pick(&mut self, request: &str, questions: &[Question], option: usize, cx: &mut Context<Self>) {
-        if self.bot_wizard(request, questions.len()).pick(questions, option) {
-            self.bot_next_page(request, questions, cx);
-        }
+        self.bot_wizard(request, questions.len()).pick(questions, option);
         cx.notify();
     }
 
@@ -64,8 +148,8 @@ impl Desktop {
         cx.notify();
     }
 
-    fn bot_answer(&mut self, request: &str, answers: &HashMap<String, String>, cx: &mut Context<Self>) {
-        if self.bot_screens.chat.answered.insert(request.to_string()) {
+    pub(super) fn bot_answer(&mut self, request: &str, answers: &HashMap<String, String>, cx: &mut Context<Self>) {
+        if self.agents.pending.iter().any(|p| p.request_id == request) && self.bot_screens.chat.answered.insert(request.to_string()) {
             self.outbox.answer(request, answers);
         }
         cx.notify();
@@ -74,22 +158,11 @@ impl Desktop {
     /// Takes words typed into the composer as the answer to the open page of the bot's pending question; true when
     /// there was one to answer.
     pub(super) fn bot_type_answer(&mut self, agent: &str, text: &str, cx: &mut Context<Self>) -> bool {
-        let answered = &self.bot_screens.chat.answered;
-        let Some(request) = self
-            .agents
-            .pending
-            .iter()
-            .find(|p| p.agent_id == agent && p.tool_name == "AskUserQuestion" && !answered.contains(&p.request_id))
-            .map(|p| p.request_id.clone())
-        else {
+        let Some(ask) = self.pending_question(agent) else { return false };
+        let (request, questions) = (ask.request_id.clone(), ask.questions());
+        if questions.is_empty() || text.trim().is_empty() {
             return false;
-        };
-        let Some(questions) = self.bot_screens.chat.entries.iter().rev().find_map(|e| match &e.kind {
-            Kind::Question { questions, open: true, .. } => Some(questions.clone()),
-            _ => None,
-        }) else {
-            return false;
-        };
+        }
         let wizard = self.bot_wizard(&request, questions.len());
         wizard.type_answer(text.to_string());
         if let Some((answers, _)) = wizard.next(&questions) {
@@ -99,56 +172,76 @@ impl Desktop {
     }
 
     fn bot_skip(&mut self, request: &str, cx: &mut Context<Self>) {
-        if self.bot_screens.chat.answered.insert(request.to_string()) {
+        if self.agents.pending.iter().any(|p| p.request_id == request) && self.bot_screens.chat.answered.insert(request.to_string()) {
             self.outbox.resolve(request, agents::Decision::Deny);
         }
         cx.notify();
     }
 
+    pub(super) fn pending_question(&self, agent: &str) -> Option<&agents::Permission> {
+        self.agents.pending.iter().find(|p| {
+            p.agent_id == agent
+                && p.tool_name == "AskUserQuestion"
+                && p.detail.input.get("taskId").is_none()
+                && !self.bot_screens.chat.answered.contains(&p.request_id)
+        })
+    }
+
     pub(super) fn bot_question(&mut self, bot: &BotInfo, id: &str, questions: &[Question], output: &str, open: bool, cx: &mut Context<Self>) -> AnyElement {
-        let home = self.live_chat(bot);
-        // pocketd's pending ask doesn't name its timeline item, so only the newest open question binds to it.
-        let open = open && self.bot_screens.chat.entries.iter().rev().find(|e| matches!(e.kind, Kind::Question { open: true, .. })).is_some_and(|e| e.id == id);
-        let request = self
-            .agents
-            .pending
-            .iter()
-            .find(|p| Some(&p.agent_id) == home.as_ref() && p.tool_name == "AskUserQuestion")
-            .map(|p| p.request_id.clone())
-            .filter(|r| open && !self.bot_screens.chat.answered.contains(r));
-        let Some(request) = request else { return self.bot_question_answered(id, questions, output, cx).into_any_element() };
-        let page = self.bot_wizard(&request, questions.len()).page();
-        let Some(q) = questions.get(page).cloned() else { return div().into_any_element() };
-        let all: std::rc::Rc<[Question]> = questions.into();
-        let skip = {
-            let request = request.clone();
-            ui::icon_button_sized(SharedString::from(format!("{id}-skip")), "x", 13., TEXT_3)
-                .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new("Skip").build(w, cx))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_skip(&request, cx)))
-        };
-        let head = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(super::pixels::PixelMark::Cyan.render(SharedString::from(format!("question-grid-{id}")), true, cx))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(TEXT_2).child(format!("{} asks", bot.name)))
-            .child(skip);
-        let text = self.bot_card_text(&format!("{id}-q{page}"), &q.question, cx);
-        let card = shell().bg(SURFACE_SOLID).child(head).child(text);
-        let card = if two_buttons(&all) {
-            let buttons = q.options.iter().enumerate().map(|(i, o)| {
-                let (request, all) = (request.clone(), all.clone());
-                small(format!("{id}-opt-{i}"), if i == 0 { Variant::Primary } else { Variant::Secondary }, None, o.label.clone())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_pick(&request, &all, i, cx)))
-            });
-            card.child(actions().children(buttons.collect::<Vec<_>>()))
+        let request = self.live_chat(bot).and_then(|a| self.pending_question(&a)).filter(|p| open && p.questions() == questions).map(|p| p.request_id.clone());
+        let latest = self.bot_screens.chat.entries.iter().rev().find(|e| matches!(e.kind, Kind::Question { open: true, .. })).is_some_and(|e| e.id == id);
+        if let Some(request) = request.filter(|_| latest) {
+            let card = shell().child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(px(13.))
+                    .text_color(TEXT_2)
+                    .child(super::pixels::PixelMark::Cyan.render(SharedString::from(format!("question-grid-{id}")), true, cx))
+                    .child(format!("{} asks", bot.name)),
+            );
+            self.question_options(card, request, questions, cx)
         } else {
-            let w = self.bot_wizard(&request, all.len());
-            let picked: Vec<bool> = (0..q.options.len()).map(|i| w.is_picked(i)).collect();
-            let has_pick = w.has_answer();
-            let rows = q.options.iter().enumerate().map(|(i, o)| {
+            self.bot_question_answered(id, questions, output, cx).into_any_element()
+        }
+    }
+
+    pub(super) fn worker_question(&mut self, d: &Delegation, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let ask = self.pending_question(&d.child_id)?;
+        let (request, questions) = (ask.request_id.clone(), ask.questions());
+        let card = self.task_card(d, cx);
+        Some(self.question_options(card, request, &questions, cx))
+    }
+
+    fn question_options(&mut self, card: Div, request: String, questions: &[Question], cx: &mut Context<Self>) -> AnyElement {
+        let id = request.clone();
+        let w = self.bot_wizard(&request, questions.len());
+        let page = w.page();
+        let Some(q) = questions.get(page) else { return div().into_any_element() };
+        let all: std::rc::Rc<[Question]> = questions.into();
+        let has_pick = w.has_answer();
+        let picked: Vec<_> = (0..q.options.len()).map(|i| w.is_picked(i)).collect();
+        let rows = q
+            .options
+            .iter()
+            .enumerate()
+            .map(|(i, o)| {
                 let (request, all) = (request.clone(), all.clone());
-                let lead = if q.multi_select { check(picked[i]) } else { ui::kbd(&(i + 1).to_string()) };
+                let lead = if q.multi_select {
+                    check(picked[i])
+                } else {
+                    div()
+                        .size(px(16.))
+                        .flex_none()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(SEPARATOR_STRONG)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(picked[i], |v| v.bg(TEXT).child(div().size(px(6.)).rounded_full().bg(ON_TEXT)))
+                };
                 div()
                     .id(SharedString::from(format!("{id}-opt-{page}-{i}")))
                     .px(px(10.))
@@ -157,47 +250,55 @@ impl Desktop {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .rounded(px(8.))
+                    .rounded(px(10.))
                     .cursor_pointer()
-                    .when(picked[i], |r| r.bg(SELECTION))
+                    .when(picked[i], |r| r.bg(FILL_2))
                     .hover(|s| s.bg(FILL_2))
                     .child(lead)
-                    .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(o.label.clone()))
-                    .when(!o.description.trim().is_empty(), |r| {
-                        r.child(div().min_w_0().truncate().text_size(px(12.5)).text_color(TEXT_3).child(o.description.clone()))
-                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(14.))
+                            .text_color(TEXT)
+                            .child(o.label.clone())
+                            .when(!o.description.trim().is_empty(), |r| r.child(div().text_size(px(12.)).text_color(TEXT_2).child(o.description.clone()))),
+                    )
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_pick(&request, &all, i, cx)))
-            });
-            let n = all.len();
-            let paged = n > 1;
-            let foot = (paged || q.multi_select).then(|| {
-                let last = page + 1 >= n;
-                let back = paged.then(|| {
-                    let request = request.clone();
-                    small(format!("{id}-back"), Variant::Ghost, None, "Back").when(page == 0, |b| b.opacity(0.4)).when(page > 0, |b| {
-                        b.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            if let Some(w) = this.bot_screens.chat.wizards.get_mut(&request) {
-                                w.back();
-                            }
-                            cx.notify();
-                        }))
-                    })
-                });
-                let (request, all) = (request.clone(), all.clone());
-                let next = small(format!("{id}-next"), Variant::Primary, None, if last { "Done" } else { "Next" })
-                    .when(!has_pick, |b| b.opacity(0.4))
-                    .when(has_pick, |b| b.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_next_page(&request, &all, cx))));
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .when(paged, |f| f.child(div().text_size(px(12.)).text_color(TEXT_3).child(format!("Question {} of {}", page + 1, n))))
-                    .child(div().flex_1())
-                    .children(back)
-                    .child(next)
-            });
-            card.child(div().flex().flex_col().gap(px(2.)).children(rows)).children(foot)
-        };
+            })
+            .collect::<Vec<_>>();
+        let last = page + 1 == all.len();
+        let (req, qs) = (request.clone(), all.clone());
+        let next = small(format!("{id}-next"), Variant::Primary, None, if last { "Continue" } else { "Next" })
+            .h(px(28.))
+            .px(px(12.))
+            .rounded_full()
+            .when(!has_pick, |v| v.opacity(0.4))
+            .when(has_pick, |v| v.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_next_page(&req, &qs, cx))));
+        let req = request.clone();
+        let cancel =
+            small(format!("{id}-skip"), Variant::Ghost, None, "Cancel").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_skip(&req, cx)));
+        let back = (page > 0).then(|| {
+            let req = request.clone();
+            small(format!("{id}-back"), Variant::Secondary, None, "Back").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if let Some(w) = this.bot_screens.chat.wizards.get_mut(&req) {
+                    w.back();
+                }
+                cx.notify()
+            }))
+        });
+        let foot = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .children(back)
+            .child(next)
+            .child(cancel)
+            .when(all.len() > 1, |r| r.child(div().text_size(px(12.)).text_color(TEXT_3).child(format!("{} of {}", page + 1, all.len()))));
+        let card = card
+            .child(div().text_size(px(16.)).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(q.question.clone()))
+            .child(div().flex().flex_col().children(rows))
+            .child(foot);
         let focus = self.bot_screens.chat.question_focus.clone();
         let keys = {
             let (request, all, options) = (request.clone(), all.clone(), q.options.len());
@@ -224,7 +325,7 @@ impl Desktop {
             .into_any_element()
     }
 
-    fn bot_question_answered(&mut self, id: &str, questions: &[Question], output: &str, cx: &mut Context<Self>) -> Div {
+    pub(super) fn bot_question_answered(&mut self, id: &str, questions: &[Question], output: &str, cx: &mut Context<Self>) -> Div {
         let picks = picks(questions, output);
         let skipped = picks.is_empty();
         let first = questions.first().map(|q| q.question.clone()).unwrap_or_default();
@@ -288,7 +389,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{key_option, picks, two_buttons};
+    use super::{key_option, picks};
     use crate::inbox::question::Wizard;
     use agents::Choice;
     use agents::Question;
@@ -299,12 +400,14 @@ mod tests {
     }
 
     #[test]
-    fn only_one_plain_question_with_two_options_reads_as_two_buttons() {
-        assert!(two_buttons(&[q("Merge now?", &[("Merge", ""), ("Not yet", "")], false)]));
-        assert!(!two_buttons(&[q("Where?", &[("main", "next release"), ("release", "")], false)]));
-        assert!(!two_buttons(&[q("Which?", &[("a", ""), ("b", "")], true)]));
-        assert!(!two_buttons(&[q("A?", &[("a", ""), ("b", "")], false), q("B?", &[("x", "")], false)]));
-        assert!(!two_buttons(&[q("Where?", &[("a", ""), ("b", ""), ("c", "")], false)]));
+    fn single_choice_is_replaceable_until_continue() {
+        let questions = [q("Which?", &[("One", ""), ("Two", "")], false)];
+        let mut w = Wizard::new(1);
+        assert!(!w.has_answer());
+        w.pick(&questions, 0);
+        w.pick(&questions, 1);
+        assert!(!w.is_picked(0) && w.is_picked(1));
+        assert_eq!(w.next(&questions).unwrap().0["Which?"], "Two");
     }
 
     #[test]
@@ -326,5 +429,20 @@ mod tests {
         assert_eq!((answers["Which suites?"].as_str(), answers["Where?"].as_str()), ("Web, Go", "release"));
         let out = r#"User has answered your questions: "Which suites?"="Web, Go", "Where?"="release". You can now continue."#;
         assert_eq!(picks(&qs, out), [("Which suites?".to_string(), "Web, Go".to_string()), ("Where?".to_string(), "release".to_string())]);
+    }
+}
+
+#[cfg(test)]
+mod role_tests {
+    use super::{BotInfo, roles};
+    #[test]
+    fn roles_only_use_the_bots_own_project_and_respect_its_name() {
+        let mut bot = BotInfo::default();
+        assert_eq!(roles(&bot, false)[0], "Sắp xếp việc hằng ngày");
+        bot.project = "/repo/Zoes".into();
+        assert_eq!(roles(&bot, false)[0], "Review code cho Zoes");
+        assert_eq!(roles(&bot, true)[0], "Theo dõi việc cần duyệt");
+        bot.name = "QA".into();
+        assert_eq!(roles(&bot, true)[0], "Review code cho Zoes");
     }
 }

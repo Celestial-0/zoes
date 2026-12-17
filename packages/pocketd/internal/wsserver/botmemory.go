@@ -32,6 +32,10 @@ func (c *conn) memoryVerb(m proto.ClientMessage) error {
 			c.memoryMu.Unlock()
 		}
 	case "bot.memory.set":
+		if m.Notes != nil {
+			c.memoryDone(m.ID, c.s.Bots.EditNotes(m.BotID, m.PreviousNotes, m.Notes, now))
+			break
+		}
 		c.memoryDone(m.ID, c.s.Bots.SetFact(m.BotID, m.FactID, botstore.FactSet{State: m.FactState, Text: m.Text, Forget: m.Forget}, now))
 	case "bot.memory.undo":
 		c.memoryDone(m.ID, c.s.Bots.UndoMemory(m.BotID, m.EntryID, now))

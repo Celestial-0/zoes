@@ -1,16 +1,13 @@
-//! The panel's Library tab: search, All / Images / Links / Files and the sort button over the images, links and files
-//! pocketd keeps from the bot's chat, paged in as the list scrolls. Memory and Abilities stay at its foot.
+//! Saved results, attachments and notes scoped to the selected bot.
 
 use super::logic::{Filter, Query};
-use super::{arow, group, trow};
+use super::{arow, group};
 use crate::bots::colors::*;
 use crate::bots::tab::Tab;
 use crate::desktop::Desktop;
-use crate::lightbox::Loaded;
 use agents::bots::{BotInfo, LibraryEntry, LibraryPage};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::icon;
 
@@ -80,57 +77,101 @@ impl Desktop {
             let asked = self.outbox.local.bot_library(&bot.id, query.filter.wire(), &query.search, query.order(), None);
             self.bot_screens.pane.shelf.restart(query.clone(), asked);
         }
-        let now_ms = crate::util::now_ms();
-        let live = self.live_chat(bot);
-        let shelf = &self.bot_screens.pane.shelf;
-        let mut groups: Vec<(String, Vec<AnyElement>)> = Vec::new();
-        // Pins from before the bot chat dropped them stay in pocketd; the Library no longer lists them.
-        for (i, e) in shelf.entries.clone().into_iter().enumerate().filter(|(_, e)| e.kind != "pin") {
-            let day = crate::bot_chat::logic::day(e.at, now_ms);
-            let title = if now_ms - e.at < 7 * 86_400_000 { "This week" } else { "Earlier" };
-            let row = self.library_row(&bot.id, i, e, day, live.clone(), cx).into_any_element();
-            match groups.last_mut() {
-                Some((t, rows)) if t == title => rows.push(row),
-                _ => groups.push((title.to_string(), vec![row])),
+        let search = ui::icon_button_sized("library-search", if self.bot_screens.pane.searching { "x" } else { "search" }, 22., TEXT_2).on_click(cx.listener(
+            |this, _: &ClickEvent, w, cx| {
+                let pane = &mut this.bot_screens.pane;
+                if pane.searching {
+                    pane.reset(w, cx)
+                } else {
+                    pane.searching = true;
+                    pane.search.update(cx, |s, cx| s.focus(w, cx));
+                }
+                cx.notify();
+            },
+        ));
+        let mut saved = Vec::new();
+        if query.filter == Filter::All {
+            for d in self
+                .thread_list(bot)
+                .into_iter()
+                .rev()
+                .filter(|d| d.phase() == agents::delegations::Phase::Done && d.title.to_lowercase().contains(&query.search.to_lowercase()))
+            {
+                let task = d.task_id.clone();
+                let sub = if d.summary.trim().is_empty() {
+                    d.pr.as_ref().map_or_else(|| "View log".into(), |p| format!("{} #{}", p.repo, p.number))
+                } else {
+                    d.summary.lines().next().unwrap_or_default().into()
+                };
+                saved.push(
+                    arow(format!("result-{task}").into(), icon("file", 16., TEXT_2).into_any_element(), d.title.clone(), sub, None)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(FILL_2))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, w, cx| this.open_worker_log(&task, w, cx)))
+                        .into_any_element(),
+                );
             }
         }
-        let mut out: Vec<Div> = groups.into_iter().filter_map(|(t, rows)| group(&t, None, rows)).collect();
-        if query.filter == Filter::All && query.search.is_empty() {
+        let live = self.live_chat(bot);
+        let mut files = Vec::new();
+        let shelf = &self.bot_screens.pane.shelf;
+        let loaded = shelf.loaded;
+        for (i, e) in shelf.entries.clone().into_iter().enumerate().filter(|(_, e)| e.kind != "pin") {
+            let group = if e.kind == "link" { &mut saved } else { &mut files };
+            let day = crate::bot_chat::logic::day(e.at, crate::util::now_ms());
+            group.push(self.library_row(i, e, day, live.clone(), cx).into_any_element());
+        }
+        let empty = |text: &'static str| div().py(px(24.)).text_center().text_size(px(13.)).text_color(TEXT_2).child(text).into_any_element();
+        if saved.is_empty() {
+            saved.push(empty(if loaded { "No results yet" } else { "Loading…" }))
+        }
+        if files.is_empty() {
+            files.push(empty(if loaded { "No files yet" } else { "Loading…" }))
+        }
+        let mut out: Vec<_> =
+            [group("Saved results", Some(search.into_any_element()), saved), group("Attachments", None, files)].into_iter().flatten().collect();
+        if self.bot_screens.pane.searching {
             out.extend(self.library_foot(bot, cx));
+        } else {
+            let edit = div()
+                .id("edit-memory")
+                .cursor_pointer()
+                .text_size(px(12.))
+                .text_color(TEXT_2)
+                .child("Edit")
+                .on_click(cx.listener(|this, _: &ClickEvent, w, cx| this.open_panel_editor(true, w, cx)));
+            let notes = self.active_notes(&bot.id);
+            let mut rows = Vec::new();
+            if let Some(lines) = &notes {
+                for line in lines {
+                    rows.push(div().px(px(8.)).py(px(9.)).text_size(px(13.)).line_height(px(19.)).text_color(TEXT_BODY).child(line.clone()).into_any_element())
+                }
+            }
+            if rows.is_empty() {
+                rows.push(empty(if notes.is_some() { "No saved notes" } else { "Loading…" }))
+            }
+            out.extend(group("Memory", Some(edit.into_any_element()), rows));
         }
         out
     }
 
-    fn library_row(&mut self, bot: &str, i: usize, e: LibraryEntry, day: String, live: Option<String>, cx: &mut Context<Self>) -> Stateful<Div> {
-        let picture = match (e.kind.as_str(), e.file_id.is_empty()) {
-            ("image", false) => match self.bot_image(bot, &e.file_id) {
-                Loaded::Ready(path, _) => Some(img(path).size_full().object_fit(ObjectFit::Cover)),
-                _ => None,
-            },
-            _ => None,
-        };
-        let lead = div()
-            .size(px(26.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(6.))
-            .overflow_hidden()
-            .bg(FILL_2)
-            .map(|d| match picture {
-                Some(p) => d.child(p),
-                None => d.child(icon(glyph(&e.kind), 14., TEXT_3)),
-            })
-            .into_any_element();
+    fn library_row(&self, i: usize, e: LibraryEntry, day: String, live: Option<String>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let lead = icon(glyph(&e.kind), 16., TEXT_2).into_any_element();
+        let sub = if e.kind == "link" || self.bot_screens.pane.searching { day } else { "Main chat".to_string() };
         let title = if e.title.trim().is_empty() { e.url.clone() } else { e.title.clone() };
-        trow(SharedString::from(format!("bot-lib-{i}")), lead, title, day).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            if e.kind == "link" && !e.url.is_empty() {
-                cx.open_url(&e.url);
-            } else {
-                let id = crate::bots::history::unread_item(live.as_deref(), &e.agent_id, &e.item_id);
-                this.bot_jump(&id, cx);
-            }
-        }))
+        arow(format!("bot-lib-{i}").into(), lead, title, sub, None).cursor_pointer().hover(|s| s.bg(FILL_2)).on_click(cx.listener(
+            move |this, _: &ClickEvent, _, cx| {
+                if e.kind == "link" && !e.url.is_empty() {
+                    cx.open_url(&e.url);
+                } else {
+                    let id = crate::bots::history::unread_item(live.as_deref(), &e.agent_id, &e.item_id);
+                    if e.file_id.is_empty() {
+                        return this.fail("This attachment is no longer available", cx);
+                    }
+                    this.locate_attachment(&id, cx);
+                }
+            },
+        ))
     }
 
     fn library_foot(&mut self, bot: &BotInfo, cx: &mut Context<Self>) -> Vec<Div> {

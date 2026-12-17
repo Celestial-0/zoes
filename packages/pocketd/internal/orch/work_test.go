@@ -171,14 +171,20 @@ func TestTheAsksLeftOpenByAStopAreGoneAndAnsweredOnesStay(t *testing.T) {
 	if err := s.MarkHome("home", "bot_pm", 1); err != nil {
 		t.Fatal(err)
 	}
+	putSession(t, s, Session{ID: "worker", Agent: "claude", Status: "done"})
 	ls := proto.ToolDetail{Kind: "shell", Command: "ls"}
 	k := NewSink(s)
+	k.Item("worker", 1, proto.Item{ID: "a", Seq: 1, Kind: "ask", Ask: &proto.Ask{RequestID: "worker-ask", Detail: ls}})
 	k.Item("home", 1, proto.Item{ID: "a", Seq: 1, Kind: "ask", Ask: &proto.Ask{RequestID: "r1", Detail: ls, Of: &proto.AskPlace{N: 1, Total: 2}}})
 	k.Item("home", 1, proto.Item{ID: "b", Seq: 2, Kind: "ask", Ask: &proto.Ask{RequestID: "r2", Detail: ls, Answer: proto.AnswerOnce}})
 	k.Item("home", 1, proto.Item{ID: "c", Seq: 3, Kind: "handoff", Handoff: &proto.Handoff{TaskID: "t", State: proto.HandoffWorking}})
 	k.Close()
 	if err := s.DropAsks(); err != nil {
 		t.Fatal(err)
+	}
+	worker, err := s.queryItems(`SELECT body FROM items WHERE session_id = 'worker'`)
+	if err != nil || len(worker) != 1 || worker[0].Ask.Answer != proto.AnswerGone {
+		t.Fatalf("worker asks: %+v, %v", worker, err)
 	}
 	if err := s.EndHandoff("home", "t", proto.HandoffDone); err != nil {
 		t.Fatal(err)
@@ -198,5 +204,19 @@ func TestThePumpLoadsWhoseBotTheParentIs(t *testing.T) {
 	}
 	if _, err := e.Dispatch(Command{Kind: CmdDelegatePump, Session: "p"}); err != nil || asked != 1 {
 		t.Fatalf("asked %d times, %v", asked, err)
+	}
+}
+
+func TestWorkerWaitReadsTheInterruptedResultOfItsOwnTurn(t *testing.T) {
+	s := openTest(t)
+	execAll(t, s,
+		`INSERT INTO turns (id,session_id,state,started_at,results_before) VALUES (1,'child','completed',1,0),(2,'child','completed',2,1)`,
+		`INSERT INTO items (session_id,item_id,seq,epoch,kind,parent_tool,body,ts) VALUES
+		 ('child','nested',1,0,'result','tool','{"ok":true}',0),
+		 ('child','first',2,0,'result','','{"ok":false,"error":"interrupted"}',1),
+		 ('child','next',3,0,'result','','{"ok":true}',2)`)
+	e := Engine{store: s, ctx: t.Context()}
+	if first, next := e.awaitTurnEnd("child", 1), e.awaitTurnEnd("child", 2); first != "interrupted" || next != "" {
+		t.Fatalf("results = %q, %q", first, next)
 	}
 }

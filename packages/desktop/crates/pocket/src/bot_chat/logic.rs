@@ -19,11 +19,14 @@ pub(crate) enum Row {
     /// This many older days, folded behind one button.
     Earlier(usize),
     NewMessages,
+    WelcomeTime(String),
+    Role,
+    RoleAnswer(String),
     Entry(Entry, Run),
-    /// A message the owner sent that pocketd hasn't echoed yet.
-    Sending(String, Run),
-    /// The bot's dots while it works, last.
-    Typing,
+    /// Keep the same space above the composer when the dots disappear.
+    Typing {
+        active: bool,
+    },
 }
 
 /// Where a message sits in a run from one side: after one from the same side, and before one.
@@ -39,10 +42,12 @@ impl Row {
             Row::Day(d) => format!("day-{d}"),
             Row::Time(t) => format!("time-{t}"),
             Row::Earlier(_) => "earlier".into(),
+            Row::WelcomeTime(text) => format!("welcome-{text}"),
+            Row::Role => "role".into(),
+            Row::RoleAnswer(answer) => format!("role-{answer}"),
             Row::NewMessages => "new-messages".into(),
             Row::Entry(e, _) => e.id.clone(),
-            Row::Sending(t, _) => format!("sending-{t}"),
-            Row::Typing => "typing".into(),
+            Row::Typing { .. } => "typing".into(),
         }
     }
 }
@@ -136,12 +141,12 @@ fn shows(e: &Entry) -> bool {
 /// The entries as rows: a day line where the day changes, a time label after a long gap, the owner's unsent messages
 /// last, and the "New messages" line over the first entry at or after `unread` (an item id). All but the latest
 /// `KEEP_DAYS` days, and the days from the first unread on, fold behind one row until `unfold`.
-pub(crate) fn rows(entries: &[Entry], sending: &[String], unread: Option<&str>, now: i64, unfold: bool) -> Vec<Row> {
+pub(crate) fn rows(entries: &[Entry], sending: &[Entry], unread: Option<&str>, now: i64, unfold: bool) -> Vec<Row> {
     let mut out = Vec::with_capacity(entries.len() + 8);
     let mut last_day = String::new();
     let unread_seq = unread.and_then(|id| entries.iter().find(|e| e.id == id || e.id.starts_with(&format!("{id}-"))).map(|e| e.seq));
     let mut days: Vec<String> = Vec::new();
-    for e in entries.iter().filter(|e| shows(e)) {
+    for e in entries.iter().chain(sending).filter(|e| shows(e)) {
         let d = day(e.at, now);
         if !d.is_empty() && days.last() != Some(&d) {
             days.push(d);
@@ -156,7 +161,7 @@ pub(crate) fn rows(entries: &[Entry], sending: &[String], unread: Option<&str>, 
     let mut divided = false;
     let mut shown_days = 0;
     let mut prev: Option<i64> = None;
-    for e in entries {
+    for e in entries.iter().chain(sending) {
         let d = day(e.at, now);
         let new_day = shows(e) && !d.is_empty() && d != last_day;
         if new_day {
@@ -191,23 +196,98 @@ pub(crate) fn rows(entries: &[Entry], sending: &[String], unread: Option<&str>, 
         }
         out.push(Row::Entry(e.clone(), Run { join, lead: false }));
     }
-    for t in sending {
-        let join = matches!(out.last(), Some(Row::Entry(e, _)) if matches!(e.kind, Kind::Owner { .. })) || matches!(out.last(), Some(Row::Sending(..)));
-        match out.last_mut() {
-            Some(Row::Entry(_, run) | Row::Sending(_, run)) if join => run.lead = true,
-            _ => {}
-        }
-        out.push(Row::Sending(t.clone(), Run { join, lead: false }));
-    }
     out
 }
 
-/// The owner's messages pocketd hasn't echoed yet: each sent text with no owner entry of that text since it was sent.
-pub(crate) fn unsent(sent: &[(String, usize)], entries: &[Entry]) -> Vec<String> {
-    sent.iter()
-        .filter(|(text, from)| !entries.iter().skip(*from).any(|e| matches!(&e.kind, Kind::Owner { text: t, .. } if t.trim() == text.trim())))
-        .map(|(t, _)| t.clone())
-        .collect()
+pub(super) const ROLE_PREFIX: &str = "Vai trò chính: ";
+pub(super) const TRY: &str = "Chỉ muốn thử trước";
+
+pub(super) fn onboarding(rows: &mut Vec<Row>, offer: bool, now: i64) {
+    let Some(start) = rows.iter().rposition(|row| matches!(row, Row::Entry(Entry { kind: Kind::Act { icon: "sparkle", .. }, .. }, _))) else {
+        if let Some(Row::Entry(e, _)) = rows.first() {
+            rows.insert(0, Row::WelcomeTime(format!("{} {}", day(e.at, now), clock_12(e.at))));
+        }
+        return;
+    };
+    if let Row::Entry(e, _) = &rows[start] {
+        rows[start] = Row::WelcomeTime(format!("{} {}", day(e.at, now), clock_12(e.at)));
+    }
+    let mut greeting = None;
+    for (i, row) in rows.iter_mut().enumerate().skip(start + 1) {
+        let text = match row {
+            Row::Entry(Entry { kind: Kind::Bot { live: false, text, .. }, .. }, _) if greeting.is_none() => {
+                if let Some((first, rest)) = text.split_once('\n')
+                    && first.contains('👋')
+                {
+                    *text = format!("{}  \n{}", first.trim_end(), rest.trim_start());
+                }
+                greeting = Some(i);
+                continue;
+            }
+            Row::Entry(Entry { kind: Kind::Owner { text, .. }, .. }, _) => text,
+            _ => continue,
+        };
+        if greeting.is_some()
+            && let Some(answer) = text.strip_prefix(ROLE_PREFIX).or_else(|| (text == TRY).then_some(TRY))
+        {
+            *row = Row::RoleAnswer(answer.into());
+        }
+        return;
+    }
+    if let Some(i) = greeting
+        && offer
+    {
+        rows.insert(i + 1, Row::Role);
+    }
+}
+
+pub(super) fn last_owner(entries: &[Entry]) -> Option<String> {
+    entries.iter().rev().find(|e| matches!(e.kind, Kind::Owner { .. })).map(|e| e.id.clone())
+}
+
+/// Pair each queued message with at most one local preview, including when the same text was sent twice.
+pub(super) fn pending_messages<'a>(sent: &'a [Entry], queue: &[agents::queue::Entry], now: i64) -> std::borrow::Cow<'a, [Entry]> {
+    if queue.is_empty() {
+        return sent.into();
+    }
+    let mut local = sent.to_vec();
+    let mut messages = Vec::new();
+    for q in queue.iter().filter(|q| q.origin == "user") {
+        if let Some(i) = local.iter().position(|e| matches!(&e.kind, Kind::Owner { text, .. } if text == &q.text)) {
+            messages.push(local.remove(i));
+        } else {
+            messages.push(Entry {
+                id: format!("sending-queue-{}", q.id),
+                seq: 0,
+                at: now,
+                joined: vec![],
+                kind: Kind::Owner { text: q.text.clone(), reply: None, files: vec![] },
+            });
+        }
+    }
+    messages.extend(local);
+    messages.into()
+}
+
+/// Match only new owner items. Paging older history or finishing a streamed reply can change the entry count.
+pub(super) fn echoes(after: &mut Option<String>, entries: &[Entry], pending: &mut Vec<Entry>, mut matched: impl FnMut(String, &str)) {
+    if pending.is_empty() {
+        return;
+    }
+    let start = after.as_ref().and_then(|id| entries.iter().rposition(|e| &e.id == id)).map_or(0, |i| i + 1);
+    if let Some(id) = last_owner(&entries[start..]) {
+        *after = Some(id);
+    }
+    for e in &entries[start..] {
+        if let Kind::Owner { text, files, .. } = &e.kind
+            && let Some(i) = pending.iter().position(|p| {
+                matches!(&p.kind, Kind::Owner { text: sent, files: attached, .. }
+                if text.trim() == sent.trim() && files.len() == attached.len())
+            })
+        {
+            matched(pending.remove(i).id, &e.id);
+        }
+    }
 }
 
 /// Text with its markdown taken out, on one line, for a quote or a preview.
@@ -366,12 +446,66 @@ mod tests {
         Entry { id: id.into(), seq: at, at, kind: Kind::Owner { text: id.into(), reply: None, files: vec![] }, joined: vec![] }
     }
 
+    #[test]
+    fn reconnect_shows_queued_text_once_per_send_and_preserves_local_previews() {
+        let queue = ["user", "wake", "user"].map(|origin| agents::queue::Entry { origin: origin.into(), text: "same".into(), ..Default::default() });
+        let sent = [owner("same", 1), owner("new", 2)];
+        let pending = super::pending_messages(&sent, &queue, 3);
+        assert_eq!(pending.len(), 3);
+        assert_eq!(pending[0], sent[0]);
+        assert_eq!(pending[2], sent[1]);
+        assert_eq!(super::pending_messages(&[], &queue, 4).len(), 2);
+        assert!(super::pending_messages(&[], &[], 5).is_empty());
+    }
+
     fn bot(id: &str, at: i64) -> Entry {
         Entry { id: id.into(), seq: at, at, kind: Kind::Bot { text: id.into(), via: None, live: false, stopped: false }, joined: vec![] }
     }
 
     fn runs(rows: &[Row]) -> Vec<(String, bool, bool)> {
         rows.iter().filter_map(|r| if let Row::Entry(e, Run { join, lead }) = r { Some((e.id.clone(), *join, *lead)) } else { None }).collect()
+    }
+
+    #[test]
+    fn each_echo_replaces_one_send_even_when_text_repeats_and_history_grows() {
+        let same = |id: &str| Entry { id: id.into(), ..owner("same", 1) };
+        let mut sent = vec![same("first"), same("second")];
+        let mut matched = Vec::new();
+        let mut record = |from: String, to: &str| matched.push((from, to.to_owned()));
+        let first = [same("older"), same("original"), same("echo1")];
+        let mut after = Some("original".to_string());
+        super::echoes(&mut after, &first, &mut sent, &mut record);
+        assert_eq!(sent, [same("second")]);
+        super::echoes(&mut after, &first, &mut sent, &mut record);
+        assert_eq!(sent.len(), 1);
+        super::echoes(&mut after, &[same("echo1"), same("echo2")], &mut sent, &mut record);
+        assert!(sent.is_empty());
+        assert_eq!(matched, [("first".into(), "echo1".into()), ("second".into(), "echo2".into())]);
+    }
+
+    #[test]
+    fn only_the_kickoff_reply_offers_roles_and_a_pick_stays_compact_after_echo() {
+        use super::{ROLE_PREFIX, TRY, onboarding};
+        let t = at(15, 9, 0);
+        let created = Entry { kind: Kind::Act { icon: "sparkle", text: "Bot created".into() }, ..bot("c", t) };
+        let hello = bot("hello", t);
+        let view = |entries: &[Entry], sent: &[String], offer| {
+            let pending = sent.iter().map(|s| owner(s, t)).collect::<Vec<_>>();
+            let mut r = rows(entries, &pending, None, t, false);
+            onboarding(&mut r, offer, t);
+            r
+        };
+        let start = [created.clone(), hello.clone()];
+        assert!(matches!(view(&start, &[], true).last(), Some(Row::Role)));
+        assert!(!view(&start, &[], false).contains(&Row::Role));
+        assert!(!view(&start, &["normal message".into()], true).contains(&Row::Role));
+        for answer in ["Review code", "Custom role", TRY] {
+            let text = if answer == TRY { TRY.into() } else { format!("{ROLE_PREFIX}{answer}") };
+            let pending = view(&start, std::slice::from_ref(&text), true);
+            let sent = view(&[created.clone(), hello.clone(), owner(&text, t)], &[], false);
+            assert_eq!(pending, sent);
+            assert_eq!(sent.last(), Some(&Row::RoleAnswer(answer.into())));
+        }
     }
 
     #[test]
@@ -401,8 +535,8 @@ mod tests {
             ("b5", false, false),
         ];
         assert_eq!(runs(&r), want.map(|(i, j, l)| (i.to_string(), j, l)), "b5 comes too long after b4 to hug it");
-        let r = rows(&[owner("o", t)], &["Sending".into()], None, t, false);
-        assert!(matches!((&r[0], &r[1]), (Row::Entry(_, Run { lead: true, .. }), Row::Sending(_, Run { join: true, .. }))));
+        let r = rows(&[owner("o", t)], &[owner("Sending", t)], None, t, false);
+        assert!(matches!((&r[0], &r[1]), (Row::Entry(_, Run { lead: true, .. }), Row::Entry(Entry { kind: Kind::Owner { .. }, .. }, Run { join: true, .. }))));
     }
 
     #[test]
@@ -436,7 +570,7 @@ mod tests {
     #[test]
     fn the_new_messages_pill_counts_only_what_the_bot_side_said() {
         let t = at(15, 9, 0);
-        let shown = rows(&[bot("a", t), owner("o", t + 1), bot("b", t + 2)], &["x".into()], None, t + 2, false);
+        let shown = rows(&[bot("a", t), owner("o", t + 1), bot("b", t + 2)], &[owner("x", t + 2)], None, t + 2, false);
         assert_eq!(news(&shown, 0), 2);
         assert_eq!(news(&shown, t), 1, "what was already seen, or older history revealed, doesn't count");
         assert_eq!(newest(&shown), t + 2);

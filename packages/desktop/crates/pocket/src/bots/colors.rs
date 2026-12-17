@@ -2,9 +2,9 @@
 use theme::Token;
 
 pub(crate) const CANVAS: Token = Token::new(0xf7f7f7ff, 0x121212ff);
-pub(crate) const SIDE: Token = Token::new(0xf9f9faff, 0x121212ff);
 pub(crate) const CARD: Token = Token::new(0xffffffff, 0x1b1b1bff);
 pub(crate) const BOT_BUBBLE: Token = CARD;
+pub(crate) const BOT_INK: Token = Token::new(0x111113ff, 0xf5f5f5ff);
 pub(crate) const OWNER_FILL: Token = Token::fixed(0x84dfc5ff);
 pub(crate) const OWNER_INK: Token = Token::fixed(0xf5f5f5ff);
 #[cfg(any(target_os = "macos", test))]
@@ -46,7 +46,6 @@ pub(crate) const HAIRLINE: Token = Token::new(0x11111312, 0xebebeb12);
 pub(crate) const SEPARATOR: Token = Token::new(0x11111317, 0xebebeb14);
 pub(crate) const SEPARATOR_STRONG: Token = Token::new(0x1111131f, 0xebebeb24);
 pub(crate) const ACCENT_TINT: Token = Token::new(0x11111317, 0xebebeb29);
-pub(crate) const SELECTION: Token = Token::new(0x11111324, 0xebebeb33);
 
 pub(crate) const UNREAD: Token = Token::fixed(0x3b82f6ff);
 pub(crate) const MENTION: Token = Token::new(0x0284c7ff, 0x5bb8f0ff);
@@ -76,7 +75,7 @@ mod tests {
     #[test]
     fn bot_surfaces_cover_the_ring_painted_under_them() {
         for dark in [false, true] {
-            for surface in [CANVAS, SIDE, BOT_BUBBLE, CARD, SEARCH_FIELD, COMPOSER_SURFACE, CODE, WELL, SURFACE_SOLID] {
+            for surface in [CANVAS, BOT_BUBBLE, CARD, SEARCH_FIELD, COMPOSER_SURFACE, CODE, WELL, SURFACE_SOLID] {
                 assert_eq!(surface.pick(dark) & 0xff, 0xff);
             }
         }

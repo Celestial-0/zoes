@@ -156,6 +156,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botAttachmentPut(ClientMessage.BotAttachmentPut)
     case botStop(ClientMessage.BotRef)
     case botsStop
+    case botThread(ClientMessage.BotThread)
     case botWorkerStop(ClientMessage.WorkerRef)
     case botProof(ClientMessage.WorkerRef)
     case botTicketHand(ClientMessage.TicketHand)
@@ -336,6 +337,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bot.attachment.put": self = .botAttachmentPut(try ClientMessage.BotAttachmentPut(from: decoder))
         case "bot.stop": self = .botStop(try ClientMessage.BotRef(from: decoder))
         case "bots.stop": self = .botsStop
+        case "bot.thread": self = .botThread(try ClientMessage.BotThread(from: decoder))
         case "bot.worker.stop": self = .botWorkerStop(try ClientMessage.WorkerRef(from: decoder))
         case "bot.proof": self = .botProof(try ClientMessage.WorkerRef(from: decoder))
         case "bot.ticket.hand": self = .botTicketHand(try ClientMessage.TicketHand(from: decoder))
@@ -514,6 +516,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botAttachmentPut(let m): try m.encode(to: encoder)
         case .botStop(let m): try m.encode(to: encoder)
         case .botsStop: break
+        case .botThread(let m): try m.encode(to: encoder)
         case .botWorkerStop(let m), .botProof(let m): try m.encode(to: encoder)
         case .botTicketHand(let m): try m.encode(to: encoder)
         case .hostWake(let m), .hostSleep(let m): try m.encode(to: encoder)
@@ -686,6 +689,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botAttachmentPut: "bot.attachment.put"
         case .botStop: "bot.stop"
         case .botsStop: "bots.stop"
+        case .botThread: "bot.thread"
         case .botWorkerStop: "bot.worker.stop"
         case .botProof: "bot.proof"
         case .botTicketHand: "bot.ticket.hand"

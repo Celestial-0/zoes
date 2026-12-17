@@ -506,6 +506,12 @@ pub struct Mark {
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Proof {
+    pub id: String,
+    pub commit: String,
+    pub revision: String,
+    pub gate: String,
+    pub patches: Vec<ProofFile>,
+    pub merged: bool,
     pub bot_id: String,
     pub task_id: String,
     /// Where `gh.pr.merge` merges it.
@@ -519,6 +525,17 @@ pub struct Proof {
     pub behind: u32,
     pub diff: Option<crate::delegations::WorkDiff>,
     pub flags: Vec<Flag>,
+}
+
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct ProofFile {
+    pub filename: String,
+    pub previous_filename: String,
+    pub patch: String,
+    pub status: String,
+    pub additions: usize,
+    pub deletions: usize,
 }
 
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]

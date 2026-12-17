@@ -26,8 +26,15 @@ pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
         Overlay::NewBot
         | Overlay::BotSettings(_)
         | Overlay::DeleteBot(_)
+        | Overlay::WorkerLog(_)
+        | Overlay::BotActivity
+        | Overlay::BotNotes
+        | Overlay::BotSchedules
+        | Overlay::BotFeedback
         | Overlay::MergeBotPr(_)
         | Overlay::BotSearch
+        | Overlay::AllThreads
+        | Overlay::NewThread
         | Overlay::BotWelcome
         | Overlay::WakeEditor => agents.bots_v2_offered(),
         Overlay::Boat => agents.boat_offered(),
@@ -45,8 +52,15 @@ pub(crate) fn dims(o: Overlay) -> bool {
         | Overlay::NewBot
         | Overlay::BotSettings(_)
         | Overlay::DeleteBot(_)
+        | Overlay::WorkerLog(_)
+        | Overlay::BotActivity
+        | Overlay::BotNotes
+        | Overlay::BotSchedules
+        | Overlay::BotFeedback
         | Overlay::MergeBotPr(_)
         | Overlay::BotSearch
+        | Overlay::AllThreads
+        | Overlay::NewThread
         | Overlay::BotWelcome
         | Overlay::WakeEditor
         | Overlay::PairPhone
@@ -68,8 +82,15 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         | Overlay::NewBot
         | Overlay::BotSettings(_)
         | Overlay::DeleteBot(_)
+        | Overlay::WorkerLog(_)
+        | Overlay::BotActivity
+        | Overlay::BotNotes
+        | Overlay::BotSchedules
+        | Overlay::BotFeedback
         | Overlay::MergeBotPr(_)
         | Overlay::BotSearch
+        | Overlay::AllThreads
+        | Overlay::NewThread
         | Overlay::BotWelcome
         | Overlay::WakeEditor
         | Overlay::PairPhone
@@ -92,7 +113,8 @@ impl Desktop {
             Overlay::AddRepo => self.reset_repo_form(None, window, cx),
             Overlay::Clone => self.reset_clone_form(window, cx),
             Overlay::PairPhone => self.begin_pairing(window, cx),
-            Overlay::BotSearch => self.start_bot_search(window, cx),
+            Overlay::BotSearch | Overlay::AllThreads => self.start_bot_search(window, cx),
+            Overlay::NewThread => self.new_thread(window, cx),
             Overlay::NewBot => self.reset_new_bot(window, cx),
             Overlay::Boat => self.focus_boat(window, cx),
             Overlay::More
@@ -101,6 +123,11 @@ impl Desktop {
             | Overlay::AddTo
             | Overlay::BotSettings(_)
             | Overlay::DeleteBot(_)
+            | Overlay::WorkerLog(_)
+            | Overlay::BotActivity
+            | Overlay::BotNotes
+            | Overlay::BotSchedules
+            | Overlay::BotFeedback
             | Overlay::MergeBotPr(_)
             | Overlay::BotWelcome
             | Overlay::WakeEditor => {}
@@ -129,7 +156,7 @@ impl Desktop {
         cx.notify();
     }
 
-    pub fn overlay_view(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub fn overlay_view(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let o = self.overlay.clone()?;
         if o == Overlay::Palette && self.screen == Screen::Board {
             return None;
@@ -145,8 +172,14 @@ impl Desktop {
             Overlay::NewBot => self.new_bot_view(cx),
             Overlay::BotSettings(_) => self.bot_settings_view(),
             Overlay::DeleteBot(bot) => self.delete_bot_view(bot, cx),
+            Overlay::BotActivity => self.thread_activity(cx),
+            Overlay::BotNotes => self.notes_view(cx),
+            Overlay::BotSchedules => self.schedules_view(window, cx),
+            Overlay::BotFeedback => self.feedback_view(cx),
             Overlay::MergeBotPr(task) => self.merge_bot_pr_view(task, cx),
-            Overlay::BotSearch => self.bot_search_view(cx),
+            Overlay::BotSearch | Overlay::AllThreads => self.bot_search_view(cx),
+            Overlay::NewThread => self.thread_form(cx),
+            Overlay::WorkerLog(task) => self.worker_log_sheet(task, cx),
             Overlay::BotWelcome => self.bot_welcome_view(cx),
             Overlay::WakeEditor => self.wake_editor_view(),
             Overlay::Boat => self.boat_view(cx),

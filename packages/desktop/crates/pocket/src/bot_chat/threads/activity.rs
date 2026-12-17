@@ -1,118 +1,81 @@
-use super::{Desktop, View, action, worker_mark};
+use super::{Desktop, Overlay, worker_mark};
 use crate::bots::colors::*;
-use agents::bots::BotInfo;
 use gpui_kit::*;
 use theme::icon;
 
 impl Desktop {
-    pub(crate) fn thread_activity(&mut self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
-        let tasks = self.thread_list(bot);
-        let selected = self.bot_screens.threads.step.min(tasks.len().saturating_sub(1));
-        let done = tasks.iter().filter(|d| d.phase().settled()).count();
-        let title = div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .pb(px(14.))
-            .child(div().flex_1().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(format!("{} · Agent activity", bot.name)))
-            .child(div().text_size(px(13.)).text_color(TEXT_2).child(format!("{done} of {} done", tasks.len())))
-            .child(action("activity-back", "x", "").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_threads(View::Home, cx))));
-        let mut flow = div().p(px(20.)).rounded(px(18.)).bg(SURFACE_SOLID).shadow(vec![ui::ring(SEPARATOR_STRONG, 1.)]).child(title).child(
+    pub(crate) fn thread_activity(&self, cx: &mut Context<Self>) -> Div {
+        let Some(bot) = self.shown_bot() else { return div() };
+        let tasks = self.thread_list(&bot);
+        let (status, ink) = self.panel_status(&bot);
+        let mut body = div().flex().flex_col().gap(px(12.)).child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(12.))
-                .h(px(58.))
-                .border_t_1()
-                .border_color(SEPARATOR)
-                .child(ui::mascot(ui::Look::decode(&bot.avatar), 20., ui::Mood::Idle))
-                .child(div().text_size(px(14.)).text_color(TEXT).child(bot.name.clone()))
-                .child(div().text_size(px(13.)).text_color(TEXT_2).child("Main chat"))
-                .child(div().flex_1())
-                .child(div().w(relative(0.35)).text_size(px(12.)).text_color(TEXT_3).child("Worker progress")),
+                .gap(px(8.))
+                .child(ui::mascot(ui::Look::decode(&bot.avatar), 40., if bot.paused { ui::Mood::Asleep } else { ui::Mood::Idle }))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(bot.name.clone()))
+                .child(div().text_color(ink).child(format!("· {status}"))),
         );
-        for (i, d) in tasks.iter().enumerate() {
-            let on = selected == i;
-            let (label, fg, _) = crate::bot_chat::worker_tag(d);
-            let last = i + 1 == tasks.len();
-            let branch = div()
-                .relative()
-                .w(px(24.))
-                .h(px(64.))
-                .flex_none()
-                .child(div().absolute().top_0().h(relative(if last { 0.5 } else { 1. })).w(px(1.)).bg(TEXT_4))
-                .child(div().absolute().top(px(32.)).w_full().h(px(1.)).bg(TEXT_4));
-            let line = div()
-                .id(("activity-step", i))
-                .px(px(10.))
-                .h(px(64.))
+        if tasks.is_empty() {
+            body = body.child(div().p(px(24.)).text_center().text_color(TEXT_2).child("No work yet"))
+        }
+        for (i, d) in tasks.into_iter().rev().enumerate() {
+            let task = d.task_id.clone();
+            let latest = [
+                d.question.as_str(),
+                d.summary.as_str(),
+                d.steps.last().map_or("", |s| s.text.as_str()),
+                self.agents.get(&d.child_id).map_or("", |a| a.activity.as_str()),
+            ]
+            .into_iter()
+            .find(|s| !s.trim().is_empty())
+            .unwrap_or("Thread created");
+            let top = div()
+                .id(("activity-open", i))
                 .flex()
                 .items_center()
+                .gap(px(10.))
+                .p(px(12.))
                 .cursor_pointer()
-                .border_t_1()
-                .border_color(SEPARATOR)
-                .hover(|v| v.bg(FILL_1))
-                .child(div().px(px(10.)).child(worker_mark(d, "activity", cx)))
+                .child(worker_mark(d, "activity", cx))
                 .child(
                     div()
                         .min_w_0()
                         .flex_1()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .child(div().text_size(px(14.)).text_color(TEXT).font_weight(FontWeight::MEDIUM).truncate().child(d.title.clone()))
-                        .child(div().text_size(px(13.)).text_color(TEXT_2).truncate().child(if d.branch.is_empty() {
-                            d.agent.clone()
-                        } else {
-                            d.branch.clone()
-                        })),
+                        .child(div().truncate().child(d.title.clone()))
+                        .child(div().text_size(px(12.)).text_color(TEXT_2).truncate().child(latest.to_owned())),
                 )
-                .child(branch)
+                .child(self.thread_badge(d))
+                .on_click(self.open_thread_action(&bot, d, cx));
+            let foot = div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .border_t_1()
+                .border_color(SEPARATOR)
+                .p(px(10.))
+                .child(
+                    ui::button(("activity-log", i), ui::Variant::Secondary, Some("activity"), "View log")
+                        .rounded_full()
+                        .on_click(cx.listener(move |this, _: &ClickEvent, w, cx| this.open_worker_log(&task, w, cx))),
+                )
                 .child(
                     div()
-                        .w(relative(0.35))
+                        .id(("activity-side", i))
+                        .cursor_pointer()
                         .flex()
                         .items_center()
-                        .child(div().h(px(1.)).bg(TEXT_4).w(relative(match d.phase() {
-                            agents::delegations::Phase::Starting => 0.,
-                            agents::delegations::Phase::Working => 0.24,
-                            agents::delegations::Phase::Asking => 0.4,
-                            _ => 0.55,
-                        })))
-                        .child(icon("chevron-right", 12., TEXT_3))
-                        .child(
-                            div()
-                                .ml(px(3.))
-                                .flex_none()
-                                .px(px(10.))
-                                .py(px(7.))
-                                .rounded(px(9.))
-                                .text_size(px(12.))
-                                .text_color(fg)
-                                .bg(if on { FILL_2 } else { FILL_1 })
-                                .border_1()
-                                .border_color(if on { fg } else { SEPARATOR_STRONG })
-                                .child(label),
-                        ),
-                )
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.bot_screens.threads.step = i;
-                    cx.notify()
-                }));
-            flow = flow.child(line);
+                        .gap(px(8.))
+                        .text_color(TEXT_2)
+                        .child("Open beside chat")
+                        .child(icon("split-right", 14., TEXT_2))
+                        .on_click(self.open_thread_action(&bot, d, cx)),
+                );
+            body = body.child(div().rounded(px(14.)).bg(CARD).shadow(vec![ui::ring(SEPARATOR, 1.)]).child(top).child(foot));
         }
-        if let Some(d) = tasks.get(selected).cloned() {
-            let open = action("flow-open", "split-right", "Open beside chat").on_click(self.open_thread_action(bot, &d, cx));
-            flow = flow
-                .child(div().pt(px(16.)).border_t_1().border_color(SEPARATOR).child(self.worker_detail(bot, &d, false, cx)))
-                .child(div().pt(px(8.)).flex().justify_end().child(open));
-        }
-        div()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .flex()
-            .justify_center()
-            .child(div().id("flow-scroll").w_full().max_w(px(960.)).overflow_y_scroll().p(px(24.)).child(flow))
+        let new = ui::button("activity-new", ui::Variant::Primary, None, "New thread")
+            .on_click(cx.listener(|this, _: &ClickEvent, w, cx| this.open(Overlay::NewThread, w, cx)));
+        self.panel_sheet("Agent activity", body, new, cx)
     }
 }

@@ -24,6 +24,11 @@ func (h *Host) spoken(session, text string, note orch.Note) string {
 		parts = append(parts, text)
 	}
 	bot := h.engine.Store().HomeBot(session)
+	if bot == "" && len(note.Files) > 0 && h.Bots != nil {
+		if run, err := h.Bots.RunOfAgent(session); err == nil {
+			bot = run.BotID
+		}
+	}
 	for _, block := range []struct{ kind, title string }{{proto.FileOther, "# Attached files"}, {proto.FileImage, "# Attached images"}} {
 		var paths []string
 		for _, f := range note.Files {

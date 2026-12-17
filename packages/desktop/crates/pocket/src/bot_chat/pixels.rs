@@ -20,17 +20,16 @@ fn wave(t: f32, diagonal: usize) -> f32 {
 
 impl PixelMark {
     fn grid(self, time: Option<f32>) -> Div {
-        let (ink, mask) = match self {
-            Self::Green => (GRID_GREEN, 0b111_111_111),
-            Self::Cyan => (GRID_CYAN, 0b101_101_010),
-            Self::Blue => (GRID_BLUE, 0b111_111_000),
-            Self::Violet => (GRID_VIOLET, 0b111_111_101),
-            Self::Pink => (GRID_PINK, 0b111_000_111),
+        let ink = match self {
+            Self::Green => GRID_GREEN,
+            Self::Cyan => GRID_CYAN,
+            Self::Blue => GRID_BLUE,
+            Self::Violet => GRID_VIOLET,
+            Self::Pink => GRID_PINK,
         };
         div().size(px(14.)).flex_none().flex().flex_col().gap(px(1.75)).children((0..3).map(|row| {
             div().flex().gap(px(1.75)).children((0..3).map(|col| {
-                let on = mask & (1 << (8 - 3 * row - col)) != 0;
-                let alpha = time.map_or(if on { 1. } else { 0. }, |t| wave(t, row + col));
+                let alpha = time.map_or(1., |t| wave(t, row + col));
                 div().size(px(3.5)).rounded(px(0.9)).bg(ink).opacity(alpha)
             }))
         }))

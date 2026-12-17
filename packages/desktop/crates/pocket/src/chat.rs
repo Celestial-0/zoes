@@ -30,6 +30,7 @@ pub(crate) mod selectable;
 mod selection;
 pub(crate) mod shimmer;
 mod sticky;
+pub(crate) use sticky::below;
 pub(crate) mod sub_agent;
 mod thinking;
 mod timeline;

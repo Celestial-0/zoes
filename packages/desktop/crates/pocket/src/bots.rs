@@ -56,8 +56,6 @@ pub(crate) struct BotScreens {
     focused: Option<String>,
     /// A create pocketd acked, held until `bot.list` holds the bot it made.
     awaited: Option<crate::modals::new_bot::draft::Submitted>,
-    /// A new bot's SOUL.md read asked for, by request id, with the instructions to put under its job.
-    instruct: HashMap<String, String>,
     /// A New folder asked for: the bot to put in it, and the folder ids there were before.
     pub(crate) folder_for: Option<(String, Vec<String>)>,
     /// The New bot sheet's creates not yet answered, by request id.
@@ -141,7 +139,6 @@ impl BotScreens {
             awaited: None,
             folder_for: None,
             creating: HashMap::new(),
-            instruct: HashMap::new(),
             memory_for: None,
             activity_for: None,
             history: Default::default(),
@@ -242,7 +239,6 @@ impl Desktop {
         if self.bot_screens.selected.as_deref() != Some(bot) {
             self.bot_screens.soul.update(cx, |s, cx| s.leave(cx));
             self.forget_bot_divider();
-            self.bot_screens.chat.leave();
             self.bot_screens.pane.reset(window, cx);
         }
         self.bot_screens.selected = Some(bot.to_string());
@@ -341,7 +337,7 @@ impl Desktop {
 
     /// Asks for the shown bot's memory once the Memory page shows it; pocketd then sends each change itself.
     fn ask_memory(&mut self) {
-        let shown = self.shown_bot().filter(|_| self.bot_screens.tab == Tab::Memory).map(|b| b.id);
+        let shown = self.shown_bot().filter(|_| self.bot_screens.tab == Tab::Memory || self.bot_screens.chat.library).map(|b| b.id);
         if shown != self.bot_screens.memory_for
             && let Some(bot) = &shown
         {
@@ -458,15 +454,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// A new bot's SOUL.md came: its instructions go under its job. A refused write shows as a toast.
-    pub(crate) fn instruct_new_bot(&mut self, ev: &agents::Event) -> bool {
-        let agents::Event::BotFile { request, file } = ev else { return false };
-        let Some(text) = self.bot_screens.instruct.remove(request) else { return false };
-        let soul = crate::modals::bot_fields::soul_with_instructions(&file.content, &text);
-        self.outbox.local.bot_file_write(&file.bot_id, &file.path, &soul, &file.revision);
-        true
-    }
-
     /// Whether `ev` answers a request of the file the soul pages have open.
     pub(crate) fn soul_owns(&self, ev: &agents::Event, cx: &App) -> bool {
         let s = self.bot_screens.soul.read(cx);
@@ -488,6 +475,9 @@ impl Desktop {
 
     /// pocketd answered a bots.v2 request: the New bot sheet takes its own; any other refusal is an error toast.
     pub(crate) fn on_bot_reply(&mut self, request: &str, error: Option<&BotError>, window: &mut Window, cx: &mut Context<Self>) {
+        self.panel_reply(request, error.is_none(), window, cx);
+        self.thread_created(request, error.is_none(), window, cx);
+        self.role_saved(request, error.is_none(), cx);
         if self.new_bot_reply(request, error, window, cx) {
             return;
         }
@@ -537,13 +527,6 @@ impl Desktop {
         self.bot_screens.awaited = None;
         if let Some(folder) = made.folder {
             self.outbox.local.group_move(&id, Some(&folder));
-        }
-        if made.new_work.is_some() || made.host.is_some() {
-            self.outbox.local.bot_update(&id, &BotPatch { new_work: made.new_work, host: made.host, ..Default::default() });
-        }
-        if let Some(text) = made.instructions {
-            let request = self.outbox.local.bot_file_read(&id, "SOUL.md");
-            self.bot_screens.instruct.insert(request, text);
         }
         self.open_bot(&id, window, cx);
         if self.screen != Screen::Bots {

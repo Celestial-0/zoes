@@ -1,26 +1,51 @@
-//! "Merge #809 into main?": the confirm a merge check's Merge opens before it merges on GitHub.
-
-use super::proof::{Merge, Proofing};
+use super::proof::{Merge, merge_label, warnings};
 use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use gpui_kit::*;
 use ui::Variant;
 
 impl Desktop {
-    /// "Merge #809 into main?", over the window.
     pub(crate) fn merge_bot_pr_view(&mut self, task: &str, cx: &mut Context<Self>) -> Div {
-        let Some(Proofing::Came(p)) = self.bot_screens.chat.proofs.get(task) else { return div() };
-        let Some(pr) = p.pr.clone() else { return div() };
-        let (bot, tree, task) = (p.bot_id.clone(), p.tree.clone(), task.to_string());
-        let body = div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_2).child("This merges on GitHub and can\u{2019}t be undone from Zoes.");
         let cancel = ui::button("bot-merge-cancel", Variant::Secondary, None, "Cancel")
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));
+            .rounded_full()
+            .on_click(cx.listener(|this, _: &ClickEvent, w, cx| this.close_overlay(w, cx)));
+        let Some(p) = self.proof_for(task).filter(|p| p.gate == "ready" && self.bot_screens.chat.proofs.confirm.as_ref() == Some(&p.revision)) else {
+            return ui::dialog(
+                "Review the latest changes",
+                [div().child("The PR or its checks changed. Refresh before merging.").into_any_element()],
+                [cancel],
+            );
+        };
+        let Some(pr) = &p.pr else { return div() };
         let number = pr.number;
-        let merge = ui::button("bot-merge-go", Variant::Primary, None, "Merge").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-            let request = this.outbox.local.bot_merge(&tree, number);
-            this.bot_screens.chat.proofs.merging(request, Merge { bot: bot.clone(), task: task.clone(), number });
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .text_size(px(14.))
+            .line_height(px(20.))
+            .text_color(TEXT_2)
+            .child(div().text_color(TEXT).font_weight(FontWeight::SEMIBOLD).child(pr.title.clone()))
+            .child(format!(
+                "Squash {}#{} at {} into {}. This can’t be undone from Zoes.",
+                pr.repo,
+                number,
+                p.commit.chars().take(10).collect::<String>(),
+                pr.base
+            ));
+        let bot = self.shown_bot().map_or_else(|| "the bot".into(), |b| b.name);
+        for (_, text) in warnings(&p, &bot) {
+            body = body.child(div().text_color(WAITING_TEXT).child(text))
+        }
+        let label = if p.flags.is_empty() { "Merge pull request" } else { merge_label(&p) };
+        let merge = ui::button("bot-merge-go", Variant::Primary, None, label).rounded_full().on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            if this.bot_screens.chat.proofs.confirm.take().as_ref() != Some(&p.revision) {
+                return;
+            }
+            let request = this.outbox.local.merge_review(&p, number);
+            this.bot_screens.chat.proofs.merging(request, Merge { bot: p.bot_id.clone(), task: p.task_id.clone(), number });
             this.close_overlay(window, cx);
         }));
-        ui::dialog(&format!("Merge #{} into {}?", pr.number, pr.base), [body.into_any_element()], [cancel, merge])
+        self.review_sheet(format!("Merge PR #{number}?"), body, merge, cx)
     }
 }

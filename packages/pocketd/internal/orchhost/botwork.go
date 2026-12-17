@@ -2,6 +2,8 @@ package orchhost
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"log"
 	"slices"
@@ -27,12 +29,21 @@ type botWork struct {
 	starts   map[string]context.CancelFunc // each open Start card's cancel, by task id
 }
 
-// RecordAsk keeps a permission a bot's Home chat asked its owner for in that chat, with the answer it got ("" while it
+// RecordAsk keeps a permission a bot's chat or worker asked its owner for in that chat, with the answer it got ("" while it
 // is open), and counts anew the ones open beside it.
 func (h *Host) RecordAsk(req proto.PermissionRequest, answer string) {
 	session := broker.Asker(req)
-	if !ownAsk(req) || !h.engine.Store().IsHome(session) {
+	if !ownAsk(req) {
 		return
+	}
+	if !h.engine.Store().IsHome(session) {
+		if h.Bots == nil {
+			return
+		}
+		run, err := h.Bots.RunOfAgent(session)
+		if err != nil || run.Kind != botstore.KindWorker {
+			return
+		}
 	}
 	a, err := h.Registry.Get(session)
 	if err != nil {
@@ -120,7 +131,7 @@ func (h *Host) startCard(t orch.Delegation) {
 
 func (h *Host) askStart(ctx context.Context, t orch.Delegation) {
 	question := "Start a worker on “" + t.Title + "”?"
-	input, _ := json.Marshal(map[string]any{"questions": []map[string]any{{"question": question, "header": "New work", "multiSelect": false, "options": []map[string]string{
+	input, _ := json.Marshal(map[string]any{"taskId": t.TaskID, "questions": []map[string]any{{"question": question, "header": "New work", "multiSelect": false, "options": []map[string]string{
 		{"label": startNow, "description": t.Brief}, {"label": startNot, "description": ""}}}}})
 	req := proto.PermissionRequest{AgentID: t.ParentID, ToolName: "AskUserQuestion", Detail: timeline.Detail("AskUserQuestion", input), OwnerOnly: true}
 	var a broker.Answer
@@ -268,6 +279,9 @@ func (h *Host) Proof(ctx context.Context, botID, id string) (proto.BotProof, err
 	if s == nil || s.Cwd == "" || h.ReadProof == nil {
 		return proto.BotProof{Problem: string(github.NoPR)}, nil
 	}
+	if t.PR.Number != 0 && h.engine.Store().MergedPR(t.ParentID, t.PR) {
+		return proto.BotProof{PR: &proto.ProofPR{PRRef: t.PR}, Merged: true}, nil
+	}
 	read, problem := h.ReadProof(ctx, s.Cwd)
 	p := proto.BotProof{Tree: s.Cwd, Problem: string(problem), Behind: read.Behind}
 	if pr := read.PR; pr != nil {
@@ -276,6 +290,10 @@ func (h *Host) Proof(ctx context.Context, botID, id string) (proto.BotProof, err
 	if problem != "" {
 		return p, nil
 	}
+	if p.PR == nil || t.PR.Number != 0 && t.PR != p.PR.PRRef {
+		return proto.BotProof{Problem: string(github.NoPR)}, nil
+	}
+	p.Commit, p.Gate, p.Patches = read.PR.Head, read.PR.Gate, read.Patches
 	p.Checks, p.Mergeable = &read.PR.Checks, read.PR.Mergeable
 	p.Diff = &proto.WorkDiff{Additions: read.PR.Additions, Deletions: read.PR.Deletions, Files: read.Changed}
 	for _, test := range read.Skipped {
@@ -284,6 +302,13 @@ func (h *Host) Proof(ctx context.Context, botID, id string) (proto.BotProof, err
 	if out := bots.Outside(b.KeepTo, read.Files); len(out) > 0 {
 		p.Flags = append(p.Flags, proto.ProofFlag{Kind: proto.FlagOutsideFolders, Paths: out})
 	}
+	// Bind confirmation to the inspected PR, patch, checks and warnings.
+	body, err := json.Marshal(p)
+	if err != nil {
+		return proto.BotProof{}, err
+	}
+	digest := sha256.Sum256(body)
+	p.Revision = hex.EncodeToString(digest[:])
 	return p, nil
 }
 

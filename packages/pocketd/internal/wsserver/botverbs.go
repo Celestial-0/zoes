@@ -37,6 +37,8 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 		c.botDone(m.ID, c.s.updateBot(m))
 	case "bot.delete":
 		c.botDone(m.ID, c.s.deleteBot(m.BotID))
+	case "bot.thread":
+		c.botDone(m.ID, c.s.createThread(m))
 	case "bot.open":
 		w, key := launchWho(c.who), "bot:"+m.BotID+":"+c.key+":"+m.ID
 		go func() { c.botDone(m.ID, c.s.openBot(w, key, m.BotID, "")) }()

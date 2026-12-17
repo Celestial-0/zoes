@@ -1,8 +1,10 @@
-//! The Zoes mascot family: the mascot's body in one of twelve colours, with one of seven accessories, drawn in a mood.
-//! It travels in a bot's `avatar` as `mascot:<acc>:<body>`; dev's `face:<eyes>:<tone>` reads as the nearest body.
+//! Bot avatars are stored as `mascot:<acc>:<body>`. Legacy faces and coat keys remain readable.
+mod greeting;
 
 use crate::bot_face::{Face, FaceTone};
 use gpui_kit::*;
+use greeting::{Motion, Preview};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Acc {
@@ -14,10 +16,30 @@ pub enum Acc {
     Sprout,
     Band,
     Feather,
+    Crown,
+    Bow,
+    Shades,
+    Cap,
+    Star,
+    Halo,
 }
 
 impl Acc {
-    pub const ALL: [Acc; 7] = [Acc::None, Acc::Monocle, Acc::Glasses, Acc::Band, Acc::Sprout, Acc::Feather, Acc::Headphones];
+    pub const ALL: [Acc; 13] = [
+        Acc::Monocle,
+        Acc::Glasses,
+        Acc::Band,
+        Acc::Sprout,
+        Acc::Feather,
+        Acc::None,
+        Acc::Headphones,
+        Acc::Crown,
+        Acc::Bow,
+        Acc::Shades,
+        Acc::Cap,
+        Acc::Star,
+        Acc::Halo,
+    ];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -27,6 +49,12 @@ impl Acc {
             Acc::Headphones => "headphones",
             Acc::Sprout => "sprout",
             Acc::Band => "band",
+            Acc::Crown => "crown",
+            Acc::Bow => "bow",
+            Acc::Shades => "shades",
+            Acc::Cap => "cap",
+            Acc::Star => "star",
+            Acc::Halo => "halo",
             Acc::Feather => "feather",
         }
     }
@@ -39,6 +67,12 @@ impl Acc {
             Acc::Headphones => "Headphones",
             Acc::Sprout => "Sprout",
             Acc::Band => "Medic band",
+            Acc::Crown => "Crown",
+            Acc::Bow => "Bow",
+            Acc::Shades => "Sunglasses",
+            Acc::Cap => "Cap",
+            Acc::Star => "Star",
+            Acc::Halo => "Halo",
             Acc::Feather => "Feather",
         }
     }
@@ -46,12 +80,13 @@ impl Acc {
     /// The antenna light each accessory comes with, as the design pairs them.
     pub fn light(self) -> u32 {
         match self {
-            Acc::None => 0x8ee6cc,
-            Acc::Monocle | Acc::Feather => 0xffc15e,
+            Acc::Headphones => 0x8ee6cc,
+            Acc::Shades | Acc::Cap => 0x7cc4ff,
+            Acc::None | Acc::Monocle | Acc::Crown | Acc::Star | Acc::Halo | Acc::Feather => 0xffc15e,
             Acc::Glasses => 0xb9a2ff,
             Acc::Band => 0xff8a7a,
             Acc::Sprout => 0x8fdc7a,
-            Acc::Headphones => 0xff9ac1,
+            Acc::Bow => 0xff9ac1,
         }
     }
 }
@@ -71,51 +106,113 @@ pub enum Body {
     Violet,
     Pink,
     Slate,
+    Cocoa,
+    Gold,
+    Yellow,
+    Green,
+    Mint,
+    Grey,
+    Sky,
 }
 
 impl Body {
-    pub const ALL: [Body; 12] =
-        [Body::Ink, Body::Cream, Body::Clay, Body::Red, Body::Orange, Body::Amber, Body::Moss, Body::Teal, Body::Blue, Body::Violet, Body::Pink, Body::Slate];
+    pub const ALL: [Body; 12] = [
+        Body::Cream,
+        Body::Cocoa,
+        Body::Red,
+        Body::Orange,
+        Body::Gold,
+        Body::Yellow,
+        Body::Green,
+        Body::Mint,
+        Body::Blue,
+        Body::Violet,
+        Body::Pink,
+        Body::Grey,
+    ];
+    const LEGACY: [Body; 7] = [Body::Ink, Body::Clay, Body::Amber, Body::Moss, Body::Teal, Body::Slate, Body::Sky];
 
     pub fn key(self) -> &'static str {
         match self {
+            Body::Mint => "mint",
             Body::Ink => "ink",
-            Body::Cream => "cream",
-            Body::Clay => "clay",
-            Body::Red => "red",
-            Body::Orange => "orange",
-            Body::Amber => "amber",
-            Body::Moss => "moss",
-            Body::Teal => "teal",
-            Body::Blue => "blue",
             Body::Violet => "violet",
+            Body::Cream => "cream",
+            Body::Moss => "moss",
+            Body::Sky => "sky",
+            Body::Cocoa => "cocoa",
+            Body::Red => "red",
+            Body::Gold => "gold",
+            Body::Yellow => "yellow",
+            Body::Green => "green",
+            Body::Blue => "blue",
             Body::Pink => "pink",
+            Body::Grey => "grey",
+            Body::Orange => "orange",
+            Body::Clay => "clay",
+            Body::Amber => "amber",
+            Body::Teal => "teal",
             Body::Slate => "slate",
         }
     }
 
-    pub fn hex(self) -> u32 {
+    fn ramp(self) -> [u32; 5] {
         match self {
-            Body::Ink => 0x1a1a1e,
-            Body::Cream => 0xebe5da,
-            Body::Clay => 0x6b3d2c,
-            Body::Red => 0xd6403f,
-            Body::Orange => 0xe8661f,
-            Body::Amber => 0xf2b13a,
-            Body::Moss => 0x1f3a2e,
-            Body::Teal => 0x138277,
-            Body::Blue => 0x2f6bd8,
-            Body::Violet => 0x7a52d9,
-            Body::Pink => 0xdf3f8c,
-            Body::Slate => 0x5b6170,
+            Body::Mint | Body::Teal => [0x064b44, 0x13856a, 0x22bf91, 0x52eab1, 0xbeffde],
+            Body::Ink => [0x070910, 0x151822, 0x30313c, 0x525562, 0x989baa],
+            Body::Violet => [0x2c1462, 0x52349e, 0x8763df, 0xb196f7, 0xe0d7ff],
+            Body::Cream => [0x755240, 0xb79c80, 0xe5d6bd, 0xfff2dc, 0xfffefa],
+            Body::Moss => [0x08322d, 0x135741, 0x298761, 0x61c786, 0xbef7c7],
+            Body::Sky => [0x0a1830, 0x1d3b67, 0x3265a7, 0x73a7e0, 0xc4e3ff],
+            Body::Cocoa | Body::Clay => [0x482619, 0x784428, 0xa36c3a, 0xd69f69, 0xffe1b8],
+            Body::Red => [0x68112e, 0xb6223b, 0xfa3045, 0xff8287, 0xffd4ca],
+            Body::Gold | Body::Amber => [0x864211, 0xcf7508, 0xff9b11, 0xffcb62, 0xffefc0],
+            Body::Yellow => [0x965c09, 0xdda600, 0xffd700, 0xffe869, 0xfffdd6],
+            Body::Green => [0x044634, 0x087644, 0x13bc75, 0x5ee69d, 0xccfddb],
+            Body::Blue => [0x092d79, 0x095ac9, 0x1c89fe, 0x77bbff, 0xd2f3ff],
+            Body::Pink => [0x861243, 0xcb2068, 0xff3b98, 0xff89be, 0xffd0ed],
+            Body::Grey | Body::Slate => [0x272731, 0x515158, 0x79797c, 0xadadaf, 0xededed],
+            Body::Orange => [0x80221d, 0xbd411b, 0xfa762b, 0xffad51, 0xffe6a6],
         }
     }
 
-    /// A pale body takes dark eyes and a dark sheen.
+    pub fn hex(self) -> u32 {
+        self.ramp()[2]
+    }
+
     pub fn pale(self) -> bool {
-        let h = self.hex();
-        let (r, g, b) = ((h >> 16) & 0xff, (h >> 8) & 0xff, h & 0xff);
-        0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32 > 165.
+        self == Body::Cream
+    }
+
+    fn wool(self) -> Arc<RenderImage> {
+        static MASK: LazyLock<image::RgbaImage> = LazyLock::new(|| {
+            image::load_from_memory_with_format(include_bytes!("wool.webp"), image::ImageFormat::WebP)
+                .expect("bundled wool texture")
+                .resize_exact(360, 300, image::imageops::FilterType::Triangle)
+                .into_rgba8()
+        });
+        static COATS: [OnceLock<Arc<RenderImage>>; Body::ALL.len() + Body::LEGACY.len()] = [const { OnceLock::new() }; Body::ALL.len() + Body::LEGACY.len()];
+        COATS[self as usize]
+            .get_or_init(|| {
+                let ramp = self.ramp();
+                let palette: [[u8; 3]; 256] = std::array::from_fn(|i| {
+                    let x = i * 4;
+                    let j = (x / 255).min(3);
+                    let t = x - j * 255;
+                    // GPUI expects BGRA. The design uses a five-stop sRGB transfer table.
+                    [0, 8, 16].map(|shift| {
+                        let channel = |v: u32| ((v >> shift) & 255u32) as usize;
+                        ((channel(ramp[j]) * (255 - t) + channel(ramp[j + 1]) * t) / 255) as u8
+                    })
+                });
+                let mut pixels = MASK.clone();
+                for pixel in pixels.pixels_mut() {
+                    let colour = palette[pixel[0] as usize];
+                    pixel.0[..3].copy_from_slice(&colour);
+                }
+                Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
+            })
+            .clone()
     }
 
     /// The tint a bot's own chat bubbles and highlights take.
@@ -154,7 +251,7 @@ impl Look {
         if let Some(rest) = avatar.strip_prefix("mascot:") {
             let mut parts = rest.split(':');
             let acc = parts.next().and_then(|k| Acc::ALL.into_iter().find(|a| a.key() == k)).unwrap_or_default();
-            let body = parts.next().and_then(|k| Body::ALL.into_iter().find(|b| b.key() == k)).unwrap_or_default();
+            let body = parts.next().and_then(|k| Body::ALL.into_iter().chain(Body::LEGACY).find(|b| b.key() == k)).unwrap_or_default();
             return Look { acc, body };
         }
         if avatar.starts_with("face:") {
@@ -202,27 +299,96 @@ fn pose(mood: Mood) -> Pose {
 
 /// `look` in `mood`, `size` px square, cropped to the figure as the design's `tight` avatars are.
 pub fn mascot(look: Look, size: f32, mood: Mood) -> Div {
+    draw(look, size, mood, 0., Motion::sample(None, None))
+}
+
+pub fn preview(id: impl Into<ElementId>, look: Look, size: f32, mood: Mood, still: bool) -> AnyElement {
+    if still {
+        return mascot(look, size, mood).into_any_element();
+    }
+    div().id(id).size(px(size)).flex_none().child(Preview { look, size, mood }).into_any_element()
+}
+
+fn draw(look: Look, size: f32, mood: Mood, t: f32, motion: Motion) -> Div {
     let k = size / 166.;
+    let wave = if motion.hello.is_some() { 0. } else { (std::f32::consts::TAU * t).sin() };
     let art = 200. * k;
-    let (left, top) = (-20. * k, -8. * k);
+    let (left, top) = (-20. * k, (-8. - 1.6 * wave) * k);
+    let sway =
+        motion.hello.map_or(0., |t| 4. * (t * std::f32::consts::TAU / 1.8).sin()).to_radians() - motion.angle * 1.4 + ((1. - motion.sy) * 44.).to_radians();
+    let antenna = |x: f32, y: f32| {
+        let (sin, cos) = sway.sin_cos();
+        motion.place(110. + (x - 110.) * cos - (y - 48.) * sin, 48. + (x - 110.) * sin + (y - 48.) * cos)
+    };
     let layer = |name: &str, color: Hsla, (dx, dy): (f32, f32)| {
-        svg().path(format!("icons/{name}.svg")).absolute().top(px(top + dy * k)).left(px(left + dx * k)).size(px(art)).text_color(color)
+        let (x, y, angle) = if matches!(name, "mascot-antenna" | "mascot-light" | "mascot-shine") {
+            let (x, y) = antenna(100., 100.);
+            (x, y, motion.angle + sway)
+        } else {
+            let (x, y) = motion.place(100. + dx, 100. + dy);
+            (x, y, motion.angle)
+        };
+        let transform = Transformation::rotate(radians(angle))
+            .with_scaling(gpui_kit::size(motion.sx, motion.sy))
+            .with_translation(point(px((x - 100.) * k), px((y - 100.) * k)));
+        svg().path(format!("icons/{name}.svg")).absolute().top(px(top)).left(px(left)).size(px(art)).text_color(color).with_transformation(transform)
     };
     let pale = look.body.pale();
     let hex = |h: u32| Hsla::from(rgb(h));
     let body = look.body.tint();
-    let (eye, sheen, rim, metal) = if pale {
-        (hex(0x1a1a1e), Hsla::black().opacity(0.07), Hsla::black().opacity(0.18), hex(0x5b5650))
-    } else {
-        (hex(0xf4f2ee), Hsla::white().opacity(0.12), Hsla::white().opacity(0.16), hex(0xe8e3da))
-    };
-    let p = pose(mood);
+    let (eye, metal) = if pale { (hex(0x352f37), hex(0x5b5650)) } else { (hex(0xf7eedb), hex(0xe8e3da)) };
+    let mut p = pose(mood);
+    if let Some(t) = motion.hello {
+        p = pose(Mood::Idle);
+        p.look = (4., 1.);
+        p.halo = 0.42;
+        if t > 0.12 && t < 1.55 {
+            p.eyes = "mascot-eyes-happy";
+        }
+    } else if mood == Mood::Idle {
+        p.look.0 -= 9. * ((t - 0.5).min(0.85 - t) * 18.).clamp(0., 1.);
+        if (0.83..0.86).contains(&t) {
+            p.eyes = "mascot-eyes-closed";
+        }
+    }
     let light = hex(p.light.unwrap_or(look.acc.light()));
     let still = (0., 0.);
+    let (bulb_x, bulb_y) = antenna(131., 19.);
+    let (cx, cy) = motion.place(102., 107.);
+    let wool = img(look.body.wool())
+        .absolute()
+        .object_fit(ObjectFit::Fill)
+        .left(px(left + (cx - 90. * motion.sx) * k))
+        .top(px(top + (cy - 75. * motion.sy) * k))
+        .w(px(180. * motion.sx * k))
+        .h(px(150. * motion.sy * k));
+    let sparks = [(40., 52.), (168., 60.), (150., 6.)].into_iter().enumerate().filter_map(|(i, (x, y))| {
+        let u = (motion.hello? - 0.3 - i as f32 * 0.08) / 0.6;
+        if !(0. ..1.).contains(&u) {
+            return None;
+        }
+        let scale = (std::f32::consts::PI * u).sin() * (1.1 - i as f32 * 0.15);
+        Some(
+            svg()
+                .path("icons/mascot-spark.svg")
+                .absolute()
+                .left(px(left + (x - 7.) * k))
+                .top(px(top + (y - 7.) * k))
+                .size(px(14. * k))
+                .text_color(light)
+                .with_transformation(Transformation::scale(gpui_kit::size(scale, scale))),
+        )
+    });
     let accs: Vec<Svg> = match look.acc {
         Acc::None => vec![],
-        Acc::Glasses => vec![layer("mascot-acc-glasses", metal, still)],
-        Acc::Monocle => vec![layer("mascot-acc-monocle", hex(0xe8c36a), still)],
+        Acc::Crown => vec![layer("mascot-acc-crown", hex(0xffc557), still)],
+        Acc::Bow => vec![layer("mascot-acc-bow", hex(0xff6495), still), layer("mascot-acc-bow-detail", hex(0xffb4d2), still)],
+        Acc::Shades => vec![layer("mascot-acc-shades", hex(0x20212a), p.look), layer("mascot-acc-shades-detail", Hsla::white(), p.look)],
+        Acc::Cap => vec![layer("mascot-acc-cap", hex(0x6398ff), still), layer("mascot-acc-cap-detail", hex(0x3969ca), still)],
+        Acc::Star => vec![layer("mascot-acc-star", hex(0xffd548), still)],
+        Acc::Halo => vec![layer("mascot-acc-halo", hex(0xffde78), still)],
+        Acc::Glasses => vec![layer("mascot-acc-glasses", metal, p.look)],
+        Acc::Monocle => vec![layer("mascot-acc-monocle", hex(0xe8c36a), p.look)],
         Acc::Headphones => vec![
             layer("mascot-acc-headphones", metal, still),
             layer("mascot-acc-headphones-cups", light, still),
@@ -236,13 +402,23 @@ pub fn mascot(look: Look, size: f32, mood: Mood) -> Div {
         .relative()
         .flex_none()
         .size(px(size))
-        .child(layer("mascot-halo", light.opacity(p.halo), still))
-        .child(layer("mascot-body", body, still))
-        .child(layer("mascot-rim", rim, still))
-        .child(layer("mascot-sheen", sheen, still))
+        .child(
+            div()
+                .absolute()
+                .top(px(top + (bulb_y - 10.) * k))
+                .left(px(left + (bulb_x - 10.) * k))
+                .size(px(20. * k))
+                .rounded_full()
+                .shadow(vec![BoxShadow { spread_radius: px(8. * k), ..crate::shadow(light.opacity(p.halo * (1. + wave * 0.2)), 0., 16. * k) }]),
+        )
+        .child(layer("mascot-antenna", body, still))
         .child(layer("mascot-light", light.opacity(p.light_op), still))
+        .child(layer("mascot-shine", Hsla::white().opacity(p.light_op * 0.65), still))
+        .child(wool)
+        .child(layer(p.eyes, Hsla::black().opacity(0.38), (p.look.0, p.look.1 + 3.)))
         .child(layer(p.eyes, eye, p.look))
         .children(accs)
+        .children(sparks)
 }
 
 /// How long one mascot's hop takes.
@@ -284,7 +460,7 @@ mod tests {
     #[test]
     fn a_look_reads_back_what_it_wrote() {
         for acc in Acc::ALL {
-            for body in Body::ALL {
+            for body in Body::ALL.into_iter().chain(Body::LEGACY) {
                 let look = Look { acc, body };
                 assert_eq!(Look::decode(&look.encode()), look);
             }
@@ -304,6 +480,6 @@ mod tests {
     #[test]
     fn only_pale_bodies_take_dark_eyes() {
         let pale: Vec<Body> = Body::ALL.into_iter().filter(|b| b.pale()).collect();
-        assert_eq!(pale, [Body::Cream, Body::Amber]);
+        assert_eq!(pale, [Body::Cream]);
     }
 }

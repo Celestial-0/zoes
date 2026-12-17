@@ -24,6 +24,7 @@ type Proof struct {
 	Files   []string
 	// Skipped are the tests the PR skips.
 	Skipped []string
+	Patches []proto.ProofFile
 }
 
 // NoPR: the tree's branch has no pull request to check.
@@ -36,7 +37,7 @@ func (s *Service) Proof(ctx context.Context, tree string) (Proof, Problem) {
 	if problem != "" {
 		return p, problem
 	}
-	if pr == nil {
+	if pr == nil || pr.State != "OPEN" {
 		return p, NoPR
 	}
 	out, _, err := s.gh(ctx, false, tree, behindArgv(pr.Base, pr.Head), "", actTimeout)
@@ -68,6 +69,15 @@ func (s *Service) Proof(ctx context.Context, tree string) (Proof, Problem) {
 		}
 	}
 	p.Skipped = skippedTests(files)
+	// Keep file names and counts even if GitHub returns more patch text than the chat can carry.
+	remaining := 2 << 20
+	for i := range files {
+		if len(files[i].Patch) > remaining {
+			files[i].Patch = ""
+		}
+		remaining -= len(files[i].Patch)
+	}
+	p.Patches = files
 	return p, ""
 }
 
@@ -93,11 +103,7 @@ func filesArgv(number int) []string {
 	return []string{"gh", "api", "--paginate", "repos/{owner}/{repo}/pulls/" + strconv.Itoa(number) + "/files?per_page=100"}
 }
 
-type changedFile struct {
-	Name     string `json:"filename"`
-	Previous string `json:"previous_filename"`
-	Patch    string `json:"patch"`
-}
+type changedFile = proto.ProofFile
 
 // changedFiles reads every page: gh prints one array after another.
 func changedFiles(out string) ([]changedFile, error) {
@@ -213,4 +219,24 @@ func (s skips) nearest(lines []string, i int, side string) string {
 		}
 	}
 	return strings.TrimSpace(lines[i][1:])
+}
+
+// MergeReviewed pins the repository and commit in the write itself. A queued merge is not a successful merge.
+func (s *Service) MergeReviewed(ctx context.Context, tree string, pr proto.PRRef, commit string) error {
+	out, err := s.act(ctx, tree, []string{"gh", "api", "--method", "PUT", "repos/" + pr.Repo + "/pulls/" + strconv.Itoa(pr.Number) + "/merge", "-f", "merge_method=squash", "-f", "sha=" + commit}, "")
+	if err != nil {
+		return err
+	}
+	var result struct {
+		Merged bool `json:"merged"`
+	}
+	if json.Unmarshal([]byte(out), &result) != nil || !result.Merged {
+		return errors.New("GitHub did not confirm the merge. Refresh the pull request")
+	}
+	s.after(tree, func(p *PR) {
+		if p.Number == pr.Number {
+			p.State = "MERGED"
+		}
+	})
+	return nil
 }

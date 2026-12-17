@@ -580,10 +580,9 @@ impl Render for BotList {
             .relative()
             .flex()
             .flex_col()
-            .bg(SIDE)
+            .bg(theme::nav_fill())
             .child(head)
             .child(div().relative().flex_1().min_h_0().child(scroll).children(pill))
-            .child(div().absolute().top_0().bottom_0().right_0().w(px(0.5)).bg(SEPARATOR))
             .children(menu)
     }
 }

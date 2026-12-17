@@ -107,6 +107,7 @@ type (
 		User bool `json:"user,omitempty"`
 	}
 	DelegatePayload struct {
+		OwnerThread     bool   `json:"ownerThread,omitempty"`
 		TaskID          string `json:"taskId,omitempty"`
 		Agent           string `json:"agent"`
 		Model           string `json:"model,omitempty"`
@@ -830,7 +831,10 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 		return Decision{}, err
 	}
 	parent := *st.Session
-	if !parent.Busy() {
+	if p.OwnerThread && (st.Hop.Caller == nil || st.Hop.Target != "" || p.Bot != "") {
+		return Decision{}, refuse(CodeForbidden, "Only a bot chat can own a thread")
+	}
+	if !p.OwnerThread && !parent.Busy() {
 		return Decision{}, refuse(CodeInvalid, "Delegate from inside a turn of the calling session")
 	}
 	if strings.TrimSpace(p.Brief) == "" {

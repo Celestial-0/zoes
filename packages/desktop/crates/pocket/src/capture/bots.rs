@@ -5,7 +5,6 @@ use crate::bots::tab::Tab;
 use crate::bots::wakes::Wake;
 use crate::bots::wakes::form::Kind;
 use crate::desktop::chrome::Overlay;
-use crate::modals::new_bot::draft::Step as BotStep;
 use gpui_kit::{point, px};
 
 pub(super) const STEPS: &[(&str, Step)] = &[
@@ -43,16 +42,17 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         cx.notify();
     }),
     ("botproto-beside", |d, _, cx| d.show_threads(crate::bot_chat::threads::View::Thread { task: "p6w2".into(), beside: true }, cx)),
-    ("botproto-inbox", |d, _, cx| d.show_threads(crate::bot_chat::threads::View::Inbox, cx)),
-    ("botproto-activity", |d, _, cx| d.show_threads(crate::bot_chat::threads::View::Activity, cx)),
-    ("botproto-workerlog", |d, _, cx| d.open_worker_log("p6w3", cx)),
-    ("botproto-branch", |d, _, cx| d.open_worker_log("p6branch", cx)),
-    ("botproto-pr", |d, _, cx| d.open_worker_log("p6done", cx)),
+    ("botproto-inbox", |d, window, cx| d.open(Overlay::AllThreads, window, cx)),
+    ("botproto-new-thread", |d, w, cx| d.open(Overlay::NewThread, w, cx)),
+    ("botproto-schedules", |d, w, cx| d.open_panel_editor(false, w, cx)),
+    ("botproto-notes", |d, w, cx| d.open_panel_editor(true, w, cx)),
+    ("botproto-activity", |d, w, cx| d.open(Overlay::BotActivity, w, cx)),
+    ("botproto-workerlog", |d, window, cx| d.open_worker_log("p6w3", window, cx)),
+    ("botproto-branch", |d, window, cx| d.open_worker_log("p6branch", window, cx)),
+    ("botproto-pr", |d, window, cx| d.open_worker_log("p6done", window, cx)),
     ("botproto-edit", |d, window, cx| d.open_bot_settings(window, cx)),
     ("botproto-dialogs", |d, _, cx| d.tell("Saved to Zoe’s settings", cx)),
     ("botproto-answered", |d, _, cx| d.bot_screens.chat.capture_row("a1", cx)),
-    ("botproto-computer", |d, window, cx| d.bot_screens.new_bot.update(cx, |f, cx| f.capture_step(BotStep::Computer, window, cx))),
-    ("botproto-work", |d, window, cx| d.bot_screens.new_bot.update(cx, |f, cx| f.capture_step(BotStep::Work, window, cx))),
     ("botproto-library", |d, _, cx| {
         d.bot_screens.chat.library = true;
         cx.notify();

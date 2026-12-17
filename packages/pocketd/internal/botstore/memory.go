@@ -189,6 +189,71 @@ func (s *Store) Remember(id, text, kind, label string, now int64) (Fact, bool, e
 	return f, added, err
 }
 
+// EditNotes applies the owner's lines in one transaction. Matching unchanged lines first keeps
+// their identities and sources when another line is inserted or removed.
+func (s *Store) EditNotes(id string, previous, lines []string, now int64) error {
+	wanted := make(map[string]string, len(lines))
+	for _, line := range lines {
+		text, err := FactText(line)
+		if err != nil {
+			return err
+		}
+		key := strings.ToLower(text)
+		if _, dup := wanted[key]; dup {
+			return errors.New("Keep only one copy of each memory note")
+		}
+		wanted[key] = text
+	}
+	return s.memoryChange(id, now, func(tx *sql.Tx) (bool, error) {
+		current, err := facts(tx, id, `state != '`+FactArchived+`'`)
+		if err != nil {
+			return false, err
+		}
+		stale := errors.New("Memory changed. Reopen the editor to see the latest notes")
+		if len(current) != len(previous) {
+			return false, stale
+		}
+		unchanged := make(map[string]bool)
+		for i, fact := range current {
+			if previous[len(current)-1-i] != fact.Text {
+				return false, stale
+			}
+			if k := strings.ToLower(fact.Text); wanted[k] == fact.Text {
+				unchanged[fact.ID] = true
+				delete(wanted, k)
+			}
+		}
+		for i, before := range current {
+			if unchanged[before.ID] {
+				continue
+			}
+			after, change := before, ChangeArchived
+			after.State, after.ChangedAt = FactArchived, now
+			if j := len(current) - 1 - i; j < len(lines) {
+				key := strings.ToLower(strings.TrimSpace(lines[j]))
+				if text, ok := wanted[key]; ok {
+					after.Text, after.State, change = text, before.State, ChangeEdited
+					delete(wanted, key)
+				}
+			}
+			if err := record(tx, id, before.ID, change, ActorOwner, &before, &after, now); err != nil {
+				return false, err
+			}
+		}
+		for _, line := range lines {
+			text, ok := wanted[strings.ToLower(strings.TrimSpace(line))]
+			if !ok {
+				continue
+			}
+			f := Fact{ID: NewID("mem_", 8), Text: text, State: FactKept, SourceKind: SourceOwner, CreatedAt: now, ChangedAt: now}
+			if err := record(tx, id, f.ID, ChangeAdded, ActorOwner, nil, &f, now); err != nil {
+				return false, err
+			}
+		}
+		return true, nil
+	})
+}
+
 // SetFact applies the owner's change to fact factID of bot id. A change that leaves the fact as it was records nothing.
 func (s *Store) SetFact(id, factID string, set FactSet, now int64) error {
 	if set.Text != "" {

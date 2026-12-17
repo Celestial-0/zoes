@@ -43,11 +43,19 @@ impl Desktop {
     /// The command and its buttons while the ask is open; Always shows only where pocketd offers it, which it doesn't
     /// for a bot on a linked host or a command no rule can name.
     pub(crate) fn bot_ask_body(&mut self, bot: &BotInfo, key: &str, request: &str, cmd: &str, cx: &mut Context<Self>) -> Div {
-        let always = self.agents.pending.iter().find(|p| p.request_id == request).is_some_and(|p| p.options.iter().any(|o| o.id == BOT_ALWAYS));
+        let Some(pending) = self.agents.pending.iter().find(|p| p.request_id == request) else { return self.bot_receipt(key, &bot.name, cmd, "gone", cx) };
+        let always = pending.options.iter().find(|o| o.id == BOT_ALWAYS).map(|o| o.label.clone());
+        if self.bot_screens.chat.answered.contains(request) {
+            return self.bot_receipt(key, &bot.name, cmd, "", cx);
+        }
         let answer = |decision: Option<Decision>| {
             let request = request.to_string();
             cx.listener(move |this: &mut Desktop, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
+                let Some(p) = this.agents.pending.iter().find(|p| p.request_id == request) else { return };
+                if (decision.is_none() && !p.options.iter().any(|o| o.id == BOT_ALWAYS)) || !this.bot_screens.chat.answered.insert(request.clone()) {
+                    return;
+                }
                 match decision {
                     Some(d) => this.outbox.resolve(&request, d),
                     None => this.outbox.allow_with(&request, BOT_ALWAYS),
@@ -57,7 +65,7 @@ impl Desktop {
         };
         let choice = |id, variant, label: &str| small(id, variant, None, label.to_owned()).h(px(32.)).px(px(14.)).rounded(px(10.));
         let allow = choice(format!("{key}-allow"), Variant::Primary, "Allow").on_click(answer(Some(Decision::Allow)));
-        let saved = always.then(|| choice(format!("{key}-always"), Variant::Secondary, &format!("Always for {}", bot.name)).on_click(answer(None)));
+        let saved = always.map(|label| choice(format!("{key}-always"), Variant::Secondary, &label).on_click(answer(None)));
         let deny = choice(format!("{key}-deny"), Variant::Ghost, "Deny").on_click(answer(Some(Decision::Deny)));
         div().flex().flex_col().gap(px(12.)).child(command(cmd)).child(actions().child(allow).children(saved).child(deny))
     }
@@ -67,7 +75,7 @@ impl Desktop {
     pub(super) fn bot_ask(&mut self, bot: &BotInfo, id: &str, request: &str, cmd: &str, answer: &str, of: Option<(u32, u32)>, cx: &mut Context<Self>) -> Div {
         let open = answer.is_empty() && self.agents.pending.iter().any(|p| p.request_id == request);
         if !open {
-            return self.bot_receipt(id, &bot.name, cmd, answer, cx);
+            return self.bot_receipt(id, &bot.name, cmd, if answer.is_empty() { "gone" } else { answer }, cx);
         }
         let count = of.map(|(n, total)| {
             div().h(px(18.)).px(px(7.)).flex().items_center().rounded(px(9.)).bg(FILL_3).text_size(px(11.)).text_color(TEXT_2).child(format!("{n} of {total}"))
@@ -95,7 +103,7 @@ impl Desktop {
         };
         let row = div()
             .id(SharedString::from(format!("receipt-{id}")))
-            .h(px(42.))
+            .h(px(44.))
             .px(px(14.))
             .rounded(px(11.))
             .flex()
@@ -125,7 +133,7 @@ impl Desktop {
                 }
                 cx.notify();
             }));
-        div().w_full().border_1().border_color(SEPARATOR).rounded(px(12.)).bg(FILL_1).child(row).when(open, |d| {
+        div().w_full().border_1().border_color(SEPARATOR).rounded(px(12.)).bg(CARD).child(row).when(open, |d| {
             d.child(
                 div()
                     .px(px(10.))

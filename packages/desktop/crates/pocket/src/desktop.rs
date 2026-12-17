@@ -682,7 +682,7 @@ impl Desktop {
         self.store.agents.label(provider).unwrap_or_else(|| theme::provider_name(provider).into())
     }
 
-    /// The page, and whether it is a session's panes or the New session page, which frame themselves on the window's background.
+    /// The page, and whether it frames itself on the window's background.
     fn main_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (Div, bool) {
         let now = Instant::now();
         // The hand-back ends on time even when another page covers it, since it keeps the panes hidden.
@@ -722,6 +722,10 @@ impl Desktop {
                 self.new_session_page(window, cx)
             }
             None => match self.screen_view(window, cx) {
+                Some(page) if self.screen == Screen::Bots => {
+                    panes = true;
+                    crate::panels::shell(None, [page.into_any_element()], [])
+                }
                 Some(page) => page,
                 None => self.blank_page(cx),
             },
@@ -866,7 +870,7 @@ impl Render for Desktop {
         });
         // The finder opened from the new-session page has no overlay under it.
         let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(nav_width, window, cx))).flatten();
-        let overlay = if shown { self.overlay_view(cx).or_else(|| self.host_finder_view(cx)) } else { None };
+        let overlay = if shown { self.overlay_view(window, cx).or_else(|| self.host_finder_view(cx)) } else { None };
         let consent = shown.then(|| self.consent_view()).flatten();
         div()
             .relative()
@@ -888,7 +892,7 @@ impl Render for Desktop {
                 if crate::explorer::toast::is_undo(&ev.keystroke, || window.context_stack()) && this.undo_trash(cx) {
                     return cx.stop_propagation();
                 }
-                if this.thread_key(&ev.keystroke, cx) || this.type_tree_menu(&ev.keystroke, cx) {
+                if this.thread_key(&ev.keystroke, window, cx) || this.type_tree_menu(&ev.keystroke, cx) {
                     return cx.stop_propagation();
                 }
                 // The open image preview takes its own Esc.

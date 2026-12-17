@@ -21,7 +21,7 @@ const COMMANDS: [(&str, &str); 4] = [
     ("/changelog", "Draft the changelog"),
 ];
 
-fn round(id: &str, glyph: &str, bg: Token, fg: Token) -> Stateful<Div> {
+pub(super) fn round(id: &str, glyph: &str, bg: Token, fg: Token) -> Stateful<Div> {
     div()
         .id(SharedString::from(id.to_string()))
         .size(px(32.))
@@ -68,7 +68,6 @@ fn jump_down(n: usize, cx: &mut Context<Desktop>) -> Stateful<Div> {
     }))
 }
 
-/// The composer's line height: text half a line taller than the empty field moves + and send under it.
 const LINE: f32 = 22.;
 
 /// The room under the composer.
@@ -115,13 +114,15 @@ impl Desktop {
         let down = self.bot_jump_down(unseen, window, cx);
         let typed = self.bot_screens.chat.input.read(cx).value().to_string();
         let chat = &mut self.bot_screens.chat;
-        // Once the text wraps or breaks it takes the whole width over + and send, until it's cleared; never back while
-        // typing, or the wider line would fit again and the two layouts would flip each frame.
-        if typed.is_empty() {
-            chat.one_line_h = chat.input_h.get();
-        }
-        chat.stacked = !typed.is_empty() && (chat.stacked || typed.contains('\n') || chat.input_h.get() > chat.one_line_h + LINE / 2.);
-        let stacked = chat.stacked;
+        // Always measure the compact layout. Measuring the expanded field would make a borderline line flip layouts.
+        let compact = logic::column_width(chat.pane.get()) - 64. - 2. * (6. + 32. + 6. + 4.);
+        let stacked = chat.reply.is_some()
+            || !chat.attached.is_empty()
+            || typed.contains('\n')
+            || (compact > 0. && !typed.is_empty() && {
+                let run = window.text_style().to_run(typed.len());
+                window.text_system().shape_line(typed.clone().into(), px(15.), &[run], None).width > px(compact)
+            });
         let natural = chat.pill_h.get();
         // Unmeasured, the pill takes its own height; the first measure starts the glide there, not at 0.
         let shown_h = if natural > 0. {
@@ -133,7 +134,7 @@ impl Desktop {
         } else {
             0.
         };
-        if typed.is_empty() && !stacked && natural > 0. {
+        if typed.is_empty() && !stacked && natural > 0. && (chat.rest_pill_h == 0. || natural < chat.rest_pill_h) {
             chat.rest_pill_h = natural;
         }
         let pill_h = chat.pill_h.clone();
@@ -153,35 +154,31 @@ impl Desktop {
         // Send stays while the bot works, as in a chat: what's sent then waits for its turn.
         let send = round("bot-send", "arrow-up", if empty { FILL_3 } else { PRIMARY }, if empty { TEXT_3 } else { ON_PRIMARY })
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.bot_send(None, window, cx)));
-        let input_h = chat.input_h.clone();
-        let field = div()
-            .min_w_0()
-            .on_children_prepainted(move |bounds, window, _| {
-                let h = bounds.first().map_or(0., |b| f32::from(b.size.height));
-                if input_h.replace(h) != h {
-                    window.request_animation_frame();
-                }
-            })
-            .child(
-                crate::composer::pills::with_pills(Textarea::new(&chat.input))
-                    .appearance(false)
-                    .text_color(TEXT)
-                    .xsmall()
-                    .text_size(px(15.))
-                    .line_height(px(LINE))
-                    .on_paste({
-                        let this = cx.weak_entity();
-                        move |item, _, cx| this.update(cx, |d, cx| d.bot_pasted(item, cx)).unwrap_or(false)
-                    }),
-            );
+        let field = div().min_w_0().child(
+            crate::composer::pills::with_pills(Textarea::new(&chat.input))
+                .appearance(false)
+                .text_color(TEXT)
+                .xsmall()
+                .text_size(px(15.))
+                .line_height(px(LINE))
+                .on_paste({
+                    let this = cx.weak_entity();
+                    move |item, _, cx| this.update(cx, |d, cx| d.bot_pasted(item, cx)).unwrap_or(false)
+                }),
+        );
         let inner = div().flex_none().w_full().flex().gap(px(6.));
         let inner = if stacked {
-            inner.p(px(8.)).flex_col().child(field.w_full().px(px(8.)).pt(px(4.))).child(div().flex().items_center().justify_between().child(plus).child(send))
+            inner
+                .p(px(8.))
+                .flex_col()
+                .children(attached)
+                .child(field.w_full().px(px(4.)).pt(px(4.)))
+                .child(div().flex().items_center().justify_between().child(plus).child(send))
         } else {
-            inner.p(px(6.)).items_center().child(plus).child(field.flex_1().px(px(4.))).child(send)
+            inner.p(px(6.)).items_center().child(plus).child(field.flex_1()).child(send)
         };
         // The pill eases to the height its content takes, which it measures at its natural size under the clip.
-        let ring = if chat.input.focus_handle(cx).is_focused(window) { ui::ring(ACCENT_RING, 2.) } else { ui::ring(SEPARATOR_STRONG, 0.5) };
+        let ring = ui::ring(if chat.input.focus_handle(cx).is_focused(window) { ACCENT_RING } else { SEPARATOR_STRONG }, 0.5);
         let pill = div()
             .when(shown_h > 0., |d| d.h(px(shown_h)))
             .overflow_hidden()
@@ -215,20 +212,7 @@ impl Desktop {
                     window.request_animation_frame();
                 }
             })
-            .child(
-                div()
-                    .relative()
-                    .w_full()
-                    .max_w(self.bot_column())
-                    .px(px(32.))
-                    .flex()
-                    .flex_col()
-                    .children(down)
-                    .children(tray)
-                    .children(attached)
-                    .child(pill)
-                    .children(popover),
-            )
+            .child(div().relative().w_full().max_w(self.bot_column()).px(px(32.)).flex().flex_col().children(down).children(tray).child(pill).children(popover))
     }
 
     /// The jump-down button over the composer, sliding up and fading in once the chat isn't at its end.

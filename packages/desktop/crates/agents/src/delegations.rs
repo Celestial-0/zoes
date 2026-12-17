@@ -113,6 +113,14 @@ impl Delegation {
     }
 }
 
+/// A follow-up is a new delegation in the same conversation. Queued tasks have no child yet.
+pub fn threads(items: &[Delegation]) -> Vec<&Delegation> {
+    let mut seen = std::collections::HashSet::new();
+    let mut rows: Vec<_> = items.iter().rev().filter(|d| d.child_id.is_empty() || seen.insert(&d.child_id)).collect();
+    rows.reverse();
+    rows
+}
+
 /// How many of a chat's delegations are in each phase.
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Counts {
@@ -220,6 +228,16 @@ impl Delegations {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn threads_keep_distinct_queued_tasks_and_the_latest_turn_of_each_worker() {
+        let mut first = task("one", "completed", 1);
+        first.child_id = "worker".into();
+        let mut next = task("two", "working", 4);
+        next.child_id = first.child_id.clone();
+        let items = [first, task("a", "queued", 2), task("b", "queued", 3), next];
+        assert_eq!(threads(&items).iter().map(|d| d.task_id.as_str()).collect::<Vec<_>>(), ["a", "b", "two"]);
+    }
 
     fn task(id: &str, status: &str, at: i64) -> Delegation {
         Delegation { task_id: id.into(), title: id.into(), status: status.into(), created_at: at, ..Default::default() }

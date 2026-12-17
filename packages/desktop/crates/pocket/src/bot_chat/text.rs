@@ -62,17 +62,17 @@ impl MarkdownPlugin for Mentions {
 }
 
 /// One prose part laid out as markdown.
-pub(super) fn prose(key: &str, text: String, bots: &[(String, String, Look)], follow: &Follow) -> TextView {
+pub(super) fn prose(key: &str, text: String, bots: &[(String, String, Look)], follow: &Follow, ink: theme::Token) -> TextView {
     let on_link = follow.clone();
     TextView::markdown(SharedString::from(format!("bot-md-{key}")), text)
         .style(
             crate::chat::markdown::style()
-                .with_foreground(TEXT.into())
+                .with_foreground(ink.into())
                 .with_muted_foreground(TEXT_2.into())
-                .with_strong(TEXT.into())
-                .with_link(TEXT.into())
+                .with_strong(ink.into())
+                .with_link(ink.into())
                 .with_link_underline(TEXT_2.into())
-                .with_list_marker(TEXT.into())
+                .with_list_marker(ink.into())
                 .with_code_border(CODE.into())
                 .with_inline_code(HighlightStyle { color: Some(TEXT.into()), background_color: Some(CODE.into()), ..Default::default() }),
         )
@@ -82,8 +82,8 @@ pub(super) fn prose(key: &str, text: String, bots: &[(String, String, Look)], fo
         .scrollable(false)
         .w_full()
         .text_size(px(SIZE))
-        .line_height(px(LINE))
-        .text_color(TEXT)
+        .line_height(px(22.))
+        .text_color(ink)
 }
 
 /// The data the text of the chat's messages needs.
@@ -150,7 +150,7 @@ impl Desktop {
     pub(super) fn bot_text(&self, key: &str, text: &str, t: &Ctx, cx: &mut Context<Self>) -> Div {
         let names: Vec<(String, String)> = t.bots.iter().map(|(id, n, _)| (id.clone(), n.clone())).collect();
         let parts = logic::parts(text).into_iter().enumerate().map(|(i, p)| match p {
-            Part::Prose(p) => div().w_full().child(prose(&format!("{key}-{i}"), logic::linked(&p, &names, t.repo.as_deref()), &t.bots, &t.follow)),
+            Part::Prose(p) => div().w_full().child(prose(&format!("{key}-{i}"), logic::linked(&p, &names, t.repo.as_deref()), &t.bots, &t.follow, BOT_INK)),
             Part::Code { lang, code } => {
                 let k = format!("{key}:{i}");
                 let copied = t.copied.as_deref() == Some(k.as_str());

@@ -109,6 +109,7 @@ type ClientMessage struct {
 	Body         string
 	Draft        bool
 	Method       string
+	Revision     string
 	Thread       string
 	Resolved     bool
 	Dir          string
@@ -159,8 +160,9 @@ type ClientMessage struct {
 	// bot.host.open's bot; From names the computer it comes from.
 	Shipment *botstore.Shipment
 	// bot.memory.set's fact and its one change: FactState, Text or Forget. bot.memory.undo names its change in EntryID.
-	FactID, FactState string
-	Forget            bool
+	FactID, FactState    string
+	PreviousNotes, Notes []string
+	Forget               bool
 
 	// cloud.login's optional api base URL.
 	API string

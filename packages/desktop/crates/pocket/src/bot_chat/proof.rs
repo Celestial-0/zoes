@@ -10,14 +10,15 @@ use agents::bots::{BotInfo, Proof};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashMap;
-use theme::{MONO, icon};
+use std::rc::Rc;
+use theme::icon;
 use ui::{StepMark, Variant};
 
 /// A worker's merge check: asked under a request id, or answered.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Proofing {
     Asked(String),
-    Came(Box<Proof>),
+    Came(Rc<Proof>),
 }
 
 /// A merge sent to pocketd: the bot, its worker's task and the PR's number.
@@ -44,6 +45,8 @@ pub(crate) enum Settled {
 /// Each worker's merge check by task id, and the merges sent by request id.
 #[derive(Default)]
 pub(crate) struct Proofs {
+    pub(super) feedback: Option<super::review::Feedback>,
+    pub(super) confirm: Option<String>,
     checks: HashMap<String, Proofing>,
     merges: HashMap<String, Merge>,
 }
@@ -58,7 +61,14 @@ impl Proofs {
     }
 
     pub(crate) fn came(&mut self, p: Proof) {
-        self.checks.insert(p.task_id.clone(), Proofing::Came(Box::new(p)));
+        self.checks.insert(p.task_id.clone(), Proofing::Came(Rc::new(p)));
+    }
+
+    pub(super) fn invalidate_pr(&mut self, task: &str) {
+        let Some(Proofing::Came(p)) = self.get(task) else { return };
+        let Some(pr) = &p.pr else { return };
+        let (repo, number) = (pr.repo.clone(), pr.number);
+        self.checks.retain(|_, v| !matches!(v, Proofing::Came(p) if p.pr.as_ref().is_some_and(|r| r.repo==repo && r.number==number)));
     }
 
     pub(crate) fn merging(&mut self, request: String, merge: Merge) {
@@ -151,7 +161,12 @@ impl Desktop {
     }
 
     pub(crate) fn bot_proof_came(&mut self, p: Proof, cx: &mut Context<Self>) {
+        let task = p.task_id.clone();
+        if !matches!(self.bot_screens.chat.proofs.get(&task),Some(Proofing::Asked(id)) if id==&p.id) {
+            return;
+        }
         self.bot_screens.chat.proofs.came(p);
+        self.load_review(&task, cx);
         cx.notify();
     }
 
@@ -162,95 +177,148 @@ impl Desktop {
             Settled::Check => true,
             Settled::Merge { merge, failed } => {
                 if !failed {
-                    self.tell(format!("Merged #{}", merge.number), cx);
+                    self.bot_screens.threads.review = None;
+                    self.bot_screens.pane.shelf.forget();
+                    self.tell(format!("Merged #{} · Saved in Library", merge.number), cx);
                 }
+                self.bot_screens.chat.proofs.invalidate_pr(&merge.task);
                 self.bot_proof_ask(&merge.bot, &merge.task);
                 true
             }
         }
     }
 
-    /// The merge check on a worker's delivered PR, asked for the first time it shows.
-    pub(super) fn bot_proof_card(&mut self, bot: &BotInfo, id: &str, task: &str, pr: &agents::bots::PrRef, cx: &mut Context<Self>) -> Div {
+    pub(super) fn proof_for(&self, task: &str) -> Option<Rc<Proof>> {
+        match self.bot_screens.chat.proofs.get(task) {
+            Some(Proofing::Came(p)) => Some(p.clone()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn refresh_proof(&self, bot: &BotInfo, task: &str, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (bot, task) = (bot.id.clone(), task.to_owned());
+        small(format!("{id}-refresh"), Variant::Ghost, None, "Refresh").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            this.bot_proof_ask(&bot, &task);
+            cx.notify();
+        }))
+    }
+
+    pub(super) fn merge_button(&self, p: &Proof, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let task = p.task_id.clone();
+        let revision = p.revision.clone();
+        let enabled = p.gate == "ready"
+            && !revision.is_empty()
+            && !p.commit.is_empty()
+            && !p.tree.is_empty()
+            && !self.bot_screens.chat.proofs.merges.values().any(|m| m.task == task);
+        small(format!("{id}-merge"), Variant::Primary, None, format!("{}…", merge_label(p)))
+            .h(px(28.))
+            .rounded_full()
+            .px(px(11.))
+            .when(!enabled, |v| v.opacity(0.45).cursor_default())
+            .when(enabled, |v| {
+                v.on_click(cx.listener(move |this, _: &ClickEvent, w, cx| {
+                    this.bot_screens.chat.proofs.confirm = Some(revision.clone());
+                    this.open(Overlay::MergeBotPr(task.clone()), w, cx);
+                }))
+            })
+    }
+
+    pub(super) fn bot_proof_card(&mut self, bot: &BotInfo, id: &str, task: &str, pr: &agents::bots::PrRef, from_thread: bool, cx: &mut Context<Self>) -> Div {
         if self.bot_screens.chat.proofs.get(task).is_none() {
             self.bot_proof_ask(&bot.id, task);
         }
-        let refresh = {
-            let (bid, task) = (bot.id.clone(), task.to_string());
-            small(format!("{id}-refresh"), Variant::Ghost, None, "Refresh").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.bot_proof_ask(&bid, &task);
-                cx.notify();
-            }))
-        };
-        let p = match self.bot_screens.chat.proofs.get(task) {
-            Some(Proofing::Came(p)) => p.clone(),
-            _ => return shell().child(bone(0.4, 13.)).child(bone(0.72, 10.)).child(bone(0.55, 10.)),
-        };
-        if !p.problem.is_empty() {
-            return shell()
-                .child(
-                    div().flex().items_center().gap(px(8.)).child(icon("state-failed", 15., FAILED_TEXT)).child(
-                        div().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(format!("Couldn\u{2019}t check #{}", pr.number)),
-                    ),
-                )
-                .child(div().text_size(px(12.5)).text_color(TEXT_2).child(problem_line(&p.problem)))
-                .child(div().flex().gap(px(6.)).child(refresh).child({
-                    let url = format!("https://github.com/{}/pull/{}", pr.repo, pr.number);
-                    small(format!("{id}-pr"), Variant::Ghost, Some("external"), "Open PR").on_click(move |_, _, cx| cx.open_url(&url))
-                }));
-        }
-        let (number, repo, title, url) = match &p.pr {
-            Some(x) => (x.number, x.repo.clone(), x.title.clone(), x.url.clone()),
-            None => (pr.number, pr.repo.clone(), String::new(), format!("https://github.com/{}/pull/{}", pr.repo, pr.number)),
-        };
-        let name = repo.rsplit('/').next().unwrap_or(&repo).to_string();
-        let open = small(format!("{id}-pr"), Variant::Secondary, Some("external"), "Open").on_click(move |_, _, cx| cx.open_url(&url));
-        let top = div()
+        let Some(p) = self.proof_for(task) else { return shell().child(bone(0.4, 13.)).child(bone(0.72, 10.)).child(bone(0.55, 10.)) };
+        let url = format!("https://github.com/{}/pull/{}", pr.repo, pr.number);
+        let open = div()
+            .id(SharedString::from(format!("{id}-pr")))
+            .flex_none()
+            .size(px(26.))
             .flex()
             .items_center()
-            .gap(px(7.))
-            .text_size(px(12.5))
-            .text_color(TEXT_2)
-            .child(icon("pull-request", 14., SUCCESS_TEXT))
-            .child(name)
-            .child(div().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(format!("#{number}")))
-            .child(div().flex_1())
-            .child(open);
-        let meta = p.pr.as_ref().map(|x| {
-            let chip = |t: String| div().px(px(5.)).rounded(px(4.)).bg(FILL_2).font_family(MONO).text_size(px(11.5)).text_color(TEXT_2).child(t);
+            .justify_center()
+            .rounded_full()
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_2))
+            .child(icon("external", 14., TEXT_2))
+            .on_click(move |_, _, cx| cx.open_url(&url));
+        if p.merged {
+            return shell().flex_row().items_center().text_color(SUCCESS_TEXT).child(format!("Merged PR #{}", pr.number)).child(open);
+        }
+        let refresh = self.refresh_proof(bot, task, id, cx);
+        let Some(info) = p.pr.as_ref().filter(|x| p.problem.is_empty() && x.repo == pr.repo && x.number == pr.number && p.bot_id == bot.id) else {
+            return shell()
+                .text_color(TEXT)
+                .child(format!("Couldn’t check #{}", pr.number))
+                .child(div().text_size(px(13.)).text_color(TEXT_2).child(problem_line(&p.problem)))
+                .child(div().flex().child(refresh).child(open));
+        };
+        let mut card = self
+            .live_chat(bot)
+            .and_then(|home| self.agents.delegations.of(&home).iter().find(|d| d.task_id == task))
+            .map_or_else(shell, |d| self.task_card(d, cx));
+        let key = task.to_owned();
+        let review = small(format!("{id}-diff"), Variant::Secondary, None, "Review changes")
+            .h(px(28.))
+            .px(px(11.))
+            .rounded_full()
+            .on_click(cx.listener(move |this, _: &ClickEvent, w, cx| this.open_review(&key, from_thread, w, cx)));
+        card = card
+            .gap(px(10.))
+            .p(px(14.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon("pull-request", 17., TEXT))
+                    .child(div().min_w_0().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(format!("{} · #{}", info.title, info.number))),
+            )
+            .child(proof_status(&p));
+        for (mark, text) in warnings(&p, &bot.name) {
+            card = card
+                .child(div().flex().gap(px(8.)).text_size(px(13.)).text_color(WAITING_TEXT).child(ui::step_mark(mark, 15.)).child(div().min_w_0().child(text)))
+        }
+        card.child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(px(6.))
-                .text_size(px(12.))
-                .text_color(TEXT_3)
-                .child(chip(x.head.clone()))
-                .child(icon("arrow-right", 12., TEXT_4))
-                .child(chip(x.base.clone()))
-                .children(p.diff.map(|d| ui::change_size(d.additions, d.deletions, d.files, 12.)))
-        });
-        let checks = checklist(&p, &bot.name).into_iter().map(|(mark, text)| {
-            let color = match mark {
-                StepMark::Failed => FAILED_TEXT,
-                StepMark::Look => WAITING_TEXT,
-                _ => TEXT_2,
-            };
-            div().flex().items_center().gap(px(9.)).text_size(px(12.5)).text_color(color).child(ui::step_mark(mark, 15.)).child(div().min_w_0().child(text))
-        });
-        // A bot on a linked host has its worktree there, where gh.pr.merge from here can't reach.
-        let merge = (bot.host.is_empty() && !p.tree.is_empty()).then(|| {
-            let label = merge_label(&p);
-            let task = task.to_string();
-            small(format!("{id}-merge"), if p.flags.is_empty() { Variant::Primary } else { Variant::Secondary }, None, label)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open(Overlay::MergeBotPr(task.clone()), window, cx)))
-        });
-        shell()
-            .child(top)
-            .when(!title.is_empty(), |c| c.child(div().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title)))
-            .children(meta)
-            .child(div().flex().flex_col().gap(px(6.)).children(checks))
-            .child(div().flex().items_center().gap(px(6.)).child(div().flex_1()).child(refresh).children(merge))
+                .child(review)
+                .when(bot.host.is_empty(), |v| v.child(self.merge_button(&p, id, cx)))
+                .child(refresh)
+                .child(open),
+        )
     }
+}
+
+pub(super) fn warnings(p: &Proof, bot: &str) -> Vec<(StepMark, String)> {
+    checklist(p, bot).into_iter().skip(1).filter(|(m, _)| !matches!(m, StepMark::Done)).collect()
+}
+
+pub(super) fn proof_status(p: &Proof) -> Div {
+    let checks = p.checks.unwrap_or_default();
+    let passed = crate::util::plural(checks.passed as usize, "check passed", "checks passed");
+    let text = match p.gate.as_str() {
+        "ready" if checks.passed == 0 => "No checks ran · No conflicts".into(),
+        "ready" => format!("{passed} · No conflicts"),
+        "draft" => "Draft pull request".into(),
+        "conflicts" => "Merge conflicts".into(),
+        "checksFailed" => format!("{} failed · {passed}", checks.failed),
+        "checksRunning" => format!("{} pending · {passed}", checks.pending),
+        "changesRequested" => "Changes requested".into(),
+        "reviewRequired" => "Review required".into(),
+        "blocked" => "Blocked by branch protection".into(),
+        "done" => "Pull request closed".into(),
+        _ => "Merge status unavailable · Refresh".into(),
+    };
+    let (glyph, tint) = match p.gate.as_str() {
+        "ready" => ("check", SUCCESS_TEXT),
+        "conflicts" | "checksFailed" => ("state-failed", FAILED_TEXT),
+        _ => ("clock", WAITING_TEXT),
+    };
+    div().flex().items_center().gap(px(6.)).text_size(px(13.)).text_color(tint).child(icon(glyph, 15., tint)).child(text)
 }
 
 #[cfg(test)]

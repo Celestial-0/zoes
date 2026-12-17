@@ -10,6 +10,7 @@ use crate::bot_chat::threads::View as ThreadView;
 use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use agents::bots::{BotInfo, BotPatch};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::{R_DIALOG, R_POPOVER, icon};
 use ui::{Look, Mood, Variant};
@@ -46,7 +47,7 @@ fn banner(lead: Option<AnyElement>, text: impl Into<SharedString>, buttons: impl
 
 impl Desktop {
     pub(crate) fn bots_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let page = div().bg(CANVAS).flex_1().min_w_0().min_h_0().flex().flex_col();
+        let page = div().flex_1().min_w_0().min_h_0().flex().flex_col();
         if !self.agents.bots.listed {
             return page.child(self.detail_bar(div().flex_1(), div(), cx)).child(centred(""));
         }
@@ -60,9 +61,26 @@ impl Desktop {
         let shows = panel::logic::shows(self.bot_screens.panel, width);
         let view = &self.bot_screens.threads.view;
         if tab == Tab::Chat {
+            if let Some(review) = &self.bot_screens.threads.review {
+                let from_thread = review.from_thread;
+                let side = self.review_panel(&bot, cx);
+                if width <= 1000. {
+                    return page.child(side);
+                }
+                let main = if from_thread && let Some(d) = self.selected_thread().cloned() {
+                    self.worker_thread(&bot, &d, true, window, cx)
+                } else {
+                    let main = self.bot_chat(&bot, window, cx);
+                    let bar = self.bot_bar(&bot, said.mood, true, cx);
+                    let mut column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().child(main).child(bar);
+                    if self.bot_screens.threads.menu {
+                        column = column.child(self.thread_menu(&bot, cx))
+                    }
+                    column
+                };
+                return page.child(self.thread_split(main, side, cx));
+            }
             match view {
-                ThreadView::Inbox => {}
-                ThreadView::Activity => return page.child(self.thread_activity(&bot, cx)),
                 ThreadView::Thread { beside, .. } => {
                     if let Some(d) = self.selected_thread().cloned() {
                         let split = *beside && width >= 1000.;
@@ -82,10 +100,8 @@ impl Desktop {
                 ThreadView::Home => {}
             }
         }
-        let inbox = tab == Tab::Chat && *view == ThreadView::Inbox;
-        let bar = (!inbox).then(|| self.bot_bar(&bot, said.mood, shows, cx));
+        let bar = self.bot_bar(&bot, said.mood, shows, cx);
         let main = match tab {
-            Tab::Chat if inbox => self.thread_inbox(window, cx),
             Tab::Chat => self.bot_chat(&bot, window, cx),
             page => self.bot_tab_page(&bot, page, cx).pt(px(52.)),
         };
@@ -95,8 +111,7 @@ impl Desktop {
             window.request_animation_frame();
         }
         let w = glide.at().max(0.) * panel::WIDTH;
-        let side =
-            (shows || w >= 0.5).then(|| div().w(px(w)).h_full().flex_none().overflow_hidden().child(self.bot_panel(&bot, said.mood, said.line.clone(), cx)));
+        let side = (shows || w >= 0.5).then(|| div().w(px(w)).h_full().flex_none().overflow_hidden().child(self.bot_panel(&bot, said.mood, cx)));
         let column = div()
             .relative()
             .flex_1()
@@ -105,7 +120,7 @@ impl Desktop {
             .flex()
             .flex_col()
             .child(main)
-            .children(bar)
+            .child(bar)
             .children((self.bot_screens.threads.menu && tab == Tab::Chat).then(|| self.thread_menu(&bot, cx)));
         page.child(div().relative().flex_1().min_h_0().flex().child(column).children(side))
     }
@@ -123,7 +138,7 @@ impl Desktop {
         let unreachable = (!bot.host_error.is_empty()).then(|| self.host_banner(bot, cx)).flatten();
         let signed_out = self.signed_out_banner(bot, cx);
         let setup = (!bot.paused).then(|| super::setup::steps(bot)).flatten();
-        let chat = if let Some(steps) = setup {
+        let chat = if let Some(steps) = setup.filter(super::setup::failed) {
             self.bot_setup(bot, &steps, cx)
         } else if bot.terminal_id.is_empty() {
             centred(if bot.paused {
@@ -176,18 +191,19 @@ impl Desktop {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_bot_panel(window, cx)))
         });
         let (pad, lead) = self.bar_start(14., cx);
-        let fade = Hsla::from(CANVAS);
         crate::desktop::chrome::drag_area(div())
             .absolute()
             .top_0()
             .left_0()
             .right_0()
-            .h(px(60.))
+            .h(px(crate::bot_chat::BAR_HEIGHT))
             .pl(px(pad))
             .pr(px(16.))
             .flex()
             .items_center()
-            .bg(linear_gradient(180., linear_color_stop(fade, 0.45), linear_color_stop(fade.opacity(0.), 1.)))
+            .when_some(crate::panels::bare_card(), |d, fade| {
+                d.bg(linear_gradient(180., linear_color_stop(fade, 0.45), linear_color_stop(fade.opacity(0.), 1.)))
+            })
             .children(lead)
             .child(div().absolute().top(px(12.)).left_0().right_0().flex().justify_center().child(pill))
             .child(
@@ -207,27 +223,25 @@ impl Desktop {
             div()
                 .id(id)
                 .h(px(32.))
-                .px(px(14.))
+                .px(px(10.))
                 .flex()
                 .items_center()
-                .gap(px(6.))
+                .gap(px(7.))
                 .rounded(px(16.))
-                .bg(GLASS)
-                .shadow(vec![ui::ring(HAIRLINE, 0.5)])
+                .bg(CARD)
+                .shadow(vec![ui::ring(SEPARATOR, 1.)])
                 .hover(|s| s.bg(FILL_4))
                 .cursor_pointer()
-                .text_size(px(13.))
+                .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(TEXT)
         };
         let agent = bot.harness().to_string();
-        let model = model_choices(&agent, self.offered_models(&agent)).into_iter().find(|(v, _)| *v == bot.model).map(|(_, l)| l);
         let harness = ui::popover_trigger(
-            glass("bot-harness").child(theme::provider_icon(&agent, 13., TEXT_2)).child(model.unwrap_or_else(|| theme::provider_name(&agent).to_string())),
+            glass("bot-harness").child(theme::provider_icon(&agent, 13., TEXT_2)).child(theme::provider_name(&agent)),
             self.bot_screens.menu,
             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                 this.close_menus(cx);
-                this.load_models_of(&agent, cx);
                 this.bot_screens.menu = true;
                 cx.notify();
             }),
@@ -241,39 +255,27 @@ impl Desktop {
         div().flex().items_center().justify_center().gap(px(8.)).child(div().relative().child(harness).children(menu)).child(pause)
     }
 
-    /// The harness pill's menu: the harnesses a bot runs on, then the models of its own, the current ones checked.
     fn harness_menu(&self, bot: &BotInfo, cx: &mut Context<Self>) -> impl IntoElement {
         let agent = bot.harness();
-        let harnesses =
-            agents::providers::IDS.into_iter().map(|id| Harness::of(id, self.agents.provider_info(id))).filter(Harness::pickable).enumerate().map(|(i, h)| {
-                let (bot_id, change) = (bot.id.clone(), Change::Harness(h.id.to_string()));
-                let b = bot.clone();
-                ui::menu_pick(("bot-harness-pick", i), theme::provider_icon(h.id, 13., TEXT), theme::provider_name(h.id), h.id == agent).on_click(cx.listener(
-                    move |this, _: &ClickEvent, _, cx| {
-                        this.bot_screens.menu = false;
-                        if let Some(patch) = patch(&b, change.clone()) {
-                            this.save_bot_settings(&bot_id, &patch);
-                        }
-                        cx.notify();
-                    },
-                ))
-            });
-        let models = model_choices(agent, self.offered_models(agent)).into_iter().enumerate().map(|(i, (value, label))| {
-            let (bot_id, b, chosen) = (bot.id.clone(), bot.clone(), value == bot.model);
-            ui::menu_pick(("bot-model-pick", i), div(), &label, chosen).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.bot_screens.menu = false;
-                if let Some(patch) = patch(&b, Change::Model(value.clone())) {
-                    this.save_bot_settings(&bot_id, &patch);
-                }
-                cx.notify();
-            }))
+        let choices = self.bot_choices();
+        let available = choices.available(&bot.host);
+        let harnesses = available.iter().filter(|h| h.pickable() && bot.host_error.is_empty()).enumerate().map(|(i, h)| {
+            let (bot_id, change) = (bot.id.clone(), Change::Harness(h.id.to_string()));
+            let b = bot.clone();
+            ui::menu_pick(("bot-harness-pick", i), theme::provider_icon(h.id, 13., TEXT), theme::provider_name(h.id), h.id == agent).on_click(cx.listener(
+                move |this, _: &ClickEvent, _, cx| {
+                    this.bot_screens.menu = false;
+                    if let Some(patch) = patch(&b, change.clone()) {
+                        this.save_bot_settings(&bot_id, &patch);
+                    }
+                    cx.notify();
+                },
+            ))
         });
         let list = ui::pop(div().occlude().w(px(240.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col())
-            .child(ui::menu_label("Harness"))
+            .bg(SEARCH_SURFACE)
+            .children((!bot.host_error.is_empty() || !available.iter().any(Harness::pickable)).then(|| ui::menu_label("No available harnesses")))
             .children(harnesses)
-            .child(ui::menu_divider())
-            .child(ui::menu_label("Model"))
-            .children(models)
             .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.bot_screens.menu = false;
                 cx.notify();

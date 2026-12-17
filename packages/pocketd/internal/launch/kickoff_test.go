@@ -169,3 +169,22 @@ func TestTheFirstRunRulesAreInAFirstRunBotsChatPreambleOnly(t *testing.T) {
 		t.Error("a bot past its first run hears the first-run rules")
 	}
 }
+
+func TestDuplicateKickoffDoesNotReplaceTheGreeting(t *testing.T) {
+	b, s, r := firstRunChat(t)
+	l := Launcher{Bots: b}
+	for _, state := range []string{botstore.KickoffStarting, botstore.KickoffRunning, botstore.KickoffReplied} {
+		if err := s.SetKickoff(r.ID, state, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.Kickoff(r.ID, "", func(proto.LaunchSpec) Result {
+			t.Fatal("duplicate greeting")
+			return Result{}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if botNow(t, s, r.ID).Terminal != "t1" {
+			t.Fatal("replaced home")
+		}
+	}
+}

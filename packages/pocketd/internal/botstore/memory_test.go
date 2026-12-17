@@ -280,3 +280,36 @@ func TestUndoingTheOnlyChangeWhoseFileWriteFailedAdoptsNothing(t *testing.T) {
 		t.Fatalf("facts = %+v, err %v", facts, err)
 	}
 }
+
+func TestEditNotesPreservesFactsAndRejectsStaleOrInvalidBatches(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "Scout"})
+	original := f.remember(t, b.ID, "First", 10)
+	f.remember(t, b.ID, "Second", 11)
+	prev := []string{"First", "Second"}
+	if err := f.s.EditNotes(b.ID, prev, []string{"Changed", "Second", "Third"}, 20); err != nil {
+		t.Fatal(err)
+	}
+	facts, _, err := f.s.Memory(b.ID)
+	if err != nil || len(facts) != 3 || facts[2].ID != original.ID || facts[2].State != FactNew || facts[1].ChangedAt != 11 || facts[0].SourceKind != SourceOwner {
+		t.Fatalf("%+v %v", facts, err)
+	}
+	if err := f.s.EditNotes(b.ID, prev, nil, 21); err == nil {
+		t.Fatal("accepted a stale edit")
+	}
+	prev = []string{"Changed", "Second", "Third"}
+	for _, notes := range [][]string{{"one", "ONE"}, {"ok", strings.Repeat("x", MaxFact+1)}} {
+		if err := f.s.EditNotes(b.ID, prev, notes, 22); err == nil {
+			t.Fatal("accepted invalid lines")
+		}
+	}
+	if got := f.memoryFile(t, b.ID); got != "- Changed\n- Second\n- Third\n" {
+		t.Fatal(got)
+	}
+	if err := f.s.EditNotes(b.ID, prev, []string{"Third"}, 23); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.memoryFile(t, b.ID); got != "- Third\n" {
+		t.Fatal(got)
+	}
+}

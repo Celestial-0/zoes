@@ -1,20 +1,20 @@
-//! The panel beside a bot's chat: the bot itself, then Activity (what it does now, what is up next, its automations,
-//! what it did this week and before, and the computer it runs on) or Library (the images, links, files and pins from
-//! its chat). Opening a thread replaces the panel with its chat.
+//! Inspector for the selected bot's activity, schedules and saved work.
 
 mod library;
 pub(crate) mod logic;
+mod sheets;
 mod worker_log;
 
 use super::soul::settings::link_word;
 use super::tab::Tab;
 use crate::bots::colors::*;
 use crate::desktop::Desktop;
+use crate::desktop::chrome::Overlay;
 use agents::bots::BotInfo;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use logic::{EARLIER_SHOWN, Line, Open, Section, Shelf, Tone, View};
+use logic::{EARLIER_SHOWN, Line, Open, Section, Shelf, Tone};
 use std::time::Duration;
 use theme::{Token, icon, spinner};
 use ui::{Look, Mood};
@@ -25,7 +25,6 @@ const SEARCH_AFTER: Duration = Duration::from_millis(250);
 
 /// The panel's own state: what it shows, how far Earlier is unfolded, and the Library's search and pages.
 pub(crate) struct Panel {
-    pub(crate) view: View,
     pub(crate) earlier_open: bool,
     pub(crate) search: Entity<InputState>,
     /// The search as typed when it last settled; the Library asks for this, not each keystroke.
@@ -35,13 +34,22 @@ pub(crate) struct Panel {
     pub(crate) shelf: Shelf,
     pub(crate) scroll: ScrollHandle,
     typed: u64,
+    editor: Option<sheets::Editor>,
+    searching: bool,
+    pub(crate) locate: Option<String>,
 }
 
 impl Panel {
     /// Back to the home, Earlier folded and no search: how a newly shown bot's panel starts.
     pub(crate) fn reset(&mut self, window: &mut Window, cx: &mut App) {
-        self.view = View::Home;
+        self.locate = None;
         self.earlier_open = false;
+        self.typed += 1;
+        self.searching = false;
+        self.filter = logic::Filter::All;
+        self.oldest_first = false;
+        self.scroll.set_offset(point(px(0.), px(0.)));
+        self.editor = None;
         self.searched.clear();
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
     }
@@ -67,8 +75,8 @@ impl Panel {
             .detach();
         })];
         let panel = Self {
-            view: View::Home,
             earlier_open: false,
+            locate: None,
             search,
             searched: String::new(),
             filter: logic::Filter::All,
@@ -76,6 +84,8 @@ impl Panel {
             shelf: Shelf::default(),
             scroll: ScrollHandle::new(),
             typed: 0,
+            editor: None,
+            searching: false,
         };
         (panel, subs)
     }
@@ -96,6 +106,7 @@ fn group(title: &str, end: Option<AnyElement>, rows: Vec<AnyElement>) -> Option<
     (!rows.is_empty()).then(|| {
         let head = div()
             .px(px(4.))
+            .justify_between()
             .pb(px(8.))
             .flex()
             .items_center()
@@ -113,8 +124,8 @@ fn arow(id: SharedString, lead: AnyElement, title: String, sub: String, end: Opt
     div()
         .id(id)
         .w_full()
-        .min_h(px(50.))
-        .pl(px(10.))
+        .min_h(px(48.))
+        .pl(px(8.))
         .pr(px(8.))
         .py(px(6.))
         .flex()
@@ -159,13 +170,8 @@ fn mark(tone: Tone, id: SharedString) -> AnyElement {
 }
 
 impl Desktop {
-    pub(crate) fn bot_panel(&mut self, bot: &BotInfo, mood: Mood, line: String, cx: &mut Context<Self>) -> Div {
-        let shell = |content: AnyElement| div().w(px(WIDTH)).flex_none().h_full().bg(SIDE).border_l(px(0.5)).border_color(SEPARATOR).child(content);
-        if let View::Worker(task) = self.bot_screens.pane.view.clone()
-            && let Some(log) = self.bot_worker_log(bot, &task, cx)
-        {
-            return shell(log);
-        }
+    pub(crate) fn bot_panel(&mut self, bot: &BotInfo, mood: Mood, cx: &mut Context<Self>) -> Div {
+        let shell = |content: AnyElement| div().w(px(WIDTH)).flex_none().h_full().border_l(px(0.5)).border_color(SEPARATOR).child(content);
         let round = |id: &'static str, glyph: &str| {
             div().id(id).size(px(32.)).rounded_full().flex().items_center().justify_center().bg(FILL_2).hover(|s| s.bg(FILL_4)).child(icon(glyph, 16., TEXT_2))
         };
@@ -176,9 +182,9 @@ impl Desktop {
         }));
         let top = crate::desktop::chrome::drag_area(div()).h(px(56.)).flex().items_center().justify_between().child(settings).child(close);
         let look = Look::decode(&bot.avatar);
-        let look_of = bot.id.clone();
-        let glow = Hsla::from(rgb(look.acc.light()));
+        let (line, ink) = self.panel_status(bot);
         let hero = div()
+            .mt(px(6.))
             .pb(px(14.))
             .flex()
             .flex_col()
@@ -191,13 +197,12 @@ impl Desktop {
                     .flex()
                     .justify_center()
                     .cursor_pointer()
-                    .child(div().absolute().top(px(6.)).size(px(72.)).rounded_full().bg(glow.opacity(0.12)))
-                    .child(ui::mascot(look, 84., mood))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_edit_look(&look_of, window, cx))),
+                    .child(ui::mascot::preview(SharedString::from(format!("panel-preview-{}", bot.id)), look, 84., mood, cx.reduce_motion() || self.capturing))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_bot_settings(window, cx))),
             )
             .child(div().mt(px(8.)).text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(bot.name.clone()))
-            .child(div().max_w(px(240.)).text_center().text_size(px(12.5)).line_height(px(17.)).text_color(TEXT_3).child(line))
-            .child(self.bot_run_controls(bot, cx).mt(px(12.)));
+            .child(div().max_w(px(240.)).text_center().text_size(px(12.5)).line_height(px(17.)).text_color(ink).truncate().child(line))
+            .child(self.bot_run_controls(bot, cx).mt(px(14.)));
         let library = self.bot_screens.chat.library;
         let seg = div().mb(px(18.)).flex().justify_center().child(ui::segmented_compact(
             vec![(false, "Activity"), (true, "Library")],
@@ -207,11 +212,17 @@ impl Desktop {
                     this.bot_screens.pane.shelf.forget();
                 }
                 this.bot_screens.chat.library = v;
+                this.bot_screens.pane.scroll.set_offset(point(px(0.), px(0.)));
+                this.ask_memory();
                 cx.notify();
             },
             cx,
         ));
-        let (lead, groups) = if library { (Some(self.library_bar(cx)), self.bot_library(bot, cx)) } else { (None, self.bot_activity(bot, cx)) };
+        let (lead, groups) = if library {
+            (self.bot_screens.pane.searching.then(|| self.library_bar(cx)), self.bot_library(bot, cx))
+        } else {
+            (None, self.bot_activity(bot, cx))
+        };
         let body = if groups.is_empty() {
             div()
                 .pt(px(30.))
@@ -227,106 +238,124 @@ impl Desktop {
         let scroll = self.bot_screens.pane.scroll.clone();
         shell(
             div()
-                .id("bot-panel")
                 .size_full()
-                .overflow_y_scroll()
-                .track_scroll(&scroll)
+                .flex()
+                .flex_col()
                 .px(px(16.))
-                .pb(px(28.))
-                .when(library, |d| d.on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| this.library_scrolled(cx))))
                 .child(top)
-                .child(hero)
-                .child(seg)
-                .children(lead)
-                .child(body)
+                .child(
+                    div()
+                        .id("bot-panel")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&scroll)
+                        .pb(px(28.))
+                        .when(library, |d| d.on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| this.library_scrolled(cx))))
+                        .child(hero)
+                        .child(seg)
+                        .children(lead)
+                        .child(body),
+                )
                 .into_any_element(),
         )
     }
 
-    fn bot_activity(&mut self, bot: &BotInfo, cx: &mut Context<Self>) -> Vec<Div> {
-        let entries = self.agents.bots.activity.get(&bot.id).cloned().unwrap_or_default();
-        let now_ms = crate::util::now_ms();
-        let mut now: Vec<AnyElement> = Vec::new();
-        if let Some(home) = self.live_chat(bot) {
-            for (i, d) in self.agents.delegations.of(&home).iter().filter(|d| !d.phase().settled()).enumerate() {
-                let meta = logic::age(d.created_at, now_ms);
-                let thread = trow(SharedString::from(format!("bot-now-w-{i}")), crate::bot_chat::pixels::worker_mark(d, "panel", cx), d.title.clone(), meta)
-                    .cursor_pointer()
-                    .flex_1()
-                    .min_w_0()
-                    .on_click(self.open_thread_action(bot, d, cx));
-                let split = ui::icon_button_sized(SharedString::from(format!("bot-now-split-{i}")), "split-right", 14., TEXT_2)
-                    .on_click(self.open_thread_action(bot, d, cx));
-                now.push(div().flex().items_center().child(thread).child(split).into_any_element());
-            }
+    pub(crate) fn panel_status(&self, bot: &BotInfo) -> (&'static str, Token) {
+        use super::status::{Tone, line};
+        if !bot.host.is_empty() && (!bot.host_error.is_empty() || link_word(self.fleet.hosts.links.get(&bot.host)) != "Online") {
+            return ("Offline", FAILED_TEXT);
         }
+        if bot.paused {
+            return ("Paused", TEXT_2);
+        }
+        let state = line(bot, &self.agents.list, &self.agents.pending, crate::util::now_ms());
+        if !bot.needs.is_empty() || state.tone == Tone::Waiting {
+            return ("Needs you", WAITING_TEXT);
+        }
+        if bot.running > 0 || state.tone == Tone::Working {
+            return ("Working", WORKING);
+        }
+        match state.tone {
+            Tone::Failed => ("Failed", FAILED_TEXT),
+            Tone::SettingUp => ("Getting set up", TEXT_2),
+            _ => ("Available", SUCCESS_TEXT),
+        }
+    }
+
+    fn bot_activity(&mut self, bot: &BotInfo, cx: &mut Context<Self>) -> Vec<Div> {
+        let mut entries = self.agents.bots.activity.get(&bot.id).map_or_else(Vec::new, |e| e.to_vec());
+        entries.retain(|e| e.kind != "worker" && e.kind != "memory");
+        let now_ms = crate::util::now_ms();
+        let mut now = Vec::new();
+        let mut threads: Vec<_> = self
+            .thread_list(bot)
+            .into_iter()
+            .rev()
+            .enumerate()
+            .map(|(i, d)| {
+                div()
+                    .id(("panel-thread", i))
+                    .h(px(36.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(px(10.))
+                    .hover(|s| s.bg(FILL_2))
+                    .cursor_pointer()
+                    .child(crate::bot_chat::pixels::worker_mark(d, "panel", cx))
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(TEXT_BODY).child(d.title.clone()))
+                    .child(icon("split-right", 14., TEXT_2))
+                    .on_click(self.open_thread_action(bot, d, cx))
+                    .into_any_element()
+            })
+            .collect();
+        threads.push(
+            trow("new-panel-thread".into(), icon("plus", 14., TEXT_2).into_any_element(), "New thread".into(), String::new())
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _: &ClickEvent, w, cx| this.open(Overlay::NewThread, w, cx)))
+                .into_any_element(),
+        );
+        let activity = div()
+            .id("agent-activity")
+            .cursor_pointer()
+            .text_color(TEXT_2)
+            .text_size(px(12.))
+            .child("Agent activity")
+            .on_click(cx.listener(|this, _: &ClickEvent, w, cx| this.open(Overlay::BotActivity, w, cx)));
         let lines = |of: Section| logic::lines(&entries, of);
         for (i, l) in lines(Section::Now).into_iter().enumerate() {
             now.push(self.panel_row(Section::Now, i, l, now_ms, cx).into_any_element());
         }
         let next: Vec<AnyElement> =
             lines(Section::UpNext).into_iter().enumerate().map(|(i, l)| self.panel_row(Section::UpNext, i, l, now_ms, cx).into_any_element()).collect();
-        let autos: Vec<AnyElement> = self
-            .agents
-            .automations
-            .items
-            .iter()
-            .filter(|a| a.bot_id == bot.id)
-            .map(|a| (a.id.clone(), a.name.clone(), a.enabled, crate::automations::logic::when_label(&a.schedule)))
-            .collect::<Vec<_>>()
-            .into_iter()
-            .enumerate()
-            .map(|(i, (id, name, on, when))| {
-                let switch = ui::switch(("bot-panel-auto", i), on)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.outbox.local.automation_enable(&id, !on)));
-                arow(
-                    SharedString::from(format!("bot-auto-{i}")),
-                    icon("clock", 15., TEXT_3).into_any_element(),
-                    name,
-                    if bot.paused && on { format!("{when} · paused") } else { when },
-                    Some(switch.into_any_element()),
-                )
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.change_tab(Tab::Automations, cx)))
-                .into_any_element()
-            })
-            .collect();
-        let model = if bot.model.is_empty() { String::new() } else { format!(" · {}", bot.model) };
-        let harness = theme::provider_name(bot.harness());
-        let (name, state) = if bot.host.is_empty() {
-            (channel::this_machine!().to_string(), "Awake")
-        } else {
-            let state = if bot.host_error.is_empty() { link_word(self.fleet.hosts.links.get(&bot.host)) } else { "Unavailable" };
-            (self.host_name(&bot.host), state)
+        let autos = self.schedule_rows(bot, cx);
+        let plus = ui::icon_button_sized("panel-add-auto", "plus", 22., TEXT_2)
+            .on_click(cx.listener(|this, _: &ClickEvent, w, cx| this.open_panel_editor(false, w, cx)));
+        let name = if bot.host.is_empty() { channel::this_machine!().to_string() } else { self.host_name(&bot.host) };
+        let choices = self.bot_choices();
+        let provider = choices.available(&bot.host).iter().find(|h| h.id == bot.harness() && h.pickable());
+        let access = match provider {
+            None => "Unavailable",
+            Some(h) if h.ask_only => "Ask",
+            _ => super::soul::settings::ACCESSES.iter().find(|(v, _)| *v == bot.access).map_or("Ask", |(_, v)| *v),
         };
-        let thumb = div().w(px(62.)).h(px(44.)).flex_none().flex().items_center().justify_center().rounded(px(10.)).bg(FILL_3).child(ui::mascot(
-            Look::decode(&bot.avatar),
-            30.,
-            if bot.paused { Mood::Asleep } else { Mood::Idle },
-        ));
-        let comp = div()
-            .id("bot-computer")
-            .w_full()
-            .min_h(px(50.))
-            .pl(px(10.))
-            .pr(px(8.))
-            .py(px(6.))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .rounded(px(10.))
-            .hover(|s| s.bg(FILL_2))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(1.))
-                    .child(div().truncate().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(name))
-                    .child(div().truncate().text_size(px(12.5)).text_color(TEXT_3).child(format!("{state} · {harness}{model}"))),
-            )
-            .child(thumb)
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.change_tab(Tab::Settings, cx)));
+        let project = if bot.projects.is_empty() {
+            if bot.project.is_empty() { "No project".into() } else { crate::modals::bot_fields::project_name(&bot.project) }
+        } else {
+            crate::modals::bot_fields::projects_value(&bot.projects)
+        };
+        let comp = arow(
+            "bot-computer".into(),
+            icon("machine-laptop", 19., TEXT_2).into_any_element(),
+            name,
+            format!("{project} · {access}"),
+            Some(icon("chevron-right", 13., TEXT_2).into_any_element()),
+        )
+        .cursor_pointer()
+        .hover(|s| s.bg(FILL_2))
+        .on_click(cx.listener(|this, _: &ClickEvent, w, cx| this.open_bot_settings(w, cx)));
         let (week, earlier) = logic::done_by_week(&entries, now_ms);
         let week: Vec<AnyElement> = week.into_iter().enumerate().map(|(i, l)| self.panel_row(Section::Done, i, l, now_ms, cx).into_any_element()).collect();
         let open = self.bot_screens.pane.earlier_open;
@@ -347,26 +376,13 @@ impl Desktop {
             before.push(more.into_any_element());
         }
         [
-            group(
-                if self.thread_list(bot).is_empty() { "Now" } else { "Threads" },
-                (!self.thread_list(bot).is_empty()).then(|| {
-                    div()
-                        .id("agent-activity")
-                        .ml_auto()
-                        .cursor_pointer()
-                        .text_color(TEXT_2)
-                        .text_size(px(12.))
-                        .child("Agent activity")
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_threads(crate::bot_chat::threads::View::Activity, cx)))
-                        .into_any_element()
-                }),
-                now,
-            ),
+            group("Threads", Some(activity.into_any_element()), threads),
+            group("Automations", Some(plus.into_any_element()), autos),
+            group("Computer", None, vec![comp.into_any_element()]),
+            group("Now", None, now),
             group("Up next", None, next),
-            group("Automations", None, autos),
             group("This week", None, week),
             group("Earlier", None, before),
-            group("Computer", None, vec![comp.into_any_element()]),
         ]
         .into_iter()
         .flatten()
@@ -392,13 +408,8 @@ impl Desktop {
             }))
     }
 
-    /// Shows worker `task`'s log in the panel, opening the panel if it was shut; the chat keeps its place.
-    pub(crate) fn open_worker_log(&mut self, task: &str, cx: &mut Context<Self>) {
-        self.bot_screens.threads.reset();
-        self.bot_screens.pane.view = View::Worker(task.to_string());
-        self.bot_screens.panel = Some(true);
-        self.bot_screens.pane.scroll.set_offset(point(px(0.), px(0.)));
-        cx.notify();
+    pub(crate) fn open_worker_log(&mut self, task: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open(crate::desktop::chrome::Overlay::WorkerLog(task.into()), window, cx)
     }
 
     /// A run or hand-off's session: the bot's own chat shows here; any other opens where it lives.
