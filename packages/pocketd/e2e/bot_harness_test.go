@@ -22,7 +22,7 @@ func saidBy(p *Phone, agent, text string) string {
 }
 
 // waitClosed waits for chat to be closed: by the update that closes it, or by the agent list, which says so if that
-// update went by while the test waited for something else.
+// update went by while the test waited for something else, as it no longer lists a closed chat.
 func waitClosed(p *Phone, chat string) {
 	p.t.Helper()
 	p.Send(map[string]any{"type": "agent.list", "id": "closed-" + chat})
@@ -32,7 +32,23 @@ func waitClosed(p *Phone, chat string) {
 		}
 		var list struct{ Agents []proto.AgentSummary }
 		json.Unmarshal([]byte(m.Raw), &list)
-		return slices.ContainsFunc(list.Agents, func(a proto.AgentSummary) bool { return a.ID == chat && a.Status == "closed" })
+		return !slices.ContainsFunc(list.Agents, func(a proto.AgentSummary) bool { return a.ID == chat && a.Status != "closed" })
+	})
+}
+
+// settled waits for chat's last turn to end, after the wakes of wakes delegated tasks. A prompt sent mid-turn is lost
+// on the fake Codex, which only reads it in a slow turn, and a turn after a restart takes the chat's restore from it.
+func settled(h *Harness, p *Phone, chat string, wakes int) {
+	h.t.Helper()
+	h.eventually("the turn to end", func() bool {
+		got := timelineOf(p, chat)
+		woken := 0
+		for _, s := range got {
+			if strings.HasPrefix(s, "user Delegated task") {
+				woken++
+			}
+		}
+		return len(got) > 0 && got[len(got)-1] == "result" && woken >= wakes
 	})
 }
 
@@ -45,11 +61,12 @@ func TestABotOnCodexAnswersHandsOffAndStartsOnlyAllowedWorkers(t *testing.T) {
 	phone := h.Owner(proto.CapBotsV2, proto.CapOrchestrator)
 	bot, first := startBot(phone, h, "Reviewer")
 	lead := createBot(phone, h, "Lead")
+	botSoon(h, "the kickoff answered", bot, func(b proto.BotInfo) bool { return b.Kickoff == proto.KickoffReplied })
 	phone.Send(map[string]any{"type": "bot.update", "id": "bu", "botId": bot, "patch": map[string]any{"agent": "codex", "workers": []string{"codex", "claude"}}})
 	waitBot(phone, "the bot on codex", bot, func(b proto.BotInfo) bool { return b.Agent == "codex" })
 	home := botChatOpens(phone, bot, first)
 	waitClosed(phone, first)
-	h.WaitScreen(botNow(h, bot).TerminalID, "echo: "+proto.BotKickoff)
+	h.WaitScreen(botNow(h, bot).TerminalID, "thread: ")
 	h.eventually("the switch notice", func() bool {
 		chats := botTimeline(phone, "tl", map[string]any{"botId": bot}).Chats
 		return len(chats) > 0 && slices.ContainsFunc(chats[len(chats)-1].Items, func(it proto.Item) bool {
@@ -74,20 +91,24 @@ func TestABotOnCodexAnswersHandsOffAndStartsOnlyAllowedWorkers(t *testing.T) {
 
 	phone.Prompt(home, "hello")
 	saidBy(phone, home, "echo: hello")
+	settled(h, phone, home, 0)
 
 	phone.Prompt(home, `mcp delegate_task {"task":"review the plan","bot":"Lead"}`)
 	botChatOpens(phone, lead)
+	settled(h, phone, home, 1)
 
 	phone.Prompt(home, `mcp delegate_task {"task":"build it","title":"Build","target":{"agent":"pi"},"project":"`+h.Repo+`"}`)
 	if got := saidBy(phone, home, "Your workers run on"); !strings.Contains(got, "codex or claude") {
 		t.Fatalf("a worker on pi: %s", got)
 	}
+	settled(h, phone, home, 1)
 	phone.Prompt(home, `mcp delegate_task {"task":"build it","title":"Build","target":{"agent":"claude"},"project":"`+h.Repo+`"}`)
 	phone.WaitFor("the worker", func(m Message) bool { return m.Type == "agent.update" && m.Agent.Parent == home })
 	if tasks := delegationsOf(phone, home); !slices.ContainsFunc(tasks, func(d proto.Delegation) bool { return d.Title == "Build" && d.Agent == "claude" }) {
 		t.Fatalf("tasks = %+v", tasks)
 	}
 
+	settled(h, phone, home, 2)
 	for _, f := range []string{"mcp.json", "instructions.txt"} {
 		os.Remove(filepath.Join(h.Home, ".codex-fake", f))
 	}

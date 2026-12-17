@@ -169,3 +169,36 @@ func TestEnablingACodexMcpServerWritesItsOwningFileBeforeReloading(t *testing.T)
 		}
 	}
 }
+
+func TestACodexPromptMakesItsChatWorkBeforeCodexSaysSo(t *testing.T) {
+	for _, failure := range []string{"", "turn/start"} {
+		t.Run("fails "+failure, func(t *testing.T) {
+			dir, err := os.MkdirTemp("", "cx")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.RemoveAll(dir) })
+			srv := codextest.Start(t, filepath.Join(dir, "s.sock"), func(method string, params json.RawMessage) (any, string) {
+				if method == failure {
+					return nil, "no thread"
+				}
+				return map[string]any{}, ""
+			})
+			c, err := codex.Dial(context.Background(), srv.Sock, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(c.Close)
+			a := agent.NewRegistry(hub.New()).Add("a", "/project", "codex", nil)
+			x := &codexChat{c: c, pr: &presence{ctx: context.Background(), a: a}}
+			err = x.prompt("hello")
+			want := "working"
+			if failure != "" {
+				want = "idle"
+			}
+			if got := a.Turn(); got != want || (err != nil) != (failure != "") {
+				t.Fatalf("turn %q, err %v; want %q", got, err, want)
+			}
+		})
+	}
+}
