@@ -281,6 +281,34 @@ func TestATurnThatEndsAsTheOneBeforeItLandsStillHasItsReplyMirrored(t *testing.T
 	}
 }
 
+// A bot's ask is recorded in its chat after the turn it blocks last changed status, and nothing else reads it then.
+func TestABotsAskIsMirroredWhenTheHostWritesItAndTheTurnStillWaits(t *testing.T) {
+	ask := proto.Item{ID: "k", Seq: 1, Kind: "ask", Ask: &proto.Ask{RequestID: "r1", ToolName: "Bash", Detail: proto.ToolDetail{Kind: "shell", Command: "ls"}}}
+	socket := fakePocketd(t, func(read func() map[string]any, send func(any)) {
+		for m := read(); m != nil; m = read() {
+			var page []proto.Item
+			if since, _ := m["sinceSeq"].(float64); since < 1 {
+				page = []proto.Item{ask}
+			}
+			send(proto.NewAgentTimeline(m["id"].(string), "a1", 1, page, false, 1))
+		}
+	})
+	c, err := Dial(t.Context(), socket, "", func(string, []byte) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	m := &seqs{}
+	r := newRemote(&Manager{Mirror: m, summaries: map[string]proto.AgentSummary{}}, "devbox", nil)
+	r.client = c
+	r.tracked["a1"] = true
+	raw, _ := json.Marshal(proto.NewAgentStream("a1", 1, ask))
+	r.frame("agent.stream", raw)
+	if !slices.Equal(m.got, []int64{1}) {
+		t.Fatalf("mirrored %v", m.got)
+	}
+}
+
 type turns struct {
 	Mirror
 	items atomic.Int64
