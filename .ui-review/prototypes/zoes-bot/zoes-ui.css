@@ -542,7 +542,7 @@ code{background:var(--fill-2);padding:1px 5px;border-radius:5px;color:var(--text
 .face-k{display:grid;place-items:center;aspect-ratio:1;border-radius:12px;transition:background-color 120ms ease-out}
 .face-k:hover{background:var(--fill-2)}
 .face-k.on{background:var(--fill-3);box-shadow:0 0 0 1.5px var(--text)}
-.face-colors{display:grid;grid-template-columns:repeat(6,auto);gap:12px 16px;justify-content:center}
+.face-colors{display:grid;grid-template-columns:repeat(7,auto);gap:12px clamp(6px,3vw,16px);justify-content:center}
 .face-c{width:30px;height:30px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 .5px rgba(0,0,0,.18),inset 0 0 0 1px var(--swatch-rim,rgba(255,255,255,.18));transition:transform 120ms ease-out}
 .face-c:hover{transform:scale(1.08)}
 .face-c:active{transform:scale(.94)}

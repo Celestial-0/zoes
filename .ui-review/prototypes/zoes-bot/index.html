@@ -151,13 +151,13 @@ const kbd = (k) => k ? `<span class="kbd">${k.split(' ').map((x) => `<i>${x}</i>
 
 /* ── catalogue ─────────────────────────────────────────────── */
 const LOOKS = {
-  zoe:    { name: 'Zoe',    body: 'ink',   light: 'mint',  acc: 'none' },
+  zoe:    { name: 'Zoe',    body: 'mint',  light: 'amber', acc: 'none' },
   scout:  { name: 'Scout',  body: 'ink',   light: 'amber', acc: 'monocle' },
-  specs:  { name: 'Specs',  body: 'plum',  light: 'lilac', acc: 'glasses' },
+  specs:  { name: 'Specs',  body: 'violet', light: 'lilac', acc: 'glasses' },
   patch:  { name: 'Patch',  body: 'cream', light: 'coral', acc: 'band' },
   sprout: { name: 'Sprout', body: 'moss',  light: 'leaf',  acc: 'sprout' },
   quill:  { name: 'Quill',  body: 'sky',   light: 'amber', acc: 'feather' },
-  echo:   { name: 'Echo',   body: 'clay',  light: 'rose',  acc: 'headphones' },
+  echo:   { name: 'Echo',   body: 'orange', light: 'mint',  acc: 'headphones' },
 };
 const MOVES = { idle: 'Idle', think: 'Thinking', point: 'Needs you', celebrate: 'Done', oops: 'Failed', sleep: 'Paused' };
 const TRIG = {

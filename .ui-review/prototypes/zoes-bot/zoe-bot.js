@@ -1,27 +1,72 @@
 /**
- * <zoe-bot> — the Zoes mascot family, drawn from the app's own mascot layers
- * (packages/desktop/crates/theme/assets/icons/mascot-*.svg) with a body colour, an antenna light and a role accessory.
+ * <zoe-bot> — the Zoes mascot family, with baked wool, the original antenna and role accessories.
  *
  *   <zoe-bot body="ink" light="mint" acc="glasses" state="idle" style="width:120px"></zoe-bot>
  *   el.play('celebrate')   // idle appear hello think point celebrate oops sleep
  */
-const BODY_D = 'M26 130C26 78 60 46 104 46C150 46 178 80 178 128C178 152 166 166 150 162C138 159 134 148 120 150C106 152 104 168 88 168C72 168 70 152 56 154C42 156 26 156 26 130Z';
 const ANT_D = 'M110 48C112 36 118 28 127 23';
-const SHEEN_D = 'M40 112C42 80 66 58 98 56C78 66 60 86 54 114C52 124 40 124 40 112Z';
+const FUR = new URL('./wool.webp', import.meta.url).href;
+const coats = {
+  mint: ['064b44','13856a','22bf91','52eab1','beffde'],
+  ink: ['070910','151822','30313c','525562','989baa'],
+  violet: ['2c1462','52349e','8763df','b196f7','e0d7ff'],
+  cream: ['755240','b79c80','e5d6bd','fff2dc','fffefa'],
+  moss: ['08322d','135741','298761','61c786','bef7c7'],
+  sky: ['0a1830','1d3b67','3265a7','73a7e0','c4e3ff'],
+  orange: ['80221d','bd411b','fa762b','ffad51','ffe6a6']
+};
+function wool(body, light) {
+  const color = BODIES[body] || body;
+  const ramp = coats[body] || (/^#[0-9a-f]{6}$/i.test(color)
+    ? ['07080a', color.slice(1), 'fffdf7'] : coats.mint);
+  const palette = [...'RGB'].map((ch,i) => {
+    const values = ramp.map(h => (parseInt(h.slice(i*2,i*2+2),16)/255).toFixed(3));
+    return `<feFunc${ch} type="table" tableValues="${values.join(' ')}"/>`;
+  }).join('');
+  const eyes = body === 'cream' ? ['58515a','352f37','211c25'] : ['fffdf1','f7eedb','d5c8b2'];
+  return `<defs>
+    <filter id="tint" color-interpolation-filters="sRGB"><feComponentTransfer>${palette}</feComponentTransfer></filter>
+    <linearGradient id="button" x2="5%" y2="100%">
+      <stop stop-color="#${eyes[0]}"/><stop offset=".48" stop-color="#${eyes[1]}"/><stop offset=".96" stop-color="#${eyes[2]}"/><stop offset="1" stop-color="#${eyes[2]}"/>
+    </linearGradient>
+    <filter id="inset" x="-50%" y="-100%" width="200%" height="320%" color-interpolation-filters="sRGB">
+      <feDropShadow dx=".3" dy="2.5" stdDeviation="1.2" flood-opacity=".4"/>
+      <feDropShadow dx="0" dy="1.4" stdDeviation="3" flood-opacity=".25"/>
+    </filter>
+    <radialGradient id="shine" cx=".32" cy=".2" r=".78">
+      <stop stop-color="white" stop-opacity=".96"/><stop offset=".36" stop-color="white" stop-opacity=".16"/>
+      <stop offset=".62" stop-color="white" stop-opacity="0"/><stop offset="1" stop-color="#161523" stop-opacity=".32"/>
+    </radialGradient>
+    <filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5"/></filter>
+    <radialGradient id="floor"><stop stop-opacity=".42"/><stop offset="1" stop-opacity="0"/></radialGradient>
+  </defs>
+  <ellipse class="sh" cx="100" cy="167" rx="62" ry="9" fill="url(#floor)"/>
+  <g class="fig">
+    <g class="antenna">
+      <circle class="halo" filter="url(#glow)" cx="131" cy="19" r="20" fill="${light}"/>
+      <g class="rings" fill="none" stroke-width="2"><circle cx="131" cy="19"/><circle cx="131" cy="19"/></g>
+      <path d="${ANT_D}" stroke="#${ramp[1]}" stroke-width="7" fill="none" stroke-linecap="round"/>
+      <path d="${ANT_D}" stroke="#${ramp.at(-2)}" stroke-width="2.5" fill="none" transform="translate(-1.5 -1)"/>
+      <circle cx="131" cy="19" r="11" fill="#${ramp[1]}"/>
+      <circle class="light" cx="131" cy="19" r="10" fill="${light}"/>
+      <circle cx="131" cy="19" r="11" fill="url(#shine)"/>
+    </g>
+    <image x="12" y="32" width="180" height="150" href="${FUR}" filter="url(#tint)"/>`;
+}
 
-export const BODIES = { ink: '#1a1a1e', cream: '#ebe5da', clay: '#6b3d2c', red: '#d6403f', orange: '#e8661f', amber: '#f2b13a', moss: '#1f3a2e', teal: '#138277', sky: '#1d3352', blue: '#2f6bd8', plum: '#34284f', violet: '#7a52d9', pink: '#df3f8c', slate: '#5b6170' };
-export const PALETTE = ['ink', 'cream', 'clay', 'red', 'orange', 'amber', 'moss', 'teal', 'blue', 'violet', 'pink', 'slate'];
+export const BODIES = { ink: '#1a1a1e', cream: '#ebe5da', clay: '#6b3d2c', red: '#d6403f', orange: '#e8661f', amber: '#f2b13a', moss: '#1f3a2e', teal: '#138277', mint: '#22bf91', sky: '#1d3352', blue: '#2f6bd8', plum: '#34284f', violet: '#7a52d9', pink: '#df3f8c', slate: '#5b6170' };
+export const PALETTE = ['ink', 'cream', 'clay', 'red', 'orange', 'amber', 'moss', 'teal', 'mint', 'sky', 'blue', 'violet', 'pink', 'slate'];
 export const LIGHTS = { mint: '#8ee6cc', amber: '#ffc15e', lilac: '#b9a2ff', coral: '#ff8a7a', leaf: '#8fdc7a', sky: '#7cc4ff', rose: '#ff9ac1' };
 export const ACCS = { none: 'None', glasses: 'Glasses', monocle: 'Monocle', headphones: 'Headphones', sprout: 'Sprout', band: 'Medic band', feather: 'Feather' };
 const AMBER = '#ffb224', RED = '#ff6b6b';
 
 const ACC = {
   none: () => '',
-  glasses: (c) => `<g transform="rotate(8 104 99)"><g fill="rgba(255,255,255,.08)" stroke="${c.metal}" stroke-width="4.5"><rect x="69" y="72" width="35" height="52" rx="14"/><rect x="105" y="72" width="35" height="52" rx="14"/></g><path d="M103 94h3M69 92l-14-6M140 92l14-6" stroke="${c.metal}" stroke-width="4.5" stroke-linecap="round" fill="none"/></g>`,
+  glasses: (c) => `<g transform="rotate(4 104 99)"><g fill="rgba(255,255,255,.08)" stroke="${c.metal}" stroke-width="4.5"><rect x="69" y="72" width="35" height="52" rx="14"/><rect x="105" y="72" width="35" height="52" rx="14"/></g><path d="M103 94h3M69 92l-14-6M140 92l14-6" stroke="${c.metal}" stroke-width="4.5" stroke-linecap="round" fill="none"/></g>`,
   monocle: () => `<circle cx="122.5" cy="100" r="27" fill="rgba(255,255,255,.07)" stroke="#e8c36a" stroke-width="4.5"/><path d="M146 114c8 10 10 22 6 34" fill="none" stroke="#e8c36a" stroke-width="2.5" stroke-dasharray="3 3.5" stroke-linecap="round"/>`,
-  headphones: (c) => `<path d="M36 108C36 22 172 20 172 106" fill="none" stroke="${c.metal}" stroke-width="7" stroke-linecap="round"/><rect x="20" y="92" width="22" height="42" rx="10" fill="${c.light}"/><rect x="166" y="90" width="22" height="42" rx="10" fill="${c.light}"/><rect x="20" y="92" width="22" height="42" rx="10" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="2"/><rect x="166" y="90" width="22" height="42" rx="10" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="2"/>`,
+  headphones: (c) => `<path d="M32 108C32 18 172 19 172 106" fill="none" stroke="${c.metal}" stroke-width="7" stroke-linecap="round"/><rect x="20" y="92" width="22" height="42" rx="10" fill="${c.light}"/><rect x="166" y="90" width="22" height="42" rx="10" fill="${c.light}"/><rect x="20" y="92" width="22" height="42" rx="10" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="2"/><rect x="166" y="90" width="22" height="42" rx="10" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="2"/>`,
   sprout: () => `<path d="M116 38C103 33 96 22 98 12C109 13 118 24 116 38Z" fill="#7bd88f"/><path d="M119 31C129 21 142 20 150 25C143 35 130 37 119 31Z" fill="#5fbf6f"/>`,
-  band: () => `<path d="M42 82C70 56 140 54 170 80" fill="none" stroke="#f4f2ee" stroke-width="13" stroke-linecap="round"/><g fill="${RED}"><rect x="101" y="50" width="8" height="18" rx="1.5"/><rect x="96" y="55" width="18" height="8" rx="1.5"/></g>`,
+  band: () => `<path d="M39 82C70 49 140 49 165 79" fill="none" stroke="#f4f2ee" stroke-width="13" stroke-linecap="round"/><g fill="${RED}"><rect x="101" y="50" width="8" height="18" rx="1.5"/><rect x="96" y="55" width="18" height="8" rx="1.5"/></g>`,
   feather: () => `<g transform="rotate(-24 70 64)"><path d="M70 66C54 44 56 18 70 2C80 20 80 46 70 66Z" fill="#f4f2ee"/><path d="M70 64C70 46 70 26 70 10" stroke="#c9c2b4" stroke-width="2" fill="none"/><path d="M70 30l-7-5M70 40l-8-5M70 50l-7-4M70 34l7-5M70 44l7-5" stroke="#c9c2b4" stroke-width="1.5" fill="none" stroke-linecap="round"/></g>`,
 };
 
@@ -45,14 +90,14 @@ const STATES = {
   oops: { dur: 2.6, loop: 0.8 },
   sleep: { dur: 4.4, loop: 0 },
 };
-const GLANCE = [5, 1];
+const GLANCE = [4, 1];
 const reduced = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 const rnd = (i, k) => { const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
 const CONF = Array.from({ length: 18 }, (_, i) => ({ a: -Math.PI / 2 + (rnd(i, 1) - 0.5) * 2.4, v: 90 + rnd(i, 2) * 90, r: rnd(i, 3) * 360, w: rnd(i, 4) * 720 - 360, c: i % 6 }));
 
 function frame(name, t, seed) {
   const f = { sx: 1, sy: 1, tx: 0, ty: 0, rot: 0, op: 1, eyes: 'open', look: GLANCE, lid: 1, light: null, lightOp: 1, halo: 0.42, rings: [], fx: null, ft: 0 };
-  const blink = () => { const u = ((t + seed * 1.7) % 3.7) / 0.13; if (u < 1) f.lid = 1 - 0.9 * (1 - Math.abs(2 * u - 1)); };
+  const blink = () => { const u = ((t + 0.5 + (seed % 4) * 0.7) % STATES[name].dur) / 0.15; if (u < 1) f.lid = 1 - 0.9 * (1 - Math.abs(2 * u - 1)); };
   const rings = (period, color) => {
     for (const d of [0, 0.18]) { const u = ((t / period) % 1 - d) / 0.55; if (u > 0 && u < 1) f.rings.push([8 + 18 * (1 - (1 - u) ** 3), 0.75 * (1 - u), color]); }
   };
@@ -61,7 +106,7 @@ function frame(name, t, seed) {
       f.sy = 1 + 0.014 * Math.sin((2 * Math.PI * t) / 3.6); f.sx = 1 - 0.006 * Math.sin((2 * Math.PI * t) / 3.6);
       f.rot = 0.6 * Math.sin((2 * Math.PI * t) / 3.6);
       blink(); f.halo = 0.34 + 0.1 * Math.sin((2 * Math.PI * t) / 3.6);
-      if (((t + seed * 3) % 9) > 6.8) f.look = [-3, 1];
+      f.look = [kf([[0,4],[1.8,4],[2,-5],[2.85,-5],[3.05,4]], t), 1];
       break;
     case 'appear':
       f.op = Math.min(1, t / 0.1);
@@ -79,7 +124,7 @@ function frame(name, t, seed) {
       break;
     case 'think':
       f.rot = 1.5 * Math.sin((2 * Math.PI * t) / 2.4); f.ty = -2 * (0.5 - 0.5 * Math.cos((2 * Math.PI * t) / 2.4));
-      f.look = [-4, -5]; rings(2.4);
+      f.look = [-4 + 5*Math.sin(2*Math.PI*t/2.4), -5]; blink(); rings(2.4);
       break;
     case 'point':
       f.sy = kf([[0, 1], [0.1, 0.93, 'o'], [0.24, 1.05, 'o'], [0.4, 0.99], [0.55, 1]], t); f.sx = 2 - f.sy;
@@ -104,15 +149,16 @@ function frame(name, t, seed) {
       f.eyes = 'closed'; f.lightOp = 0.22; f.halo = 0; f.fx = 'zzz'; f.ft = t;
       break;
   }
-  if (reduced.matches) { Object.assign(f, { sx: 1, sy: 1, tx: 0, ty: 0, rot: 0, op: 1, rings: [] }); if (f.fx !== 'zzz') f.fx = null; }
+  if (reduced.matches) { Object.assign(f, { lid: 1, sx: 1, sy: 1, tx: 0, ty: 0, rot: 0, op: 1, rings: [] }); if (f.fx !== 'zzz') f.fx = null; }
   return f;
 }
 
 const SPARK = 'M0-7L1.6-1.6 7 0 1.6 1.6 0 7-1.6 1.6-7 0-1.6-1.6Z';
 const all = new Set();
 let raf = 0, count = 0;
-const tick = () => { raf = 0; const now = performance.now() / 1000; for (const el of all) el.draw(now); if (all.size) raf = requestAnimationFrame(tick); };
+const tick = () => { raf = 0; const now = performance.now() / 1000; for (const el of all) el.draw(now); if (all.size && !reduced.matches) raf = requestAnimationFrame(tick); };
 
+reduced.addEventListener('change', () => { if (all.size && !raf) raf = requestAnimationFrame(tick); });
 export class ZoeBot extends HTMLElement {
   static get observedAttributes() { return ['body', 'light', 'acc', 'state', 'tight']; }
   constructor() {
@@ -136,31 +182,25 @@ export class ZoeBot extends HTMLElement {
     if (o !== v && this.isConnected) this.build();
   }
   get state() { return this.s.name; }
-  play(name) { if (!STATES[name]) name = 'idle'; this.s = { name, t0: performance.now() / 1000 }; return this; }
+  play(name) {
+    if (!STATES[name]) name = 'idle';
+    if (reduced.matches && STATES[name].next) name = STATES[name].next;
+    this.s = { name, t0: performance.now() / 1000 };
+    if (reduced.matches || this.hasAttribute('still')) this.draw(this.s.t0);
+    return this;
+  }
   colors() {
-    const body = BODIES[this.getAttribute('body')] || this.getAttribute('body') || BODIES.ink;
+    const body = this.getAttribute('body') || 'ink';
     const light = LIGHTS[this.getAttribute('light')] || this.getAttribute('light') || LIGHTS.mint;
-    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(body.slice(i, i + 2), 16));
-    const pale = 0.299 * r + 0.587 * g + 0.114 * bl > 165;
-    return { body, light, eye: pale ? '#1a1a1e' : '#f4f2ee', sheen: pale ? 'rgba(0,0,0,.07)' : 'rgba(255,255,255,.12)', rim: pale ? 'rgba(0,0,0,.18)' : 'rgba(255,255,255,.16)', metal: pale ? '#5b5650' : '#e8e3da' };
+    return { body, light, metal: body === 'cream' ? '#5b5650' : '#f4ebd7' };
   }
   build() {
     const c = this.colors(), acc = this.getAttribute('acc') || 'none';
-    const stem = acc === 'sprout' ? '#5fbf6f' : c.body;
-    this.svg.innerHTML = `
-      <ellipse class="sh" cx="104" cy="172" rx="58" ry="5" fill="#000" opacity=".3"/>
-      <g class="fig">
-        <circle class="halo" cx="131" cy="19" r="17" fill="${c.light}"/>
-        <g class="rings" fill="none" stroke-width="2.4"><circle cx="131" cy="19"/><circle cx="131" cy="19"/></g>
-        <path d="${ANT_D}" stroke="${stem}" stroke-width="7" fill="none" stroke-linecap="round"/>
-        <circle cx="131" cy="19" r="11" fill="${stem}"/>
-        <path d="${BODY_D}" fill="${c.body}" stroke="${c.rim}" stroke-width="1.5"/>
-        <path d="${SHEEN_D}" fill="${c.sheen}"/>
-        <circle class="light" cx="131" cy="19" r="6.5" fill="${c.light}"/>
-        <g class="eyes" fill="${c.eye}">
+    this.svg.innerHTML = wool(c.body, c.light) + `
+        <g class="eyes" fill="url(#button)" filter="url(#inset)">
           <g class="open"><rect x="76" y="76" width="21" height="44" rx="10.5" transform="rotate(8 86.5 98)"/><rect x="112" y="78" width="21" height="44" rx="10.5" transform="rotate(8 122.5 100)"/></g>
-          <g class="happy" fill="none" stroke="${c.eye}" stroke-width="10" stroke-linecap="round"><path d="M75 104q11-17 22 0" transform="rotate(8 86 98)"/><path d="M111 106q11-17 22 0" transform="rotate(8 122 100)"/></g>
-          <g class="closed" fill="none" stroke="${c.eye}" stroke-width="8" stroke-linecap="round"><path d="M76 104q10.5 8 21 0" transform="rotate(8 86 98)"/><path d="M112 106q10.5 8 21 0" transform="rotate(8 122 100)"/></g>
+          <g class="happy" fill="none" stroke="url(#button)" stroke-width="10" stroke-linecap="round"><path d="M75 104q11-17 22 0" transform="rotate(8 86 98)"/><path d="M111 106q11-17 22 0" transform="rotate(8 122 100)"/></g>
+          <g class="closed" fill="none" stroke="url(#button)" stroke-width="8" stroke-linecap="round"><path d="M76 104q10.5 1 21 0" transform="rotate(8 86 98)"/><path d="M112 106q10.5 1 21 0" transform="rotate(8 122 100)"/></g>
           <g class="squint"><rect x="76" y="90" width="21" height="22" rx="10.5" transform="rotate(14 86.5 98)"/><rect x="112" y="92" width="21" height="22" rx="10.5" transform="rotate(2 122.5 100)"/></g>
         </g>
         <g class="acc">${ACC[acc] ? ACC[acc](c) : ''}</g>
@@ -169,8 +209,9 @@ export class ZoeBot extends HTMLElement {
     // tight: crop to the figure for avatars; the default box leaves room for hops, rings and confetti.
     this.svg.setAttribute('viewBox', this.hasAttribute('tight') ? '20 8 166 166' : '0 0 200 200');
     const q = (s) => this.svg.querySelector(s);
-    this.$ = { sh: q('.sh'), fig: q('.fig'), halo: q('.halo'), rings: [...this.svg.querySelectorAll('.rings circle')], light: q('.light'), eyes: q('.eyes'),
-      open: q('.open'), happy: q('.happy'), closed: q('.closed'), squint: q('.squint'), fx: q('.fx') };
+    this.$ = { antenna: q('.antenna'), sh: q('.sh'), fig: q('.fig'), halo: q('.halo'), rings: [...this.svg.querySelectorAll('.rings circle')], light: q('.light'), eyes: q('.eyes'),
+      open: q('.open'), happy: q('.happy'), closed: q('.closed'), squint: q('.squint'), acc: q('.acc'), fx: q('.fx') };
+    this.eyewear = acc === 'monocle' || acc === 'glasses';
     this.c = c; this.fxKind = null;
     this.draw(performance.now() / 1000);
   }
@@ -179,19 +220,24 @@ export class ZoeBot extends HTMLElement {
     let st = STATES[this.s.name], t = now - this.s.t0;
     if (st.next && t >= st.dur) { const ended = this.s.name; this.play(st.next); this.dispatchEvent(new CustomEvent('done', { detail: { state: ended } })); st = STATES[this.s.name]; t = 0; }
     else if (!st.next && t > st.dur) t = st.loop + ((t - st.loop) % (st.dur - st.loop));
+    if (reduced.matches || this.hasAttribute('still')) t = 0.6;
     const f = frame(this.s.name, t, this.seed);
+    if (this.hasAttribute('still')) Object.assign(f, { lid: 1, fx: null, rings: [], sy: 1, sx: 1, rot: 0, ty: 0 });
     const pk = now - this.pokeAt;
-    if (pk < 0.45 && !reduced.matches) { const p = kf([[0, 1], [0.07, 0.86, 'o'], [0.2, 1.07, 'o'], [0.32, 0.97], [0.44, 1]], pk); f.sy *= p; f.sx *= 2 - p; }
+    if (pk >= 0 && pk < 0.45 && !reduced.matches) { const p = kf([[0, 1], [0.07, 0.86, 'o'], [0.2, 1.07, 'o'], [0.32, 0.97], [0.44, 1]], pk); f.sy *= p; f.sx *= 2 - p; }
     const $ = this.$;
     $.fig.setAttribute('transform', `translate(${f.tx} ${f.ty}) translate(104 168) rotate(${f.rot}) scale(${f.sx} ${f.sy}) translate(-104 -168)`);
     $.fig.setAttribute('opacity', f.op);
+    const sway = reduced.matches || this.hasAttribute('still') ? 0 : 4 * Math.sin(t * 2 * Math.PI / st.dur) - f.rot * 1.4 + (1 - f.sy) * 44;
+    $.antenna.setAttribute('transform', `rotate(${sway} 110 48)`);
     const lift = Math.min(1, Math.max(0, -f.ty / 40));
-    $.sh.setAttribute('rx', 58 * f.sx * (1 - 0.35 * lift)); $.sh.setAttribute('opacity', 0.3 * f.op * (1 - 0.6 * lift));
+    $.sh.setAttribute('rx', 58 * f.sx * (1 - 0.35 * lift)); $.sh.setAttribute('opacity', 0.86 * f.op * (1 - 0.6 * lift));
     $.halo.setAttribute('opacity', f.halo); $.halo.setAttribute('fill', f.light || this.c.light);
     $.light.setAttribute('fill', f.light || this.c.light); $.light.setAttribute('opacity', f.lightOp);
     $.rings.forEach((r, i) => { const g = f.rings[i]; r.setAttribute('r', g ? g[0] : 0); r.setAttribute('opacity', g ? g[1] : 0); r.setAttribute('stroke', (g && g[2]) || this.c.light); });
     for (const k of ['open', 'happy', 'closed', 'squint']) $[k].style.display = f.eyes === k ? '' : 'none';
     $.eyes.setAttribute('transform', `translate(${f.look[0]} ${f.look[1]})`);
+    if (this.eyewear) $.acc.setAttribute('transform', $.eyes.getAttribute('transform'));
     $.open.setAttribute('transform', `translate(0 99) scale(1 ${f.lid}) translate(0 -99)`);
     this.fx(f.fx, f.ft);
   }

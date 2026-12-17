@@ -2566,6 +2566,14 @@ const memorySnapshot = (id = "") => {
   return JSON.stringify({ type: "bot.memory", id, botId: "bot_captain", facts: MEMORY, history });
 };
 const botMemoryVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; factId?: string; entryId?: string; state?: string; text?: string; forget?: boolean }): boolean => {
+  if (BOT_PROTO && f.type === "bot.memory") {
+    const facts = f.botId === "bot_zoe" ? [
+      fact("mem_2", "Write the changelog in plain English.", "kept", "chat", "home chat", 95),
+      fact("mem_1", "Run the checkout suite before opening a release PR.", "kept", "chat", "home chat", 120),
+    ] : [];
+    ws.send(JSON.stringify({ type: "bot.memory", id: f.id, botId: f.botId, facts, history: [] }));
+    return true;
+  }
   if (!f.type.startsWith("bot.memory") || f.botId !== "bot_captain") return false;
   const log = (factId: string, change: string, text: string, before?: Fact) => MEMORY_LOG.unshift({ id: `mch_${++memoryRev}`, factId, change, actor: "owner", text, at: Date.now(), before });
   if (f.type === "bot.memory.set") {

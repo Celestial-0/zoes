@@ -197,7 +197,7 @@ const LOCAL = {
 const ic = (n, s = 16, cls = '') => { const d = ICONS[n] || LOCAL[n]; if (!d) throw new Error(`icon ${n}`); return `<svg class="ico ${cls}" width="${s}" height="${s}" ${d[0]} aria-hidden="true">${d[1]}</svg>`; };
 const spin = (s = 12) => ic('spinner-ring', s, 'spin');
 const kbd = (k) => `<span class="kbd"><i>${k}</i></span>`;
-const LOOK = { zoe: ['ink', 'mint', 'none'], scout: ['ink', 'amber', 'monocle'], specs: ['plum', 'lilac', 'glasses'], patch: ['cream', 'coral', 'band'], sprout: ['moss', 'leaf', 'sprout'], quill: ['sky', 'amber', 'feather'], echo: ['clay', 'rose', 'headphones'] };
+const LOOK = { zoe: ['mint', 'amber', 'none'], scout: ['ink', 'amber', 'monocle'], specs: ['violet', 'lilac', 'glasses'], patch: ['cream', 'coral', 'band'], sprout: ['moss', 'leaf', 'sprout'], quill: ['sky', 'amber', 'feather'], echo: ['orange', 'mint', 'headphones'] };
 const bot = (k, w, state = 'idle') => `<zoe-bot tight body="${LOOK[k][0]}" light="${LOOK[k][1]}" acc="${LOOK[k][2]}" state="${state}" style="width:${w}px"></zoe-bot>`;
 const mk = (k) => ({
   done: `<i class="mk seal">${ic('badge', 16)}${ic('check-seal', 16)}</i>`,
