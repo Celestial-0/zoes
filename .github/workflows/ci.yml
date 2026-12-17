@@ -85,8 +85,8 @@ jobs:
       - name: Test
         run: scripts/go-test-shard.sh unit
 
-  # The e2e tests take ~13m on a macOS runner and can't be split: macOS runners are too few to give
-  # parts a job each, and too small to run them at once. So they get their own job, outside the required go.
+  # The e2e tests take ~16m in one process on macOS. Runners are too few to give parts a job each and have
+  # three cores, so two parts run at once on one (three starve timing tests). Outside the required go.
   go-e2e:
     needs: changes
     if: needs.changes.outputs.go == 'true'
@@ -116,10 +116,10 @@ jobs:
         run: scripts/build-ghostty.sh
 
       - name: Test
-        working-directory: packages/pocketd
-        run: go test -timeout 20m ./e2e/
+        run: scripts/go-test-shard.sh 0 1 2
 
-  # Same runner as the Linux release in release-desktop.yml. Linux runners are plenty, so the test parts get a job each.
+  # Same runner as the Linux release in release-desktop.yml. Linux runners are plenty, so the test parts
+  # get a job each, and each job runs two parts at once on its four cores.
   go-linux:
     needs: changes
     if: needs.changes.outputs.go == 'true'
@@ -162,7 +162,7 @@ jobs:
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
       - name: Test
-        run: scripts/go-test-shard.sh ${{ matrix.shard }} 3
+        run: scripts/go-test-shard.sh ${{ matrix.shard }} 3 2
 
   pushrelay:
     needs: changes
