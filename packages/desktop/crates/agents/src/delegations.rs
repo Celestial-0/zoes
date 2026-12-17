@@ -39,6 +39,8 @@ pub struct Delegation {
     pub queued_for: String,
     /// The permission it waits on.
     pub ask: Option<WorkerAsk>,
+    /// The goal it works toward, shared by every task of it.
+    pub goal: Option<Box<crate::goals::Goal>>,
 }
 
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
@@ -356,6 +358,16 @@ mod tests {
         let d = updated(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/delegation_update_diff.json"));
         assert_eq!(d.diff, Some(WorkDiff { additions: 48, deletions: 12, files: 3 }));
         assert_eq!(d.step_of(), Some((1, 1)));
+    }
+
+    #[test]
+    fn a_task_of_a_goal_carries_the_goal_with_each_criterions_result() {
+        let d = updated(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/delegation_update_goal.json"));
+        let g = d.goal.expect("goal");
+        assert_eq!((g.id.as_str(), g.needs_you.as_str(), g.retries, g.attempts), ("goal_1", "Keep the old cookie?", 1, 1));
+        let marks: Vec<_> = g.criteria.iter().map(crate::goals::Criterion::standing).collect();
+        assert_eq!(marks, [crate::goals::Standing::Met, crate::goals::Standing::Stale]);
+        assert_eq!(g.criteria[0].previous, "failed");
     }
 
     #[test]

@@ -2119,6 +2119,22 @@ if (BOT_PROTO) {
   const task = (taskId: string, parentId: string, childId: string, title: string, agent: string, createdAt: number, question = "") =>
     ({ taskId, parentId, childId, title, agent, status: "running", question, createdAt }) as Task;
   tasks.set("scout-home", [task("title", "scout-home", "scout-title", "Fix title regen crash", "claude", at(0, 9, 1), "Ship behind a flag, or to everyone?")]);
+  // FIXTURE_GOAL=1: Scout's crash fix is one goal across two workers, beside a worker of no goal.
+  if (process.env.FIXTURE_GOAL) {
+    const goal = { id: "goal_title", text: "Fix the title regen crash and prove it stays fixed", owner: "bot_scout", state: "open", needsYou: "Ship behind the title_regen flag, or to everyone?", blocker: "The test worker's run of the e2e suite", next: "Recheck regen after the test run", retries: 1, attempts: 1,
+      criteria: [
+        { text: "Regen with no assistant reply doesn't crash", verify: true, status: "passed", previous: "failed", how: "cargo test regen_without_reply", evidence: "1 passed", revision: "9f1c2e0a7b" },
+        { text: "Titles still regen after a reply", verify: true, status: "failed", how: "e2e title_regen.spec", evidence: "title stayed \"New chat\"", revision: "9f1c2e0a7b" },
+        { text: "No new Sentry events for a day", verify: true, status: "passed", claim: true },
+      ] };
+    tasks.set("scout-home", [
+      { ...task("title", "scout-home", "scout-title", "Fix title regen crash", "claude", at(0, 9, 1)), status: "completed", summary: "Guarded regen on no assistant reply; PR #712", goal },
+      { ...task("title-test", "scout-home", "scout-title-test", "Test title regen end to end", "claude", at(0, 9, 5)), goal },
+      task("sentry", "scout-home", "scout-sentry", "Read this morning's Sentry", "claude", at(0, 8, 30)),
+    ]);
+    child("scout-title-test", "scout-home", "Test title regen end to end", "claude", "/tmp/wt/test-title-regen", "Running title_regen.spec");
+    child("scout-sentry", "scout-home", "Read this morning's Sentry", "claude", "/tmp/wt/sentry", "Reading events");
+  }
   tasks.set("specs-home", [task("rv711", "specs-home", "specs-rv711", "Review PR #711", "claude", at(0, 9, 20) + 30_000)]);
   tasks.set("sprout-home", [task("tokio", "sprout-home", "sprout-tokio", "Bump tokio to 1.48", "codex", at(0, 9, 14) + 30_000)]);
   child("scout-title", "scout-home", "Fix title regen crash", "claude", "/tmp/wt/fix-title-regen", "Guarding regen on no assistant reply");

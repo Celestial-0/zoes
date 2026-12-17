@@ -13,6 +13,7 @@ use theme::icon;
 mod activity;
 mod create;
 mod draft;
+mod goal;
 mod inbox;
 
 #[derive(Clone, Default, PartialEq, Eq)]
