@@ -12,6 +12,7 @@ public struct SubAgentView: View {
     let callId: String
     let open: (Route) -> Void
     @State private var store: ChatStore
+    @State private var linkedPage: ChatPageLink?
     @Environment(\.openURL) private var openURL
 
     /// `open` takes the screens it links to: the sub-agents it spawned, and the files it names.
@@ -30,6 +31,12 @@ public struct SubAgentView: View {
             switch link {
             case .file(let path, let line):
                 guard let cwd = store.summary?.cwd else { return }
+                #if os(iOS)
+                    if let page = ChatPageLink(path: path, line: line, tree: cwd) {
+                        linkedPage = page
+                        return
+                    }
+                #endif
                 open(.file(mac: mac, tree: cwd, path: FileText.linked(path, from: "", tree: cwd) ?? path, line: line, chat: agentId))
             case .web(let url):
                 openURL(url)
@@ -39,5 +46,10 @@ public struct SubAgentView: View {
             // The chat is on the stack under its sub-agents, so this goes back to it.
             open(.chat(mac: mac, agentId: agentId))
         }
+        #if os(iOS)
+            .fullScreenCover(item: $linkedPage) { page in
+                LinkedPageScreen(page: page, files: host.files, agentId: agentId)
+            }
+        #endif
     }
 }

@@ -1,6 +1,7 @@
 import ChatModel
 import Fixtures
 import Foundation
+import MarkdownView
 import Stores
 import Testing
 import Wire
@@ -213,6 +214,31 @@ func simulatorPosts() {
     for junk in [#"{"kind":"sim.shot","path":""}"#, #"{"kind":"sim.ask","text":""}"#, #"{"kind":"sim.appstore"}"#, "not json", "[]"] {
         #expect(SimulatorPost(junk) == nil, "\(junk)")
     }
+}
+
+@Test("chat HTML links preview project pages, leaving line references and other files in Files")
+func chatPageLinks() throws {
+    func page(_ link: String) -> ChatPageLink? {
+        guard case .file(let path, let line) = MarkdownLink.target(link) else { return nil }
+        return ChatPageLink(path: path, line: line, tree: "/project")
+    }
+    #expect(page("/project/dashboard.html")?.path == "dashboard.html")
+    #expect(page("file:///project/site/Study%20report.HTM")?.path == "site/Study report.HTM")
+    #expect(page("./site/index.html")?.path == "site/index.html")
+    #expect(page("/tmp/report.html")?.path == "/tmp/report.html")
+    for link in ["../outside.html", "notes.md", "folder.html/", "example.html:5:1", "example.html#L42", "https://example.org/index.html"] {
+        #expect(page(link) == nil)
+    }
+}
+
+@Test("a linked dashboard reads the page and its sibling assets and handles an unavailable file")
+@MainActor func chatPageLoad() async throws {
+    let files = ["report/index.html": #"<script src="chart.js"></script>"#, "report/chart.js": "draw()"]
+    let page = try #require(ChatPageLink(path: "/project/report/index.html", line: nil, tree: "/project"))
+    let loaded = await PageText.load(page.path) { files[$0] }
+    #expect(loaded?.complete == true)
+    #expect(loaded?.html.contains("data:text/javascript") == true)
+    #expect(await PageText.load("missing.html") { files[$0] } == nil)
 }
 
 @Test("a page shared as a file gets a safe .html name")

@@ -32,6 +32,7 @@ private struct HostedChat: View {
     let agentId: String
     let open: (Route) -> Void
     @State private var store: ChatStore
+    @State private var linkedPage: ChatPageLink?
     /// Set once `show` has made the tree's entry, which `body` must not make.
     @State private var changes: TreeChanges?
     @Environment(\.openURL) private var openURL
@@ -62,6 +63,11 @@ private struct HostedChat: View {
         .environment(\.pageText, cwd.map(pageText))
         .environment(\.imageViewing, ImageViewing(namespace: images) { viewed = $0 })
         .viewing($viewed, in: images)
+        #if os(iOS)
+            .fullScreenCover(item: $linkedPage) { page in
+                LinkedPageScreen(page: page, files: host.files, agentId: agentId)
+            }
+        #endif
         .task(id: cwd) {
             guard let cwd else {
                 changes = nil
@@ -142,7 +148,7 @@ private struct HostedChat: View {
         }
     }
 
-    /// A file opens in Files at its line; a link to the worktree's own pull request opens it here, any other on the web.
+    /// HTML opens in Preview on iOS. Other file links and links to a line open in Files.
     private func follow(_ link: MarkdownLink, in store: ChatStore) {
         guard let cwd = store.summary?.cwd else {
             if case .web(let url) = link { openURL(url) }
@@ -150,6 +156,12 @@ private struct HostedChat: View {
         }
         switch link {
         case .file(let path, let line):
+            #if os(iOS)
+                if let page = ChatPageLink(path: path, line: line, tree: cwd) {
+                    linkedPage = page
+                    return
+                }
+            #endif
             open(.file(mac: mac, tree: cwd, path: FileText.linked(path, from: "", tree: cwd) ?? path, line: line, chat: agentId))
         case .web(let url):
             guard let pr = PrLink(url.absoluteString), host.hello?.has(Caps.gh) == true else { return openURL(url) }

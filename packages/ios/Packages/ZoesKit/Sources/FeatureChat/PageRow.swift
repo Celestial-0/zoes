@@ -1,6 +1,8 @@
+import ChatModel
 import CodeView
 import DesignSystem
 import Domain
+import Stores
 import SwiftUI
 #if os(iOS)
     import WebKit
@@ -57,9 +59,8 @@ struct PageRow: View {
         .task(id: "\(page.path)|\(page.revision)|\(pageText != nil)") {
             guard page.html.isEmpty, loaded == nil || readRevision != page.revision, !page.path.isEmpty, let pageText else { return }
             // A failed read after an edit keeps the page last read rather than blanking it, and is tried again next time.
-            let read = await pageText(page.path)
             let page = page
-            let built = if let read { await PageAssets.inlined(read, at: page.path, read: pageText) } else { nil as (html: String, complete: Bool)? }
+            let built = await PageText.load(page.path, read: pageText)
             // A read the row has moved past must not land over a newer one.
             guard !Task.isCancelled else { return }
             // A page missing one of its files shows as it is only until a whole one is read; it stays due a read.
@@ -153,7 +154,64 @@ private struct InlinePage: View {
     }
 }
 
+/// A chat file link without a source line can show a page even when a shell command wrote it.
+struct ChatPageLink: Identifiable {
+    let tree: String
+    let path: String
+    var id: String { path }
+
+    init?(path: String, line: Int?, tree: String) {
+        guard line == nil, isHTML(path), !path.hasSuffix("/") else { return nil }
+        self.tree = tree
+        if let relative = FileText.linked(path, from: "", tree: tree) {
+            self.path = relative
+        } else {
+            // Only the host can authorize an absolute page outside the project for this chat.
+            guard path.hasPrefix("/"), !path.hasPrefix("//") else { return nil }
+            self.path = path
+        }
+    }
+}
+
 #if os(iOS)
+    /// Open on tap and keep Close available while the host reads the file.
+    struct LinkedPageScreen: View {
+        let page: ChatPageLink
+        let files: FilesStore
+        let agentId: String
+        @Environment(\.dismiss) private var dismiss
+        @State private var html: String?
+        @State private var failed = false
+
+        var body: some View {
+            let name = FileText.baseName(page.path)
+            if let html {
+                PageScreen(title: name, name: name, html: html) { dismiss() }
+            } else {
+                NavigationStack {
+                    Group {
+                        if failed {
+                            ContentUnavailableView("This page can't be read from here", systemImage: "exclamationmark.triangle")
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                    .navigationTitle(name)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+                }
+                .task(id: page.id) {
+                    let loaded = await PageText.load(page.path) { path in
+                        await files.pageText(tree: page.tree, path: path, agentId: agentId, max: PageText.max)
+                    }
+                    guard !Task.isCancelled else { return }
+                    html = loaded?.html
+                    failed = loaded == nil
+                }
+            }
+        }
+    }
+
     /// The page full screen, scrolling and taking touches, or its source; links open in Safari, and Share sends the page as
     /// a file.
     @MainActor
@@ -325,9 +383,15 @@ enum PageScript {
     static let still = "document.documentElement.style.overflow = 'hidden';"
 }
 
-/// The most of a page's file the phone reads.
+/// Cards and links use the same read limit and include the same local assets.
 enum PageText {
     static let max = 2 << 20
+
+    @MainActor
+    static func load(_ path: String, read: @MainActor @Sendable (String) async -> String?) async -> (html: String, complete: Bool)? {
+        guard let html = await read(path), !Task.isCancelled else { return nil }
+        return await PageAssets.inlined(html, at: path, read: read)
+    }
 }
 
 /// A page written out to share as a file.
