@@ -11,9 +11,10 @@ import (
 
 func TestCancellingATaskStopsTheWholeTreeBelowIt(t *testing.T) {
 	h, phone, _, parent := chatClaude(t)
-	// The middle session waits on its own child, which asks to run a command and holds there.
-	leaf, _ := json.Marshal(map[string]string{"task": "run ls", "title": "Leaf", "mode": "wait"})
-	brief, _ := json.Marshal(map[string]string{"task": "mcp delegate_task " + string(leaf), "title": "Middle"})
+	// The middle session hangs in its turn after starting its own child, which asks to run a command and holds there.
+	// A wait on the child would end with it, and the middle's turn with the wait, before the interrupt reached it.
+	leaf, _ := json.Marshal(map[string]string{"task": "run ls", "title": "Leaf"})
+	brief, _ := json.Marshal(map[string]string{"task": "mcp-hang delegate_task " + string(leaf), "title": "Middle"})
 	phone.Prompt(parent, "mcp delegate_task "+string(brief))
 
 	middle := childOf(phone, parent).Agent
