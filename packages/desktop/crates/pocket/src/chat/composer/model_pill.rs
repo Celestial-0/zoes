@@ -100,11 +100,12 @@ impl ComposerState {
         if !pill.picks || self.transfers.get(&pill.agent).is_some_and(|h| h.sending()) {
             return chip;
         }
-        let (open, id) = (self.draft.menu == Some(Menu::Model), pill.agent.clone());
+        let (open, id) = (self.menu_open(&pill.agent, Menu::Model), pill.agent.clone());
         let chip = ui::popover_trigger(
             composer::picker(chip, "chat-model", open),
             open,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.take_input(&id, window, cx);
                 if this.draft.toggle(Menu::Model) {
                     focus_search(&this.search, window, cx);
                     cx.emit(ChatBoxEvent::Model(Model::Opened(id.clone())));
@@ -157,7 +158,7 @@ impl Desktop {
         let (name, effort) = label(agent, &levels, default);
         let name = pill_name(agent, self.models_of(&agent.provider)).unwrap_or(name);
         let picks = !view_only && self.agents.settings_offered();
-        let open = picks && composer.read(cx).draft.menu == Some(Menu::Model);
+        let open = picks && composer.read(cx).menu_open(&agent.id, Menu::Model);
         let panel = open.then(|| self.chat_panel(agent, &levels, default, composer, cx));
         Pill { agent: agent.id.clone(), provider: agent.provider.clone(), name, effort, picks, panel }
     }

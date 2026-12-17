@@ -28,7 +28,7 @@ fn pill_label(status: GoalStatus) -> Option<&'static str> {
 impl ComposerState {
     /// The agent's goal as a pill that opens it; none once `pill_label` has no words for it.
     pub(super) fn goal_pill(&self, agent: &Summary, view_only: bool, cx: &mut Context<Self>) -> Option<Div> {
-        let open = self.draft.menu == Some(Menu::Goal);
+        let open = self.menu_open(&agent.id, Menu::Goal);
         let shown = agent.goal.as_ref().filter(|_| !view_only).and_then(|g| Some((g, pill_label(g.status)?)));
         let Some((goal, label)) = shown else {
             // Left open as the goal ends, the menu would pop up by itself over the next goal.
@@ -47,6 +47,7 @@ impl ComposerState {
         } else {
             words.child(label)
         };
+        let id = agent.id.clone();
         let chip = ui::popover_trigger(
             composer::pill()
                 .id("chat-goal")
@@ -56,7 +57,8 @@ impl ComposerState {
                 .child(icon("sparkle", 13., mark))
                 .child(words),
             open,
-            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.take_input(&id, window, cx);
                 this.draft.toggle(Menu::Goal);
                 cx.notify();
             }),

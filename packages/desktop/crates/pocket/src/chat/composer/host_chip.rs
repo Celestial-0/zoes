@@ -89,12 +89,14 @@ impl ComposerState {
     }
 
     pub(super) fn host_chip(&self, chip: &HostChip, cx: &mut Context<Self>) -> Div {
-        let open = self.draft.menu == Some(Menu::Host);
+        let open = self.menu_open(&chip.agent, Menu::Host);
         let m = &chip.machine;
+        let id = chip.agent.clone();
         let trigger = ui::popover_trigger(
             ui::menu_chip("chat-host", open).pr(px(10.)).when(!open, |d| d.bg(transparent_black())).child(m.lead(14.)).child(m.name.clone()),
             open,
-            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.take_input(&id, window, cx);
                 this.draft.toggle(Menu::Host);
                 cx.notify();
             }),

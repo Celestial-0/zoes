@@ -98,6 +98,11 @@ fn placeholder(working: bool, stopping: bool, can_queue: bool) -> &'static str {
 /// How long Stop ignores clicks after a send clicked on the same button, unless the pointer leaves it first.
 const CLICK_GUARD_MS: i64 = 3_000;
 
+/// Whether `agent`'s chat shows `menu` open. Every chat pane shares one draft, the input holder's, so only that chat's menu is.
+fn menu_shown(owner: Option<&str>, open: Option<Menu>, agent: &str, menu: Menu) -> bool {
+    owner == Some(agent) && open == Some(menu)
+}
+
 /// Whether the box shows its button: an idle agent's empty box has nothing to send or stop.
 fn shows_button(action: Action, empty: bool) -> bool {
     !(action == Action::Send && empty)
@@ -224,6 +229,14 @@ impl ComposerState {
 
     pub(crate) fn holds(&self, agent: &str) -> bool {
         self.drafts.owner() == Some(agent)
+    }
+
+    pub(crate) fn menu_open(&self, agent: &str, menu: Menu) -> bool {
+        menu_shown(self.owner(), self.draft.menu, agent, menu)
+    }
+
+    pub(crate) fn account_open(&self, agent: &str) -> bool {
+        self.holds(agent) && matches!(self.draft.menu, Some(Menu::Usage { .. } | Menu::Switch))
     }
 
     pub(crate) fn owner(&self) -> Option<&str> {
@@ -1130,7 +1143,7 @@ impl Desktop {
         let transcript = held.map(|(_, _, t)| t);
         let tools = self.chats.views.get(&agent.id).map(|v| v.read(cx).tools());
         let map = transcript.as_ref().zip(tools).and_then(|(t, tools)| self.chats.map.update(cx, |m, cx| m.view(agent, t, &tools, cx)));
-        let open = matches!(composer.read(cx).draft.menu, Some(Menu::Usage { .. } | Menu::Switch));
+        let open = composer.read(cx).account_open(&agent.id);
         let chip = (mode != Mode::ViewOnly && !self.chats.sidechat.is(&agent.id)).then(|| self.chat_account_chip(agent, open)).flatten();
         let notice = self.explorer.read(cx).notice.as_ref().map(|(n, _)| n.clone());
         let said = said_in_chat(notice.as_ref(), &agent.id).map(|(glyph, said)| (glyph, said.to_string())).or_else(|| self.asleep_said(&agent.id));
@@ -1197,9 +1210,10 @@ fn added(draft: &str, text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Mode, added, busy, composer_mode, guards_stop, hint, placeholder, pointer_left, remote_control_on, remote_control_said, said_in_chat, shows_button,
-        terminal_only_said, text_view_focused, typed_text, working,
+        Mode, added, busy, composer_mode, guards_stop, hint, menu_shown, placeholder, pointer_left, remote_control_on, remote_control_said, said_in_chat,
+        shows_button, terminal_only_said, text_view_focused, typed_text, working,
     };
+    use crate::composer::Menu;
     use crate::explorer::toast::Notice;
     use agents::Summary;
     use chat::{Action, Ask, Block, End, Message, Question, Session, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
@@ -1210,6 +1224,14 @@ mod tests {
         assert_eq!(added("", "@a.rs "), "@a.rs ");
         assert_eq!(added("look at", "@a.rs "), "look at @a.rs ");
         assert_eq!(added("look at ", "@a.rs "), "look at @a.rs ");
+    }
+
+    #[test]
+    fn a_menu_opens_only_in_the_chat_holding_the_input() {
+        assert!(menu_shown(Some("main"), Some(Menu::Model), "main", Menu::Model));
+        assert!(!menu_shown(Some("main"), Some(Menu::Model), "side", Menu::Model), "the sidechat beside it stays shut");
+        assert!(!menu_shown(Some("main"), Some(Menu::Access), "main", Menu::Model));
+        assert!(!menu_shown(None, Some(Menu::Model), "main", Menu::Model));
     }
 
     fn ask(questions: Vec<Question>) -> Ask {

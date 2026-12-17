@@ -103,7 +103,8 @@ impl ComposerState {
             let pct = div().text_color(ink(accounts::tone(p))).font_weight(FontWeight::MEDIUM).child(format!("{p}%"));
             div().flex().items_center().gap(px(5.)).child(bar(p, 22., 4.)).child(pct)
         });
-        let open = matches!(self.draft.menu, Some(Menu::Usage { .. } | Menu::Switch));
+        let open = self.account_open(&agent.id);
+        let id = agent.id.clone();
         let trigger = ui::popover_trigger(
             div()
                 .id("chat-account")
@@ -120,7 +121,8 @@ impl ComposerState {
                 .when(!a.label.is_empty(), |d| d.child(div().max_w(px(140.)).truncate().text_color(TEXT_2).child(a.label.clone())))
                 .children(meter),
             open,
-            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.take_input(&id, window, cx);
                 this.draft.toggle_account();
                 cx.notify();
             }),
