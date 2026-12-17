@@ -55,6 +55,41 @@ func TestAFreshTokenForATerminalRevokesItsOlderOnes(t *testing.T) {
 	}
 }
 
+func TestAnAddedTokenKeepsTheOlderOnesUntilTheTerminalIsRevokedOrReissued(t *testing.T) {
+	store, err := orch.OpenPath(filepath.Join(t.TempDir(), "orchestrator.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	tokens := NewTokens(store)
+	old, _ := tokens.Issue("t1", "codex")
+	added, err := tokens.Add("t1", "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, token := range map[string]string{"older": old, "added": added} {
+		if _, err := tokens.Resolve(token); err != nil {
+			t.Errorf("the %s token: %v", name, err)
+		}
+	}
+
+	tokens.Revoke("t1")
+	for name, token := range map[string]string{"older": old, "added": added} {
+		if _, err := tokens.Resolve(token); err != ErrBadToken {
+			t.Errorf("the %s token after a revoke: %v", name, err)
+		}
+	}
+
+	old, _ = tokens.Issue("t1", "codex")
+	added, _ = tokens.Add("t1", "codex")
+	tokens.Issue("t1", "codex")
+	for name, token := range map[string]string{"older": old, "added": added} {
+		if _, err := tokens.Resolve(token); err != ErrBadToken {
+			t.Errorf("the %s token after a fresh issue: %v", name, err)
+		}
+	}
+}
+
 func TestALiveSessionsTokenOutlastsADayIdleWhileAClosedOnesExpires(t *testing.T) {
 	store, err := orch.OpenPath(filepath.Join(t.TempDir(), "orchestrator.db"))
 	if err != nil {

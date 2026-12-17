@@ -42,6 +42,16 @@ func hash(token string) string {
 // Issue gives terminal a fresh token and revokes its older ones: a session
 // restored or relaunched has no use for the token its dead process held.
 func (t *Tokens) Issue(terminal, agent string) (string, error) {
+	return t.issue(terminal, agent, true)
+}
+
+// Add gives terminal a fresh token and keeps its older ones, which a process
+// that never stopped may still send.
+func (t *Tokens) Add(terminal, agent string) (string, error) {
+	return t.issue(terminal, agent, false)
+}
+
+func (t *Tokens) issue(terminal, agent string, revoke bool) (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
@@ -49,8 +59,10 @@ func (t *Tokens) Issue(terminal, agent string) (string, error) {
 	token := "anyw_" + hex.EncodeToString(b)
 	now := t.now().UnixMilli()
 	err := t.store.Tx(func(tx *orch.Tx) error {
-		if _, err := tx.Exec(`UPDATE tokens SET revoked = 1 WHERE session_id = ?`, terminal); err != nil {
-			return err
+		if revoke {
+			if _, err := tx.Exec(`UPDATE tokens SET revoked = 1 WHERE session_id = ?`, terminal); err != nil {
+				return err
+			}
 		}
 		_, err := tx.Exec(`INSERT INTO tokens (hash, session_id, agent, issued_at, last_alive) VALUES (?, ?, ?, ?, ?)`, hash(token), terminal, agent, now, now)
 		return err

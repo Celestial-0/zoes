@@ -119,6 +119,65 @@ func TestAnUpgradeKeepsTheMCPPortAndAChildLaunchedBeforeItStillCallsATool(t *tes
 	}
 }
 
+func TestAnUpgradeKeepsTheZoesToolsOfAChatCodexThatKeepsItsFirstTokenAndItsCloseRevokesThem(t *testing.T) {
+	h, _, term, parent := chatCodex(t, nil)
+	url, auth := codexZoesOf(t, h)
+
+	h.Upgrade()
+
+	again := h.Owner()
+	capabilities := saysAbout(parent, "echo: ", "agents")
+	said := false
+	h.eventually("the capabilities after the upgrade", func() bool {
+		again.Prompt(parent, "mcp orchestrator_capabilities")
+		return again.WaitFor("the prompt's answer", func(m Message) bool {
+			said = said || capabilities(m)
+			return m.ID == "prompt-mcp orchestrator_capabilities" && (m.Type == "ack" || m.Type == "error")
+		}).Type == "ack"
+	})
+	if !said {
+		again.WaitFor("the capabilities", capabilities)
+	}
+	again.Prompt(parent, `mcp delegate_task {"task":"write the tests","title":"Tests"}`)
+	settledAndWoken(h, again, parent, "completed")
+
+	h.Ops().Send(ops.Msg{Op: "close", ID: term})
+	again.WaitStatus(parent, "closed")
+	h.eventually("its first token revoked", func() bool { return toolsListStatus(t, url, auth) == http.StatusUnauthorized })
+	if n := liveTokens(t, h, term); n != 0 {
+		t.Fatalf("%d of its tokens still live after close", n)
+	}
+}
+
+func codexZoesOf(t *testing.T, h *Harness) (url, auth string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(h.Home, ".codex-fake", "mcp.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]struct {
+		URL     string            `json:"url"`
+		Headers map[string]string `json:"http_headers"`
+	}
+	json.Unmarshal(raw, &cfg)
+	s := cfg["mcp_servers.zoes"]
+	return s.URL, s.Headers["Authorization"]
+}
+
+func liveTokens(t *testing.T, h *Harness, terminal string) int {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(h.Home, "state", "orchestrator.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM tokens WHERE session_id = ? AND revoked = 0`, terminal).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 func mcpPort(t *testing.T, h *Harness) int {
 	t.Helper()
 	port, _ := strconv.Atoi(configRow(t, h, "mcp.port"))

@@ -902,12 +902,18 @@ func writePrivate(path string, body []byte) error {
 }
 
 // CodexConfig is the thread config that gives a Codex chat both servers:
-// zoes without the blocking tools, and zoes-direct with only them.
-func (h *Host) CodexConfig(terminal string) map[string]any {
+// zoes without the blocking tools, and zoes-direct with only them. A codex
+// handed down by the pocketd before keeps its older tokens: its loaded thread
+// goes on sending the bearer it opened with.
+func (h *Host) CodexConfig(terminal string, handedDown bool) map[string]any {
 	if h.URL == "" {
 		return nil
 	}
-	token, err := h.token(terminal, "codex")
+	issue := h.Tokens.Issue
+	if handedDown {
+		issue = h.Tokens.Add
+	}
+	token, err := issue(terminal, "codex")
 	if err != nil {
 		log.Printf("mcp: token for %s: %v", terminal, err)
 		return nil

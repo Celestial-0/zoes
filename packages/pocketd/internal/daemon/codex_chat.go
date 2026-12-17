@@ -197,14 +197,17 @@ func (x *codexChat) driver(c termDriver) agent.Driver { return codexChatDriver{c
 
 // attach opens the thread: the one a resumed or handed-down codex had, else a new one.
 func (x *codexChat) attach() {
-	saved := ""
-	if h := x.d.hintOf(x.pr); h != nil && !h.saved.Fresh {
-		saved = h.saved.ConversationID
+	saved, handedDown := "", false
+	if h := x.d.hintOf(x.pr); h != nil {
+		if !h.saved.Fresh {
+			saved = h.saved.ConversationID
+		}
+		handedDown = h.handoff
 	}
-	go x.d.chatCodex(x, saved)
+	go x.d.chatCodex(x, saved, handedDown)
 }
 
-func (d *Daemon) chatCodex(x *codexChat, saved string) {
+func (d *Daemon) chatCodex(x *codexChat, saved string, handedDown bool) {
 	pr := x.pr
 	x.s = codex.NewSession(pr.a.ID(), d.codexSink(pr), d.Broker)
 	h := d.hintOf(pr)
@@ -225,7 +228,7 @@ func (d *Daemon) chatCodex(x *codexChat, saved string) {
 		}
 	}
 	if d.MCPCodex != nil {
-		if config := d.MCPCodex(pr.t.Info().ID); config != nil {
+		if config := d.MCPCodex(pr.t.Info().ID, handedDown); config != nil {
 			params["config"] = config
 		}
 	}

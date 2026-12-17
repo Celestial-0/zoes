@@ -65,7 +65,7 @@ type Daemon struct {
 	Accounts *accounts.Store
 	// MCPCodex gives the thread config that hands a Codex chat in a terminal
 	// Zoes's MCP servers; MCPServers the ACP mcpServers entries. Nil gives none.
-	MCPCodex   func(terminalID string) map[string]any
+	MCPCodex   func(terminalID string, handedDown bool) map[string]any
 	MCPServers func(terminalID string) []any
 	// BotCodex is what the bot run in a terminal hands its Codex chat; nil, or a nil result, for a chat that is no bot.
 	BotCodex func(terminalID string) *CodexBot

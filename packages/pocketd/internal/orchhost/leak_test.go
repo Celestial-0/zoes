@@ -43,7 +43,7 @@ func TestNoTokenReachesHandoffJsonOrAnyLogLine(t *testing.T) {
 	}
 	json.Unmarshal(raw, &cfg)
 	claude, _ := strings.CutPrefix(cfg.McpServers["zoes"].Headers["Authorization"], "Bearer ")
-	codex, _ := json.Marshal(h.CodexConfig("t2"))
+	codex, _ := json.Marshal(h.CodexConfig("t2", false))
 	acp, _ := json.Marshal(h.ACPServers("t3"))
 	h.Closed("s1")
 

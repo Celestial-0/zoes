@@ -190,6 +190,7 @@ func (a *appServer) handle(id json.RawMessage, method string, p map[string]any) 
 		note("thread: %s", a.thread.ID)
 		a.opened(id)
 	case "thread/resume":
+		// A thread already loaded keeps the MCP servers it opened with, as codex does.
 		if a.thread == nil || a.thread.ID != threadID {
 			b, err := os.ReadFile(filepath.Join(threadsDir(), threadID+".json"))
 			if err != nil {
@@ -198,9 +199,9 @@ func (a *appServer) handle(id json.RawMessage, method string, p map[string]any) 
 			}
 			a.thread = &thread{}
 			json.Unmarshal(b, a.thread)
+			config, _ := p["config"].(map[string]any)
+			a.useMCP(config)
 		}
-		config, _ := p["config"].(map[string]any)
-		a.useMCP(config)
 		keepInstructions(p)
 		note("resume: %s", threadID)
 		a.opened(id)
