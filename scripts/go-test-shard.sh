@@ -19,16 +19,20 @@ if [ "${3:-1}" -gt 1 ]; then
   set -m
   pids=
   stop() {
+    set +m
     for p in $pids; do
       kill -TERM -- "-$p" 2>/dev/null || true
     done
+    # Terminal holders leave the group (setsid); they run from the part's TMPDIR, where TestMain builds pocketd.
+    pkill -f "^$logs/" 2>/dev/null || true
     wait 2>/dev/null
   }
   trap 'stop; rm -rf "$logs"' EXIT
   trap 'exit 130' INT TERM
   j=0
   while [ "$j" -lt "$3" ]; do
-    (set +e; "$self" $(($1 + j * $2)) $(($2 * $3)) >"$logs/$j.log" 2>&1; echo $? >"$logs/$j.exit") &
+    mkdir "$logs/$j"
+    (set +e; TMPDIR="$logs/$j" "$self" $(($1 + j * $2)) $(($2 * $3)) >"$logs/$j.log" 2>&1; echo $? >"$logs/$j.exit") &
     pids="$pids $!"
     j=$((j + 1))
   done
