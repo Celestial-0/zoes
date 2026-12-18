@@ -7,6 +7,9 @@ publish.workspace = true
 [lib]
 path = "src/agents.rs"
 
+[features]
+browser = []
+
 [dependencies]
 base64.workspace = true
 chrono.workspace = true

@@ -8,6 +8,7 @@
 //! the binary or in `cef/` beside it, where the binary's rpath finds it. On macOS it is the app bundle's
 //! `Chromium Embedded Framework.framework`, with CEF's subprocesses in its helper apps.
 
+mod control;
 #[cfg(target_os = "linux")]
 mod dmabuf;
 mod engine;
@@ -68,6 +69,7 @@ impl std::fmt::Display for Error {
 
 /// What CEF's handlers and the page share.
 struct Shared {
+    control: control::Control,
     sink: Box<dyn Fn(Event)>,
     /// The page's size in logical pixels, and the window's pixels per logical one.
     size: Cell<(f32, f32)>,
@@ -178,6 +180,7 @@ impl Page {
         .transpose()
         .map_err(Error)?;
         let shared = Rc::new(Shared {
+            control: Default::default(),
             sink: Box::new(sink),
             size: Cell::new(size),
             scale: Cell::new(scale),
@@ -233,6 +236,7 @@ impl Page {
     /// Opens the page again, where it was, in a browser that hands frames over as pixels.
     fn reopen_without_textures(&self) {
         let url = self.url().unwrap_or_default();
+        self.shared.control.reset_observer();
         if let Some(host) = self.host() {
             host.close_browser(1);
         }
@@ -363,7 +367,7 @@ impl Page {
         self.run(&format!("window.__zoesPick?.set({});window.__zoesPick?.marks({marks})", self.shared.picking.get()));
     }
 
-    fn run(&self, js: &str) {
+    pub(super) fn run(&self, js: &str) {
         if let Some(frame) = self.browser().main_frame() {
             frame.execute_java_script(Some(&js.into()), None, 0);
         }

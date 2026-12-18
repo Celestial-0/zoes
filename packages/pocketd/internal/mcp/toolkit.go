@@ -12,6 +12,7 @@ import (
 
 	"pocketd/internal/board"
 	"pocketd/internal/botstore"
+	"pocketd/internal/browser"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/timeline"
@@ -102,6 +103,7 @@ type Schedules interface {
 
 // Call is one tool call: who made it and with what.
 type Call struct {
+	Browser *browser.Bridge
 	Context context.Context
 	Host    Host
 	Grant   Grant
@@ -128,31 +130,42 @@ type Tool struct {
 	Run         func(ctx context.Context, c *Call) (any, error)
 }
 
-// Direct tools are listed from the start; tool_search loads the others.
+// Direct tools are listed from the start. The browser is also listed up
+// front, but remains searchable for clients that defer their own tool lists.
 var Direct = []string{"orchestrator_capabilities", "delegate_task", "task_status", "tool_search", "html_render"}
 
-// DirectOnly are the blocking tools on Codex's second server.
-var DirectOnly = []string{"zoes_thread_wait", "delegate_task"}
+var browserNames = func() []string {
+	var names []string
+	for _, tool := range browserTools() {
+		names = append(names, tool.Name)
+	}
+	return names
+}()
+
+// Codex exposes these tools outside code mode and deferred search. Its
+// configuration excludes the same names from the regular server.
+var DirectOnly = slices.Concat([]string{"zoes_thread_wait", "delegate_task"}, browserNames)
 
 // Toolkit holds the tools and which ones each session has loaded.
 type Toolkit struct {
 	Host  Host
 	tools map[string]Tool
 	// Pages is where html_render keeps the pages it writes.
-	Pages string
+	Pages   string
+	Browser *browser.Bridge
 
 	mu     sync.Mutex
 	loaded map[string]map[string]bool // by terminal
 }
 
 func NewToolkit(h Host) *Toolkit {
-	k := &Toolkit{Host: h, tools: map[string]Tool{}, loaded: map[string]map[string]bool{}}
+	k := &Toolkit{Browser: &browser.Bridge{}, Host: h, tools: map[string]Tool{}, loaded: map[string]map[string]bool{}}
 	for _, t := range allTools() {
 		k.tools[t.Name] = t
 	}
 	// Call answers tool_search itself; this entry only lists it.
 	k.tools["tool_search"] = Tool{Name: "tool_search", Group: "A",
-		Description: "Find Zoes's other orchestrator tools by what you want to do (send to a thread, read a thread, schedules, queue, fork). The tools found are listed for this session from then on.",
+		Description: "Find Zoes's other orchestrator tools by what you want to do (send to a thread, read a thread, schedules, queue, fork, browser). The tools found are listed for this session from then on.",
 		Schema:      `{"type":"object","required":["query"],"properties":{"query":{"type":"string"}}}`}
 	return k
 }
@@ -165,10 +178,11 @@ type listed struct {
 
 // List is what terminal's session sees in tools/list.
 func (k *Toolkit) List(terminal string, direct bool) []listed {
-	names := slices.Clone(Direct)
+	var names []string
 	if direct {
 		names = slices.Clone(DirectOnly)
 	} else {
+		names = slices.Concat(Direct, browserNames)
 		k.mu.Lock()
 		for n := range k.loaded[terminal] {
 			if !slices.Contains(names, n) {
@@ -205,7 +219,7 @@ func (k *Toolkit) Call(ctx context.Context, g Grant, name string, args json.RawM
 		}
 		changed := false
 		for _, t := range found {
-			if !k.loaded[g.Terminal][t.Name] {
+			if !slices.Contains(browserNames, t.Name) && !k.loaded[g.Terminal][t.Name] {
 				k.loaded[g.Terminal][t.Name], changed = true, true
 			}
 		}
@@ -226,7 +240,7 @@ func (k *Toolkit) Call(ctx context.Context, g Grant, name string, args json.RawM
 		return failure(&orch.Failure{Code: orch.CodeNotFound, Message: "Unknown tool " + name}), false
 	}
 	ctx = orch.AgentContext(ctx)
-	out, err := t.Run(ctx, &Call{Context: ctx, Host: k.Host, Grant: g, Caller: caller, Args: args, Pages: k.Pages})
+	out, err := t.Run(ctx, &Call{Context: ctx, Host: k.Host, Grant: g, Caller: caller, Args: args, Pages: k.Pages, Browser: k.Browser})
 	if err != nil {
 		return failure(err), false
 	}

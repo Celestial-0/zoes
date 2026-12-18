@@ -121,8 +121,13 @@ func TestACommandAllowedForABotOnClaudeRunsUnaskedOnCodex(t *testing.T) {
 	}
 	delegate("On Claude", "claude", "run ls")
 	ask := phone.WaitFor("the worker's ask", asked)
-	task := workOf(phone, home, "On Claude")
-	if task.Ask == nil || task.Ask.RequestID != ask.Request.RequestID || task.Ask.Command != "ls" || task.Ask.AgentID != task.ChildID {
+	// The ask reaches the phone before the task's row holds it.
+	var task proto.Delegation
+	h.eventually("the waiting worker's ask", func() bool {
+		task = workOf(phone, home, "On Claude")
+		return task.Ask != nil
+	})
+	if task.Ask.RequestID != ask.Request.RequestID || task.Ask.Command != "ls" || task.Ask.AgentID != task.ChildID {
 		t.Fatalf("the waiting worker: %+v", task.Ask)
 	}
 	if !strings.Contains(ask.Raw, `"options":[{"id":"bot-always","label":"Always for Scout"}]`) {

@@ -54,7 +54,7 @@ pub fn connect_with(sock: &Path, token: Option<String>, peer: Peer, log: Option<
     let (tx, rx) = unbounded();
     let (out, queue) = channel();
     let sock = sock.to_path_buf();
-    let hello = hello(token.as_deref(), peer);
+    let hello = serving_hello(token.as_deref(), peer);
     std::thread::spawn(move || {
         let name = sock.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         let mut carry = Carry::new(name, log);
@@ -68,6 +68,19 @@ pub fn connect_with(sock: &Path, token: Option<String>, peer: Peer, log: Option<
         }
     });
     (Outbox(out), rx)
+}
+
+// Only the long-lived reader below dispatches browser requests. One-shot
+// lookups use hello directly and must never become a browser route.
+fn serving_hello(token: Option<&str>, peer: Peer) -> Value {
+    let mut message = hello(token, peer);
+    if peer == Peer::ThisMac
+        && cfg!(any(feature = "browser", target_os = "windows", target_os = "macos"))
+        && let Some(caps) = message["caps"].as_array_mut()
+    {
+        caps.push(json!("browser.v1"));
+    }
+    message
 }
 
 pub(crate) fn hello(token: Option<&str>, peer: Peer) -> Value {
@@ -235,6 +248,14 @@ pub(crate) fn serve<S: Socket>(
         };
         let Ok(mut f) = serde_json::from_str::<Frame>(&raw) else { continue };
         match f.kind.as_str() {
+            "browser.request" => {
+                if hello["caps"].as_array().is_some_and(|caps| caps.iter().any(|v| v == "browser.v1"))
+                    && let Ok(request) = serde_json::from_str(&raw)
+                {
+                    carry.report(tx, vec![Event::Browser(request)])?;
+                }
+                continue;
+            }
             "agent.timeline" => {
                 if let Some(ev) = carry.timelines.reply(&mut f) {
                     carry.report(tx, vec![ev])?;
@@ -534,6 +555,20 @@ mod tests {
     }
 
     #[test]
+    fn browser_requests_are_local_and_require_an_in_app_browser() {
+        let mut local = CAPS.to_vec();
+        local.extend(["cloud.v1", "boat.v1"]);
+        if cfg!(any(feature = "browser", target_os = "windows", target_os = "macos")) {
+            local.push("browser.v1");
+        }
+        assert_eq!(serving_hello(None, Peer::ThisMac)["caps"], json!(local));
+        assert!(!hello(None, Peer::ThisMac)["caps"].as_array().unwrap().iter().any(|c| c == "browser.v1"));
+        for peer in [Peer::Host, Peer::Cloud] {
+            assert!(!serving_hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == "browser.v1"));
+        }
+    }
+
+    #[test]
     fn only_this_macs_pocketd_is_asked_for_the_boat_account() {
         let speaks = |peer| hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == BOAT_CAP);
         assert!(speaks(Peer::ThisMac));
@@ -559,7 +594,7 @@ mod tests {
         let (out, _events) = connect(&sock);
         let mut ws = accept(&server);
 
-        let caps = &hello(None, Peer::ThisMac)["caps"];
+        let caps = &serving_hello(None, Peer::ThisMac)["caps"];
         assert_eq!(read(&mut ws), json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": caps}));
         out.view(&["a1".into()]);
         assert_eq!(read(&mut ws), json!({"type": "agent.view", "id": "view", "agentIds": ["a1"]}));

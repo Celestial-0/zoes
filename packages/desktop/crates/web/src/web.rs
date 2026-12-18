@@ -6,6 +6,8 @@ mod ask;
 mod embed;
 #[cfg(wkwebview)]
 mod forward;
+#[cfg(any(chromium, webview))]
+pub mod media;
 #[cfg(wkwebview)]
 pub use forward::{Forward, Request};
 mod link;

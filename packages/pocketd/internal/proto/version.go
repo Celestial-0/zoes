@@ -38,8 +38,11 @@ const CapSkills = "skills.v1"
 // CapFront: agent.view's front says whether the app is in front, so leaving a chat doesn't read as going to the background.
 const CapFront = "front.v1"
 
+// CapBrowser routes agent browser commands to a local owner desktop.
+const CapBrowser = "browser.v1"
+
 // ServerCaps are the optional features this pocketd speaks, named <area>.v<n>.
-var ServerCaps = []string{"pair.v1", CapScopes, CapHost, CapRegistry, CapSummaryV2, CapLaunch, CapRestore, CapOpen, CapNames, CapRetitle, CapAutomations, CapLocals, CapFork, CapAccounts, CapSubagents, CapSettings, CapCommands, CapAccess, CapTerminal, CapWorkspace, CapGit, CapGitHub, CapFiles, CapPush, CapSkills, CapCompare, CapGhState, CapFront, CapBoard, CapBoardRun, CapBoardComments, CapBoardCommentFiles, CapBoardCommentStorage, CapBoardPick, CapBoardLabels, CapOrchestrator, CapHosts, CapRegistryV2, CapWorktrees, CapDelivery, CapCloud, CapBotsV2, CapBotsHost, CapRename, CapRemoteControlState, CapPorts, CapBoat, CapSuggest, CapCheckpoints, CapProjectSetup, CapProjectSetupCheck, CapProjectSetupFiles, CapProjectIgnored, CapMachinePolicy, CapSessionMove, CapSessionMoveOptions, CapShareWork, CapHostLinks}
+var ServerCaps = []string{"pair.v1", CapScopes, CapHost, CapRegistry, CapSummaryV2, CapLaunch, CapRestore, CapOpen, CapNames, CapRetitle, CapAutomations, CapLocals, CapFork, CapAccounts, CapSubagents, CapSettings, CapCommands, CapAccess, CapTerminal, CapWorkspace, CapGit, CapGitHub, CapFiles, CapPush, CapSkills, CapCompare, CapGhState, CapFront, CapBoard, CapBoardRun, CapBoardComments, CapBoardCommentFiles, CapBoardCommentStorage, CapBoardPick, CapBoardLabels, CapOrchestrator, CapHosts, CapRegistryV2, CapWorktrees, CapDelivery, CapCloud, CapBotsV2, CapBotsHost, CapRename, CapRemoteControlState, CapPorts, CapBoat, CapSuggest, CapCheckpoints, CapProjectSetup, CapProjectSetupCheck, CapProjectSetupFiles, CapProjectIgnored, CapMachinePolicy, CapSessionMove, CapSessionMoveOptions, CapShareWork, CapHostLinks, CapBrowser}
 
 // Versions is the client's protocol range; a hello without one speaks only protocolVersion.
 func (m ClientMessage) Versions() Range {

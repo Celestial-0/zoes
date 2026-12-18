@@ -129,10 +129,11 @@ func TestABotWhoseHostIsGoneFailsVisiblyAndRunsHereInstead(t *testing.T) {
 		t.Fatal(err)
 	}
 	phone.Prompt(home, "hello")
-	botSaid(mac, phone, bot, "hello")
 
-	// Its first run ends on the host once the owner's first message is answered, and the owner's computer hears of it.
+	// Read the first-run update before querying history. botSaid consumes
+	// unrelated messages on this socket, but the reply stays in the timeline.
 	waitBot(phone, "the first run over here", bot, func(b proto.BotInfo) bool { return !b.FirstRun })
+	botSaid(mac, phone, bot, "hello")
 
 	// It goes mid-turn.
 	phone.Prompt(home, "hang")

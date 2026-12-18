@@ -77,10 +77,13 @@ func TestAClaudeParentDelegatesToACodexChildAndIsWokenWithItsResult(t *testing.T
 	}
 }
 
+const initialTools = "browser_act browser_console browser_open browser_record browser_resize browser_screenshot browser_snapshot browser_stop " +
+	"delegate_task html_render orchestrator_capabilities task_status tool_search"
+
 func TestACodexParentSeesTheZoesToolsAndDelegates(t *testing.T) {
 	h, phone, _, parent := chatCodex(t, map[string]any{"access": "ask"})
 	phone.Prompt(parent, "mcp tools/list")
-	phone.WaitFor("the tools", streamOf(parent, "assistant", "echo: delegate_task html_render orchestrator_capabilities task_status tool_search zoes_thread_wait"))
+	phone.WaitStream(parent, "assistant", "echo: "+initialTools+" zoes_thread_wait")
 
 	phone.Prompt(parent, "mcp orchestrator_capabilities")
 	capabilities := saysAbout(parent, "echo: ", "agents")
@@ -101,7 +104,7 @@ func TestACodexParentSeesTheZoesToolsAndDelegates(t *testing.T) {
 func TestAnACPParentSeesTheZoesToolsAndDelegates(t *testing.T) {
 	h, phone, _, parent := chatACP(t, "grok", nil)
 	phone.Prompt(parent, "mcp tools/list")
-	phone.WaitFor("the tools", streamOf(parent, "assistant", "echo: delegate_task html_render orchestrator_capabilities task_status tool_search"))
+	phone.WaitStream(parent, "assistant", "echo: "+initialTools)
 
 	phone.Prompt(parent, `mcp delegate_task {"task":"write the tests","title":"Tests"}`)
 	task := settledAndWoken(h, phone, parent, "completed")

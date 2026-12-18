@@ -20,6 +20,7 @@ pub(crate) struct Slot {
 }
 
 struct Look {
+    control: Option<&'static str>,
     url: String,
     /// Whether the system browser would load the same page: not a host's, whose `localhost` it can't reach.
     external: bool,
@@ -69,6 +70,7 @@ fn reload_glyph(loading: bool, reduce_motion: bool) -> AnyElement {
 }
 
 pub(crate) enum BrowserEvent {
+    StopControl,
     Browse(String),
     Pick,
     /// The sheet's OK (true) or Cancel, with what its field holds.
@@ -261,6 +263,23 @@ impl Render for BrowserPane {
                 if look.picking { button("browser-pick", icon("pointer", 15., TEXT)).bg(FILL_3) } else { nav("browser-pick", "pointer", look.can_pick) }
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BrowserEvent::Pick))),
             )
+            .when_some(look.control, |d, label| {
+                d.child(
+                    div()
+                        .id("browser-stop-control")
+                        .flex_none()
+                        .rounded(px(6.))
+                        .px(px(7.))
+                        .py(px(4.))
+                        .text_size(px(11.))
+                        .text_color(TEXT)
+                        .bg(FILL_2)
+                        .hover(|s| s.bg(FILL_3))
+                        .cursor_pointer()
+                        .child(label)
+                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BrowserEvent::StopControl))),
+                )
+            })
             .when(look.external, |d| {
                 d.child(button("browser-external", lit("browser-external", "external")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     if !url.is_empty() {
@@ -530,6 +549,7 @@ impl Desktop {
             page.set_downloads(!bare && !b.private);
         }
         Some(Look {
+            control: b.control_label(),
             url: b.url.clone(),
             external: b.reach.is_none(),
             sim: b.sim || bare,
@@ -569,7 +589,18 @@ impl Desktop {
 
     fn on_browser_event(&mut self, id: u64, ev: &BrowserEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            BrowserEvent::Browse(text) => self.browse(id, web::resolve(text, self.store.browser.search_url()), window, cx),
+            BrowserEvent::StopControl => {
+                if let Some(b) = self.browsers.tabs.get_mut(&id) {
+                    b.stop_driver();
+                    cx.notify();
+                }
+            }
+            BrowserEvent::Browse(text) => {
+                if let Some(b) = self.browsers.tabs.get_mut(&id) {
+                    b.stop_driver();
+                }
+                self.browse(id, web::resolve(text, self.store.browser.search_url()), window, cx)
+            }
             BrowserEvent::Pick => self.toggle_pick(id, window, cx),
             BrowserEvent::Answer(ok, text) => self.answer_page(id, *ok, text.clone(), window, cx),
             BrowserEvent::MenuPick(item) => self.page_menu_pick(id, *item, window, cx),

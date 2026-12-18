@@ -95,6 +95,7 @@ pub(super) fn host_event(f: &Frame) -> Option<Event> {
 }
 
 pub enum Event {
+    Browser(crate::browser::Request),
     Workspace(crate::workspace::Reply),
     MachineTasks(Vec<crate::machine_policy::Tasks>),
     HostLinks(Vec<crate::host_links::Link>),

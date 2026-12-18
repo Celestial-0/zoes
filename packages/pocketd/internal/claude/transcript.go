@@ -868,6 +868,7 @@ func tailFrom(ctx context.Context, path string, from int64, fn func([]byte)) {
 	}
 	r := bufio.NewReader(f)
 	var partial []byte
+	draining := false
 	for {
 		chunk, err := r.ReadBytes('\n')
 		partial = append(partial, chunk...)
@@ -876,10 +877,12 @@ func tailFrom(ctx context.Context, path string, from int64, fn func([]byte)) {
 			partial = nil
 			continue
 		}
-		if err != io.EOF || ctx.Err() != nil {
+		if err != io.EOF || draining {
 			return
 		}
-		sleep(ctx)
+		// The writer can append a final line and cancel after we read EOF.
+		// Once canceled, read through the next EOF without waiting again.
+		draining = !sleep(ctx)
 	}
 }
 

@@ -154,6 +154,10 @@ func TestAnAgentSwitchesBackToTheBuiltInLogin(t *testing.T) {
 	h, phone, term, agent := startedClaude(t)
 	h.switchTo(agent, "work")
 	phone.WaitFor("the agent on work", isOn(t, term, agent, "work"))
+	// The account update can arrive before the replacement process is registered.
+	if n := h.runningOn("work"); n != 1 {
+		t.Fatalf("running on work = %d", n)
+	}
 
 	h.switchTo(agent, "builtin")
 

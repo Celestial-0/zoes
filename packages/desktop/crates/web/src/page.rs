@@ -11,10 +11,14 @@ use wry::{NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder};
 
 #[cfg(chromium)]
 mod chromium;
+#[cfg(any(chromium, webview))]
+mod control;
 #[cfg(all(target_os = "linux", not(feature = "cef")))]
 mod linux;
 #[cfg(wkwebview)]
 mod macos;
+#[cfg(webview)]
+mod native_control;
 
 #[cfg(all(chromium, target_os = "linux"))]
 pub use chromium::Parent;
@@ -126,6 +130,7 @@ const SCHEMES: [&str; 7] = ["http:", "https:", "about:", "data:", "blob:", "file
 /// A WKWebView laid over the parent window's view, parked until placed.
 pub struct Page {
     view: Rc<WebView>,
+    control: Rc<native_control::Control>,
     placed: Cell<Option<Rect>>,
     /// What the picker script was last told, sent again to each new document.
     picking: Cell<bool>,
@@ -177,14 +182,21 @@ impl Page {
         let [loaded, opened, navigation] = [(); 3].map(|_| routes.clone());
         let downloads = Rc::new(Cell::new(true));
         let saves = downloads.clone();
+        let control = Rc::new(native_control::Control::new(private && reach.is_none() && url == "about:blank"));
+        let nav_control = control.clone();
+        let [load_control, move_control] = [(); 2].map(|_| control.clone());
         let builder = WebViewBuilder::new()
             .with_initialization_script(MOVED)
             .with_initialization_script(crate::pick::SCRIPT)
             .with_ipc_handler(move |request| match request.body().as_str() {
-                "moved" => ipc(Event::Moved),
+                "moved" => {
+                    move_control.moved();
+                    ipc(Event::Moved)
+                }
                 body => ipc(crate::pick::event(body).unwrap_or_else(|| Event::Posted(body.to_string()))),
             })
             .with_on_page_load_handler(move |event, url| {
+                load_control.loaded(&event, &url);
                 #[cfg(wkwebview)]
                 let url = match (&loaded, &event) {
                     (Some(r), PageLoadEvent::Started) => r.borrow_mut().commit(url),
@@ -209,6 +221,9 @@ impl Page {
                 NewWindowResponse::Deny
             })
             .with_navigation_handler(move |url| {
+                if !nav_control.allows(&url) {
+                    return false;
+                }
                 #[cfg(wkwebview)]
                 if navigation.as_ref().is_some_and(|r| !r.borrow().allows(&url)) {
                     return false;
@@ -223,6 +238,7 @@ impl Page {
             .with_incognito(private || reach.is_some())
             .with_back_forward_navigation_gestures(true)
             .with_devtools(true);
+        let builder = control.configure(builder);
         #[cfg(target_os = "macos")]
         {
             let frame = macos::Frame::new(parent, parked)?;
@@ -231,6 +247,7 @@ impl Page {
             frame.fill(&view);
             let page = Self {
                 view: Rc::new(view),
+                control,
                 routes,
                 sink: sink.clone(),
                 placed: Cell::new(None),
@@ -254,7 +271,7 @@ impl Page {
         #[cfg(not(target_os = "macos"))]
         {
             let view = builder.with_url(url).with_bounds(bounds(parked)).with_visible(false).build_as_child(parent)?;
-            Ok(Self { view: Rc::new(view), placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default(), downloads })
+            Ok(Self { control, view: Rc::new(view), placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default(), downloads })
         }
     }
 
@@ -284,7 +301,7 @@ impl Page {
 
     fn set_bounds(&self, rect: Rect) {
         #[cfg(target_os = "macos")]
-        self.glue.frame.place(rect);
+        self.glue.frame.place(self.control.fit(&self.view, rect));
         #[cfg(not(target_os = "macos"))]
         let _ = self.view.set_bounds(bounds(rect));
     }

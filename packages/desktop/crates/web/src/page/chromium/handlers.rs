@@ -205,8 +205,11 @@ wrap_display_handler! {
         }
 
         /// Fires for loads and for the page moving its own history (`pushState`, `#hash`), which wry reports as `Moved`.
-        fn on_address_change(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _url: Option<&CefString>) {
+        fn on_address_change(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
             if frame.is_some_and(|f| f.is_main() != 0) {
+                if self.shared.control.allows(&text(url)) {
+                    self.shared.control.navigation.moved();
+                }
                 (self.shared.sink)(Event::Moved);
             }
         }
@@ -229,7 +232,10 @@ wrap_display_handler! {
                 }
                 return 1;
             }
-            let Some(body) = message.strip_prefix(IPC) else { return 0 };
+            let Some(body) = message.strip_prefix(IPC) else {
+                self.shared.control.log(_level, &message, _line);
+                return 0
+            };
             (self.shared.sink)(crate::pick::event(body).unwrap_or_else(|| Event::Posted(body.to_string())));
             1
         }
@@ -264,10 +270,32 @@ wrap_load_handler! {
     }
 
     impl LoadHandler {
+        /// Fires once a page commits, and never for the page before moving its own history.
+        fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
+            let Some(frame) = frame.filter(|f| f.is_main() != 0) else { return };
+            // Not the blank page the tab opens on.
+            if self.shared.control.allows(&CefString::from(&frame.url()).to_string()) {
+                self.shared.control.navigation.commit();
+            }
+        }
+
         fn on_loading_state_change(&self, browser: Option<&mut Browser>, is_loading: c_int, can_go_back: c_int, can_go_forward: c_int) {
             self.shared.history.set((can_go_back != 0, can_go_forward != 0));
             let url = url_of(browser);
             (self.shared.sink)(if is_loading != 0 { Event::Started(url) } else { Event::Finished(url) });
+        }
+
+        fn on_load_error(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _error_code: Errorcode,
+            _error_text: Option<&CefString>,
+            _failed_url: Option<&CefString>,
+        ) {
+            if frame.is_some_and(|f| f.is_main() != 0) {
+                self.shared.control.navigation.fail();
+            }
         }
     }
 }
@@ -313,6 +341,12 @@ wrap_request_handler! {
         /// A link to a scheme another app handles goes to the app to confirm, rather than Chromium launching it.
         fn on_before_browse(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>, _user_gesture: c_int, _is_redirect: c_int) -> c_int {
             let url = request.map(|r| CefString::from(&r.url()).to_string()).unwrap_or_default();
+            if _frame.is_some_and(|f| f.is_main() != 0) {
+                self.shared.control.navigation.begin();
+                if !self.shared.control.allows(&url) {
+                    return 1;
+                }
+            }
             if opens_here(&url) {
                 return 0;
             }

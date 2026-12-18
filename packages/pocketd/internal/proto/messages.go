@@ -11,6 +11,7 @@ import (
 )
 
 type ClientMessage struct {
+	BrowserResult   json.RawMessage
 	DirectLink      *DirectLinkConfig
 	MachinePolicy   *MachinePolicy
 	MachineTasks    *MachineTasks
@@ -299,6 +300,8 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 	case m.Type == "agent.list", m.Type == "pair.begin", m.Type == "project.list":
 	case m.Type == "agent.providers":
 		ok = f.optionalBool("fresh", &m.Fresh)
+	case m.Type == "browser.result":
+		ok = m.ID != "" && get("result", &m.BrowserResult) && len(m.BrowserResult) <= 256<<10
 	case m.Type == "agent.prompt":
 		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && f.optionalBool("queue", &m.Queue) && f.promptNote(&m)
 	case m.Type == "agent.handoff.preview":

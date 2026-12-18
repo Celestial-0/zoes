@@ -30,7 +30,7 @@ var waitPoll = 200 * time.Millisecond
 const RunningNext = "Completion wakes this session. Don't wait on it or poll it. Continue other work, and end your turn when none is left."
 
 func allTools() []Tool {
-	return slices.Concat(groupA(), groupB(), groupC(), botTools())
+	return slices.Concat(groupA(), groupB(), groupC(), botTools(), browserTools())
 }
 
 func fail(code, message string) error { return &orch.Failure{Code: code, Message: message} }

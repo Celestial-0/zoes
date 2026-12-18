@@ -244,15 +244,33 @@ func TestANotificationGetsAcceptedWithNoBody(t *testing.T) {
 	}
 }
 
-func TestTheDirectServerListsOnlyTheBlockingTools(t *testing.T) {
+func TestBrowserIsAvailableBeforeToolSearch(t *testing.T) {
 	f := newFixture(t)
-	_, out := f.rpc(t, "/mcp", f.token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
-	if got := strings.Join(toolNames(t, out), ","); got != "delegate_task,html_render,orchestrator_capabilities,task_status,tool_search" {
-		t.Fatalf("tools = %s", got)
-	}
-	_, out = f.rpc(t, "/mcp?direct=1", f.token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
-	if got := strings.Join(toolNames(t, out), ","); got != "delegate_task,zoes_thread_wait" {
-		t.Fatalf("direct tools = %s", got)
+	for _, agent := range []string{"codex", "claude", "acp"} {
+		t.Run(agent, func(t *testing.T) {
+			token, err := f.tokens.Issue("t-parent", agent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := "/mcp"
+			want := "delegate_task,html_render,orchestrator_capabilities,task_status,tool_search"
+			if agent == "codex" {
+				path += "?direct=1"
+				want = "delegate_task,zoes_thread_wait"
+			}
+			_, init := f.rpc(t, path, token, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
+			instructions := init["result"].(map[string]any)["instructions"].(string)
+			hint := instructions[:min(len(instructions), 200)]
+			if !strings.Contains(hint, "built-in browser") || !strings.Contains(hint, "browser_open") ||
+				strings.Contains(hint, "zoes-direct") != (agent == "codex") {
+				t.Errorf("wrong browser guidance for %s: %s", agent, hint)
+			}
+			_, out := f.rpc(t, path, token, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+			const browser = "browser_act,browser_console,browser_open,browser_record,browser_resize,browser_screenshot,browser_snapshot,browser_stop"
+			if got := strings.Join(toolNames(t, out), ","); got != browser+","+want {
+				t.Errorf("initial tools = %s", got)
+			}
+		})
 	}
 }
 

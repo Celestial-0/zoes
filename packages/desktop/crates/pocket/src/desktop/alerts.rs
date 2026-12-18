@@ -148,6 +148,9 @@ impl Desktop {
     /// An agent event from this Mac's pocketd, or from `host`'s already tagged; a host's hello says nothing of this Mac's pocketd.
     pub(crate) fn on_agents_from(&mut self, host: Option<&str>, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
         let ev = match ev {
+            #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+            Event::Browser(req) if host.is_none() => return self.browser_request(req, window, cx),
+            Event::Browser(_) => return,
             Event::Setup(setup) => return self.on_project_setup(setup, window, cx),
             Event::Registry(list) => return self.on_registry(host, list, cx),
             Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, window, cx),
@@ -156,6 +159,8 @@ impl Desktop {
             Event::Down => {
                 if host.is_none() {
                     self.fleet.hosts.unreachable();
+                    #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+                    self.disconnect_browser(cx);
                 }
                 return;
             }
@@ -222,6 +227,10 @@ impl Desktop {
             self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);
+        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+        if host.is_none() && listed.is_some() {
+            self.release_closed_browsers(cx);
+        }
         if bots_came {
             self.on_bot_list(window, cx);
         } else if host.is_some() && listed.is_some() {

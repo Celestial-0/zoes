@@ -6,6 +6,7 @@ pub mod agent_login;
 pub mod automations;
 pub mod boat;
 pub mod bots;
+pub mod browser;
 pub mod catalogs;
 pub mod chat_handoff;
 pub mod checkpoints;
@@ -416,6 +417,7 @@ impl Agents {
             | Event::Mcp { .. }
             | Event::McpActFailed { .. }
             | Event::PortStopped { .. }
+            | Event::Browser(_)
             | Event::SimOpened(_)
             | Event::Setup(_) => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}

@@ -1,4 +1,6 @@
 pub(crate) mod ask;
+#[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+mod control;
 mod pick;
 mod simulator;
 pub(crate) mod surface;
@@ -23,6 +25,8 @@ pub(crate) const CONTEXT: &str = "Browser";
 
 #[derive(Default)]
 pub(crate) struct Browser {
+    #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+    driver: Option<control::Driver>,
     /// Built on the first load, so an empty tab costs no WebKit process.
     pub(crate) page: Option<Rc<Surface>>,
     pub(crate) url: String,
@@ -47,11 +51,28 @@ pub(crate) struct Browser {
     /// Whether the page preview holds the tab, read as each event is sent: one sent before the tab moves to the
     /// workspace keeps the preview's rules.
     pub(crate) previewing: Rc<Cell<bool>>,
+    // Read at emission time, before a queued popup can race Stop.
+    controlled: Rc<Cell<bool>>,
     /// Whether the page keeps a profile of its own, as a page an agent wrote does; fixed once the page is built.
     pub(crate) private: bool,
 }
 
 impl Browser {
+    fn control_label(&self) -> Option<&'static str> {
+        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+        if let Some(driver) = &self.driver {
+            return Some(driver.label());
+        }
+        None
+    }
+    fn stop_driver(&mut self) {
+        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+        {
+            self.controlled.set(false);
+            self.driver = None;
+        }
+    }
+
     pub(crate) fn label(&self) -> &str {
         if self.sim {
             return "Simulator";
@@ -301,13 +322,17 @@ impl Desktop {
             b.reach = reach;
             b.private = private;
         }
-        self.workspace(&tree, cx, |w| w.open_web(id, place));
-        self.screen = Screen::Sessions;
-        self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
+        self.publish_browser(&tree, id, place, cx);
         match url {
             Some(url) => self.browse(id, url, window, cx),
             None => self.focus_address(window, cx),
         }
+    }
+
+    fn publish_browser(&mut self, tree: &str, id: u64, place: Place, cx: &mut Context<Self>) {
+        self.workspace(tree, cx, |w| w.open_web(id, place));
+        self.screen = Screen::Sessions;
+        self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
         self.save_soon(cx);
         cx.notify();
     }
@@ -324,7 +349,11 @@ impl Desktop {
         }
         let create = || {
             let previewing = b.previewing.clone();
+            let controlled = b.controlled.clone();
             let sink = move |ev| {
+                if controlled.get() && matches!(ev, web::Event::Open(_) | web::Event::External(_)) {
+                    return;
+                }
                 let _ = events.unbounded_send((id, ev, previewing.get()));
             };
             #[cfg(all(feature = "cef", any(target_os = "linux", target_os = "macos")))]
@@ -413,6 +442,7 @@ impl Desktop {
                 }
             }
             // The preview keeps to its one page: a new window's page takes its place.
+            web::Event::Open(_) | web::Event::External(_) if b.control_label().is_some() => {}
             web::Event::Open(url) if previewed => {
                 if let Some(page) = &b.page {
                     page.load(&url);

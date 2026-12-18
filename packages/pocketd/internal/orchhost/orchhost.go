@@ -890,7 +890,7 @@ func writePrivate(path string, body []byte) error {
 }
 
 // CodexConfig is the thread config that gives a Codex chat both servers:
-// zoes without the blocking tools, and zoes-direct with only them. A codex
+// zoes-direct for browser and blocking tools, zoes for the rest. A Codex
 // handed down by the pocketd before keeps its older tokens: its loaded thread
 // goes on sending the bearer it opened with.
 func (h *Host) CodexConfig(terminal string, handedDown bool) map[string]any {

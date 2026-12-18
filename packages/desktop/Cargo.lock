@@ -9457,8 +9457,11 @@ version = "0.0.0"
 dependencies = [
  "ash",
  "async-io",
+ "base64 0.22.1",
  "block2 0.6.2",
  "cef",
+ "futures",
+ "image",
  "libc",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
@@ -9468,8 +9471,11 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
+ "tempfile",
  "url",
+ "webview2-com",
  "wgpu",
+ "windows 0.62.2",
  "wry",
 ]
 

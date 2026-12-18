@@ -12,6 +12,18 @@ A **tree** is an absolute path that `worktree.Containing` (or the Locals store) 
 - `agent.timeline {id, agentId, beforeSeq?, sinceSeq?, limit?}`. With `beforeSeq`, the reply holds the newest `limit` items with `seq < beforeSeq`, and `hasOlder` is exact: true only when an item older than the oldest returned exists. `beforeSeq` and `sinceSeq` together are malformed. No cap: an old pocketd ignores the field and the phone sees `hasOlder` as before.
 - `AgentSummary.error?`: with `failed`, the first line of the failed turn's error (its `result` item's), as the desktop inbox shows it; omitted when the turn's result carried none. No cap: an old pocketd leaves it out and the row falls back to the agent's activity.
 
+## browser.v1
+
+Local desktop only. A connection identifies itself as `desktop` and authenticates as the owner by PID or by the Windows owner token on the local Unix socket. Phones and forwarded hosts do not negotiate this capability.
+
+```
+← {type:"browser.request", id, agentId, tool, args, deadline}
+→ {type:"browser.result", id, result:{value?:object, error?:string}}
+← {type:"ack", id}
+```
+
+The host takes the session ID from the caller's MCP grant. Only the selected connection can answer that request. IDs are single-use. The deadline is Unix time in milliseconds. Requests are transient, one at a time per chat. When a caller gives up, the host sends `tool:"browser_cancel"` with the same `id`. The desktop stops that work, lets a step the page already has finish, and then sends its one `browser.result`; the chat's next request is refused until then. The caller is told that the request may still have taken effect. Results carry local file paths for screenshots and recordings. See [agent browser](../plans/2026-12-15-agent-browser.md) for the tool contract.
+
 ## terminal.v1
 
 | Verb | Scope |

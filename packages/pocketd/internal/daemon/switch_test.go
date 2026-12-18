@@ -168,10 +168,12 @@ func TestAnIdleAgentRestartsOnTheAccountPickedInTheSameTerminal(t *testing.T) {
 	if asked.Account != "work" || asked.ConversationID != "c1" || asked.AgentID != "a-1" || asked.TerminalID != "t-1" {
 		t.Fatalf("resumed %+v", asked)
 	}
+	// Resume reports its arguments before the old driver is replaced.
+	// Wait for the new process, but leave its conversation unsettled.
+	next := s.next(t, s.pr)
 	if err := a.Driver().Prompt("hi"); err != agent.ErrResuming {
 		t.Fatalf("prompt while moving: %v", err)
 	}
-	next := s.next(t, s.pr)
 	if next.a != a {
 		t.Fatal("the moved agent got a new Agent")
 	}

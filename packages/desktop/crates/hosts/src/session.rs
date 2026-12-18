@@ -261,6 +261,7 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::HostLinks(_)
         | Event::MachinePolicies(_)
         | Event::Moves(_)
+        | Event::Browser(_)
         | Event::Moved(_) => return false,
     }
     true
