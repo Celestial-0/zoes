@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"pocketd/internal/proto"
 )
@@ -15,7 +16,12 @@ func setMachinePolicy(p *Phone, agents, access string) {
 	p.WaitFor("policy saved", func(m Message) bool { return m.Type == "ack" && m.ID == "policy" })
 }
 func machineCard(p *Phone, action string) proto.PermissionRequest {
-	m := p.WaitFor("machine permission card", func(m Message) bool {
+	p.t.Helper()
+	return machineCardWithin(p, 10*time.Second, action)
+}
+func machineCardWithin(p *Phone, d time.Duration, action string) proto.PermissionRequest {
+	p.t.Helper()
+	m := p.WaitWithin(d, "machine permission card", func(m Message) bool {
 		var f struct {
 			Request proto.PermissionRequest `json:"request"`
 		}

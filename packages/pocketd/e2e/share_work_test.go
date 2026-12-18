@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"pocketd/internal/proto"
 	"pocketd/internal/sharework"
@@ -269,7 +270,8 @@ func TestABundleOverFiftyMegabytesAsksBeforeSendingAnyCode(t *testing.T) {
 	owner := mac.Owner(proto.CapMachinePolicy)
 	phone, parent := phoneChat(t, mac)
 	phone.Prompt(parent, `mcp delegate_task {"task":"large task","target":{"environmentId":"devbox"}}`)
-	card := machineCard(owner, "send")
+	// The card comes only after pocketd hashes, compresses and bundles the 51MB, which a busy CI runner takes past 10s to do.
+	card := machineCardWithin(owner, time.Minute, "send")
 	if card.Machine.Bytes <= 50*1024*1024 {
 		t.Fatal(card.Machine.Bytes)
 	}
