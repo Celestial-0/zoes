@@ -26,7 +26,7 @@ runs:
         [ "$RUNNER_OS" = Windows ] && ext=zip
         archive="$RUNNER_TEMP/$name.$ext"
         curl -fsSL --retry 3 -o "$archive" "https://ziglang.org/download/0.17.0/$name.$ext"
-        if command -v sha256sum >/dev/null; then check="sha256sum -c -"; else check="shasum -a 256 -c -"; fi
+        if command -v shasum >/dev/null; then check="shasum -a 256 -c -"; else check="sha256sum -c -"; fi
         echo "$sum  $archive" | $check
         if [ "$ext" = zip ]; then
           7z x -bd -y -o"$RUNNER_TEMP" "$archive" >/dev/null
