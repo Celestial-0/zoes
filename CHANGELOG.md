@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.100
+
+- Image previews open when a .png file holds JPEG data (#903): (bcb6eff4)
+- Windows shows Minimize, Maximize and Close in each screen's top bar (#902): (16d31cb3)
+- A task an agent hands to a linked host no longer adds a sidebar row (#899): (4dacb9e0)
+- Homebrew install steps tap and trust the cask first (#900): (8449a8d0)
+- Agents wait less to open a page, take a screenshot and stop a recording (#860): (0f27e505)
+- The Mac app installs with Homebrew (#897): (dde7a846)
+- Avoid redundant parent walks and stop when changed files fill the page (#887): (846bc2e2)
+- docs(web): explain when parallel agents need a workspace (#898): (54a0ef70)
+- Linux and Windows desktops update themselves (#893): (0b430c42)
+- The agent's browser tab goes to any site, and its user can step in (#889): (c24fa967)
+- Match nested folders in desktop search includes (#886): (4dc55015)
+- Windows gets its Minimize, Maximize and Close buttons (#896): (fe2ff02f)
+- Windows keeps redrawing the window after it was hidden or just opened (#894): (7eb48e91)
+- Scrolling on macOS no longer stalls waiting for a Metal drawable (#890): (ee4b2b54)
+- Push retries work at the time the relay reports (#884): (baa70509)
+- Chat tables select across cells when a drag leaves its first cell (#883): (6d25891f)
+- Run the protocol golden tests with the same glob as CI (#885): (5716e945)
+- Bots show worker tasks, decisions and comments in one inbox (#881): (dbe0566c)
+
 ## 0.1.99
 
 - Desktop text on macOS is drawn as thick as before #738 again (#879): (fd0e56796)
