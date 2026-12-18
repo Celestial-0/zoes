@@ -88,8 +88,10 @@ pub(crate) struct Picture {
 }
 
 /// The size in pixels of the image at `path`. Reads the file, so call it off the UI thread.
+/// The format comes from the bytes, not the extension: agents save JPEGs as `.png`.
 pub(crate) fn size_of(path: &std::path::Path) -> Option<(f32, f32)> {
-    image::image_dimensions(path).ok().map(|(w, h)| (w as f32, h as f32))
+    let (w, h) = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_dimensions().ok()?;
+    Some((w as f32, h as f32))
 }
 
 /// Reads the files, so call it off the UI thread.
@@ -484,7 +486,7 @@ pub(crate) trait Gallery: Sized + 'static {
 
 #[cfg(test)]
 mod tests {
-    use super::{BOTTOM, Rect, SIDE, TOP, clamp_pan, file_name, fit, zoom_scale};
+    use super::{BOTTOM, Rect, SIDE, TOP, clamp_pan, file_name, fit, size_of, zoom_scale};
     use gpui_kit::{bounds, point, px, size};
 
     #[test]
@@ -522,5 +524,18 @@ mod tests {
     fn an_image_is_named_by_the_last_part_of_its_path() {
         assert_eq!(file_name("https://github.com/user-attachments/assets/1b99.png?jwt=x#y"), "1b99.png");
         assert_eq!(file_name("https://x/"), "");
+    }
+
+    #[test]
+    fn an_image_gets_its_size_from_its_content_not_its_name() {
+        let dir = std::env::temp_dir().join(format!("pocket-size-of-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (jpeg, png, text) = (dir.join("shot.png"), dir.join("shot.jpg"), dir.join("notes.png"));
+        image::RgbImage::new(7, 5).save_with_format(&jpeg, image::ImageFormat::Jpeg).unwrap();
+        image::RgbImage::new(3, 2).save_with_format(&png, image::ImageFormat::Png).unwrap();
+        std::fs::write(&text, "not an image").unwrap();
+        let sizes = (size_of(&jpeg), size_of(&png), size_of(&text));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(sizes, (Some((7., 5.)), Some((3., 2.)), None));
     }
 }
