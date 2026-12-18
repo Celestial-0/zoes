@@ -28,7 +28,7 @@ Supported agents and how to install them: [zoes.dev/docs/agents](https://zoes.de
 
 ## Install
 
-**macOS** (13 or later): run `brew install --cask mingo023/tap/zoes`, or download [Zoes.dmg](https://zoes.dev/download/mac) and drag Zoes to Applications.
+**macOS** (13 or later): run `brew tap mingo023/tap && brew trust --cask mingo023/tap/zoes && brew install --cask mingo023/tap/zoes`, or download [Zoes.dmg](https://zoes.dev/download/mac) and drag Zoes to Applications.
 
 **Linux** (x86_64): run `curl -fsSL https://zoes.dev/install.sh | sh`. Run it again to update.
 
