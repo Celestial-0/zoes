@@ -17,7 +17,7 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc --noEmit",
-    "test": "tsc -b && node --test test/"
+    "test": "tsc -b && node --test test/*.test.mjs"
   },
   "dependencies": {
     "effect": "^3.22.2"
