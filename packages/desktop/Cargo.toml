@@ -161,6 +161,9 @@ gpui-fast-macos = { path = "vendor/gpui-fast-macos" }
 gpui-fast-apple = { path = "vendor/gpui-fast-apple" }
 # gpui-fast-d3d11 0.1.23 applying ordered dithering in HLSL to sprites marked by `StyledImage::dithered`; upstream has no equivalent.
 gpui-fast-d3d11 = { path = "vendor/gpui-fast-d3d11" }
+# gpui-fast-windows 0.1.23 with longbridge/gpui-fast#268: a frame asked for while the window was hidden or not yet shown
+# no longer stops every later frame, which left the window frozen on Windows 11 (#888); drop once upstream releases it.
+gpui-fast-windows = { path = "vendor/gpui-fast-windows" }
 # gpui-base 1.0.0 painting range highlights rounded with a halo, and the active line under the gutter mask so the gutter isn't tinted twice; drop once upstream does.
 # It also renders markdown like pluk-inc/markdown-preview: its block spacing, code blocks, lists, tables, GitHub alerts and footnotes; upstream has no equivalent.
 # It also keeps the scrollbar of a table too wide to fit showing, so it reads as scrollable; upstream has no equivalent.
