@@ -1421,7 +1421,9 @@ impl TextSelectionHandle {
         }
     }
 
-    /// The current gesture's anchor cell, shared only by participants in its window.
+    /// The current gesture's anchor cell while the cursor is still in it, shared
+    /// only by participants in its window. Once the cursor leaves, the drag
+    /// selects across cells in reading order.
     pub(crate) fn table_cell_selection(&self, cx: &App) -> Option<Bounds<Pixels>> {
         let state = self.window_selection(cx)?;
         let state = state.read(cx);
@@ -1429,7 +1431,9 @@ impl TextSelectionHandle {
             return None;
         }
         let (anchor, bounds) = state.table_cell_anchor.get()?;
-        (self.snapshot(cx)?.anchor() == anchor).then_some(bounds)
+        let snapshot = self.snapshot(cx)?;
+        let cursor = snapshot.window_points()?.cursor();
+        (snapshot.anchor() == anchor && bounds.contains(&cursor)).then_some(bounds)
     }
 
     /// Retires an anchor projection when its participant replaces its content.

@@ -1197,8 +1197,8 @@ impl TextViewState {
     }
 
     /// [`Self::selection_points`] for the text that paints now: a drag that
-    /// started in a table cell selects only in that cell. Call it only while
-    /// painting, so the cell the text is in is known.
+    /// started in a table cell selects only in that cell while the pointer is
+    /// in it. Call it only while painting, so the cell the text is in is known.
     pub(crate) fn painted_selection_points(
         &self,
         cx: &App,

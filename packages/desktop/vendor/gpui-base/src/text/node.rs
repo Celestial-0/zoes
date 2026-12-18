@@ -233,7 +233,8 @@ fn custom_block_selection(
 }
 
 /// A table cell, laid out as its content. Text painted inside it knows its
-/// cell, so a drag that starts in the cell selects only in that cell.
+/// cell, so a drag that starts in the cell selects only in that cell while the
+/// pointer stays in it.
 struct TableCellElement(AnyElement);
 
 impl Element for TableCellElement {

@@ -2,9 +2,9 @@ use gpui::{Bounds, Pixels, Point, point};
 
 use crate::global_state::confine_to_cell;
 
-/// [`confine_to_cell`], and for a drag that didn't start in a cell, its ends
-/// pinned to the cell painting now (see [`clamp_to_cell`]): a drag into the
-/// table from above selects in reading order, not the band on screen.
+/// [`confine_to_cell`], and for a drag that didn't start in a cell or has left
+/// it, its ends pinned to the cell painting now (see [`clamp_to_cell`]): a
+/// drag across the table selects in reading order, not the band on screen.
 pub(super) fn select_in_cell(
     anchor_cell: Option<(Point<Pixels>, Bounds<Pixels>)>,
     painting: Option<Bounds<Pixels>>,

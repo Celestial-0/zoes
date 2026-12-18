@@ -2203,11 +2203,11 @@ mod tests {
         );
     }
 
-    /// A drag that starts in a table cell selects only in that cell, also when
-    /// the pointer leaves the cell. A drag that starts outside the table still
-    /// selects through it.
+    /// A drag that stays in a table cell selects only in that cell. Once the
+    /// pointer leaves it, the drag selects the cells it crosses in reading
+    /// order, as one that starts outside the table does.
     #[gpui::test]
-    fn table_drag_from_a_cell_stays_in_that_cell(cx: &mut TestAppContext) {
+    fn table_drag_from_a_cell_selects_the_cells_it_crosses(cx: &mut TestAppContext) {
         cx.update(crate::init);
         let (root, cx) = cx.add_window_view(|_, cx| TableSelectionTestRoot {
             text_view: cx.new(|cx| {
@@ -2246,18 +2246,44 @@ mod tests {
             (selected.trim().to_string(), copied.trim().to_string())
         };
 
-        // Down and right, out of the table: the rest of the cell, nothing else.
-        let below = point(table.right() - px(2.), table.bottom() - px(1.));
-        let expected = ("Cell A".to_string(), "Cell A".to_string());
-        assert_eq!(drag(start_of(cell_a), below), expected);
+        let assert_selects =
+            |(selected, copied): (String, String), texts: &[&str], absent: &[&str]| {
+                for text in texts {
+                    assert!(selected.contains(text), "{text} not in {selected:?}");
+                    assert!(copied.contains(text), "{text} not in {copied:?}");
+                }
+                for text in absent {
+                    assert!(!selected.contains(text), "{text} in {selected:?}");
+                    assert!(!copied.contains(text), "{text} in {copied:?}");
+                }
+            };
 
-        // Back along its line into the cell before it, and up and out of the
-        // table: the start of the cell, nothing else.
-        let expected = ("Cell B".to_string(), "Cell B".to_string());
-        let left = point(cell_a.center().x, cell_b.center().y);
-        assert_eq!(drag(end_of(cell_b), left), expected);
+        // Inside one cell: that cell, nothing beside it.
+        let expected = ("Cell A".to_string(), "Cell A".to_string());
+        assert_eq!(drag(start_of(cell_a), end_of(cell_a)), expected);
+
+        // Into a later row: every cell between, in reading order.
+        let across = drag(start_of(cell_a), end_of(cell_d));
+        let order = ["Cell A", "Cell B", "Cell C", "Cell D"].map(|text| across.1.find(text));
+        assert!(order.is_sorted() && order[0].is_some(), "{across:?}");
+        assert_selects(
+            across,
+            &["Cell A", "Cell B", "Cell C", "Cell D"],
+            &["Header", "Intro"],
+        );
+
+        // Back into the cell before it, and up out of the table.
+        assert_selects(
+            drag(end_of(cell_b), start_of(cell_a)),
+            &["Cell A", "Cell B"],
+            &["Header", "Cell C"],
+        );
         let above = point(table.left() + px(2.), intro.top());
-        assert_eq!(drag(end_of(cell_b), above), expected);
+        assert_selects(
+            drag(end_of(cell_b), above),
+            &["Intro", "Header 1", "Header 2", "Cell A", "Cell B"],
+            &["Cell C"],
+        );
 
         // From the paragraph before the table, the selection goes through it.
         let (selected, copied) = drag(start_of(intro), end_of(cell_d));
@@ -2266,16 +2292,29 @@ mod tests {
             assert!(copied.contains(text), "{text} not in {copied:?}");
         }
 
+        // Out of the cell and back into it: that cell again.
+        cx.simulate_mouse_down(start_of(cell_a), MouseButton::Left, Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_mouse_move(end_of(cell_d), MouseButton::Left, Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_mouse_move(end_of(cell_a), MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_up(end_of(cell_a), MouseButton::Left, Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let copied = cx.update(|window, cx| crate::TextSelection::selected_text(window, cx));
+        assert_eq!(copied.trim(), "Cell A");
+
         // Copy before the frame that paints the last move: Copy projects the
-        // selection itself and keeps it in the cell too.
+        // selection itself and follows the pointer out of the cell too.
         cx.simulate_mouse_down(start_of(cell_a), MouseButton::Left, Modifiers::default());
         cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.simulate_mouse_move(end_of(cell_a), MouseButton::Left, Modifiers::default());
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.simulate_mouse_move(below, MouseButton::Left, Modifiers::default());
-        cx.simulate_mouse_up(below, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(end_of(cell_d), MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_up(end_of(cell_d), MouseButton::Left, Modifiers::default());
         let copied = cx.update(|window, cx| crate::TextSelection::selected_text(window, cx));
-        assert_eq!(copied.trim(), "Cell A");
+        for text in ["Cell A", "Cell B", "Cell C", "Cell D"] {
+            assert!(copied.contains(text), "{text} not in {copied:?}");
+        }
     }
 
     /// Text in a right-aligned or centered column is selected where it is
@@ -2465,7 +2504,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn table_cell_copy_excludes_following_blocks_in_a_scrollable_view(cx: &mut TestAppContext) {
+    fn table_cell_copy_reaches_following_blocks_in_a_scrollable_view(cx: &mut TestAppContext) {
         cx.update(crate::init);
         let (root, cx) = cx.add_window_view(|_, cx| CellSelectionTestRoot {
             text_view: cx.new(|cx| TextViewState::markdown(
@@ -2484,7 +2523,7 @@ mod tests {
         cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_move(inside, MouseButton::Left, Modifiers::default());
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        // The copy callback must constrain the logical block range even before paint.
+        // The copy callback must widen the logical block range even before paint.
         cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
         for format in [SelectionFormat::Plain, SelectionFormat::Source] {
@@ -2493,11 +2532,20 @@ mod tests {
                     .update(cx, |state, cx| state.set_selection_format(format, cx))
             });
             let copied = cx.update(|window, cx| crate::TextSelection::selected_text(window, cx));
-            assert_eq!(copied.trim(), "Cell A", "{format:?}");
+            for text in ["Cell A", "Cell B", "Middle paragraph", "Last paragraph"] {
+                assert!(
+                    copied.contains(text),
+                    "{format:?}: {text} not in {copied:?}"
+                );
+            }
+            assert!(!copied.contains("Header"), "{format:?}: {copied:?}");
         }
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let selected = root.read_with(cx, |root, cx| root.text_view.read(cx).selected_text());
-        assert_eq!(selected.trim(), "Cell A");
+        for text in ["Cell A", "Cell B", "Middle paragraph", "Last paragraph"] {
+            assert!(selected.contains(text), "{text} not in {selected:?}");
+        }
+        assert!(!selected.contains("Header"), "{selected:?}");
     }
 
     #[gpui::test]
