@@ -77,7 +77,7 @@ func TestAHolderRelaysInputAndOutputAndKeepsTheExitCodeUntilSeen(t *testing.T) {
 	c := dial(t, sock)
 	readUntil(t, c, "ready")
 	c.Write([]byte("abc\r"))
-	readUntil(t, c, "got abc")
+	readUntil(t, c, "got abc\r\n")
 	if code := c.Wait(); code != 3 {
 		t.Fatalf("exit code %d", code)
 	}
