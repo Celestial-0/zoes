@@ -66,6 +66,10 @@ func (ix Index) Search(query string, limit int, changed func(string) bool) []str
 		if len(best) > limit {
 			best = best[:limit]
 		}
+		// For an empty query only changed files can displace earlier paths.
+		if q == "" && len(best) == limit && (changed == nil || best[limit-1].unchanged == 0) {
+			break
+		}
 	}
 	out := make([]string, len(best))
 	for i, h := range best {

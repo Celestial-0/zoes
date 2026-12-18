@@ -62,3 +62,19 @@ func TestATreeBelowTheRepositoryRootSeesOnlyItsOwnChangesRelativeToIt(t *testing
 		t.Fatalf("%+v", l)
 	}
 }
+
+func BenchmarkFileStatusForEmptySearch(b *testing.B) {
+	ix := fiftyThousand()
+	for _, tc := range []struct{ name, status string }{
+		{"clean", ""},
+		{"changed", "? scripts/6/golden_6.toml\x00"},
+		{"untrackedFolder", "? scripts/\x00"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			letters := ParseStatus([]byte(tc.status), "")
+			for b.Loop() {
+				ix.Search("", 50, func(p string) bool { return letters.File(p) != "" })
+			}
+		})
+	}
+}

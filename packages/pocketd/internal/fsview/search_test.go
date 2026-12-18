@@ -127,3 +127,14 @@ func BenchmarkSearchFiftyThousandPaths(b *testing.B) {
 		})
 	}
 }
+
+func TestEmptySearchStopsOnceChangedFilesFillThePage(t *testing.T) {
+	var checked []string
+	got := index("a", "b", "c", "d").Search("  ", 2, func(p string) bool {
+		checked = append(checked, p)
+		return p != "a"
+	})
+	if !slices.Equal(got, []string{"b", "c"}) || !slices.Equal(checked, []string{"a", "b", "c"}) {
+		t.Fatalf("got %v after checking %v", got, checked)
+	}
+}

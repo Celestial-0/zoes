@@ -19,6 +19,11 @@ func (l Letters) File(rel string) string {
 	if s, ok := l.files[rel]; ok {
 		return s
 	}
+	// A search checks every matching file. Only whole untracked folders
+	// can give a file a status it did not have in the direct lookup.
+	if len(l.untracked) == 0 {
+		return ""
+	}
 	return l.inUntracked(path.Dir(rel))
 }
 
