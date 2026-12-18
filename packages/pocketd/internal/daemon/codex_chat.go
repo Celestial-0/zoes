@@ -349,7 +349,17 @@ func (x *codexChat) prompt(text string) error {
 			input = append([]map[string]any{{"type": "skill", "name": s.Name, "path": s.Path}}, input...)
 		}
 	}
+	// The turn's tool calls can reach pocketd before codex's status notification does, and delegating needs a turn.
+	turn := x.pr.a.Turn()
+	idle := turn == "idle" || turn == "done"
+	if idle {
+		x.pr.a.Working()
+	}
 	_, err := x.call("turn/start", map[string]any{"input": input})
+	if err != nil && idle {
+		// The turn it began never ran: it ends failed, as a codex systemError ends one.
+		x.pr.a.TurnEnded(true)
+	}
 	return err
 }
 
