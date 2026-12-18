@@ -4,6 +4,11 @@ import type { AppScheme } from "./app-scheme.ts";
 import type { SigningKeys } from "./jwt.ts";
 import type { Sealer } from "./secrets.ts";
 
+/** A Workers `ratelimits` binding. */
+export interface RateLimiter {
+	limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
 export interface Deps {
 	db: Db;
 	now: () => Date;
@@ -16,4 +21,7 @@ export interface Deps {
 	webOrigin?: string;
 	/** The issuer access tokens carry, such as `https://api.zoes.app`, whichever host a request came in on; the request's origin when unset. */
 	apiOrigin?: string;
+	requestLimit?: RateLimiter;
+	/** `POST /device/code` writes a row for anyone who asks. */
+	deviceCodeLimit?: RateLimiter;
 }

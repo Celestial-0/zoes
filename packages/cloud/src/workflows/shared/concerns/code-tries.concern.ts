@@ -8,7 +8,7 @@ export const WRONG_TRIES_LIMIT = 10;
 const WINDOW_MS = 10 * 60 * 1000;
 
 /**
- * `ip` is `CF-Connecting-IP`. Requests without it share one bucket, so leaving the header out never escapes the limit.
+ * `ip` is `CF-Connecting-IP`, an IPv6 one as its /64. Requests without it share one bucket, so leaving the header out never escapes the limit.
  * `userId` is null before sign-in, when only the IP is counted.
  */
 export interface TryingClient {

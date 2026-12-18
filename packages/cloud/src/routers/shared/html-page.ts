@@ -4,6 +4,7 @@ import { Refusal } from "../../shared/errors.ts";
 import { b64url } from "../../shared/secrets.ts";
 import { FindPendingDeviceUseCase } from "../../workflows/device-login/find-pending/usecase.ts";
 import { contentSecurityPolicy } from "../device-login/pages.ts";
+import { clientNetwork } from "./client-network.ts";
 import type { AppEnv } from "./require-api-token.ts";
 
 export type PageStatus = 200 | 400 | 403 | 404 | 410 | 429;
@@ -16,7 +17,7 @@ export const html = (c: Context<AppEnv>, render: (nonce: string) => string, stat
 	return c.html(render(nonce), status);
 };
 
-export const clientIp = (c: Context<AppEnv>) => c.req.header("CF-Connecting-IP") ?? null;
+export const clientIp = (c: Context<AppEnv>) => clientNetwork(c.req.header("CF-Connecting-IP"));
 
 /** A 429 is the only refusal these pages answer themselves; they show it as a page, not as JSON. */
 export async function unlessOutOfTries<T>(run: () => Promise<T>): Promise<T | null> {

@@ -8,6 +8,7 @@ import { type GitHub, type GitHubUser, gitHubProvider } from "../src/externals/g
 import { google } from "../src/externals/google/google.ts";
 import type { ProviderName } from "../src/externals/identity-provider/identity-provider.ts";
 import { type AppScheme } from "../src/shared/app-scheme.ts";
+import type { RateLimiter } from "../src/shared/deps.ts";
 import { loadSigningKeys } from "../src/shared/jwt.ts";
 import { b64url, pkceChallenge, randomSecret, sealer } from "../src/shared/secrets.ts";
 import { migrationsFolder } from "../scripts/migrate.ts";
@@ -75,7 +76,7 @@ export interface Call {
 
 export type World = Awaited<ReturnType<typeof world>>;
 
-export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; providers?: Exclude<ProviderName, "github">[]; github?: boolean; appScheme?: AppScheme; webOrigin?: string; apiOrigin?: string } = {}) {
+export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; providers?: Exclude<ProviderName, "github">[]; github?: boolean; appScheme?: AppScheme; webOrigin?: string; apiOrigin?: string; requestLimit?: RateLimiter; deviceCodeLimit?: RateLimiter } = {}) {
 	const pg = await freshDatabase();
 	const clock = { t: new Date("2026-12-02T08:00:00Z") };
 	const github = new StubGitHub();
@@ -96,6 +97,8 @@ export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; pro
 		appScheme: opts.appScheme ?? "zoes",
 		webOrigin: opts.webOrigin,
 		apiOrigin: opts.apiOrigin,
+		requestLimit: opts.requestLimit,
+		deviceCodeLimit: opts.deviceCodeLimit,
 	});
 
 	async function call(method: string, path: string, c: Call = {}): Promise<Response> {

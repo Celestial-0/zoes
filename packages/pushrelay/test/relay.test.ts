@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { apns, parseKey } from "../src/apns.ts";
 import { b64url, fromB64url, sealer, sign } from "../src/handle.ts";
+import { Rates } from "../src/limit.ts";
 import { HandleTTL, MaxPayload, relay } from "../src/relay.ts";
 import { fakeAPNs, memoryLimits, p8 } from "./fake.ts";
 
@@ -47,6 +48,14 @@ const sendBody = (reg: Pick<Registered, "handle">, priority: number, payload: st
 	`{"handle":"${reg.handle}","priority":${priority},"expiration":1761303600,"collapseId":"c1","payload":${payload}}`;
 
 describe("relay", () => {
+	it("registers from one IPv6 /64 share a limit, and another /64 has its own", async () => {
+		const h = await harness();
+		const from = (ip: string) => h.post("/v1/register", JSON.stringify({ token, kind: "alert", env: "production" }), { "CF-Connecting-IP": ip });
+		for (let i = 1; i <= Rates.register.burst; i++) expect((await from(`2001:db8:1:2::${i}`)).status).toBe(200);
+		expect((await from("2001:db8:1:2::ffff")).status).toBe(429);
+		expect((await from("2001:db8:1:3::1")).status).toBe(200);
+	});
+
 	it("a registered alert handle reaches its token through APNs", async () => {
 		const h = await harness();
 		const reg = await h.register(token, "alert", "development");

@@ -19,7 +19,7 @@ Dev builds of pocketd and Debug/Dev builds of the iPhone app use dev; release bu
 
 Replies are the Go relay's to the byte (sorted keys, a trailing newline), and the payload reaches APNs as its own bytes with the whitespace taken out. `test/go-vectors.json` holds a handle, secret, signature and JWT the Go relay made before it was removed; the tests open, derive and verify them.
 
-Rate limits per handle: alert 120/h (burst 10), activity 900/h (burst 30), start 12/h (burst 3). Per address (`CF-Connecting-IP`): 3600 sends/h (burst 120), 120 registers/h (burst 20). A bucket is forgotten once it is full again.
+Rate limits per handle: alert 120/h (burst 10), activity 900/h (burst 30), start 12/h (burst 3). Per address (`CF-Connecting-IP`): 3600 sends/h (burst 120), 120 registers/h (burst 20, an IPv6 /64 counting as one address). A bucket is forgotten once it is full again.
 
 The topic is the handle's bundle id for alert handles and `<bundle id>.push-type.liveactivity` for activity and start handles. A handle sealed before bundles were named pushes to the first bundle; one whose bundle left `BUNDLE_IDS` answers 410. Only alert pushes carry `apns-collapse-id`. The JWT is ES256 (WebCrypto's raw r‖s), cached for 40 minutes per isolate; Apple wants a new one every 20 to 60. APNs speaks only HTTP/2, which Workers' `fetch` does.
 

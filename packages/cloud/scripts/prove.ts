@@ -262,5 +262,26 @@ check("the same callback with the cookie signs in", !!bareForm && (await call("P
 check("approving without the CSRF token is refused", (await call("POST", "/device", { cookie: webSession ?? undefined, form: { user_code: dc4.user_code } })).status === 403);
 check("approving with it works and pocketd gets its token", (await call("POST", "/device", { cookie: webSession ?? undefined, form: { user_code: dc4.user_code, csrf: webCsrf } })).status === 200 && (await webPoll()).status === 200);
 
+const unknownPath = await call("GET", "/wp-login.php");
+check("an unknown path answers 404 with the security headers", unknownPath.status === 404 && unknownPath.headers.get("X-Content-Type-Options") === "nosniff" && unknownPath.headers.has("Strict-Transport-Security"));
+const postToken = (init: object) => fetch(new URL("/token", api), { method: "POST", headers: { "Content-Type": "application/json" }, ...init });
+check("a body over 64 KB is refused", (await postToken({ body: " ".repeat(65 * 1024) })).status === 413);
+const streamed = (text: string) =>
+	new ReadableStream({
+		start(c) {
+			c.enqueue(new TextEncoder().encode(text));
+			c.close();
+		},
+	});
+check("so is one sent in chunks, with no length", (await postToken({ body: streamed(" ".repeat(65 * 1024)), duplex: "half" })).status === 413);
+const chunkedToken = await postToken({ body: streamed(JSON.stringify({ refresh_token: app.refresh_token, audience: "api" })), duplex: "half" });
+check("a small body sent in chunks still works", chunkedToken.status === 200, chunkedToken.status);
+const CODES_PER_MINUTE = 30;
+const overTwoWindows = 2 * CODES_PER_MINUTE + 10;
+const flood = await Promise.all(Array.from({ length: overTwoWindows }, () => call("POST", "/device/code", { body: { kind: "desktop", name: "flood" } })));
+const refused = flood.filter((r) => r.status === 429);
+check("a flood of new device codes is refused", refused.length > 0 && refused.length < overTwoWindows && (await refused[0]!.text()) === '{"error":"rate_limited"}', flood.map((r) => r.status));
+check("which leaves refreshing alone", (await access(app.refresh_token, "api")).status === 200);
+
 console.log(failed ? `${failed} checks failed` : "every check passed");
 process.exit(failed ? 1 : 0);

@@ -16,13 +16,22 @@
 	// WEB_ORIGIN, when set, is where the browser sign-in pages live; /device on any other host redirects there.
 	// APP_SCHEME is where an app sign-in returns: the dev api serves the Zoes Dev app, which registers `zoes-dev`, so it can't open the release app.
 	"vars": { "APP_SCHEME": "zoes" },
-	// Hyperdrive, routes and vars aren't inherited, so each environment repeats them. Both Hyperdrive configs have caching off.
+	// Counted per client network and Cloudflare location, and wide because an office can share one address.
+	"ratelimits": [
+		{ "name": "REQUEST_LIMIT", "namespace_id": "1001", "simple": { "limit": 600, "period": 60 } },
+		{ "name": "DEVICE_CODE_LIMIT", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }
+	],
+	// Hyperdrive, routes, rate limits and vars aren't inherited, so each environment repeats them. Both Hyperdrive configs have caching off.
 	"env": {
 		"dev": {
 			"name": "zoes-api-dev",
 			"vars": { "APP_SCHEME": "zoes-dev", "API_ORIGIN": "https://api-dev.zoes.app" },
 			"routes": [{ "pattern": "api-dev.zoes.app", "custom_domain": true }],
-			"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "dae20ca61b574192acf2061257f0d3ec" }]
+			"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "dae20ca61b574192acf2061257f0d3ec" }],
+			"ratelimits": [
+				{ "name": "REQUEST_LIMIT", "namespace_id": "1011", "simple": { "limit": 600, "period": 60 } },
+				{ "name": "DEVICE_CODE_LIMIT", "namespace_id": "1012", "simple": { "limit": 30, "period": 60 } }
+			]
 		},
 		"production": {
 			"name": "zoes-api",
@@ -31,7 +40,11 @@
 				{ "pattern": "api.zoes.app", "custom_domain": true },
 				{ "pattern": "app.zoes.app", "custom_domain": true }
 			],
-			"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "8ed8adbbad2e40c4abf2e518253bab89" }]
+			"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "8ed8adbbad2e40c4abf2e518253bab89" }],
+			"ratelimits": [
+				{ "name": "REQUEST_LIMIT", "namespace_id": "1021", "simple": { "limit": 600, "period": 60 } },
+				{ "name": "DEVICE_CODE_LIMIT", "namespace_id": "1022", "simple": { "limit": 30, "period": 60 } }
+			]
 		}
 	}
 }

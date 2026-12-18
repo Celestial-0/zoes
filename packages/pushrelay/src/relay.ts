@@ -2,6 +2,7 @@
 // token sealed, and only rate counters are kept. It logs ids, kinds, statuses and sizes, never payloads.
 import { Hono } from "hono";
 import type { APNs, Request as Push } from "./apns.ts";
+import { clientNetwork } from "./client-network.ts";
 import { type Kind, type Sealer, b64url, concat, verify } from "./handle.ts";
 import { compact, rawField } from "./json.ts";
 import type { Limits } from "./limit.ts";
@@ -84,7 +85,7 @@ export function relay(d: Deps) {
 
 	app.post("/v1/register", async (c) => {
 		const t = now();
-		const resets = await d.limits("register", ip(c.req.raw), t);
+		const resets = await d.limits("register", clientNetwork(ip(c.req.raw)), t);
 		if (resets !== undefined) return limited(resets);
 		const body = await read(c.req.raw);
 		if (!body) return refuse(413, "BodyTooLarge");
