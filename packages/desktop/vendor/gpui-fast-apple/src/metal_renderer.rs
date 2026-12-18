@@ -506,6 +506,16 @@ impl MetalRenderer {
     }
 
     pub fn draw(&mut self, scene: &Scene) {
+        self.draw_with_drawable(scene, None);
+    }
+
+    /// Draw into a drawable acquired in advance from this renderer's layer,
+    /// or acquire one synchronously when `None` is passed.
+    pub fn draw_with_drawable(
+        &mut self,
+        scene: &Scene,
+        acquired: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
+    ) {
         let layer = match &self.layer {
             Some(l) => l.clone(),
             None => {
@@ -531,8 +541,14 @@ impl MetalRenderer {
             flush.commit();
             flush.waitUntilCompleted();
         }
+        debug_assert!(
+            acquired
+                .as_ref()
+                .is_none_or(|drawable| std::ptr::eq(&*drawable.layer(), &*layer)),
+            "drawable must come from this renderer's layer"
+        );
         let asked = std::time::Instant::now();
-        let drawable = layer.nextDrawable();
+        let drawable = acquired.or_else(|| layer.nextDrawable());
         gpui::hitch::drawable_waited(asked.elapsed());
         let Some(drawable) = drawable else {
             log::error!(

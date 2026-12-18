@@ -46,6 +46,7 @@ use capture::{
 };
 
 use crate::{
+    drawable_request::Acquired,
     renderer,
     window::{
         FrameSource, MacWindowState, WINDOW_STATE_IVAR, drop_window_state, get_window_state,
@@ -821,10 +822,11 @@ pub(crate) fn draw_composed(window_state: &Rc<Mutex<MacWindowState>>, scene: Com
         FrameSource::View(view_frames) => Some(view_frames.clone()),
         FrameSource::DisplayLink(_) => None,
     };
-    if let Some(view_frames) = &view_frames {
-        view_frames.did_present();
+    let acquired = window_state.lock().acquire_drawable(view_frames.as_ref());
+    if matches!(acquired, Acquired::Pending) {
+        return;
     }
-    draw_surfaces(window_state, scene);
+    draw_surfaces(window_state, scene, acquired);
     crate::fast::missed_present::after_draw(&window_state.lock(), view_frames.as_ref());
     // After the overlays' input regions are written: a GPUI overlay opened
     // under a still pointer takes the cursor back from the view below.
@@ -840,11 +842,15 @@ pub(crate) fn surfaces_missed_present(composition: &MacComposition) -> bool {
         .any(|surface| surface.renderer.fast_missed_present())
 }
 
-fn draw_surfaces(window_state: &Rc<Mutex<MacWindowState>>, scene: ComposedScene<'_>) {
+fn draw_surfaces(
+    window_state: &Rc<Mutex<MacWindowState>>,
+    scene: ComposedScene<'_>,
+    mut acquired: Acquired,
+) {
     let mut lock = window_state.lock();
     let state = &mut *lock;
     let Some(base_surface) = state.fast_composition.base_surface else {
-        state.renderer.draw(scene.scene());
+        state.draw_acquired(scene.scene(), acquired);
         return;
     };
     let whole_scene = whole_scene_layer(scene.scene(), scene.layers());
@@ -864,7 +870,8 @@ fn draw_surfaces(window_state: &Rc<Mutex<MacWindowState>>, scene: ComposedScene<
             }
         };
         if layer.surface == base_surface {
-            state.renderer.draw(surface_scene);
+            let acquired = std::mem::replace(&mut acquired, Acquired::Synchronous);
+            state.draw_acquired(surface_scene, acquired);
         } else if let Some(surface) = state.fast_composition.gpui_surfaces.get_mut(&layer.surface) {
             let moved = {
                 let hitboxes = scene.layer_hitboxes(layer);
@@ -1238,6 +1245,7 @@ fn switch_frame_source(state: &mut MacWindowState) {
     let frame_source = match &state.frame_source {
         FrameSource::View(view_frames) => {
             view_frames.stop();
+            state.drawable.discard();
             state.fast_composition.view_frames = Some(view_frames.clone());
             FrameSource::DisplayLink(None)
         }

@@ -1333,6 +1333,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
     fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
     fn draw(&self, scene: &Scene);
+    /// Whether the last `draw` or `draw_composed` put its scene off because nothing was ready to draw it into. GPUI
+    /// keeps the scene and presents it on a later frame request.
+    fn presentation_deferred(&self) -> bool {
+        false
+    }
     fn draw_composed(&self, scene: crate::fast::composition::ComposedScene<'_>) {
         crate::fast::composition::draw_uncomposed(self, scene)
     }

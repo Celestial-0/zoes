@@ -1,7 +1,9 @@
 // Modified by Longbridge for gpui-fast.
 use crate::{
     BoolExt, MacDisplay, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
-    TISGetInputSourceProperty, WindowFrameSource, events::platform_input_from_native,
+    TISGetInputSourceProperty, WindowFrameSource,
+    drawable_request::{Acquired, DrawableRequest},
+    events::platform_input_from_native,
     kTISPropertyInputSourceIsASCIICapable, kTISPropertyInputSourceType, kTISTypeKeyboardInputMode,
     main_thread_marker, ns_string, renderer,
 };
@@ -677,6 +679,9 @@ pub(crate) struct MacWindowState {
     cursor_visible: Arc<AtomicBool>,
     pub(crate) frame_source: FrameSource,
     pub(crate) renderer: renderer::Renderer,
+    pub(crate) drawable: DrawableRequest,
+    /// Whether the last draw put its scene off for want of a drawable.
+    presentation_deferred: bool,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
     pub(crate) event_callback: Option<Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>>,
     activate_callback: Option<Box<dyn FnMut(bool)>>,
@@ -917,7 +922,51 @@ impl MacWindowState {
         }
     }
 
+    /// What the base renderer draws this frame into. A window off the view link always acquires in the draw.
+    /// `Pending` puts the frame off to a later tick, and `Failed` is recorded as a missed present.
+    pub(crate) fn acquire_drawable(
+        &mut self,
+        view_frames: Option<&Rc<DisplayLinkFrames>>,
+    ) -> Acquired {
+        let acquired = if matches!(self.frame_source, FrameSource::View(_)) {
+            let asked = std::time::Instant::now();
+            let acquired = self.drawable.for_draw(
+                &self.renderer,
+                &self.foreground_executor.background_executor(),
+            );
+            gpui::hitch::drawable_waited(asked.elapsed());
+            acquired
+        } else {
+            Acquired::Synchronous
+        };
+        self.presentation_deferred = matches!(acquired, Acquired::Pending);
+        match acquired {
+            Acquired::Pending => log::trace!("no drawable ready, deferring presentation"),
+            Acquired::Failed => {
+                log::error!("failed to retrieve next drawable");
+                self.renderer.fast_no_drawable();
+            }
+            Acquired::Drawable(_) | Acquired::Synchronous => {
+                if let Some(view_frames) = view_frames {
+                    view_frames.did_present();
+                }
+            }
+        }
+        acquired
+    }
+
+    /// Draws `scene` with the base renderer into what `acquire_drawable` gave for this frame.
+    pub(crate) fn draw_acquired(&mut self, scene: &gpui::Scene, acquired: Acquired) {
+        match acquired {
+            Acquired::Drawable(drawable) => self.renderer.draw_with_drawable(scene, Some(drawable)),
+            Acquired::Synchronous => self.renderer.draw(scene),
+            Acquired::Failed => {}
+            Acquired::Pending => unreachable!("a deferred frame is not drawn"),
+        }
+    }
+
     pub(crate) fn stop_display_link(&mut self) {
+        self.drawable.discard();
         match &mut self.frame_source {
             FrameSource::View(link) => link.stop(),
             FrameSource::DisplayLink(Some(frame_source)) => frame_source.stop(),
@@ -1204,6 +1253,8 @@ impl MacWindow {
                     cursor_visible,
                     frame_source,
                     renderer,
+                    drawable: DrawableRequest::default(),
+                    presentation_deferred: false,
                     request_frame_callback: None,
                     event_callback: None,
                     activate_callback: None,
@@ -1505,6 +1556,7 @@ impl Drop for MacWindow {
         // the adapter here so the native view, its `CAMetalLayer` and the
         // renderer's command queue are actually released with the window.
         drop(this.accesskit_adapter.take());
+        this.drawable.discard();
         this.renderer.destroy();
         let window = this.native_window;
         let sheet_parent = this.sheet_parent.take();
@@ -2312,18 +2364,23 @@ impl PlatformWindow for MacWindow {
     }
 
     fn draw(&self, scene: &gpui::Scene) {
-        if let Some(view_link) = &self.2 {
-            view_link.did_present();
-        }
         let mut this = self.0.lock();
+        let acquired = this.acquire_drawable(self.2.as_ref());
+        if matches!(acquired, Acquired::Pending) {
+            return;
+        }
         let native_view_layout = native_views::plan_layout(&this, scene);
         native_views::update_background(&mut this, scene);
         native_views::scene_drawn(&mut this, scene);
         crate::fast::anchored_popup::drawn(&this);
-        this.renderer.draw(scene);
+        this.draw_acquired(scene, acquired);
         crate::fast::missed_present::after_draw(&this, self.2.as_ref());
         drop(this);
         native_views::apply_layout(&self.0, native_view_layout);
+    }
+
+    fn presentation_deferred(&self) -> bool {
+        self.0.lock().presentation_deferred
     }
 
     unsafe fn attach_native_view(
@@ -3866,7 +3923,20 @@ fn display_link_frame(window_state: &Rc<Mutex<MacWindowState>>) {
         require_presentation: fast_require_presentation,
         ..Default::default()
     });
-    window_state.lock().request_frame_callback = Some(callback);
+    let mut lock = window_state.lock();
+    lock.request_frame_callback = Some(callback);
+    // Acquire at most one frame ahead, and only while GPUI wants another frame.
+    // Without that demand, return the drawable so a window that went idle
+    // doesn't hold one of the layer's three.
+    if frames.has_pending_wake() {
+        lock.drawable.prefetch(
+            lock.renderer.layer().expect("window renderer has a layer"),
+            &lock.foreground_executor.background_executor(),
+        );
+    } else {
+        lock.drawable.discard();
+    }
+    drop(lock);
     frames.end_frame();
     native_views::check_pointer_after_frame(window_state);
 }

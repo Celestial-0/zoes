@@ -142,6 +142,9 @@ default-features = false
 [target.'cfg(target_os = "macos")'.dependencies.itertools]
 version = "0.14.0"
 
+[target.'cfg(target_os = "macos")'.dependencies.libc]
+version = "0.2"
+
 [target.'cfg(target_os = "macos")'.dependencies.log]
 version = "0.4"
 features = ["std"]
@@ -232,6 +235,20 @@ features = [
     "NSValue",
     "objc2-core-foundation",
     "std",
+]
+default-features = false
+
+[target.'cfg(target_os = "macos")'.dependencies.objc2-metal]
+version = "0.3.2"
+features = ["MTLTexture"]
+default-features = false
+
+[target.'cfg(target_os = "macos")'.dependencies.objc2-quartz-core]
+version = "0.3.2"
+features = [
+    "CAMetalLayer",
+    "objc2-core-foundation",
+    "objc2-metal",
 ]
 default-features = false
 

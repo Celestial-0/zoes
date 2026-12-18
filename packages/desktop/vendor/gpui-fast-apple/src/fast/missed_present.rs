@@ -44,6 +44,13 @@ pub(crate) fn got_drawable(missed: &MissedPresent) {
 }
 
 impl MetalRenderer {
+    /// Records a present that got no drawable, for a drawable asked for ahead of the draw.
+    pub fn fast_no_drawable(&self) {
+        if let Some(layer) = self.layer() {
+            no_drawable(&self.fast_missed_present, layer);
+        }
+    }
+
     /// Whether the last present got no drawable, so the latest frame has yet
     /// to reach the screen. Stays set until a later present gets a drawable.
     pub fn fast_missed_present(&self) -> bool {

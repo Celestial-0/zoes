@@ -2366,7 +2366,11 @@ impl Window {
                 let has_frame_demand =
                     has_demand_besides_animation || scene_animation_interval.get().is_some();
 
-                let should_throttle = !request_frame_options.require_presentation;
+                // A scene already built but not yet presented (for example,
+                // deferred while waiting for a drawable) bypasses throttling so
+                // it reaches the screen as soon as the platform can present it.
+                let should_throttle =
+                    !request_frame_options.require_presentation && !needs_present.get();
                 let inactive_without_high_rate_input =
                     should_throttle && !active.get() && !high_rate_input;
                 let (thermal_state, power_mode) =
@@ -2384,6 +2388,7 @@ impl Window {
                     .get()
                     .filter(|interval| !has_demand_besides_animation && !interval.is_zero());
                 let min_frame_interval = min_frame_interval.max(animation_frame_interval);
+                crate::hitch::tick(high_rate_input && min_frame_interval.is_none());
 
                 let now = Instant::now();
                 // Idle display-link ticks must neither consume a frame slot nor
@@ -2458,10 +2463,11 @@ impl Window {
                 }
 
                 let should_draw = invalidator.is_dirty() || force_render;
-                let needs_present = request_frame_options.require_presentation
+                let should_present = request_frame_options.require_presentation
                     || needs_present.get()
                     || scene_animation_interval.get().is_some()
                     || high_rate_input;
+                let mut deferred = false;
                 if should_draw {
                     measure("frame duration", || {
                         handle
@@ -2479,9 +2485,9 @@ impl Window {
                                 let arena_clear_needed = window.draw(cx);
                                 let drawn = Instant::now();
                                 window.advance_scene_animations(cx);
-                                window.present();
+                                deferred = window.present();
                                 arena_clear_needed.clear(cx);
-                                crate::hitch::frame_drawn(drawn - start, drawn.elapsed(), || {
+                                crate::hitch::frame_drawn(drawn - start, drawn.elapsed(), deferred, || {
                                     format!(
                                         "size={:?} scale={} active={} thermal={thermal_state:?}",
                                         window.viewport_size,
@@ -2498,11 +2504,13 @@ impl Window {
                             })
                             .log_err();
                     })
-                } else if needs_present {
+                } else if should_present {
                     handle
                         .update(&mut cx, |_, window, cx| {
                             window.advance_scene_animations(cx);
-                            window.present();
+                            let start = Instant::now();
+                            deferred = window.present();
+                            crate::hitch::presented_again(start.elapsed(), deferred);
                         })
                         .with_context(|| {
                             format!("presenting frame for window {:?}", handle.window_id())
@@ -2515,6 +2523,7 @@ impl Window {
                         if window.invalidator.is_dirty()
                             || !window.next_frame_callbacks.borrow().is_empty()
                             || window.scene_animation_interval.get().is_some()
+                            || window.needs_present.get()
                         {
                             window.platform_window.schedule_frame();
                         }
@@ -2529,17 +2538,18 @@ impl Window {
 
                 // Platforms that stop requesting frames for idle windows only
                 // deliver another request after a wakeup. If demand remains
-                // after this frame (the window was re-invalidated mid-draw, or
-                // animations scheduled next-frame callbacks), re-arm the frame
-                // source explicitly.
+                // after this frame (the window was re-invalidated mid-draw,
+                // presentation was deferred, or animations scheduled next-frame
+                // callbacks), re-arm the frame source explicitly.
                 if invalidator.is_dirty()
                     || !next_frame_callbacks.borrow().is_empty()
                     || scene_animation_interval.get().is_some()
+                    || needs_present.get()
                 {
                     invalidator.wake_platform();
                 }
                 #[cfg(feature = "profiler")]
-                if !should_draw {
+                if !should_draw && !deferred {
                     profiler::journal::record_frame_skipped(
                         window_id,
                         clock.now(),
@@ -4623,13 +4633,19 @@ impl Window {
         self.invalidator.replace_views(views);
     }
 
+    /// Presents the frame last drawn, and returns whether the platform deferred it: the frame then stays to be
+    /// presented on a later frame request.
     #[profiling::function]
-    fn present(&mut self) {
+    fn present(&mut self) -> bool {
         #[cfg(feature = "profiler")]
         let _foreground_turn = profiler::journal::foreground_turn();
         #[cfg(feature = "profiler")]
         let present_start = self.window_profiler.now();
         crate::fast::composition::present(self);
+        if self.platform_window.presentation_deferred() {
+            self.needs_present.set(true);
+            return true;
+        }
         #[cfg(feature = "profiler")]
         self.window_profiler.record_present(
             present_start,
@@ -4641,6 +4657,7 @@ impl Window {
         );
         self.needs_present.set(false);
         profiling::finish_frame!();
+        false
     }
 
     /// Presents the most recently drawn frame if it hasn't been presented yet.
