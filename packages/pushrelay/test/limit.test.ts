@@ -17,6 +17,15 @@ describe("limit", () => {
 		expect(take(undefined, rate, now).resetsAt).toBeUndefined();
 	});
 
+	it("an older request arriving late cannot undo a refill", () => {
+		const rate = { perHour: 3600, burst: 2 };
+		const first = take(undefined, rate, 1000);
+		const late = take(first.bucket, rate, 900);
+		expect(late.resetsAt).toBeUndefined();
+		expect(late.bucket).toEqual({ tokens: 0, at: 1000 });
+		expect(take(late.bucket, rate, 900).resetsAt).toBe(2000);
+	});
+
 	it("a bucket is full again, and can be forgotten, once its spent tokens refill", () => {
 		const rate = { perHour: 3600, burst: 2 };
 		const { bucket } = take(take(undefined, rate, 0).bucket, rate, 0);

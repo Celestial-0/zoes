@@ -194,6 +194,32 @@ describe("relay", () => {
 		expect((await h.send(reg, body)).status).toBe(200);
 	});
 
+	it("the advertised retry second is late enough to send again", async () => {
+		const h = await harness();
+		h.now += 750;
+		const reg = await h.register(token, "alert", "production");
+		const body = sendBody(reg, 10, alertPayload);
+		for (let i = 0; i < 10; i++) expect((await h.send(reg, body)).status).toBe(200);
+		const refusal = await h.send(reg, body);
+		expect(refusal.status).toBe(429);
+		h.now = Date.parse(String(refusal.body.resetsAt));
+		expect((await h.send(reg, body)).status).toBe(200);
+	});
+
+	it("a refused start does not delay a refill on an exact second", async () => {
+		const h = await harness();
+		const reg = await h.register(token, "start", "production");
+		const body = sendBody(reg, 10, '{"aps":{"event":"start","alert":{"title":"a","body":"b"},"content-state":{}}}');
+		for (let i = 0; i < Rates.start.burst; i++) expect((await h.send(reg, body)).status).toBe(200);
+		const refill = h.now + 300_000;
+		h.now += 23;
+		const refusal = await h.send(reg, body);
+		expect(refusal.status).toBe(429);
+		expect(Date.parse(String(refusal.body.resetsAt))).toBe(refill);
+		h.now = refill;
+		expect((await h.send(reg, body)).status).toBe(200);
+	});
+
 	it("one address is limited across handles", async () => {
 		const h = await harness();
 		for (let i = 0; i < 20; i++) await h.register(`${token.slice(0, -2)}${i % 10}0`, "alert", "production");

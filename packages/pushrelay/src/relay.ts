@@ -34,7 +34,7 @@ const reply = (status: number, v: object) =>
 	new Response(`${JSON.stringify(v)}\n`, { status, headers: { "Content-Type": "application/json" } });
 const refuse = (status: number, reason: string) => reply(status, { reason });
 const limited = (resetsAt: number) =>
-	reply(429, { reason: "RateLimited", resetsAt: new Date(Math.floor(resetsAt / 1000) * 1000).toISOString().replace(".000Z", "Z") });
+	reply(429, { reason: "RateLimited", resetsAt: new Date(Math.ceil(resetsAt / 1000) * 1000).toISOString().replace(".000Z", "Z") });
 
 /** The body, or null once it passes maxBody: read as it streams in, so an oversized one is never held whole. */
 async function read(req: Request): Promise<Uint8Array | null> {

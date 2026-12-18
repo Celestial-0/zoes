@@ -12,10 +12,16 @@ export interface Bucket {
 
 /** Spends one token of `bucket` (a full one when undefined). When it is empty, resetsAt is when the next token arrives. */
 export function take(bucket: Bucket | undefined, rate: Rate, now: number): { bucket: Bucket; resetsAt?: number } {
+	// Requests from different isolates can reach the same bucket out of order.
+	if (bucket) now = Math.max(now, bucket.at);
 	const perMs = rate.perHour / 3_600_000;
 	const tokens = bucket ? Math.min(rate.burst, bucket.tokens + (now - bucket.at) * perMs) : rate.burst;
-	if (tokens < 1) return { bucket: { tokens, at: now }, resetsAt: now + Math.round((1 - tokens) / perMs) };
-	return { bucket: { tokens: tokens - 1, at: now } };
+	// All configured rates refill a token in a whole number of milliseconds.
+	// Compare at that precision so a fractional rounding error cannot refuse a
+	// request with a zero wait at the advertised refill time.
+	const wait = Math.round((1 - tokens) / perMs);
+	if (wait > 0) return { bucket: { tokens, at: now }, resetsAt: now + wait };
+	return { bucket: { tokens: Math.max(0, tokens - 1), at: now } };
 }
 
 /** When `bucket` is full again, and so can be forgotten. */
