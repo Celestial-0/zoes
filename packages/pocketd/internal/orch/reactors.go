@@ -236,12 +236,32 @@ func (e *Engine) settleHandoffs(c TurnChange) bool {
 	go func() {
 		defer e.running.Done()
 		e.awaitTurnEnd(c.Session, c.Turn)
-		reply := e.store.reply(c.Session, c.Turn)
 		for _, t := range ts {
-			e.settleHandoff(c, t, reply)
+			e.settleHandoff(c, t, e.handoffReply(c, t))
 		}
 	}()
 	return true
+}
+
+// handoffReply is what the turn that answered hand-off t said last. As on a host, that turn is the one whose message
+// names the task: counting results fails when the result of the turn before reaches the timeline after this turn
+// began, and the reply would be that turn's. Without the message in turnEndWait, it is c's turn's.
+func (e *Engine) handoffReply(c TurnChange, t Delegation) string {
+	deadline := time.Now().Add(turnEndWait)
+	for {
+		var reply string
+		if e.store.db.QueryRow(answeredThere, c.Session, t.TaskID).Scan(&reply) == nil {
+			return reply
+		}
+		if time.Now().After(deadline) {
+			return e.store.reply(c.Session, c.Turn)
+		}
+		select {
+		case <-e.ctx.Done():
+			return ""
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 }
 
 // settleHandoff settles t with the turn of its Home chat, now ended, that was for it.

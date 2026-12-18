@@ -467,6 +467,17 @@ func turn(k *Sink, session string, n int64, reply string) {
 	k.Flush()
 }
 
+// handedTurn runs the turn of session that answers hand-off task with reply, as a chat does: it echoes the prompt, which
+// names the task, from seq on.
+func handedTurn(k *Sink, session string, seq int64, task, reply string) {
+	k.Summary(proto.AgentSummary{ID: session, Provider: "claude", Status: "working"})
+	k.Item(session, 1, proto.Item{ID: fmt.Sprint(session, seq, "u"), Seq: seq, Kind: "user", Text: "Hand-off from PM (task " + task + "): Test login"})
+	k.Item(session, 1, proto.Item{ID: fmt.Sprint(session, seq, "a"), Seq: seq + 1, Kind: "assistant", Text: reply})
+	k.Item(session, 1, proto.Item{ID: fmt.Sprint(session, seq, "r"), Seq: seq + 2, Kind: "result", OK: true})
+	k.Summary(proto.AgentSummary{ID: session, Provider: "claude", Status: "done"})
+	k.Flush()
+}
+
 // A hand-off to a Home chat in its owner's turn waits in its queue; the owner's turn ending settles nothing, the
 // hand-off then goes as its own turn naming the sender, and that turn's reply settles the task.
 func TestAHandOffToABusyHomeChatIsQueuedThenDeliveredAndSettledByItsTurn(t *testing.T) {
@@ -501,7 +512,7 @@ func TestAHandOffToABusyHomeChatIsQueuedThenDeliveredAndSettledByItsTurn(t *test
 	if ts, _ := s.Delegations(`task_id = ?`, task.TaskID); ts[0].Status != TaskWorking {
 		t.Fatalf("the owner's turn settled the hand-off: %+v", ts[0])
 	}
-	turn(k, "home-qa", 2, "Login form passes")
+	handedTurn(k, "home-qa", 10, task.TaskID, "Login form passes")
 	waitFor(t, func() bool {
 		ts, _ := s.Delegations(`task_id = ?`, task.TaskID)
 		return ts[0].Status == TaskCompleted
@@ -514,15 +525,19 @@ func TestAHandOffToABusyHomeChatIsQueuedThenDeliveredAndSettledByItsTurn(t *test
 // A hand-off is answered with its own turn's reply, though the owner's next turn began before that reply came through.
 func TestAHandOffIsSettledWithItsOwnReplyWhenTheNextTurnIsAlreadyOn(t *testing.T) {
 	e, s, f, k := homeEngine(t)
-	if _, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the login form", Bot: "QA"})); err != nil {
+	r, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the login form", Bot: "QA"}))
+	if err != nil {
 		t.Fatal(err)
 	}
+	var task Delegation
+	json.Unmarshal(r.Result, &task)
 	waitFor(t, func() bool { return len(turnStarts(f, "home-qa")) == 1 })
 	for _, status := range []string{"working", "done", "working"} {
 		k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: status})
 	}
+	k.Item("home-qa", 1, proto.Item{ID: "u0", Seq: 1, Kind: "user", Text: "Hand-off from PM (task " + task.TaskID + "): Test login"})
 	for i, text := range []string{"Login form passes", "Owner, here is your answer"} {
-		n := int64(2 * i)
+		n := int64(2*i + 1)
 		k.Item("home-qa", 1, proto.Item{ID: fmt.Sprint("a", i), Seq: n + 1, Kind: "assistant", Text: text})
 		k.Item("home-qa", 1, proto.Item{ID: fmt.Sprint("r", i), Seq: n + 2, Kind: "result", OK: true})
 	}
@@ -534,6 +549,36 @@ func TestAHandOffIsSettledWithItsOwnReplyWhenTheNextTurnIsAlreadyOn(t *testing.T
 	waitFor(t, func() bool { ts := tasks(); return len(ts) == 1 && ts[0].Terminal() })
 	if got := tasks()[0]; got.Status != TaskCompleted || got.Summary != "Login form passes" {
 		t.Fatalf("settled %s with %q", got.Status, got.Summary)
+	}
+}
+
+// A hand-off is answered with its own turn's reply, though the result of the turn before reached the timeline after
+// this one began, which makes the turn read as ended before its own reply came through.
+func TestAHandOffWaitsForItsOwnReplyWhenTheResultBeforeItCameLate(t *testing.T) {
+	e, s, f, k := homeEngine(t)
+	r, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the login form", Bot: "QA"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var task Delegation
+	json.Unmarshal(r.Result, &task)
+	waitFor(t, func() bool { return len(turnStarts(f, "home-qa")) == 1 })
+	k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: "working"})
+	k.Item("home-qa", 1, proto.Item{ID: "a0", Seq: 1, Kind: "assistant", Text: "Owner, here is your answer"})
+	k.Item("home-qa", 1, proto.Item{ID: "r0", Seq: 2, Kind: "result", OK: true})
+	k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: "done"})
+	k.Flush()
+	time.Sleep(300 * time.Millisecond)
+	k.Item("home-qa", 1, proto.Item{ID: "u1", Seq: 3, Kind: "user", Text: "Hand-off from PM (task " + task.TaskID + "): Test login"})
+	k.Item("home-qa", 1, proto.Item{ID: "a1", Seq: 4, Kind: "assistant", Text: "Login form passes"})
+	k.Item("home-qa", 1, proto.Item{ID: "r1", Seq: 5, Kind: "result", OK: true})
+	k.Flush()
+	waitFor(t, func() bool {
+		ts, _ := s.Delegations(`task_id = ?`, task.TaskID)
+		return ts[0].Terminal()
+	})
+	if ts, _ := s.Delegations(`task_id = ?`, task.TaskID); ts[0].Summary != "Login form passes" {
+		t.Fatalf("settled with %q", ts[0].Summary)
 	}
 }
 
@@ -634,7 +679,7 @@ func TestAnEndedHomeChatMovesItsQueuedHandOffsToTheNextHome(t *testing.T) {
 	if ts, _ := s.Delegations(`task_id = ?`, task.TaskID); ts[0].Status != TaskWorking || ts[0].ChildID != "home-qa2" {
 		t.Fatalf("after the old Home closed: %+v", ts[0])
 	}
-	turn(k, "home-qa2", 1, "Login form passes")
+	handedTurn(k, "home-qa2", 10, task.TaskID, "Login form passes")
 	waitFor(t, func() bool {
 		ts, _ := s.Delegations(`task_id = ?`, task.TaskID)
 		return ts[0].Status == TaskCompleted && ts[0].Summary == "Login form passes"
@@ -647,9 +692,12 @@ func TestAHomeChatKeepsItsQueueWhenTheNextHomeHasClosed(t *testing.T) {
 	putSession(t, s, Session{ID: "home-qa2", Agent: "claude", Access: "full", Status: "closed", Project: "/r", Cwd: "/r"})
 	k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: "working"})
 	k.Flush()
-	if _, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the login form", Bot: "QA"})); err != nil {
+	r, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the login form", Bot: "QA"}))
+	if err != nil {
 		t.Fatal(err)
 	}
+	var task Delegation
+	json.Unmarshal(r.Result, &task)
 	waitFor(t, func() bool {
 		q, _ := s.Queue("home-qa", true)
 		return len(q) == 1
@@ -664,7 +712,7 @@ func TestAHomeChatKeepsItsQueueWhenTheNextHomeHasClosed(t *testing.T) {
 	}
 	turn(k, "home-qa", 1, "Owner, here is your answer")
 	waitFor(t, func() bool { return len(turnStarts(f, "home-qa")) == 1 })
-	turn(k, "home-qa", 2, "Login form passes")
+	handedTurn(k, "home-qa", 10, task.TaskID, "Login form passes")
 	waitFor(t, func() bool {
 		ts, _ := s.Delegations(`child_id = 'home-qa'`)
 		return len(ts) == 1 && ts[0].Status == TaskCompleted
