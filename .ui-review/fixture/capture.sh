@@ -5,6 +5,9 @@ set -e
 unset POCKETD_SOCK POCKETD_PTY POCKETD_PARENT
 root=$(cd "$(dirname "$0")/../.." && pwd)
 ~/.cargo/bin/cargo build -q --release -p pocket --features capture --manifest-path "$root/packages/desktop/Cargo.toml"
+# The design renders with -webkit-font-smoothing: antialiased; CoreGraphics' stroke dilation would thicken every glyph.
+defaults write pocket-desktop AppleFontSmoothing -int 0
+trap 'defaults delete pocket-desktop AppleFontSmoothing' EXIT
 out=$1; shift
 mkdir -p "$out"
 for spec in "$@"; do
