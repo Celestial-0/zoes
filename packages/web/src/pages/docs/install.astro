@@ -41,6 +41,11 @@ import Docs from "../../layouts/Docs.astro";
 					<li>Open the file and drag <strong>Zoes</strong> to <strong>Applications</strong>.</li>
 					<li>Open Zoes.</li>
 				</ol>
+				<p>Or install it with <a href="https://brew.sh">Homebrew</a>, which also puts the <code>zoes</code> command on your <code>PATH</code>:</p>
+				<pre><code>brew install --cask mingo023/tap/zoes</code></pre>
+				<p>Zoes still updates itself through Sparkle, so <code>brew upgrade</code> skips it unless you pass <code>--greedy</code>. To remove it, run <code>brew uninstall --cask zoes</code>. Add <code>--zap</code> to also delete <code>~/.zoes</code>, which holds your projects, settings and worktrees.</p>
+				<p>If Zoes is already in Applications, add <code>--force</code> to replace it. Your projects and settings in <code>~/.zoes</code> stay.</p>
+				<p>On an Intel Mac where you already clicked <strong>Install</strong> under <strong>Command line tool</strong>, brew stops because <code>/usr/local/bin/zoes</code> exists. Run <code>sudo rm /usr/local/bin/zoes</code> first.</p>
 				<p>On first launch, the app registers its background service, pocketd, as a login item. If you turn it off in the macOS Login Items settings, Zoes says <strong>Zoes's background service is off.</strong> and offers <strong>Open Login Items</strong>.</p>
 				<p>Updates install through Sparkle. To check for one, open Settings with <kbd>⌘,</kbd>, select <strong>General</strong>, and click <strong>Check now</strong> under <strong>Software update</strong>. When an update is ready, click <strong>Restart to update</strong>. Agents and terminals keep running through an update.</p>
 
@@ -76,6 +81,7 @@ import Docs from "../../layouts/Docs.astro";
 				<p>The <code>zoes</code> command starts sessions, sends prompts, reads replies, and edits Board tickets from a shell. It is pocketd run under the name <code>zoes</code>. <code>anywhere</code> still works as an alias. Installing it also installs a skill that tells Claude Code and Codex how to use it.</p>
 
 				<h3>On macOS</h3>
+				<p>If you installed Zoes with Homebrew, <code>zoes</code> is already on your <code>PATH</code>; install the skill with <code>/Applications/Zoes.app/Contents/Library/Helpers/AnywhereDaemon.app/Contents/MacOS/pocketd skill install</code>. Otherwise:</p>
 				<ol>
 					<li>Open Settings with <kbd>⌘,</kbd> and select <strong>General</strong>.</li>
 					<li>Under <strong>Startup &amp; background</strong>, find <strong>Command line tool</strong> and click <strong>Install</strong>.</li>
