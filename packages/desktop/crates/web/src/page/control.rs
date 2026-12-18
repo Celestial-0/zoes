@@ -115,6 +115,11 @@ pub(super) fn origin(url: &str) -> Option<String> {
     (matches!(u.scheme(), "http" | "https") && u.username().is_empty() && u.password().is_none()).then(|| u.origin().ascii_serialization())
 }
 
+/// How often to check whether the page has opened. The system web views don't report a jump within the page, so there
+/// the pause also gives the jump time to land.
+const OPEN_CHECK: Duration = Duration::from_millis(if cfg!(chromium) { 10 } else { 60 });
+const OPEN_LIMIT: Duration = Duration::from_secs(6);
+
 impl Page {
     /// Waits for the engine to finish what a dropped command had already handed it, so nothing of it lands later: a
     /// step on the page, or the page it was opening.
@@ -155,8 +160,9 @@ impl Page {
 
     pub async fn wait_for_page(&self) -> Response {
         let acts = self.steer().acts();
-        for _ in 0..100 {
-            async_io::Timer::after(Duration::from_millis(60)).await;
+        let asked = Instant::now();
+        while asked.elapsed() < OPEN_LIMIT {
+            async_io::Timer::after(OPEN_CHECK).await;
             if !self.control_active() {
                 return Err("Browser control ended".into());
             }
@@ -178,7 +184,7 @@ impl Page {
     /// A base64-encoded image of the viewport, for a PNG or an MP4 frame.
     #[cfg(not(wkwebview))]
     pub async fn capture_viewport(&self, video: bool) -> Result<String, String> {
-        let params = if video { json!({"format":"jpeg","quality":78}) } else { json!({"format":"png"}) };
+        let params = if video { json!({"format":"jpeg","quality":78}) } else { json!({"format":"png","optimizeForSpeed":true}) };
         let mut result = self.command("Page.captureScreenshot", params).await?;
         match result["data"].take() {
             Value::String(data) => Ok(data),

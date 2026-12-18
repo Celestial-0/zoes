@@ -29,6 +29,8 @@ pub fn save_png(data: String) -> Result<PathBuf, String> {
 // Sample several positions even on a short pointer move.
 const FPS: u64 = 12;
 pub const FRAME_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / FPS);
+/// How often to check whether FFmpeg has finished: the longest a stopped recording waits on a file already written.
+const EXIT_CHECK: Duration = Duration::from_millis(5);
 
 pub struct Clip {
     frames: Option<SyncSender<String>>,
@@ -109,7 +111,7 @@ impl Clip {
                 }
                 match child.try_wait() {
                     Ok(Some(status)) => break status.success(),
-                    Ok(None) if !tx.is_canceled() && Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+                    Ok(None) if !tx.is_canceled() && Instant::now() < deadline => std::thread::sleep(EXIT_CHECK),
                     _ => {
                         let _ = child.kill();
                         let _ = child.wait();
