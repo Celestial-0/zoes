@@ -2,10 +2,15 @@ use super::Step;
 use crate::automations::Menu;
 use crate::board::logic::{FiledBy, FilterCat};
 use crate::bots::tab::Tab;
+use crate::bots::tasks::logic::Section;
 use crate::bots::wakes::Wake;
 use crate::bots::wakes::form::Kind;
+use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
+use agents::bots::tasks::{BotTasks, TaskComment, TaskCounts, TaskDetail, TaskEvent, TaskGroup, TaskRow, TaskState};
+use agents::delegations::{Delegation, WorkStep};
 use gpui_kit::{point, px};
+use serde_json::json;
 
 pub(super) const STEPS: &[(&str, Step)] = &[
     ("botlist", |d, window, cx| d.open_bots(window, cx)),
@@ -20,6 +25,9 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     ("botproto-patch", |d, window, cx| d.open_bot("bot_patch", window, cx)),
     ("botproto-sprout", |d, window, cx| d.open_bot("bot_sprout", window, cx)),
     ("botproto-quill", |d, window, cx| d.open_bot("bot_quill", window, cx)),
+    ("botproto-task-overview", |d, _, cx| seed_tasks(d, Section::Overview, cx)),
+    ("botproto-task-activity", |d, _, cx| seed_tasks(d, Section::Activity, cx)),
+    ("botproto-task-comments", |d, _, cx| seed_tasks(d, Section::Comments, cx)),
     ("botproto-timeout", |d, _, cx| {
         d.bot_screens.capture_list_timeout();
         cx.notify();
@@ -138,3 +146,302 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         }
     }),
 ];
+
+/// One of the prototype's tasks for Zoe: its title, branch, group, minutes since it last moved, brief, checklist, what
+/// each finished step left (text, file, result), the line it is on, the question it asks with its choices, and the
+/// owner's note.
+struct Sample {
+    title: &'static str,
+    branch: &'static str,
+    group: TaskGroup,
+    age: i64,
+    summary: &'static str,
+    steps: &'static [&'static str],
+    history: &'static [(&'static str, &'static str, &'static str)],
+    progress: &'static str,
+    question: &'static str,
+    context: &'static str,
+    choices: &'static [&'static str],
+    note: &'static str,
+}
+
+const NONE: Sample = Sample {
+    title: "",
+    branch: "",
+    group: TaskGroup::Working,
+    age: 0,
+    summary: "",
+    steps: &[],
+    history: &[],
+    progress: "",
+    question: "",
+    context: "",
+    choices: &[],
+    note: "",
+};
+
+/// The nine tasks of `.ui-review/prototypes/zoes-bot/tasks/data.js`.
+const SAMPLES: [Sample; 9] = [
+    Sample {
+        title: "Add Google sign-in",
+        branch: "feat/google-auth",
+        group: TaskGroup::Needs,
+        age: 2,
+        summary: "Add Google as a sign-in option alongside email. Link existing accounts by verified email so people keep their workspaces.",
+        steps: &["Connect the Google OAuth provider", "Match verified email addresses", "Choose who can sign in", "Apply the policy and run sign-in tests"],
+        history: &[
+            ("Registered the Google callback and added a Google button beside email sign-in.", "auth/providers/google.ts", "Callback verified"),
+            ("Linked existing accounts only when Google verified the email. Unverified addresses stay separate.", "auth/link-account.ts", "6 tests passed"),
+        ],
+        progress: "Checking the selected access policy against team and external accounts on staging.",
+        question: "Who should be able to sign in?",
+        context: "The staging app accepts any Google account. I can limit access to the team while we test.",
+        choices: &["Only @zoes.app", "Any Google account"],
+        note: "Keep email sign-in available for existing users.",
+    },
+    Sample {
+        title: "Migrate project settings",
+        branch: "feat/settings-sync",
+        group: TaskGroup::Needs,
+        age: 8,
+        summary: "Sync shortcuts and notification settings between the desktop app and the web.",
+        steps: &["Compare local and synced settings", "Resolve conflicting shortcuts", "Verify the migration on a fresh install"],
+        history: &[("Notification preferences match. Search, Quick Open and New Task have different shortcuts on this Mac.", "settings/shortcuts.json", "")],
+        progress: "Importing the selected shortcuts into a clean profile and checking each binding.",
+        question: "Which shortcuts should I keep?",
+        context: "Three local shortcuts differ from the cloud copy. The local set was edited more recently.",
+        choices: &["Keep local", "Use cloud copy"],
+        note: "Leave appearance settings on each device.",
+    },
+    Sample {
+        title: "Fix duplicate notifications",
+        branch: "fix/duplicate-alerts",
+        age: 1,
+        summary: "Prevent the same alert from appearing twice when a laptop reconnects after sleep.",
+        steps: &["Reproduce the reconnect issue", "Discard repeated event IDs", "Run reconnect tests", "Check alerts on a second device"],
+        history: &[
+            ("Both windows replayed the same alert when the laptop woke from sleep.", "", ""),
+            ("Added a shared record of recently delivered event IDs across windows.", "notifications/delivery.ts", ""),
+        ],
+        progress: "Replaying the same event after reconnecting both windows. Only one alert should appear.",
+        note: "Test with two windows open.",
+        ..NONE
+    },
+    Sample {
+        title: "Speed up project search",
+        branch: "perf/search",
+        age: 4,
+        summary: "Keep search responsive in large workspaces by updating the index only for changed files.",
+        steps: &["Measure search latency", "Update the file index", "Compare timings on 10,000 files"],
+        history: &[("A cold search took 1.8 seconds across 10,000 files. Editing one file triggered a full rebuild.", "", "")],
+        progress: "Reusing unchanged entries and indexing only files modified since the previous search.",
+        note: "Include cold starts in the benchmark.",
+        ..NONE
+    },
+    Sample {
+        title: "Review the desktop update",
+        branch: "review/updater",
+        age: 6,
+        summary: "Check the update flow for interrupted downloads and restarts with unsaved drafts.",
+        steps: &["Inspect the release manifest", "Simulate interrupted downloads", "Check draft recovery"],
+        history: &[("Compared the release hashes with the signed desktop builds.", "latest.json", "All hashes match")],
+        progress: "Disconnecting halfway through an update to check whether the download resumes safely.",
+        note: "Check offline users closely.",
+        ..NONE
+    },
+    Sample {
+        title: "Test keyboard navigation",
+        branch: "qa/keyboard",
+        group: TaskGroup::Todo,
+        age: 14,
+        summary: "Walk through setup without a mouse and report any controls that cannot be reached.",
+        steps: &["Check tab order", "Verify focus after closing dialogs", "Summarize issues"],
+        note: "Start with the new project dialog.",
+        ..NONE
+    },
+    Sample {
+        title: "Draft release notes",
+        branch: "docs/release",
+        group: TaskGroup::Todo,
+        age: 18,
+        summary: "Prepare the public changelog for the next desktop release using merged changes.",
+        steps: &["Collect merged changes", "Write user-facing highlights", "Check links"],
+        note: "Lead with the new account switcher.",
+        ..NONE
+    },
+    Sample {
+        title: "Restore unsent drafts",
+        branch: "fix/draft-recovery",
+        group: TaskGroup::Done,
+        age: 32,
+        summary: "Drafts now survive a restart. All 12 recovery tests passed, including switching accounts before quitting.",
+        steps: &["Save drafts per account", "Restore the last draft", "Pass all 12 recovery tests"],
+        history: &[
+            ("Keyed drafts by account and conversation to keep workspaces separate.", "drafts/store.ts", ""),
+            ("Restored unsent text when reopening a conversation after a restart.", "drafts/restore.ts", ""),
+            ("Covered restarts, account changes and reopening a draft in a second window.", "drafts/recovery.test.ts", "12 tests passed"),
+        ],
+        note: "Please cover account switching too.",
+        ..NONE
+    },
+    Sample {
+        title: "Update onboarding copy",
+        branch: "docs/onboarding",
+        group: TaskGroup::Done,
+        age: 50,
+        summary: "Shortened the setup guide to three steps and verified the labels against the desktop app.",
+        steps: &["Review setup labels", "Simplify the guide", "Check both themes"],
+        history: &[
+            ("Found two outdated button names in the project setup guide.", "", ""),
+            ("Combined the account and project instructions and updated both button names.", "docs/onboarding.md", ""),
+            ("Checked labels and screenshots in light and dark mode.", "", "Both themes verified"),
+        ],
+        note: "Use the same labels as the app.",
+        ..NONE
+    },
+];
+
+/// Zoe's Tasks page with the prototype's nine tasks, on the first that needs the owner, showing `section`. Derives each
+/// task's preview, activity and comments the way `data.js` does.
+fn seed_tasks(d: &mut Desktop, section: Section, cx: &mut gpui_kit::Context<Desktop>) {
+    let now = crate::util::now_ms();
+    let at = |minutes: i64| now - minutes * 60_000;
+    let mut b = BotTasks { listed: true, ..Default::default() };
+    let mut counts = TaskCounts::default();
+    for (i, t) in SAMPLES.iter().enumerate() {
+        let id = format!("zoe-{i}");
+        let child = if t.group == TaskGroup::Todo { String::new() } else { format!("zoe-task-{i}") };
+        let completed = t.history.len();
+        let queued = t.group == TaskGroup::Todo;
+        let update = if queued {
+            "Starts when a worker is free"
+        } else if t.question.is_empty() {
+            t.steps.get(completed).copied().unwrap_or(t.summary)
+        } else {
+            t.question
+        };
+        let minutes = t.age + 4 * (completed as i64 + 1);
+        let event = |n: usize, time: i64, kind: &str, title: String, text: &str| TaskEvent {
+            id: format!("{id}-e{n}"),
+            time: at(time),
+            kind: kind.into(),
+            title,
+            text: text.into(),
+            ..Default::default()
+        };
+        let mut events = vec![event(0, minutes, "created", "Zoe created the task".into(), t.note)];
+        events.push(if queued {
+            event(1, minutes - 1, "queued", "Added to the queue".into(), t.summary)
+        } else {
+            event(1, minutes - 1, "started", format!("Claude started on {}", t.branch), &format!("First step: {}.", t.steps[0]))
+        });
+        for (n, (text, file, result)) in t.history.iter().enumerate() {
+            let step = event(n + 2, minutes - 4 * (n as i64 + 1), "step", t.steps[n].into(), text);
+            events.push(TaskEvent { file: (*file).into(), result: (*result).into(), ..step });
+        }
+        let (kind, title) = match t.group {
+            TaskGroup::Done => ("done", "Task completed".to_string()),
+            TaskGroup::Needs => ("question", update.to_string()),
+            TaskGroup::Todo => ("queued", update.to_string()),
+            _ => ("step", update.to_string()),
+        };
+        let last = if queued {
+            format!("When a slot opens, Claude will start with \u{201c}{}\u{201d}.", t.steps[0])
+        } else {
+            [t.context, t.progress, t.summary].into_iter().find(|s| !s.is_empty()).unwrap_or_default().to_string()
+        };
+        let mut closing = event(events.len(), t.age, kind, title, &last);
+        if t.group == TaskGroup::Needs {
+            closing.request_id = format!("{id}-ask");
+        }
+        events.push(closing);
+        events.reverse();
+        let comment = |n: usize, time: i64, owner: bool, text: &str| TaskComment {
+            id: format!("{id}-c{n}"),
+            author_kind: if owner { "owner" } else { "bot" }.into(),
+            author_id: if owner { String::new() } else { "bot_zoe".into() },
+            text: text.into(),
+            created_at: at(time),
+        };
+        let mut comments = vec![comment(0, minutes, true, t.note)];
+        if !t.question.is_empty() {
+            comments.push(comment(1, minutes - 1, false, t.context));
+        }
+        if !queued {
+            comments.push(comment(2, t.age, false, update));
+        }
+        comments.reverse();
+        let steps = (t.steps.iter().enumerate())
+            .map(|(n, s)| WorkStep {
+                text: (*s).into(),
+                state: if n < completed {
+                    "done"
+                } else if n == completed && !queued {
+                    "cur"
+                } else {
+                    "todo"
+                }
+                .into(),
+            })
+            .collect();
+        let delegation = Delegation {
+            task_id: id.clone(),
+            parent_id: "zoe-home".into(),
+            child_id: child.clone(),
+            title: t.title.into(),
+            agent: "claude".into(),
+            status: match t.group {
+                TaskGroup::Todo => "queued",
+                TaskGroup::Done => "completed",
+                _ => "working",
+            }
+            .into(),
+            question: t.question.into(),
+            created_at: at(minutes),
+            settled_at: if t.group == TaskGroup::Done { at(t.age) } else { 0 },
+            branch: t.branch.into(),
+            queued_for: if queued { "slot".into() } else { String::new() },
+            ..Default::default()
+        };
+        if !t.question.is_empty() {
+            let request = format!("{id}-ask");
+            let options: Vec<_> = t.choices.iter().map(|c| json!({ "label": c, "description": "" })).collect();
+            d.agents.pending.retain(|p| p.request_id != request);
+            d.agents.pending.push(agents::Permission {
+                request_id: request,
+                agent_id: child,
+                tool_name: "AskUserQuestion".into(),
+                detail: agents::Detail {
+                    kind: "other".into(),
+                    input: json!({ "questions": [{ "question": t.question, "options": options }] }),
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+        }
+        let comment_count = comments.len() as u32;
+        let detail = TaskDetail { delegation, brief: t.summary.into(), steps, comment_count };
+        b.tasks.insert(id.clone(), TaskState { detail: Some(detail), events, comments, ..Default::default() });
+        b.rows.push(TaskRow {
+            task_id: id,
+            title: t.title.into(),
+            group: t.group,
+            created_at: at(minutes),
+            preview: if t.group == TaskGroup::Done { t.summary } else { update }.into(),
+            updated_at: at(t.age),
+            agent: "claude".into(),
+            branch: t.branch.into(),
+        });
+        match t.group {
+            TaskGroup::Needs => counts.needs += 1,
+            TaskGroup::Working => counts.working += 1,
+            TaskGroup::Todo => counts.todo += 1,
+            TaskGroup::Done => counts.done += 1,
+            TaskGroup::Failed => counts.failed += 1,
+            TaskGroup::Stopped => counts.stopped += 1,
+        }
+    }
+    b.counts = Some(counts);
+    d.agents.tasks.bots.insert("bot_zoe".into(), b);
+    d.capture_tasks("bot_zoe", "zoe-0", section, cx);
+}

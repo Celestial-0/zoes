@@ -6,6 +6,7 @@
 <link rel="icon" href="data:,">
 <title>Zoes · Bots</title>
 <link rel="stylesheet" href="./zoes-ui.css?v=bot-bubble-1">
+<link rel="stylesheet" href="./tasks/tasks.css">
 <style>
 /* layout specific to the Bots page; components live in zoes-ui.css */
 .sidebar{width:var(--side-w,260px)}
@@ -28,6 +29,8 @@
 <div id="app"></div>
 <script type="module">
 import { BODIES, LIGHTS, ACCS, PALETTE } from './zoe-bot.js';
+import { bindInbox, seedTasks, taskLink, taskPage } from './tasks/app.js';
+import { taskMenu } from './tasks/ui.js';
 import { ICONS } from './icons.js';
 
 /* ── theme: follows the OS, ?theme= or ⌘⇧L overrides ───────── */
@@ -397,6 +400,8 @@ function seed() {
   ];
 }
 seed();
+const botWorkers = (b) => S.workers.filter((w) => w.bot === b.id);
+seedTasks(addWorker, S.asks, B('zoe'));
 
 /* ── derived ───────────────────────────────────────────────── */
 const openAsks = (b) => S.asks.filter((a) => !a.answer && (!b || a.bot === b.id) && B(a.bot));
@@ -455,6 +460,7 @@ function preview(b) {
   return b.blurb;
 }
 function wtag(w) {
+  if (w.status === 'todo') return '<span class="tag paused">To do</span>';
   if (w.status === 'needs') return `<span class="tag waiting">Needs you</span>`;
   if (w.status === 'done') return `<span class="tag ok">${ic('check', 11)}Done</span>`;
   if (w.status === 'stopped') return `<span class="tag paused">Stopped</span>`;
@@ -544,6 +550,7 @@ function msgHTML(o, m, prev) {
   const head = `<div class="who">${other ? `<span class="who-fig" data-act="open" data-id="${b.id}">${fig(b, 18, null, { still: true })}</span><b>${esc(b.name)}</b>` : ''}${m.sched ? `<span class="via">${ic('clock', 12)}${esc(m.sched)}</span>` : ''}${m.trig ? `<span class="via">${ic(m.trigIcon || 'bolt', 12)}${esc(m.trig)}</span>` : ''}${m.handoff ? `<span class="via">${ic('corner-down-right', 12)}handed this to you</span>` : ''}${m.pinned ? `<span class="pin">${ic('pin', 11)}Pinned</span>` : ''}</div>`;
   let body;
   if (m.kind === 'typing') body = `<div class="typing"><i></i><i></i><i></i></div>`;
+  else if (m.kind === 'tasks') body = taskLink(botWorkers(o).filter(w => w.id.startsWith('zoe-')), true);
   else if (m.kind === 'workers') body = `<div class="workers">${m.ids.map(W).filter(Boolean).map(workerRow).join('')}</div>`;
   else if (m.kind === 'ask') body = askCard(S.asks.find((x) => x.id === m.id));
   else if (m.kind === 'report') body = reportCard(m.r);
@@ -589,7 +596,8 @@ function activityHTML(o) {
   const sugs = S.hideSug[o.id] ? [] : S.sugs.filter((x) => x.bot === o.id);
   const sug = sugs.map((x) => `<div class="arow"><span class="ai">${ic('radar', 15)}</span><span class="main"><span class="wrap">${esc(x.t)}</span></span><button class="btn sm secondary" data-act="sug-do" data-v="${x.id}">Ask</button></div>`).join('');
   const comp = `<button class="arow comp" data-act="open-tab" data-id="${o.id}" data-v="settings"><span class="main"><b>${esc(o.machine)}</b><span>${machineAwake(o) ? 'Awake' : 'Asleep'} · ${esc(o.engine)} · ${esc(o.project)}</span></span><span class="thumb">${fig(o, 30, null, { still: true, state: machineAwake(o) ? 'idle' : 'sleep' })}</span></button>`;
-  return tg('Now', now) + tg('Up next', next) + tg('Automations', autos) + tg('Suggested', sug, `<button class="hide" data-act="sug-hide" data-id="${o.id}">Hide</button>`) + tg('Computer', comp);
+  const rows = botWorkers(o).slice(0, 3).map(w => `<button class="trow" data-act="tasks" data-id="${w.id}">${ic('list-tree', 14)}<span>${esc(w.title)}</span><em>${wtag(w)}</em></button>`).join('');
+  return tg('Tasks', rows, '<button class="hide" data-act="tasks">View all</button>') + tg('Now', now) + tg('Up next', next) + tg('Automations', autos) + tg('Suggested', sug, `<button class="hide" data-act="sug-hide" data-id="${o.id}">Hide</button>`) + tg('Computer', comp);
 }
 function libraryHTML(o) {
   const pinned = o.thread.filter((m) => m.pinned).map((m) => `<button class="trow" data-act="jump" data-own="${o.id}" data-mid="${m.id}">${ic('pin', 13)}<span>${esc(msgText(m))}</span><em>${esc(authorName(m))}</em></button>`).join('');
@@ -800,7 +808,7 @@ function toolbarHTML() {
   if (S.view === 'overview') return `<div class="title">${ic('layout-grid', 15)}<b>All bots</b></div>`;
   if (S.view === 'inbox') return `<div class="title">${ic('inbox', 15)}<b>Needs you</b></div>`;
   return `<button class="title" data-act="bot-menu" data-id="${o.id}" data-tip="${esc(o.blurb)}">${fig(o, 22, `head-${o.id}`)}<b>${esc(o.name)}</b></button>
-    <div class="end"><button class="btn pill" data-act="pause" data-id="${o.id}" data-tip="${o.paused ? 'Wake' : 'Pause'}" data-kbd="⌘ .">${ic(o.paused ? 'play' : 'status-paused', 12)}${o.paused ? 'Wake' : 'Pause'}</button>${S.tab === 'chat' && !S.insp ? insp : ''}</div>`;
+    <div class="end">${S.tab === 'chat' ? taskLink(botWorkers(o)) : ''}<button class="btn pill" data-act="pause" data-id="${o.id}" data-tip="${o.paused ? 'Wake' : 'Pause'}" data-kbd="⌘ .">${ic(o.paused ? 'play' : 'status-paused', 12)}${o.paused ? 'Wake' : 'Pause'}</button>${S.tab === 'chat' && !S.insp ? insp : ''}</div>`;
 }
 
 /* composer */
@@ -875,6 +883,7 @@ const REGIONS = {
     if (S.view === 'overview') return overviewHTML();
     if (S.view === 'inbox') return `<div class="page-in wide">${pageHead('Needs you', 'Questions and failures from every bot, oldest first.')}${inboxHTML()}</div>`;
     const o = cur(); if (!o) return '';
+    if (S.tab === 'tasks') return taskPage(o, botWorkers(o), S.asks, fig);
     return `<div class="page-in">${pageNav()}${({ automations: automationsHTML, connectors: connectorsHTML, memory: memoryHTML, abilities: abilitiesHTML, settings: settingsHTML }[S.tab] || (() => ''))(o)}</div>`;
   },
   layer: layerHTML,
@@ -912,6 +921,7 @@ function paint() {
     });
   }
   const chat = !!cur() && S.tab === 'chat';
+  root.classList.toggle('tasks-open', !!cur() && S.tab === 'tasks');
   root.querySelector('[data-chat]').style.display = chat ? '' : 'none';
   root.querySelector('[data-page]').style.display = chat ? 'none' : '';
   root.querySelector('[data-insp]').style.display = chat && S.insp ? '' : 'none';
@@ -1415,7 +1425,7 @@ function open(id, tab = 'chat') {
   } else if (S.divider?.own !== id) S.divider = null;
   o.unread = 0; closeMenu();
   S.view = 'bot'; S.sel = id;
-  if (!TABS.some(([k]) => k === tab)) tab = 'chat';
+  if (tab !== 'tasks' && !TABS.some(([k]) => k === tab)) tab = 'chat';
   if (S.reply && S.reply.own !== id) S.reply = null;
   S.tab = tab; S.resetPage = true; S.forceScroll = true;
   paint();
@@ -1566,6 +1576,24 @@ document.addEventListener('click', (e) => {
     case 'dismiss-fail': b.items.filter((x) => x.fail && isOpen(x)).forEach((x) => setItem(x, 'canceled', 'Dismissed by you')); b.failed = null; b.thread.forEach((m) => { if (m.kind === 'fail') m.done = true; }); paint(); break;
     case 'view': S.view = v; S.sel = null; S.reply = null; S.resetPage = true; closeMenu(); paint(); break;
     case 'open': open(id); break;
+    case 'task-menu': {
+      const r = el.getBoundingClientRect(), bot = cur();
+      openMenu(taskMenu(bot.inbox.filter, botWorkers(bot)), r.right, r.bottom + 4, 'task-menu', true);
+      menuEl?.querySelector('button')?.focus();
+      break;
+    }
+    case 'task-filter': {
+      cur().inbox = { filter: v, tab: 'Overview' };
+      paint();
+      root.querySelector('.task-filter').focus();
+      root.querySelector('[data-scroll=tasks]')?.scrollTo(0, 0);
+      break;
+    }
+    case 'tasks': {
+      const bot = cur();
+      if (id) bot.inbox = { filter: 'all', selected: id, tab: 'Overview', reading: true };
+      S.tab = 'tasks'; paint(); break;
+    }
     case 'tab': S.tab = v; S.resetPage = true; S.forceScroll = v === 'chat'; paint(); break;
     case 'toggle-insp': S.insp = !S.insp; paint(); break;
     case 'bot-menu': { const r = el.getBoundingClientRect(); el.classList.add('on'); openMenu(botMenu(b), r.right, r.bottom + 4, `b:${id}:${el.className}`, true); break; }
@@ -1809,6 +1837,7 @@ addEventListener('focus', () => root?.classList.remove('inactive'));
 /* ── boot ──────────────────────────────────────────────────── */
 app.innerHTML = shellHTML();
 root = document.getElementById('win');
+bindInbox(root, cur, S.workers, S.asks, answerAsk, paint);
 const q = new URLSearchParams(location.search);
 if (q.get('bot')) open(q.get('bot'), q.get('tab') || 'chat');
 S.appearUntil = Date.now() + 900; S.forceScroll = true;

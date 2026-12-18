@@ -211,6 +211,9 @@ type Server struct {
 	marking sync.Mutex
 	// botFeeds are the conns the bots feed serves.
 	botFeeds sync.Map
+	// taskFeeds are the conns watching a bot's tasks; taskNews the changes waiting to be told them.
+	taskFeeds sync.Map
+	taskNews  taskNews
 }
 
 type conn struct {
@@ -265,6 +268,11 @@ type conn struct {
 	activitySuggested map[string][]proto.Suggestion
 	activityOn        bool
 	activitySend      sync.Mutex
+	// tasksBot is the bot whose tasks this conn watches, the last one bot.tasks.list named; unwatchTasks ends the
+	// watch of a bot on a linked host.
+	tasksMu             sync.Mutex
+	tasksBot, tasksHost string
+	unwatchTasks        func()
 
 	stopAutomations func()
 	stopBoard       func()
@@ -906,6 +914,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.botTask(m)
 	case "bot.goal.close":
 		return c.closeGoal(m)
+	case "bot.tasks.list", "bot.task.detail", "bot.task.activity", "bot.task.comments", "bot.task.comment":
+		return c.taskVerb(m)
 	case "bot.ticket.hand":
 		return c.handTicket(m)
 	case "bot.host.open", "bot.host.pull":

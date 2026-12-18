@@ -41,6 +41,12 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case botLibrary(BotLibrary)
     case botsStopped(BotsStopped)
     case botProof(BotProof)
+    case botTasks(BotTasks)
+    case botTaskDetail(BotTaskDetail)
+    case botTaskActivity(BotTaskActivity)
+    case botTaskComments(BotTaskComments)
+    case botTaskComment(BotTaskComment)
+    case botTasksChanged(BotTasksChanged)
     case botNotice(BotNotice)
     case botMarks(BotMarks)
     case draftList(DraftList)
@@ -149,6 +155,12 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "bot.library": self = .botLibrary(try BotLibrary(from: decoder))
         case "bots.stopped": self = .botsStopped(try BotsStopped(from: decoder))
         case "bot.proof": self = .botProof(try BotProof(from: decoder))
+        case "bot.tasks.list": self = .botTasks(try BotTasks(from: decoder))
+        case "bot.task.detail": self = .botTaskDetail(try BotTaskDetail(from: decoder))
+        case "bot.task.activity": self = .botTaskActivity(try BotTaskActivity(from: decoder))
+        case "bot.task.comments": self = .botTaskComments(try BotTaskComments(from: decoder))
+        case "bot.task.comment": self = .botTaskComment(try BotTaskComment(from: decoder))
+        case "bot.tasks.changed": self = .botTasksChanged(try BotTasksChanged(from: decoder))
         case "bot.notice": self = .botNotice(try BotNotice(from: decoder))
         case "bot.marks": self = .botMarks(try BotMarks(from: decoder))
         case "draft.list": self = .draftList(try DraftList(from: decoder))
@@ -260,6 +272,12 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botLibrary(let m): try m.encode(to: encoder)
         case .botsStopped(let m): try m.encode(to: encoder)
         case .botProof(let m): try m.encode(to: encoder)
+        case .botTasks(let m): try m.encode(to: encoder)
+        case .botTaskDetail(let m): try m.encode(to: encoder)
+        case .botTaskActivity(let m): try m.encode(to: encoder)
+        case .botTaskComments(let m): try m.encode(to: encoder)
+        case .botTaskComment(let m): try m.encode(to: encoder)
+        case .botTasksChanged(let m): try m.encode(to: encoder)
         case .botNotice(let m): try m.encode(to: encoder)
         case .botMarks(let m): try m.encode(to: encoder)
         case .draftList(let m): try m.encode(to: encoder)
@@ -368,6 +386,12 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botLibrary: "bot.library"
         case .botsStopped: "bots.stopped"
         case .botProof: "bot.proof"
+        case .botTasks: "bot.tasks.list"
+        case .botTaskDetail: "bot.task.detail"
+        case .botTaskActivity: "bot.task.activity"
+        case .botTaskComments: "bot.task.comments"
+        case .botTaskComment: "bot.task.comment"
+        case .botTasksChanged: "bot.tasks.changed"
         case .botNotice: "bot.notice"
         case .botMarks: "bot.marks"
         case .draftList: "draft.list"

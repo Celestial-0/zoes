@@ -1,0 +1,4 @@
+interface:
+  display_name: "UI Review Report"
+  short_description: "Test UI flows and deliver an interactive HTML report"
+  default_prompt: "Use $ui-review-report to verify the changed user flow, compare available designs, and build an offline HTML report with evidence and limitations."

@@ -163,6 +163,11 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botThread(ClientMessage.BotThread)
     case botWorkerStop(ClientMessage.WorkerRef)
     case botProof(ClientMessage.WorkerRef)
+    case botTasksList(ClientMessage.BotTasksList)
+    case botTaskDetail(ClientMessage.WorkerRef)
+    case botTaskActivity(ClientMessage.TaskPage)
+    case botTaskComments(ClientMessage.TaskPage)
+    case botTaskComment(ClientMessage.BotTaskComment)
     case botGoalClose(ClientMessage.GoalRef)
     case botTicketHand(ClientMessage.TicketHand)
     case hostWake(ClientMessage.HostRef)
@@ -349,6 +354,11 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bot.thread": self = .botThread(try ClientMessage.BotThread(from: decoder))
         case "bot.worker.stop": self = .botWorkerStop(try ClientMessage.WorkerRef(from: decoder))
         case "bot.proof": self = .botProof(try ClientMessage.WorkerRef(from: decoder))
+        case "bot.tasks.list": self = .botTasksList(try ClientMessage.BotTasksList(from: decoder))
+        case "bot.task.detail": self = .botTaskDetail(try ClientMessage.WorkerRef(from: decoder))
+        case "bot.task.activity": self = .botTaskActivity(try ClientMessage.TaskPage(from: decoder))
+        case "bot.task.comments": self = .botTaskComments(try ClientMessage.TaskPage(from: decoder))
+        case "bot.task.comment": self = .botTaskComment(try ClientMessage.BotTaskComment(from: decoder))
         case "bot.goal.close": self = .botGoalClose(try ClientMessage.GoalRef(from: decoder))
         case "bot.ticket.hand": self = .botTicketHand(try ClientMessage.TicketHand(from: decoder))
         case "host.wake": self = .hostWake(try ClientMessage.HostRef(from: decoder))
@@ -531,7 +541,10 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botStop(let m): try m.encode(to: encoder)
         case .botsStop: break
         case .botThread(let m): try m.encode(to: encoder)
-        case .botWorkerStop(let m), .botProof(let m): try m.encode(to: encoder)
+        case .botWorkerStop(let m), .botProof(let m), .botTaskDetail(let m): try m.encode(to: encoder)
+        case .botTasksList(let m): try m.encode(to: encoder)
+        case .botTaskActivity(let m), .botTaskComments(let m): try m.encode(to: encoder)
+        case .botTaskComment(let m): try m.encode(to: encoder)
         case .botGoalClose(let m): try m.encode(to: encoder)
         case .botTicketHand(let m): try m.encode(to: encoder)
         case .hostWake(let m), .hostSleep(let m): try m.encode(to: encoder)
@@ -711,6 +724,11 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botThread: "bot.thread"
         case .botWorkerStop: "bot.worker.stop"
         case .botProof: "bot.proof"
+        case .botTasksList: "bot.tasks.list"
+        case .botTaskDetail: "bot.task.detail"
+        case .botTaskActivity: "bot.task.activity"
+        case .botTaskComments: "bot.task.comments"
+        case .botTaskComment: "bot.task.comment"
         case .botGoalClose: "bot.goal.close"
         case .botTicketHand: "bot.ticket.hand"
         case .hostWake: "host.wake"

@@ -1,5 +1,14 @@
 # UI Review Changelog
 
+## 2026-12-18 · 9e0c4813 · full
+
+- passed: none below 1% pixel mismatch
+- failed: botproto-task-overview, botproto-task-activity, botproto-task-comments, botproto-task-overview-light, botproto-task-activity-light, botproto-task-comments-light
+- skipped: bot-create, bot-settings, botproto-dark, board, sessions, changes, split, inbox, explore, command-palette-k, new-session, add-repository, repositories-worktrees, compact, compact-sidebar-open, session-terminal-focus, automations, automations-page, automations-empty, automations-editor, settings-general, settings-appearance, settings-notifications, settings-keyboard, settings-keyboard-custom, settings-projects, settings-agents, settings-agent-claude, settings-agent-codex, settings-automations, settings-automations-stopped, settings-phone, settings-phone-empty, settings-project-edit, settings-sidebar, settings-terminal, settings-files, settings-browser, settings-git, settings-diff, settings-machines, settings-machines-add, settings-search, card, drawer, settings-accounts, settings-accounts-all, settings-accounts-add-menu, settings-accounts-machine-menu, settings-accounts-search, settings-accounts-signin
+- designs: botproto-task-overview=c271b61939af, botproto-task-activity=c4c11949e4de, botproto-task-comments=7344b1fe81b6, botproto-task-overview-light=9c06ad457e53, botproto-task-activity-light=bad250a471d9, botproto-task-comments-light=b58ebce6a084
+- trigger: packages/desktop/crates/pocket/src/bots/tasks.rs, packages/desktop/crates/pocket/src/bots/tasks/**, packages/desktop/crates/pocket/src/capture/bots.rs, packages/desktop/crates/theme/assets/icons/task-*.svg
+- Task Inbox review · Linux desktop captures at 1440×900 and 900×660. Retain all six screens for comparison against the prototype on macOS.
+
 ## 2026-12-17 · c896c1991 · full
 
 - passed: botproto-dark, bot-create, bot-settings

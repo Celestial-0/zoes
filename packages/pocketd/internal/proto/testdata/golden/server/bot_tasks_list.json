@@ -1,0 +1,33 @@
+{
+  "type": "bot.tasks.list",
+  "id": "tl",
+  "botId": "bot-1",
+  "counts": {
+    "needs": 2,
+    "working": 1,
+    "todo": 1,
+    "done": 4,
+    "failed": 1,
+    "stopped": 1
+  },
+  "rows": [
+    {
+      "taskId": "task2",
+      "title": "Fix the flaky upload test",
+      "group": "needs",
+      "createdAt": 20,
+      "preview": "Run make deploy?",
+      "agent": "claude",
+      "branch": "fix-uploads"
+    },
+    {
+      "taskId": "task1",
+      "title": "Retry uploads",
+      "group": "needs",
+      "createdAt": 10,
+      "preview": "Start a worker on this?",
+      "agent": "codex"
+    }
+  ],
+  "cursor": "c2"
+}

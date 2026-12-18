@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"pocketd/internal/agent"
@@ -48,6 +49,14 @@ type orchestrator struct {
 	ln     net.Listener
 	// checkpoints keeps each chat turn's work tree.
 	checkpoints *rewind.Tracker
+	// tasksChanged hears what changed of the bots' tasks, for their inboxes; set once the ws server is.
+	tasksChanged atomic.Pointer[func(orch.Change)]
+}
+
+func (o *orchestrator) tellTasks(c orch.Change) {
+	if f := o.tasksChanged.Load(); f != nil {
+		(*f)(c)
+	}
 }
 
 func busy(status string) bool { return status == "working" || status == "needsYou" }
@@ -142,6 +151,7 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 		for _, s := range c.Queues {
 			h.Publish(proto.NewQueueUpdate(s, wsserver.QueueEntries(e, s)))
 		}
+		o.tellTasks(c)
 	}
 	o.checkpoints = &rewind.Tracker{Store: store, Registry: reg, Publish: h.Publish, Git: checkpoint.Git{Env: func() []string {
 		if o.host.LoginEnv != nil {
@@ -175,6 +185,7 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 		for _, t := range ts {
 			news.tell(t.TaskID, publish)
 		}
+		o.tellTasks(orch.Change{Delegations: ts})
 	})
 	o.tools = mcp.NewToolkit(o.host)
 	o.tools.Pages = filepath.Join(home, "state", "pages")
@@ -237,10 +248,6 @@ func (o *orchestrator) ask(req proto.PermissionRequest) {
 	}
 	payload, _ := json.Marshal(orch.PermissionOf(req))
 	o.engine.AskOpened(req.AgentID, req.RequestID, "permission", payload)
-}
-
-func (o *orchestrator) asked(req proto.PermissionRequest) {
-	o.engine.AskClosed(req.AgentID, req.RequestID)
 }
 
 func (o *orchestrator) run(ctx context.Context) {

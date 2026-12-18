@@ -13,6 +13,7 @@ mod setup;
 pub(crate) mod soul;
 pub(crate) mod status;
 pub(crate) mod tab;
+pub(crate) mod tasks;
 pub(crate) mod wakes;
 
 use crate::desktop::Desktop;
@@ -87,6 +88,7 @@ pub(crate) struct BotScreens {
     saving: HashMap<String, String>,
     /// The problem banners the owner shut this session, by bot and what they said.
     dismissed: HashSet<(String, String)>,
+    pub(crate) tasks: tasks::Tasks,
 }
 
 /// How long the list waits for pocketd's bots before it says it couldn't load them.
@@ -162,6 +164,7 @@ impl BotScreens {
             waiting_since: None,
             saving: HashMap::new(),
             dismissed: HashSet::new(),
+            tasks: Default::default(),
         };
         subs.extend(chat_subs);
         subs.extend(pane_subs);
@@ -278,6 +281,7 @@ impl Desktop {
     pub(crate) fn settle_shown_bot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ask_memory();
         self.ask_activity();
+        self.watch_tasks();
         self.place_bot_divider();
         self.ask_bot_history();
         self.mark_bot_read();
@@ -328,6 +332,8 @@ impl Desktop {
         let showed = self.bot_screens.tab.shows_soul();
         self.bot_screens.tab = tab;
         self.bot_screens.menu = None;
+        self.bot_screens.tasks.menu = false;
+        self.watch_tasks();
         let reread = !showed && tab.shows_soul();
         self.bot_screens.soul.update(cx, |s, cx| if reread { s.reread(cx) } else { s.save(cx) });
         self.ask_memory();
@@ -395,6 +401,7 @@ impl Desktop {
 
     pub(crate) fn bots_menu_open(&self, cx: &App) -> bool {
         self.bot_screens.menu.is_some()
+            || self.bot_screens.tasks.menu
             || self.bot_screens.threads.menu
             || self.bot_screens.wake_menu.is_some()
             || self.bot_screens.list.read(cx).menu_open()
@@ -404,6 +411,7 @@ impl Desktop {
 
     pub(crate) fn shut_bots_menus(&mut self, cx: &mut App) {
         self.bot_screens.menu = None;
+        self.bot_screens.tasks.menu = false;
         self.bot_screens.threads.menu = false;
         self.bot_screens.wake_menu = None;
         self.bot_screens.list.update(cx, |l, cx| l.shut_menu(cx));
@@ -558,10 +566,13 @@ impl Desktop {
         if self.screen == Screen::Bots && !self.agents.bots_v2_offered() {
             self.screen = Screen::Sessions;
         }
+        if !self.tasks_available() && self.bot_screens.tab == Tab::Tasks {
+            self.bot_screens.tab = Tab::Chat;
+        }
     }
 
     pub(crate) fn escape_bots(&mut self, cx: &mut Context<Self>) {
-        if self.close_menus(cx) {
+        if self.close_menus(cx) || self.escape_tasks(cx) {
             return;
         }
         if self.bot_screens.tab != Tab::Chat {
@@ -570,6 +581,7 @@ impl Desktop {
             self.show_threads(crate::bot_chat::threads::View::Home, cx);
         } else {
             self.screen = Screen::Sessions;
+            self.leave_tasks();
             cx.notify();
         }
     }

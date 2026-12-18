@@ -9,6 +9,8 @@ pub(crate) enum Tab {
     Memory,
     Abilities,
     Settings,
+    /// The tasks the bot delegated, opened from its title bar.
+    Tasks,
 }
 
 impl Tab {
@@ -23,13 +25,14 @@ impl Tab {
             Tab::Memory => "Memory",
             Tab::Abilities => "Abilities",
             Tab::Settings => "Settings",
+            Tab::Tasks => "Tasks",
         }
     }
 
     /// The line under a page's title.
     pub(crate) fn line(self, bot: &str) -> String {
         match self {
-            Tab::Chat => String::new(),
+            Tab::Chat | Tab::Tasks => String::new(),
             Tab::Automations => format!("What wakes {bot} up: schedules, webhooks and other bots. One it makes waits for you to turn it on."),
             Tab::Connectors => format!("The tools and services {bot} can reach."),
             Tab::Memory => format!("Who {bot} is and what it has learned about how you work."),

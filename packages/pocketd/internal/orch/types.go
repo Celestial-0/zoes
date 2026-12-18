@@ -280,6 +280,9 @@ type QueueEntry struct {
 }
 
 type Request struct {
+	ClosedAt  int64           `json:"-"`
+	Outcome   string          `json:"-"`
+	Choice    string          `json:"-"`
 	ID        string          `json:"id"`
 	Session   string          `json:"agentId"`
 	Kind      string          `json:"kind"`

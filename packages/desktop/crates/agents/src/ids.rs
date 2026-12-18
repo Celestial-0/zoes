@@ -85,6 +85,11 @@ pub(super) fn bot_file_id() -> String {
     format!("f{}-{}", *PROMPT_PREFIX, NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
+/// pocketd saves one task comment per id, so ids stay unique across launches.
+pub(super) fn comment_id() -> String {
+    format!("c{}-{}", *PROMPT_PREFIX, NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 pub(super) fn board_id() -> String {
     format!("{BOARD}{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }

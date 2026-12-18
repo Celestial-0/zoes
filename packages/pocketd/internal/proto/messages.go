@@ -190,6 +190,11 @@ type ClientMessage struct {
 	Seq    int
 	Unread bool
 	FileID string
+	// The bot.tasks.v1 verbs' fields: a page's TaskCursor and PageLimit (0 for the default), bot.tasks.list's
+	// TaskGroup ("" for every group) and CountOnly, and bot.task.comment's CommentID; the comment's text is Text.
+	TaskCursor, TaskGroup, CommentID string
+	PageLimit                        int
+	CountOnly, UnwatchTasks          bool
 	// ItemID is an item of session AgentID in a bot's chat, on bot.react and bot.pin; Emoji is the reaction.
 	ItemID string
 	Emoji  string
@@ -415,6 +420,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			break
 		}
 		if handled, good := botVerb(f, &m); handled {
+			ok = good
+			break
+		}
+		if handled, good := taskVerb(f, &m); handled {
 			ok = good
 			break
 		}

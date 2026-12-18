@@ -25,6 +25,7 @@ type Effector interface {
 type Change struct {
 	Delegations []Delegation
 	Queues      []string // sessions whose queue changed
+	Comments    []string // tasks a comment was added to
 }
 
 // Engine runs commands: one transaction per command, then its effects in
@@ -360,7 +361,8 @@ func (e *Engine) apply(tx *Tx, cmd Command, d Decision) ([]Effect, []Effect, err
 	}
 	for _, r := range d.Requests {
 		if _, err := tx.Exec(`INSERT INTO requests (id, session_id, kind, payload, state, created_at) VALUES (?, ?, ?, ?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET state = excluded.state`, r.ID, r.Session, r.Kind, string(r.Payload), r.State, r.CreatedAt); err != nil {
+			ON CONFLICT (id) DO UPDATE SET state = excluded.state, closed_at = ?, outcome = ?, choice = ?`,
+			r.ID, r.Session, r.Kind, string(r.Payload), r.State, r.CreatedAt, r.ClosedAt, r.Outcome, r.Choice); err != nil {
 			return nil, nil, err
 		}
 	}

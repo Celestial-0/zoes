@@ -687,6 +687,68 @@ func (m *Manager) BotProof(ctx context.Context, id, botID, taskID string) (proto
 	return p, json.Unmarshal(raw, &p)
 }
 
+// tasksConn is a conn of its own to host id's pocketd for the task inbox of a bot of this computer that runs there,
+// hearing what it pushes with on; a pocketd without bot.tasks.v1 keeps no inbox.
+func (m *Manager) tasksConn(ctx context.Context, id string, on func(kind string, raw []byte)) (*Client, error) {
+	if _, err := m.connected(ctx, id); err != nil {
+		return nil, err
+	}
+	socket, token, _ := m.Endpoint(id)
+	c, err := Dial(ctx, socket, token, on, proto.CapBotsHost, proto.CapBotTasks)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(c.Caps, proto.CapBotTasks) {
+		c.Close()
+		h, _ := m.host(id)
+		return nil, Refusal{proto.NewErrorCode("", proto.CodeHostOutdated, "Can't show this bot's tasks: Zoes on "+h.Name+" is out of date. Update it on "+h.Name+", then try again.")}
+	}
+	return c, nil
+}
+
+// BotTasks sends host id msg, a bot.tasks.v1 verb, and returns the reply it sent, an error reply too.
+func (m *Manager) BotTasks(ctx context.Context, id string, msg map[string]any) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	c, err := m.tasksConn(ctx, id, func(string, []byte) {})
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	raw, err := c.Call(ctx, msg["type"].(string), msg)
+	if raw != nil {
+		return raw, nil
+	}
+	return nil, err
+}
+
+// WatchBotTasks has changed hear each bot.tasks.changed host id sends of bot botID's tasks, until ctx ends or the
+// link drops.
+func (m *Manager) WatchBotTasks(ctx context.Context, id, botID string, changed func(raw []byte)) error {
+	dial, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	c, err := m.tasksConn(dial, id, func(kind string, raw []byte) {
+		if kind == "bot.tasks.changed" {
+			changed(raw)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if _, err := c.Call(dial, "bot.tasks.list", map[string]any{"type": "bot.tasks.list", "botId": botID, "countOnly": true}); err != nil {
+		return err
+	}
+	// The initial read uses a separate connection and may predate this subscription.
+	refresh, _ := json.Marshal(proto.NewBotTasksChanged(botID, "", nil))
+	changed(refresh)
+	select {
+	case <-ctx.Done():
+	case <-c.Done():
+	}
+	return nil
+}
+
 // hear keeps what a frame says of the host's sessions and open asks, for BotWork.
 func (r *remote) hear(kind string, raw []byte) {
 	changed := false

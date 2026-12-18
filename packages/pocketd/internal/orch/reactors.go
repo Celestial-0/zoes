@@ -483,8 +483,8 @@ func (e *Engine) AskOpened(session, requestID, kind string, payload json.RawMess
 }
 
 // AskClosed records an ask answered or gone, and drops the parent's notice of it.
-func (e *Engine) AskClosed(session, requestID string) {
-	e.dispatch(NewCommand("", CmdRequestClose, session, RequestPayload{RequestID: requestID}))
+func (e *Engine) AskClosed(session, requestID, answer string, choices map[string]string) {
+	e.dispatch(NewCommand("", CmdRequestClose, session, RequestPayload{RequestID: requestID, Decision: answer, Answers: choices}))
 }
 
 // Lineage is what the store kept of where session id came from.

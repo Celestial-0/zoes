@@ -302,7 +302,7 @@ fn unread_dot() -> Div {
     div().size(px(6.)).flex_none().rounded_full().bg(UNREAD)
 }
 // pocketd routes a worker's permission to the home chat. Match the request, never the parent alone.
-fn worker_permission(d: &Delegation, p: &agents::Permission) -> bool {
+pub(crate) fn worker_permission(d: &Delegation, p: &agents::Permission) -> bool {
     !d.child_id.is_empty()
         && !d.phase().settled()
         && p.tool_name != "AskUserQuestion"

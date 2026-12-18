@@ -109,7 +109,7 @@ func TestAnAskOfALinkedHostIsFoundByWhatItsMirrorKept(t *testing.T) {
 	if a, ok := c.ask("devbox/r1"); !ok || a != (openAsk{"devbox/h", "bot_member", "make"}) {
 		t.Fatalf("%+v, %v", a, ok)
 	}
-	s.Orch.AskClosed("devbox/h", "devbox/r1")
+	s.Orch.AskClosed("devbox/h", "devbox/r1", "", nil)
 	for _, id := range []string{"devbox/r1", "devbox/r9", "r1"} {
 		if a, ok := c.ask(id); ok {
 			t.Errorf("%s: %+v", id, a)

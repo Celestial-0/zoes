@@ -1,0 +1,229 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<link rel="icon" href="data:,">
+<title>UI Review</title>
+<style>
+:root{color-scheme:dark;--bg:#111113;--text:#f0f0f2;--sub:#b1b1bb;--line:#ffffff19;--mint:#9ae3cb;--panel:#1c1c20}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font:14px/1.55 Inter,system-ui,sans-serif;width:min(94%,1420px);margin:0 auto 48px;overflow-wrap:anywhere}
+header,nav,.bar,footer,.modes{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+header,.bar,footer{justify-content:space-between}
+header,footer{padding:18px 0;font-size:13px;color:var(--sub)}
+header{border-bottom:1px solid var(--line)}
+strong{color:var(--text)}
+button,a{cursor:pointer;color:inherit;font:inherit;text-decoration:none}
+button{background:none;border:0;padding:7px 10px;border-radius:5px;text-align:left;overflow-wrap:anywhere}
+button:hover{background:#ffffff0d}
+button[aria-pressed=true]{color:var(--mint);background:#9ae3cb14}
+a:hover,.pass{color:var(--mint)}
+:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+h1,h2,h3,p,figure{margin:0}
+h1{font-size:clamp(30px,3.4vw,46px);line-height:1.15;letter-spacing:-.045em;margin:30px 0 10px}
+h2{font-size:21px;letter-spacing:-.03em;font-weight:600}
+h3{font-size:15px;margin-bottom:4px}
+p,small,figcaption,aside{color:var(--sub)}
+small,figcaption,aside{font-size:13px;font-variant-numeric:tabular-nums}
+#summary{font-size:16px;max-width:85ch;color:var(--text)}
+#scope{margin-top:6px;max-width:100ch}
+section,footer{margin-top:28px;padding-top:22px;border-top:1px solid var(--line);scroll-margin:12px}
+.bar{margin-bottom:14px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:24px;align-items:start}
+aside{display:grid;gap:3px;max-height:70vh;overflow:auto;padding:3px 6px 3px 3px}
+aside button{display:flex;align-items:baseline;gap:12px}
+aside span{font-variant-numeric:tabular-nums;white-space:nowrap;opacity:.87;font-size:12px}
+#cases button{justify-content:space-between}
+.frame{position:relative;isolation:isolate;border-radius:8px;overflow:hidden;box-shadow:0 0 0 1px var(--line),0 14px 32px #0002;background:var(--panel);margin:auto;width:100%}
+.frame img{display:block;width:100%;max-height:74vh;object-fit:contain}
+#overlay{position:absolute;inset:0;height:100%;clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+#divider{position:absolute;inset:0 auto 0 var(--x);width:2px;background:white;box-shadow:0 0 6px #000a}
+#divider:after{content:"↔";position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);padding:4px 8px;background:white;color:black;border-radius:20px}
+#slider{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}
+.frame:focus-within{outline:2px solid var(--mint)}
+.frame:not(.split) :is(#slider,#divider,#overlay),[hidden]{display:none!important}
+.open{position:absolute;right:10px;top:10px;background:#111113dd;border:1px solid #ffffff33;color:white;font-size:18px;line-height:1;padding:7px 9px}
+.open:hover{background:#303036}
+figcaption{margin-top:12px}
+figcaption strong{display:block;margin-bottom:3px}
+.modes{gap:2px;background:var(--panel);border-radius:6px;padding:3px;font-size:13px}
+.modes button{padding:5px 10px}
+#method{display:block;margin-top:15px}
+article{padding:14px 0;border-bottom:1px solid var(--line)}
+article:last-child{border:0;padding-bottom:0}
+article button{font-size:13px;color:var(--mint);margin:8px 8px 0 0;background:var(--panel)}
+.fail{color:#ffa4a4}.blocked,#issues h2{color:#f6bc82}.skipped{color:var(--sub)}
+.check{display:grid;grid-template-columns:minmax(140px,23%) 110px 1fr;gap:10px;padding:13px 0;border-bottom:1px solid var(--line)}
+.check:last-child{border:0}
+dialog{border:0;max-width:100vw;max-height:100dvh;background:var(--bg);padding:0}
+dialog::backdrop{background:#070709ec}
+dialog img{display:block;cursor:zoom-out}
+dialog button{position:fixed;right:14px;top:14px;background:#232328;box-shadow:0 0 0 1px var(--line)}
+dialog button:hover{background:#37373c}
+body:has(dialog[open]){overflow:hidden}
+@media(max-width:1080px){
+.layout{grid-template-columns:minmax(0,1fr);gap:12px}
+aside{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));max-height:none}
+}
+@media(max-width:650px){
+body{width:92%}header{gap:8px}nav{gap:10px;font-size:12px}
+#summary{font-size:15px}#scope{font-size:13px}
+aside{grid-template-columns:1fr 1fr}aside button{padding:6px;gap:5px;font-size:12px}
+#steps span{display:none}
+.check{grid-template-columns:1fr auto;gap:4px}.check p{grid-column:1/-1}
+.modes{font-size:12px}.modes button{padding:5px 7px}
+}
+</style>
+</head>
+<body id="top">
+<header><strong>UI Review</strong><nav id="nav"></nav><span id="build"></span></header>
+<main>
+<h1 id="title"></h1>
+<p id="summary"></p><p id="scope"></p>
+<section id="journey" hidden>
+ <div class="bar"><h2></h2><small id="position"></small></div>
+ <div class="layout">
+  <figure>
+   <div class="frame"><img id="shot" alt=""><button class="open">⤢</button></div>
+   <figcaption aria-live="polite"><strong id="stepLabel"></strong><span id="stepNote"></span></figcaption>
+  </figure>
+  <aside id="steps"></aside>
+ </div>
+</section>
+<section id="issues" hidden><h2></h2></section>
+<section id="comparison" hidden>
+ <div class="bar"><h2></h2><div class="modes" id="modes"></div></div>
+ <div class="layout">
+  <figure>
+   <div id="view" class="frame" style="--x:50%">
+    <img id="base" alt=""><img id="overlay" alt=""><div id="divider"></div>
+    <input type="range" id="slider" value="50" min="0" max="100">
+    <button class="open">⤢</button>
+   </div>
+   <figcaption aria-live="polite"><strong id="pairLabel"></strong><span id="pairNote"></span></figcaption>
+  </figure>
+  <aside id="cases"></aside>
+ </div>
+ <small id="method"></small>
+</section>
+<section id="checks"><h2></h2></section>
+</main>
+<footer><span id="footer"></span><a id="download" download="ui-review-report.html" hidden></a><a id="back" href="#top"></a></footer>
+<dialog id="zoom"><img alt=""><button autofocus>✕</button></dialog>
+<script id="data" type="application/json">__REPORT__</script>
+<script>
+const $=id=>document.getElementById(id)
+const report=JSON.parse($('data').textContent)
+const t=(vi,en)=>report.lang==='vi'?vi:en
+const {steps,findings,pairs,checks}=report
+function add(parent,tag,label=''){
+ const el=document.createElement(tag)
+ el.textContent=label
+ parent.append(el)
+ return el
+}
+function select(parent,index){
+ Array.from($(parent).children).forEach((b,i)=>b.setAttribute('aria-pressed',index===i))
+}
+function section(id,label){
+ $(id).hidden=false
+ $(id).querySelector('h2').textContent=label
+ add($('nav'),'a',label).href='#'+id
+}
+document.documentElement.lang=report.lang
+document.title=report.title+' · UI Review'
+for(const key of ['title','summary','scope','build'])$(key).textContent=report[key]
+$('footer').textContent=report.title+' · '+report.build
+if(['http:','https:'].includes(location.protocol)){
+ $('download').hidden=false
+ $('download').href=location.href.split('#')[0]
+ $('download').textContent=t('Tải HTML ngoại tuyến ↓','Download offline HTML ↓')
+}
+$('back').textContent=t('Đầu trang ↑','Back to top ↑')
+if(steps.length){
+ section('journey',t('Từng bước kiểm thử','Test journey'))
+ steps.forEach((step,i)=>{
+  const b=add($('steps'),'button')
+  add(b,'span',step.time||String(i+1).padStart(2,'0'))
+  b.append(step.label)
+  b.onclick=()=>{
+   select('steps',i)
+   $('shot').src=step.image
+   $('shot').alt=step.label
+   $('position').textContent=(i+1)+' / '+steps.length
+   $('stepLabel').textContent=[step.time,step.label].filter(Boolean).join(' · ')
+   $('stepNote').textContent=step.note
+  }
+ })
+ $('steps').lastElementChild.click()
+}
+if(findings.length){
+ section('issues',t('Phát hiện','Findings')+' · '+findings.length)
+ for(const f of findings){
+  const item=add($('issues'),'article')
+  add(item,'h3',f.title)
+  add(item,'p',f.detail)
+  for(const n of f.steps){
+   add(item,'button',n+' · '+steps[n-1].label+' ↗').onclick=()=>{
+    $('steps').children[n-1].click()
+    $('journey').scrollIntoView()
+   }
+  }
+ }
+}
+if(pairs.length){
+ section('comparison',t('So sánh UI','Visual comparison'))
+ const labels=[t('Ứng dụng','App'),t('Thiết kế','Design'),t('Kéo so sánh','Split'),t('Độ lệch','Heatmap')]
+ const pct=p=>p.percent.toLocaleString(report.lang,{maximumFractionDigits:2})+'%'
+ let index=0,mode=0
+ function render(){
+  const p=pairs[index]
+  select('cases',index)
+  select('modes',mode)
+  $('base').src=[p.actual,p.design,p.actual,p.heat][mode]
+  $('base').alt=p.label+' · '+labels[mode===2?0:mode]
+  $('overlay').src=p.design
+  $('overlay').alt=p.label+' · '+labels[1]
+  $('view').classList.toggle('split',mode===2)
+  $('pairLabel').textContent=[p.label,p.size,pct(p)+t(' pixel khác mẫu',' pixels changed')].join(' · ')
+  $('pairNote').textContent=(mode===2?t('Trái là thiết kế, phải là ứng dụng. ','Design on the left, app on the right. '):'')+p.note
+ }
+ labels.forEach((label,i)=>add($('modes'),'button',label).onclick=()=>{mode=i;render()})
+ pairs.forEach((p,i)=>{
+  const b=add($('cases'),'button',p.label)
+  add(b,'span',pct(p))
+  b.onclick=()=>{index=i;render()}
+ })
+ $('slider').setAttribute('aria-label',t('Tỷ lệ thiết kế','Design coverage'))
+ $('slider').oninput=e=>$('view').style.setProperty('--x',e.target.value+'%')
+ $('method').textContent=t('Màu hồng đánh dấu pixel lệch sau khi làm mờ Gaussian 1 px, ngưỡng độ sáng 24/255.','Pink marks differing pixels after a 1 px Gaussian blur and a luminance threshold of 24/255.')
+ render()
+}
+section('checks',t('Kết quả','Checks'))
+const statuses={pass:t('Đạt','Pass'),fail:t('Lỗi','Fail'),blocked:t('Bị chặn','Blocked'),skipped:t('Chưa thử','Skipped')}
+for(const c of checks){
+ const row=add($('checks'),'div')
+ row.className='check'
+ add(row,'strong',c.label)
+ add(row,'span',statuses[c.status]).className=c.status
+ add(row,'p',c.proof)
+}
+const zoom=$('zoom')
+for(const b of document.querySelectorAll('.open')){
+ b.setAttribute('aria-label',t('Xem ảnh gốc','View full size'))
+ b.onclick=()=>{
+  const source=b.parentElement.querySelector('img')
+  const image=zoom.querySelector('img')
+  image.src=source.src
+  image.alt=source.alt
+  zoom.showModal()
+  zoom.scrollTo(0,0)
+ }
+}
+zoom.querySelector('button').setAttribute('aria-label',t('Đóng','Close'))
+zoom.onclick=()=>zoom.close()
+</script>
+</body>
+</html>

@@ -46,7 +46,7 @@ func until(t *testing.T, what string, ok func() bool) {
 func TestAsksWaitingTogetherSayTheirPlaceInTheChat(t *testing.T) {
 	f, pm := workFixture(t)
 	f.h.Broker.OnAsk = func(r proto.PermissionRequest) { f.h.RecordAsk(r, "") }
-	f.h.Broker.OnClose = f.h.RecordAsk
+	f.h.Broker.OnClose = func(r proto.PermissionRequest, answer string, _ map[string]string) { f.h.RecordAsk(r, answer) }
 	ask := func(agent, tool string) {
 		n := len(f.h.Broker.Open())
 		go f.h.Broker.AskFor(t.Context(), proto.PermissionRequest{AgentID: agent, ToolName: tool, Detail: proto.ToolDetail{Kind: "shell", Command: "ls"}}, "", time.Minute)

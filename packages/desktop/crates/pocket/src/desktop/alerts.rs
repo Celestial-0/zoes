@@ -182,6 +182,7 @@ impl Desktop {
         let board = matches!(ev, Event::Board { .. });
         let locals = matches!(ev, Event::Locals(_));
         let projects = matches!(ev, Event::Projects(_));
+        let tasks = host.is_none() && (connected || matches!(ev, Event::BotTasks(_)));
         if let Event::Asked(ask) = &ev {
             self.board_needs_toast(ask, cx);
         }
@@ -234,6 +235,9 @@ impl Desktop {
         if host.is_none() && listed.is_some() {
             self.release_closed_browsers(cx);
             self.prune_private(cx);
+        }
+        if tasks {
+            self.tasks_changed(cx);
         }
         if bots_came {
             self.on_bot_list(window, cx);
@@ -342,6 +346,7 @@ impl Desktop {
             Event::BotLibrary(p) => self.library_page_came(&p, cx),
             Event::BotNotice { text, .. } if self.agents.bots_v2_offered() => self.tell(text, cx),
             Event::BotAttachment { bot, file_id, name, data } => self.on_bot_attachment(&bot, &file_id, name, data, cx),
+            Event::BotError(e) if self.agents.tasks.refused(&e) => cx.notify(),
             Event::BotError(e) => {
                 let request = e.request.clone();
                 self.on_bot_reply(&request, Some(&e), window, cx);

@@ -1,0 +1,38 @@
+{
+  "type": "bot.task.activity",
+  "id": "ta",
+  "botId": "bot-1",
+  "taskId": "task1",
+  "events": [
+    {
+      "id": "ask:r1",
+      "time": 40,
+      "kind": "permission",
+      "title": "Wants to run make test",
+      "requestId": "r1"
+    },
+    {
+      "id": "comment:cm-1",
+      "time": 30,
+      "kind": "comment",
+      "title": "You commented",
+      "text": "Keep the old endpoint working too."
+    },
+    {
+      "id": "tool:t3",
+      "time": 20,
+      "kind": "tool",
+      "title": "Edit upload.go",
+      "file": "src/upload.go",
+      "result": "done"
+    },
+    {
+      "id": "task:task1:created",
+      "time": 10,
+      "kind": "created",
+      "title": "Created",
+      "text": "Make uploads retry on a 5xx."
+    }
+  ],
+  "cursor": "c3"
+}

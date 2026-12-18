@@ -181,7 +181,25 @@ impl Desktop {
                     .child(icon("activity", 14., TEXT_2))
                     .child("Log")
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_worker_log(&task, window, cx))),
-            );
+            )
+            .children(self.tasks_available().then(|| {
+                let task = d.task_id.clone();
+                div()
+                    .id(SharedString::from(format!("task-open-{task}")))
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_color(TEXT_2)
+                    .hover(|s| s.text_color(TEXT))
+                    .child(icon("task-all", 14., TEXT_2))
+                    .child("Task")
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        if let Some(bot) = this.shown_bot() {
+                            this.open_task_of(&bot.id, &task, window, cx);
+                        }
+                    }))
+            }));
         div()
             .w_full()
             .flex()

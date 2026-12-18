@@ -2,6 +2,7 @@
 //! proposed. Each returns the request id pocketd's reply carries.
 
 use super::Outbox;
+use crate::bots::tasks::{self, TaskGroup};
 use crate::bots::{BotPatch, FactChange, NewBot};
 use crate::ids::bot_request_id;
 use serde_json::{Value, json};
@@ -263,6 +264,55 @@ impl Outbox {
     pub fn bot_ticket_hand(&self, bot_id: &str, ticket_id: &str) -> String {
         self.bot_verb("bot.ticket.hand", json!({"botId": bot_id, "ticketId": ticket_id}))
     }
+
+    /// Asks for a page of the bot's tasks in `group` (all for none) after `cursor`, or with `count_only` just how many
+    /// each group holds. Either way pocketd tells this client of the bot's changes until it asks of another bot.
+    pub fn bot_tasks_list(&self, bot_id: &str, group: Option<TaskGroup>, cursor: Option<&str>, count_only: bool) -> String {
+        let mut m = json!({"botId": bot_id});
+        if count_only {
+            m["countOnly"] = json!(true);
+        } else {
+            m["limit"] = json!(tasks::PAGE);
+        }
+        if let Some(g) = group {
+            m["group"] = json!(g.wire());
+        }
+        if let Some(c) = cursor {
+            m["cursor"] = json!(c);
+        }
+        self.bot_verb("bot.tasks.list", m)
+    }
+
+    pub fn bot_tasks_unwatch(&self, bot_id: &str) -> String {
+        self.bot_verb("bot.tasks.list", json!({"botId": bot_id, "unwatch": true}))
+    }
+
+    pub fn bot_task_detail(&self, bot_id: &str, task_id: &str) -> String {
+        self.bot_verb("bot.task.detail", json!({"botId": bot_id, "taskId": task_id}))
+    }
+
+    /// Asks for the newest page of the task's activity, or the one before `cursor`.
+    pub fn bot_task_activity(&self, bot_id: &str, task_id: &str, cursor: Option<&str>) -> String {
+        self.task_page("bot.task.activity", bot_id, task_id, cursor)
+    }
+
+    /// Asks for the newest page of the task's comments, or the one before `cursor`.
+    pub fn bot_task_comments(&self, bot_id: &str, task_id: &str, cursor: Option<&str>) -> String {
+        self.task_page("bot.task.comments", bot_id, task_id, cursor)
+    }
+
+    /// Posts the owner's comment; sent again under the same `comment_id`, pocketd keeps the one it saved.
+    pub fn bot_task_comment(&self, bot_id: &str, task_id: &str, comment_id: &str, text: &str) -> String {
+        self.bot_verb("bot.task.comment", json!({"botId": bot_id, "taskId": task_id, "commentId": comment_id, "text": text}))
+    }
+
+    fn task_page(&self, kind: &str, bot_id: &str, task_id: &str, cursor: Option<&str>) -> String {
+        let mut m = json!({"botId": bot_id, "taskId": task_id, "limit": tasks::PAGE});
+        if let Some(c) = cursor {
+            m["cursor"] = json!(c);
+        }
+        self.bot_verb(kind, m)
+    }
 }
 
 #[cfg(test)]
@@ -492,5 +542,71 @@ mod tests {
         let mut frame = sent(|o| o.bot_ticket_hand("bot-1", "tk-7"));
         frame["id"] = golden["id"].clone();
         assert_eq!(frame, golden);
+    }
+}
+
+#[cfg(test)]
+mod task_inbox {
+    /// pocketd's golden frame `$name`, read from a file one folder below the crate's `src`.
+    macro_rules! golden {
+        ($name:literal) => {
+            include_str!(concat!("../../../../../pocketd/internal/proto/testdata/golden/", $name))
+        };
+    }
+
+    use crate::Outbox;
+    use crate::bots::tasks::TaskGroup;
+    use serde_json::{Value, json};
+    use std::sync::mpsc::channel;
+
+    fn sent(send: impl FnOnce(&Outbox) -> String) -> Value {
+        let (tx, rx) = channel();
+        let id = send(&Outbox(tx));
+        let mut sent = rx.try_iter().next().unwrap();
+        assert_eq!(sent["id"], json!(id));
+        sent.as_object_mut().unwrap().remove("id");
+        sent
+    }
+
+    #[test]
+    fn the_task_inbox_verbs_name_the_bot_task_and_page() {
+        assert_eq!(
+            sent(|o| o.bot_tasks_list("bot-1", Some(TaskGroup::Needs), Some("c1"), false)),
+            json!({"type": "bot.tasks.list", "botId": "bot-1", "group": "needs", "cursor": "c1", "limit": 50})
+        );
+        assert_eq!(sent(|o| o.bot_tasks_list("bot-1", None, None, true)), json!({"type": "bot.tasks.list", "botId": "bot-1", "countOnly": true}));
+        assert_eq!(sent(|o| o.bot_task_detail("bot-1", "t1")), json!({"type": "bot.task.detail", "botId": "bot-1", "taskId": "t1"}));
+        assert_eq!(
+            sent(|o| o.bot_task_activity("bot-1", "t1", Some("c2"))),
+            json!({"type": "bot.task.activity", "botId": "bot-1", "taskId": "t1", "cursor": "c2", "limit": 50})
+        );
+        assert_eq!(sent(|o| o.bot_task_comments("bot-1", "t1", None)), json!({"type": "bot.task.comments", "botId": "bot-1", "taskId": "t1", "limit": 50}));
+        assert_eq!(
+            sent(|o| o.bot_task_comment("bot-1", "t1", "c9", "Ship it")),
+            json!({"type": "bot.task.comment", "botId": "bot-1", "taskId": "t1", "commentId": "c9", "text": "Ship it"})
+        );
+    }
+
+    /// pocketd's client golden `raw` but its id, and its limit where pocketd's page differs from this client's.
+    fn golden(raw: &str) -> Value {
+        let mut v: Value = serde_json::from_str(raw).unwrap();
+        v.as_object_mut().unwrap().remove("id");
+        if v.get("limit").is_some() {
+            v["limit"] = json!(crate::bots::tasks::PAGE);
+        }
+        v
+    }
+
+    #[test]
+    fn the_task_inbox_verbs_send_what_the_goldens_do_but_the_page_size() {
+        let list = sent(|o| o.bot_tasks_list("bot-1", Some(TaskGroup::Needs), Some("c1"), false));
+        assert_eq!(list, golden(golden!("client/bot_tasks_list.json")));
+        assert_eq!(sent(|o| o.bot_tasks_unwatch("bot-1")), golden(golden!("client/bot_tasks_unwatch.json")));
+        assert_eq!(sent(|o| o.bot_tasks_list("bot-1", None, None, true)), golden(golden!("client/bot_tasks_list_count.json")));
+        assert_eq!(sent(|o| o.bot_task_detail("bot-1", "task1")), golden(golden!("client/bot_task_detail.json")));
+        assert_eq!(sent(|o| o.bot_task_activity("bot-1", "task1", Some("c1"))), golden(golden!("client/bot_task_activity.json")));
+        assert_eq!(sent(|o| o.bot_task_comments("bot-1", "task1", None)), golden(golden!("client/bot_task_comments.json")));
+        let comment = sent(|o| o.bot_task_comment("bot-1", "task1", "cm-1", "Keep the old endpoint working too."));
+        assert_eq!(comment, golden(golden!("client/bot_task_comment.json")));
     }
 }

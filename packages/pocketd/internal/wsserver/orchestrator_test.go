@@ -59,7 +59,9 @@ func withEngine(t *testing.T) func(*Server) {
 			return orch.Session{ID: sum.ID, Agent: sum.Provider, Access: sum.Access, Status: sum.Status, Terminal: sum.TerminalID, CreatedAt: sum.CreatedAt}, true
 		}
 		s.Broker.OnAsk = func(req proto.PermissionRequest) { e.AskOpened(req.AgentID, req.RequestID, "permission", nil) }
-		s.Broker.OnClose = func(req proto.PermissionRequest, _ string) { e.AskClosed(req.AgentID, req.RequestID) }
+		s.Broker.OnClose = func(req proto.PermissionRequest, answer string, choices map[string]string) {
+			e.AskClosed(req.AgentID, req.RequestID, answer, choices)
+		}
 		t.Cleanup(func() {
 			e.Close()
 			store.Close()

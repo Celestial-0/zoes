@@ -59,7 +59,7 @@ func (x mirror) Item(session string, epoch int64, it proto.Item) { x.o.sink.Item
 
 func (x mirror) Asked(req proto.PermissionRequest) { x.o.ask(req) }
 
-func (x mirror) Answered(session, request string) { x.o.engine.AskClosed(session, request) }
+func (x mirror) Answered(session, request string) { x.o.engine.AskClosed(session, request, "", nil) }
 
 func (x mirror) Removed(host, name string) { x.o.engine.FailHost(host, name) }
 

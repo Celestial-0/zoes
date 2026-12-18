@@ -579,7 +579,7 @@ impl Render for BotList {
             .flex()
             .flex_col()
             .gap(px(2.))
-            .children(sections.into_iter().map(|(el, _)| el));
+            .children(sections.into_iter().map(|(el, _)| div().flex_none().child(el)));
         let menu = self.menu(cx);
         div()
             .size_full()

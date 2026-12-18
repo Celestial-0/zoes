@@ -55,7 +55,7 @@ impl Desktop {
         cx.notify();
     }
 
-    pub(super) fn bot_answer(&mut self, request: &str, answers: &HashMap<String, String>, cx: &mut Context<Self>) {
+    pub(crate) fn bot_answer(&mut self, request: &str, answers: &HashMap<String, String>, cx: &mut Context<Self>) {
         if self.agents.pending.iter().any(|p| p.request_id == request) && self.bot_screens.chat.answered.insert(request.to_string()) {
             self.outbox.answer(request, answers);
         }
@@ -121,7 +121,7 @@ impl Desktop {
         Some(self.question_options(card, request, &questions, cx))
     }
 
-    fn question_options(&mut self, card: Div, request: String, questions: &[Question], cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn question_options(&mut self, card: Div, request: String, questions: &[Question], cx: &mut Context<Self>) -> AnyElement {
         let id = request.clone();
         let w = self.bot_wizard(&request, questions.len());
         let page = w.page();

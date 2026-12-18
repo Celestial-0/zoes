@@ -62,6 +62,7 @@ pub(super) struct Frame {
     pub(super) runs: Vec<Run>,
     #[serde(deserialize_with = "automations::readable_items")]
     pub(super) tickets: Vec<Ticket>,
+    #[serde(deserialize_with = "automations::readable_items")]
     pub(super) comments: Vec<tickets::Comment>,
     pub(super) ticket_events: Vec<tickets::TicketEvent>,
     pub(super) board_labels: Vec<tickets::Label>,
@@ -281,6 +282,8 @@ pub enum Event {
         bot: String,
         text: String,
     },
+    /// A Task Inbox reply, or pocketd's word that a bot's tasks changed.
+    BotTasks(crate::bots::tasks::Reply),
     /// pocketd did the bot request with this id.
     BotDone(String),
     /// What the `bot.stop` or `bots.stop` sent as `request` stopped: turns and workers, and queued workers cancelled.

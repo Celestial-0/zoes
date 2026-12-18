@@ -92,6 +92,15 @@ impl Desktop {
             .rounded_full()
             .on_click(self.open_thread_action(&bot, &d, cx));
         let mut footer = div().flex().flex_wrap().gap(px(8.)).justify_end();
+        if self.agents.bot_tasks_offered(&bot.host) {
+            let (owner, task) = (bot.id.clone(), d.task_id.clone());
+            footer = footer.child(
+                ui::button("log-task", Variant::Secondary, Some("task-all"), "View task")
+                    .h(px(36.))
+                    .rounded_full()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_task_of(&owner, &task, window, cx))),
+            );
+        }
         if !d.phase().settled() {
             footer = footer.child(self.stop_worker_button(&bot, &d, cx).h(px(36.)))
         }
@@ -184,6 +193,10 @@ impl Desktop {
                     .on_click(move |_, _, cx| cx.open_url(&url)),
             );
         }
+        self.worker_review(body, bot, d, cx)
+    }
+
+    pub(crate) fn worker_review(&self, mut body: Div, bot: &BotInfo, d: &Delegation, cx: &mut Context<Self>) -> Div {
         if d.phase().settled() {
             body = body.child(self.review_button(d, cx)).children(self.review_section(bot, d, cx));
         }

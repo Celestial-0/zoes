@@ -174,6 +174,10 @@ func keepBotChats(bots *botstore.Store, chats *orch.Store, sink *orch.Sink, engi
 		}
 	}
 	bots.Dropped = func(bot string) {
+		// A deleted bot's runs stay on record, so its sessions still say which tasks were its.
+		if agents, err := bots.AgentsOf(bot); err != nil || chats.DropComments(agents) != nil {
+			log.Printf("bots: dropping the task comments of %s", bot)
+		}
 		if err := chats.ForgetBot(bot); err != nil {
 			log.Printf("bots: dropping the chats of %s: %v", bot, err)
 		}

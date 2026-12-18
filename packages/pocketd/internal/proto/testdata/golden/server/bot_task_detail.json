@@ -1,0 +1,41 @@
+{
+  "type": "bot.task.detail",
+  "id": "td",
+  "botId": "bot-1",
+  "taskId": "task1",
+  "delegation": {
+    "taskId": "task1",
+    "parentId": "a1",
+    "childId": "a2",
+    "title": "Retry uploads",
+    "agent": "claude",
+    "status": "working",
+    "createdAt": 1,
+    "steps": [
+      {
+        "text": "Add the retry",
+        "state": "cur"
+      }
+    ],
+    "earlier": 1,
+    "total": 2,
+    "branch": "retry-uploads",
+    "ask": {
+      "requestId": "r1",
+      "agentId": "a2",
+      "command": "make test"
+    }
+  },
+  "brief": "Make uploads retry on a 5xx.",
+  "steps": [
+    {
+      "text": "Read the uploader",
+      "state": "done"
+    },
+    {
+      "text": "Add the retry",
+      "state": "cur"
+    }
+  ],
+  "commentCount": 3
+}

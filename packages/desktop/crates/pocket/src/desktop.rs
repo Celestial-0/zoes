@@ -892,7 +892,7 @@ impl Render for Desktop {
                 if crate::explorer::toast::is_undo(&ev.keystroke, || window.context_stack()) && this.undo_trash(cx) {
                     return cx.stop_propagation();
                 }
-                if this.thread_key(&ev.keystroke, window, cx) || this.type_tree_menu(&ev.keystroke, cx) {
+                if this.thread_key(&ev.keystroke, window, cx) || this.tasks_key(&ev.keystroke, window, cx) || this.type_tree_menu(&ev.keystroke, cx) {
                     return cx.stop_propagation();
                 }
                 // The open image preview takes its own Esc.

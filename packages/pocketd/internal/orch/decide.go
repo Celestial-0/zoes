@@ -792,6 +792,10 @@ func request(st State, cmd Command, p RequestPayload) (Decision, error) {
 		if st.Request != nil {
 			r := *st.Request
 			r.State = "closed"
+			r.ClosedAt, r.Outcome = st.Now, p.Decision
+			if r.Kind == "question" && p.Decision == proto.AnswerOnce {
+				_, r.Choice = questionChoices(r.Payload, p.Answers)
+			}
 			d.Requests = append(d.Requests, r)
 		}
 		switch {

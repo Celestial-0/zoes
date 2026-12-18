@@ -15,7 +15,7 @@ func scouts() (b *Broker, closed chan string) {
 	b.Bot = func(session string) (Bot, bool) {
 		return Bot{Name: "Scout", Allow: []string{"go test*"}}, session != "x"
 	}
-	b.OnClose = func(_ proto.PermissionRequest, answer string) { closed <- answer }
+	b.OnClose = func(_ proto.PermissionRequest, answer string, _ map[string]string) { closed <- answer }
 	return b, closed
 }
 

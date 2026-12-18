@@ -105,6 +105,9 @@ impl Desktop {
                 ThreadView::Home => {}
             }
         }
+        if tab == Tab::Tasks {
+            return page.child(self.tasks_page(&bot, window, cx));
+        }
         let bar = self.bot_bar(&bot, said.mood, shows, cx);
         let main = match tab {
             Tab::Chat => self.bot_chat(&bot, window, cx),
@@ -217,6 +220,7 @@ impl Desktop {
                     .flex()
                     .items_center()
                     .gap(px(6.))
+                    .children((self.bot_screens.tab == Tab::Chat).then(|| self.tasks_button(bot, cx)).flatten())
                     .children((self.bot_screens.tab == Tab::Chat).then(|| self.thread_toggle(bot, cx)))
                     .children(toggle),
             )
@@ -419,7 +423,7 @@ impl Desktop {
             .child(div().text_size(px(24.)).font_weight(FontWeight::BOLD).text_color(TEXT).child(tab.name()))
             .child(div().text_size(px(13.)).text_color(TEXT_2).child(tab.line(&bot.name)));
         let body: AnyElement = match tab {
-            Tab::Chat => div().into_any_element(),
+            Tab::Chat | Tab::Tasks => div().into_any_element(),
             Tab::Automations => self.wakes_view(bot, cx).rounded(px(14.)).bg(SURFACE_SOLID).shadow(vec![ui::ring(HAIRLINE, 1.)]).into_any_element(),
             Tab::Connectors => {
                 self.bot_screens.connectors.update(cx, |c, cx| c.set(bot, cx));

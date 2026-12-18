@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"math"
 	"path"
 	"slices"
 	"strings"
@@ -15,31 +14,27 @@ import (
 	"pocketd/internal/proto"
 )
 
+// Consecutive tasks can share a child and even the millisecond at their boundary.
+// Omit an item when its timestamp alone cannot tell us which task owns it.
+const workerItems = ` FROM items WHERE session_id = ? AND parent_tool = '' AND ts BETWEEN ? AND ?
+ AND NOT EXISTS (SELECT 1 FROM delegations d WHERE d.child_id = items.session_id AND d.task_id != ?
+ AND d.created_at <= items.ts AND (d.settled_at = 0 OR d.settled_at >= items.ts))`
+
 // Work is what task t's child has been doing for it: its latest steps, how many came before them, and how many there
 // are. They are the child's task list, else the tools it ran itself.
 func (s *Store) Work(t Delegation) (steps []proto.WorkStep, earlier, total int) {
 	if t.ChildID == "" {
 		return nil, 0, 0
 	}
-	until := int64(math.MaxInt64)
-	if t.SettledAt > 0 {
-		until = t.SettledAt
+	if list := s.taskList(t); len(list) > 0 {
+		return listSteps(list, t.Status)
 	}
-	const during = ` FROM items WHERE session_id = ? AND parent_tool = '' AND kind = ? AND ts >= ? AND ts <= ?`
-	var body []byte
-	err := s.db.QueryRow(`SELECT body`+during+` ORDER BY seq DESC LIMIT 1`, t.ChildID, "tasks", t.CreatedAt, until).Scan(&body)
-	var list proto.Item
-	if err == nil && json.Unmarshal(body, &list) == nil && len(list.Tasks) > 0 {
-		return listSteps(list.Tasks, t.Status)
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		log.Printf("orch: steps of %s: %v", t.TaskID, err)
-		return nil, 0, 0
-	}
-	calls, err := s.queryItems(`SELECT body`+during+` ORDER BY seq DESC LIMIT ?`, t.ChildID, "tool", t.CreatedAt, until, proto.MaxSteps)
+	from, until := bounds(t)
+	const during = workerItems + ` AND kind = 'tool'`
+	calls, err := s.queryItems(`SELECT body`+during+` ORDER BY seq DESC LIMIT ?`, t.ChildID, from, until, t.TaskID, proto.MaxSteps)
 	if err == nil && len(calls) > 0 {
 		// Up to the newest one read: the worker may have written another since.
-		err = s.db.QueryRow(`SELECT count(*)`+during+` AND seq <= ?`, t.ChildID, "tool", t.CreatedAt, until, calls[0].Seq).Scan(&total)
+		err = s.db.QueryRow(`SELECT count(*)`+during+` AND seq <= ?`, t.ChildID, from, until, t.TaskID, calls[0].Seq).Scan(&total)
 	}
 	if err != nil {
 		log.Printf("orch: steps of %s: %v", t.TaskID, err)
@@ -48,6 +43,26 @@ func (s *Store) Work(t Delegation) (steps []proto.WorkStep, earlier, total int) 
 	slices.Reverse(calls)
 	steps = toolSteps(calls, t.Status)
 	return steps, total - len(steps), total
+}
+
+// taskList is the latest task list task t's child wrote during the task; nil for none.
+func (s *Store) taskList(t Delegation) []proto.TaskItem {
+	if t.ChildID == "" {
+		return nil
+	}
+	from, until := bounds(t)
+	var body []byte
+	err := s.db.QueryRow(`SELECT body`+workerItems+` AND kind = 'tasks' ORDER BY seq DESC LIMIT 1`,
+		t.ChildID, from, until, t.TaskID).Scan(&body)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			log.Printf("orch: steps of %s: %v", t.TaskID, err)
+		}
+		return nil
+	}
+	var list proto.Item
+	json.Unmarshal(body, &list)
+	return list.Tasks
 }
 
 // listSteps is the part of a task list around the step under way: it, the one after it, and those before.
@@ -62,16 +77,20 @@ func listSteps(list []proto.TaskItem, status string) (steps []proto.WorkStep, ea
 	}
 	start := max(0, end-proto.MaxSteps)
 	for _, i := range list[start:end] {
-		state := "todo"
-		switch i.Status {
-		case "completed":
-			state = "done"
-		case "in_progress":
-			state = underWay(status)
-		}
-		steps = append(steps, proto.WorkStep{Text: i.Text, State: state})
+		steps = append(steps, listStep(i, status))
 	}
 	return steps, start, len(list)
+}
+
+func listStep(i proto.TaskItem, status string) proto.WorkStep {
+	state := "todo"
+	switch i.Status {
+	case "completed":
+		state = "done"
+	case "in_progress":
+		state = underWay(status)
+	}
+	return proto.WorkStep{Text: i.Text, State: state}
 }
 
 func toolSteps(calls []proto.Item, status string) []proto.WorkStep {

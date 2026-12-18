@@ -1,0 +1,13 @@
+{
+  "type": "bot.task.comment",
+  "id": "tp",
+  "botId": "bot-1",
+  "taskId": "task1",
+  "comment": {
+    "id": "cm-1",
+    "authorKind": "owner",
+    "authorId": "owner",
+    "text": "Keep the old endpoint working too.",
+    "createdAt": 30
+  }
+}
