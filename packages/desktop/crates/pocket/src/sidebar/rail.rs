@@ -1,6 +1,7 @@
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{HAS_LIGHTS, HEADER, Layout, RAIL, RailToggle, Screen, TOGGLE, TOGGLE_AT, drag_area, rail_rule, rail_toggle};
 use crate::desktop::pages;
+use crate::updates::Update;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -50,6 +51,7 @@ pub(crate) fn inbox_button(
 pub(crate) enum RailEvent {
     Page(Screen),
     Settings,
+    RestartToUpdate,
     ToggleSidebar,
 }
 
@@ -61,25 +63,84 @@ pub(crate) struct RailFrame {
     /// traffic lights.
     pub(crate) rule: bool,
     pub(crate) screen: Screen,
+    update_ready: Option<String>,
     /// Each page's name, icon and screen, and whether its button carries the amber dot (Bots: a bot needs you).
     pub(crate) pages: Vec<(&'static str, &'static str, Screen, bool)>,
     /// The sidebar toggle in the title bar's stretch above the rail, where no traffic lights hold it.
     pub(crate) toggle: Option<RailToggle>,
 }
 
-/// The global rail at the window's left in every layout but Focus and on every screen but Settings: what spans all
-/// machines, and Settings. It starts under the title bar, which runs across the window above it.
+/// The global rail at the window's left in every layout but Focus and on every screen but Settings: global pages,
+/// updates and Settings. It starts under the title bar, which runs across the window above it.
 #[derive(Default)]
 pub(crate) struct Rail {
     frame: Option<RailFrame>,
+    pub(super) update_open: bool,
 }
 
 impl Rail {
     pub(crate) fn set(&mut self, frame: RailFrame, cx: &mut Context<Self>) {
         if self.frame.as_ref() != Some(&frame) {
+            self.update_open &= frame.update_ready.is_some();
             self.frame = Some(frame);
             crate::region::notify_after_draw(cx);
         }
+    }
+
+    pub(super) fn shut(&mut self, cx: &mut Context<Self>) {
+        if self.update_open {
+            self.update_open = false;
+            cx.notify();
+        }
+    }
+
+    fn update_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let arrow = div().rounded_full().border(px(1.5)).border_color(ACCENT_FILL).child(icon("arrow-up", 16., ACCENT_FILL));
+        let button = slot("rail-update", self.update_open, NAV_SLOT).child(arrow).when(!self.update_open, |b| tipped(b, "Update ready"));
+        ui::popover_trigger(
+            button,
+            self.update_open,
+            cx.listener(|this, _, _, cx| {
+                this.update_open = true;
+                cx.notify();
+            }),
+        )
+    }
+
+    fn update_menu(&self, version: &str, cx: &mut Context<Self>) -> Div {
+        let title = div()
+            .flex()
+            .flex_col()
+            .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(13.)).text_color(TEXT).child("Update ready"))
+            .child(format!("Zoes {version}"));
+        let later = ui::button("rail-update-later", ui::Variant::Secondary, None, "Later")
+            .h(px(28.))
+            .text_size(px(12.))
+            .on_click(cx.listener(|this, _, _, cx| this.shut(cx)));
+        let restart = ui::button("rail-restart-update", ui::Variant::Accent, None, "Restart now").shadow(Vec::new()).h(px(28.)).text_size(px(12.)).on_click(
+            cx.listener(|this, _, _, cx| {
+                this.shut(cx);
+                cx.emit(RailEvent::RestartToUpdate);
+            }),
+        );
+        let menu = ui::pop(div().id("rail-update-menu"))
+            .occlude()
+            .w(px(268.))
+            .p(px(14.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .text_size(px(12.))
+            .text_color(TEXT_2)
+            .child(div().flex().items_center().gap(px(10.)).child(crate::mascot::app_icon(30.)).child(title))
+            .child("Restart Zoes to install the update, or it will install when you quit.")
+            .child(div().flex().justify_end().gap(px(6.)).child(later).child(restart))
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.shut(cx)));
+        div()
+            .absolute()
+            .left(px(RAIL))
+            .bottom_0()
+            .child(deferred(anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(menu)).with_priority(1))
     }
 }
 
@@ -98,6 +159,18 @@ impl Render for Rail {
             .collect();
         let settings =
             tipped(nav_button("nav-settings", "settings", false), "Settings").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Settings)));
+        let foot = div()
+            .relative()
+            .flex_none()
+            .mt_auto()
+            .pt(px(6.))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .when_some(f.update_ready.as_deref(), |d, version| {
+                d.child(self.update_button(cx)).when(self.update_open, |d| d.child(self.update_menu(version, cx)))
+            })
+            .child(settings);
         let fill = div().absolute().inset_0().bg(nav_fill());
         let toggle = f.toggle.map(|toggle| {
             let button = slot("rail-sidebar-toggle", false, TOGGLE)
@@ -123,7 +196,7 @@ impl Render for Rail {
                         .items_center()
                         .gap(px(6.))
                         .children(pages)
-                        .child(div().flex_none().mt_auto().pt(px(6.)).child(settings)),
+                        .child(foot),
                 )
                 // Over the drag area, so a press on it is the toggle's, not the window's.
                 .children(toggle),
@@ -137,6 +210,10 @@ impl Desktop {
         let frame = RailFrame {
             rule: rail_rule(HAS_LIGHTS, self.sidebar.read(cx).drawer.open),
             screen: self.screen,
+            update_ready: match &self.updates.update {
+                Update::Ready { version } => Some(version.clone()),
+                _ => None,
+            },
             pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen, p.screen == Screen::Bots && needs_you)).collect(),
             toggle: rail_toggle(HAS_LIGHTS, self.layout),
         };
@@ -154,6 +231,7 @@ impl Desktop {
         match ev {
             RailEvent::Page(screen) => self.toggle_screen(*screen, window, cx),
             RailEvent::Settings => self.open_settings(&crate::actions::OpenSettings, window, cx),
+            RailEvent::RestartToUpdate => self.restart_to_update(cx),
             RailEvent::ToggleSidebar => self.toggle_sidebar(&crate::actions::ToggleSidebar, window, cx),
         }
     }

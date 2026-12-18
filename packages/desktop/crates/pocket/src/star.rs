@@ -20,7 +20,7 @@ pub fn unix_now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// Whether a launch at `now` asks for a star: from `WAIT_SECS` after the first launch until it is answered, and never over an update card.
+/// Whether a launch at `now` asks for a star: from `WAIT_SECS` after the first launch until it is answered, and never while an update is ready or announced.
 fn asks(first_launch: u64, now: u64, asked: bool, update: &Update) -> bool {
     !asked && *update == Update::Idle && now >= first_launch.saturating_add(WAIT_SECS)
 }

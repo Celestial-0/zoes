@@ -228,7 +228,6 @@ pub(crate) enum SidebarEvent {
     NewScratch,
     DropScratch { from: String, to: String },
     Menu(MenuEvent),
-    RestartToUpdate,
     DismissWhatsNew,
     OpenFolder,
     CloneProject,
@@ -731,21 +730,10 @@ impl Sidebar {
             .into_any_element()
     }
 
-    fn update_card(&self, update: &Update, cx: &mut Context<Self>) -> Option<AnyElement> {
-        match update {
-            Update::Idle => None,
-            Update::Ready { version } => Some(
-                ui::button("aside-restart-update", ui::Variant::Accent, Some("reload"), format!("Restart to update · v{version}"))
-                    .mt(px(8.))
-                    .mx(px(2.))
-                    .h(px(34.))
-                    .rounded(px(17.))
-                    .justify_center()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::RestartToUpdate)))
-                    .into_any_element(),
-            ),
+    fn notice(&self, frame: &AsideFrame, cx: &mut Context<Self>) -> Option<AnyElement> {
+        match &frame.update {
+            Update::Idle => frame.star.clone().map(|s| s.into_any_element()),
+            Update::Ready { .. } => None,
             Update::WhatsNew { version } => {
                 let url = release_url(version);
                 let dismiss = div()
@@ -887,7 +875,7 @@ impl Render for Sidebar {
             .child(self.header.clone())
             .child(body)
             .child(self.agent_cli.clone())
-            .children(self.update_card(&f.update, cx).or_else(|| f.star.clone().map(|s| s.into_any_element())))
+            .children(self.notice(f, cx))
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DragRow>, _, cx| this.move_row(e, cx)))
             .capture_any_mouse_up(cx.listener(|this, e: &MouseUpEvent, _, cx| {
                 if e.button == MouseButton::Left {

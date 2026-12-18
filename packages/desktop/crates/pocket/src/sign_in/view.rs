@@ -148,7 +148,7 @@ impl Desktop {
                     .flex_col()
                     .items_center()
                     .text_center()
-                    .child(app_icon())
+                    .child(crate::mascot::app_icon(64.))
                     .child(
                         div().mt(px(24.)).text_size(px(30.)).line_height(px(36.)).font_weight(FontWeight::BOLD).text_color(ink(INK)).child("Sign in to Zoes"),
                     )
@@ -355,21 +355,6 @@ fn mark(provider: Provider) -> AnyElement {
             )
             .into_any_element(),
     }
-}
-
-fn app_icon() -> Div {
-    div()
-        .size(px(64.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .overflow_hidden()
-        .rounded(px(15.))
-        .border_1()
-        .border_color(alpha(0xffffff24))
-        .bg(linear_gradient(160., linear_color_stop(ink(0x9684d6), 0.), linear_color_stop(ink(0x6a52b0), 1.)))
-        .child(crate::mascot::mascot(crate::mascot::STILL, 52.))
 }
 
 fn paint(frame: &dither::Frame, bounds: Bounds<Pixels>, window: &mut Window) {

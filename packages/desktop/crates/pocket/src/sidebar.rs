@@ -262,7 +262,7 @@ impl Sidebar {
     }
 
     pub(crate) fn menu_open(&self, cx: &App) -> bool {
-        self.inbox.read(cx).open || self.header.read(cx).menu_open() || self.machine_menu.read(cx).is_open()
+        self.rail.read(cx).update_open || self.inbox.read(cx).open || self.header.read(cx).menu_open() || self.machine_menu.read(cx).is_open()
     }
 
     pub(crate) fn close(&mut self, fold: Fold, cx: &mut Context<Self>) {
@@ -278,6 +278,7 @@ impl Sidebar {
     pub(crate) fn shut_menus(&mut self, cx: &mut Context<Self>) {
         cx.notify();
         self.menu_at = None;
+        self.rail.update(cx, |r, cx| r.shut(cx));
         self.inbox.update(cx, |i, cx| i.shut(cx));
         self.header.update(cx, |h, cx| h.shut(cx));
         self.machine_menu.update(cx, |m, cx| m.shut(cx));
@@ -302,6 +303,7 @@ impl Desktop {
             cx.subscribe_in(&machine_menu, window, Self::on_machine_menu_event),
             cx.observe(&machine_menu, |_, _, cx| cx.notify()),
             cx.subscribe_in(&rail, window, Self::on_rail_event),
+            cx.observe(&rail, |_, _, cx| cx.notify()),
         ]
     }
 
@@ -414,7 +416,6 @@ impl Desktop {
                 cx.notify();
             }
             SidebarEvent::Menu(ev) => self.on_menu_event(ev.clone(), window, cx),
-            SidebarEvent::RestartToUpdate => self.restart_to_update(cx),
             SidebarEvent::DismissWhatsNew => self.dismiss_whats_new(cx),
             SidebarEvent::OpenFolder => self.open_folder(Opener::Sidebar, window, cx),
             SidebarEvent::CloneProject => self.clone_project(window, cx),
