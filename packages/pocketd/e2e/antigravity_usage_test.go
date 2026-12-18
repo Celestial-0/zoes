@@ -19,8 +19,10 @@ import (
 func onLoginPath(dir string) func(*Harness) {
 	return func(h *Harness) {
 		sh := fmt.Sprintf("export PATH='%s':$PATH\n", dir)
-		for _, name := range []string{".zshenv", ".bash_profile", ".profile"} {
-			os.WriteFile(filepath.Join(h.Home, name), []byte(sh), 0o644)
+		fish := fmt.Sprintf("set -gx PATH '%s' $PATH\n", dir)
+		os.MkdirAll(filepath.Join(h.Home, ".config", "fish"), 0o755)
+		for name, body := range map[string]string{".zshenv": sh, ".bash_profile": sh, ".profile": sh, ".config/fish/config.fish": fish} {
+			os.WriteFile(filepath.Join(h.Home, name), []byte(body), 0o644)
 		}
 	}
 }
