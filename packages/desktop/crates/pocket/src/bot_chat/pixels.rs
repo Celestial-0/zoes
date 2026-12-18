@@ -39,10 +39,16 @@ impl PixelMark {
         if !live || cx.reduce_motion() {
             return self.grid(None).into_any_element();
         }
-        div()
-            .flex_none()
-            .with_animation(id, Animation::new(Duration::from_millis(1200)).repeat_synced().with_max_fps(25.), move |d, t| d.child(self.grid(Some(t))))
-            .into_any_element()
+        let id = id.into();
+        ui::own_view(id.clone(), move || {
+            div()
+                .flex_none()
+                .with_animation(id.clone(), Animation::new(Duration::from_millis(1200)).repeat_synced().with_max_fps(25.), move |d, t| {
+                    d.child(self.grid(Some(t)))
+                })
+                .into_any_element()
+        })
+        .into_any_element()
     }
 }
 

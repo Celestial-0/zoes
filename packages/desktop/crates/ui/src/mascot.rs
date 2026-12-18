@@ -315,7 +315,9 @@ pub fn preview(id: impl Into<ElementId>, look: Look, size: f32, mood: Mood, stil
     if still {
         return mascot(look, size, mood).into_any_element();
     }
-    div().id(id).size(px(size)).flex_none().child(Preview { look, size, mood }).into_any_element()
+    let id = id.into();
+    let key = SharedString::from(format!("{id:?}:{look:?}:{size}:{mood:?}"));
+    div().id(id).size(px(size)).flex_none().child(crate::own_view(key, move || Preview { look, size, mood }.into_any_element())).into_any_element()
 }
 
 fn draw(look: Look, size: f32, mood: Mood, t: f32, motion: Motion) -> Div {

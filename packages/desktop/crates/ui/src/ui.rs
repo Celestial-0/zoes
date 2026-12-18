@@ -10,6 +10,7 @@ pub mod ease;
 pub mod mascot;
 mod morph;
 pub mod nested_scroll;
+mod own_view;
 mod scramble;
 mod segmented_control;
 mod source_chip;
@@ -20,6 +21,7 @@ pub use bot_face::{Eyes, Face, FaceTone, Light, bot_face};
 pub use change_size::change_size;
 pub use mascot::{Acc, Body, Look, Mood, hopping, mascot};
 pub use morph::{MORPH, morph};
+pub use own_view::{OwnView, own_view};
 pub use scramble::{scramble, scramble_duration};
 pub use segmented_control::{segmented_control, segmented_control_with};
 pub use source_chip::source_chip;
@@ -433,7 +435,10 @@ pub fn tone(state: State) -> Option<Tone> {
 
 pub fn glyph(id: impl Into<ElementId>, t: Tone) -> AnyElement {
     match t.glyph {
-        Glyph::Spinner => gradient_spinner(id, 11.).into_any_element(),
+        Glyph::Spinner => {
+            let id = id.into();
+            own_view(id.clone(), move || gradient_spinner(id.clone(), 11.).into_any_element()).into_any_element()
+        }
         Glyph::Matrix => dot_matrix(11., t.mark, MATRIX_FULL).into_any_element(),
         Glyph::Cross => dot_matrix(11., t.mark, MATRIX_CROSS).into_any_element(),
     }

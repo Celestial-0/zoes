@@ -115,15 +115,19 @@ fn corners(d: Div, r: f32, run: Run, left: bool) -> Div {
 fn typing(bot: &BotInfo, label: String, still: bool) -> Div {
     let tint = Look::decode(&bot.avatar).body.tint();
     let dot = |i: usize| {
-        let dot = div().size(px(6.)).rounded_full().bg(tint);
+        let dot = move || div().size(px(6.)).rounded_full().bg(tint);
         if still {
-            return dot.into_any_element();
+            return dot().into_any_element();
         }
-        dot.with_animation(("bot-typing-dot", i), Animation::new(Duration::from_millis(1000)).repeat_synced().with_max_fps(20.), move |d, t| {
-            let phase = (t - i as f32 * 0.15).rem_euclid(1.);
-            let x = 1. - (phase * 2. - 1.).abs();
-            let k = x * x * (3. - 2. * x);
-            d.relative().top(px(-2. * k)).opacity(0.5 + 0.5 * k)
+        ui::own_view((SharedString::from(format!("bot-typing-dot:{tint:?}")), i), move || {
+            dot()
+                .with_animation(("bot-typing-dot", i), Animation::new(Duration::from_millis(1000)).repeat_synced().with_max_fps(20.), move |d, t| {
+                    let phase = (t - i as f32 * 0.15).rem_euclid(1.);
+                    let x = 1. - (phase * 2. - 1.).abs();
+                    let k = x * x * (3. - 2. * x);
+                    d.relative().top(px(-2. * k)).opacity(0.5 + 0.5 * k)
+                })
+                .into_any_element()
         })
         .into_any_element()
     };

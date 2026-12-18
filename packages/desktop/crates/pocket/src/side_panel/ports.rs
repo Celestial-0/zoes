@@ -196,10 +196,16 @@ impl Desktop {
             if reduce {
                 return d.child(core);
             }
-            let ring = div().absolute().rounded_full().with_animation(("port-pulse", key), Animation::new(PULSE).repeat_synced().with_max_fps(20.), |r, t| {
-                let k = ui::ease::cubic_bezier(0., 0., 0.58, 1.)((t / SPREAD_UNTIL).min(1.));
-                let spread = RING * k;
-                r.top(px(-spread)).left(px(-spread)).size(px(8. + 2. * spread)).bg(Hsla::from(SUCCESS).opacity(0.45 * (1. - k)))
+            let ring = ui::own_view(("port-pulse", key), move || {
+                div()
+                    .absolute()
+                    .rounded_full()
+                    .with_animation(("port-pulse", key), Animation::new(PULSE).repeat_synced().with_max_fps(20.), |r, t| {
+                        let k = ui::ease::cubic_bezier(0., 0., 0.58, 1.)((t / SPREAD_UNTIL).min(1.));
+                        let spread = RING * k;
+                        r.top(px(-spread)).left(px(-spread)).size(px(8. + 2. * spread)).bg(Hsla::from(SUCCESS).opacity(0.45 * (1. - k)))
+                    })
+                    .into_any_element()
             });
             d.child(ring).child(core)
         });
