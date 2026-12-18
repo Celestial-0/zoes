@@ -247,6 +247,18 @@ func (r *remote) frame(kind string, raw []byte) {
 		if r.tracked[u.Agent.ID] {
 			r.sync(u.Agent)
 		}
+	case "agent.stream":
+		// A bot's ask is written into its chat while the turn waits on it, so no status change comes to read it.
+		var s struct {
+			AgentID string `json:"agentId"`
+			Item    struct {
+				Kind string `json:"kind"`
+			} `json:"item"`
+		}
+		json.Unmarshal(raw, &s)
+		if s.Item.Kind == "ask" && r.tracked[s.AgentID] {
+			r.catchUp(s.AgentID, false)
+		}
 	case "permission.request":
 		var p proto.PermissionRequested
 		json.Unmarshal(raw, &p)
