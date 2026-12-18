@@ -1,3 +1,4 @@
+use crate::desktop::caption::{self, HAS_CAPTION};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -24,8 +25,9 @@ pub(crate) struct Rect {
 }
 
 impl Rect {
-    fn of(b: Bounds<Pixels>) -> Self {
-        Self { x: b.origin.x.into(), y: b.origin.y.into(), w: b.size.width.into(), h: b.size.height.into() }
+    /// `b`, in the window, as the preview places it: from `above` down, under the caption strip.
+    fn of(b: Bounds<Pixels>, above: f32) -> Self {
+        Self { x: b.origin.x.into(), y: f32::from(b.origin.y) - above, w: b.size.width.into(), h: b.size.height.into() }
     }
 
     fn holds(&self, p: Point<Pixels>) -> bool {
@@ -155,7 +157,8 @@ pub(crate) trait Gallery: Sized + 'static {
 
     fn open_lightbox(&mut self, group: SharedString, pictures: Vec<Picture>, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let now = Instant::now();
-        let from = self.thumb(&group, at).map(Rect::of);
+        let above = caption::height(HAS_CAPTION, window.zoom());
+        let from = self.thumb(&group, at).map(|b| Rect::of(b, above));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         *self.lightbox() = Some(Lightbox {
@@ -244,14 +247,15 @@ pub(crate) trait Gallery: Sized + 'static {
         cx.notify();
     }
 
-    /// The preview over the window while one is open.
+    /// The preview over the window, all but its caption strip, while one is open.
     fn lightbox_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let viewport = window.viewport_size();
-        let view: (f32, f32) = (viewport.width.into(), viewport.height.into());
+        let above = caption::height(HAS_CAPTION, window.zoom());
+        let view: (f32, f32) = (viewport.width.into(), f32::from(viewport.height) - above);
         let now = Instant::now();
         let (picture, group, at) = self.lightbox().as_ref().map(|lb| (lb.pictures[lb.at].clone(), lb.group.clone(), lb.at))?;
         let image = self.image(&picture, cx);
-        let thumb = self.thumb(&group, at).map(Rect::of);
+        let thumb = self.thumb(&group, at).map(|b| Rect::of(b, above));
         let links = self.links();
         let lb = self.lightbox().as_mut()?;
         let saved = match &image {
@@ -446,10 +450,10 @@ pub(crate) trait Gallery: Sized + 'static {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, e: &MouseUpEvent, _, cx| {
+                cx.listener(move |this, e: &MouseUpEvent, _, cx| {
                     let Some(lb) = this.lightbox().as_mut() else { return };
                     let Some(drag) = lb.drag.take() else { return };
-                    match (drag.moved, lb.shown.is_some_and(|r| r.holds(e.position))) {
+                    match (drag.moved, lb.shown.is_some_and(|r| r.holds(e.position - point(px(0.), px(above))))) {
                         (true, _) => {}
                         (false, true) => this.toggle_zoom(cx),
                         (false, false) => this.close_lightbox(cx),
@@ -464,21 +468,29 @@ pub(crate) trait Gallery: Sized + 'static {
             .id("pr-lightbox")
             .track_focus(&focus)
             .occlude()
-            .w(viewport.width)
-            .h(viewport.height)
+            .w(px(view.0))
+            .h(px(view.1))
             .relative()
             .text_color(rgb(INK))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.lightbox_key(e, cx)))
             .child(div().absolute().inset_0().bg(rgba(0x0a0a0ad1)).opacity(fade))
             .child(stage)
             .child(chrome);
-        Some(deferred(anchored().position(point(px(0.), px(0.))).child(root)).with_priority(3).into_any_element())
+        Some(deferred(anchored().position(point(px(0.), px(above))).child(root)).with_priority(3).into_any_element())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{BOTTOM, SIDE, TOP, clamp_pan, file_name, fit, zoom_scale};
+    use super::{BOTTOM, Rect, SIDE, TOP, clamp_pan, file_name, fit, zoom_scale};
+    use gpui_kit::{bounds, point, px, size};
+
+    #[test]
+    fn under_a_caption_strip_a_thumbnail_sits_that_much_higher_in_the_preview() {
+        let thumb = bounds(point(px(300.), px(200.)), size(px(80.), px(60.)));
+        assert_eq!(Rect::of(thumb, 32.), Rect { x: 300., y: 168., w: 80., h: 60. });
+        assert_eq!(Rect::of(thumb, 0.), Rect { x: 300., y: 200., w: 80., h: 60. });
+    }
 
     #[test]
     fn a_big_image_shrinks_to_fit_between_the_bars_and_a_small_one_keeps_its_size() {

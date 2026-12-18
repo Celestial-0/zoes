@@ -15,6 +15,7 @@ mod tab_menu;
 pub(crate) mod tools;
 
 use crate::creating::{self, Creates};
+use crate::desktop::caption::{HAS_CAPTION, card_top};
 use crate::desktop::chrome::{drag_area, id, move_area};
 use crate::glide::Glide;
 use crate::modals::more::MoreMenu;
@@ -649,6 +650,7 @@ pub(crate) fn shell(fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElemen
             .flex_1()
             .min_h_0()
             .m(px(8.))
+            .mt(px(card_top(HAS_CAPTION, 8.)))
             .flex()
             .child(
                 div()

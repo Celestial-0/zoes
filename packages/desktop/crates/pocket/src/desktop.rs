@@ -1,4 +1,5 @@
 pub(crate) mod alerts;
+pub(crate) mod caption;
 pub(crate) mod chrome;
 pub(crate) mod close;
 pub(crate) mod dock;
@@ -872,10 +873,30 @@ impl Render for Desktop {
         let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(nav_width, window, cx))).flatten();
         let overlay = if shown { self.overlay_view(window, cx).or_else(|| self.host_finder_view(cx)) } else { None };
         let consent = shown.then(|| self.consent_view()).flatten();
+        // Under the caption strip, so whatever covers the window leaves its buttons in reach.
+        let body = div()
+            .relative()
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .children(lead)
+            .children(column)
+            .children(page)
+            .children(shown.then(|| self.drawer(window, cx)).flatten())
+            .children(settings_modal)
+            .children(overlay)
+            .children(consent)
+            .children(shown.then(|| self.chat_offers(cx)))
+            .children(shown.then(|| self.chat_select_offer(cx)).flatten())
+            .children(sign_in)
+            .children(welcome)
+            .child(self.chat_pages_sweep(cx));
         div()
             .relative()
             .size_full()
             .flex()
+            .flex_col()
             .bg(theme::window_fill())
             .font_family(ui_font())
             .line_height(relative(1.2))
@@ -997,18 +1018,8 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::open_worktree_in))
                 .on_action(cx.listener(Self::toggle_side_panel))
             })
-            .children(lead)
-            .children(column)
-            .children(page)
-            .children(shown.then(|| self.drawer(window, cx)).flatten())
-            .children(settings_modal)
-            .children(overlay)
-            .children(consent)
-            .children(shown.then(|| self.chat_offers(cx)))
-            .children(shown.then(|| self.chat_select_offer(cx)).flatten())
-            .children(sign_in)
-            .children(welcome)
-            .child(self.chat_pages_sweep(cx))
+            .children(caption::strip(window))
+            .child(body)
     }
 }
 

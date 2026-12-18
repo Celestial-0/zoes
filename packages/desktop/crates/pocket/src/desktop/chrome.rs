@@ -1,6 +1,7 @@
 use crate::accounts::Key;
 use crate::actions::{ResetZoom, ToggleFocus, ToggleSidebar, ZoomIn, ZoomOut};
 use crate::desktop::Desktop;
+use crate::desktop::caption::{HAS_CAPTION, card_top};
 use crate::removal::{Inspection, Removal};
 use crate::settings::Section;
 use crate::sidebar::column::{changes_dot, has_changes};
@@ -37,7 +38,15 @@ pub(crate) fn card_fill() -> Hsla {
 /// A screen's page, inset and outlined as the panes' card is while the window shows through, where the page's fill alone draws no edge.
 pub(crate) fn page_frame(page: Div) -> AnyElement {
     if theme::see_through() {
-        div().flex_1().min_w_0().h_full().flex().p(px(INSET)).child(page.border_1().border_color(SEPARATOR).rounded(px(CARD_RADIUS))).into_any_element()
+        div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .p(px(INSET))
+            .pt(px(card_top(HAS_CAPTION, INSET)))
+            .child(page.border_1().border_color(SEPARATOR).rounded(px(CARD_RADIUS)))
+            .into_any_element()
     } else {
         page.into_any_element()
     }

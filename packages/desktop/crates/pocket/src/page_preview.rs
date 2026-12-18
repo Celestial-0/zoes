@@ -2,6 +2,7 @@
 //! browser tab no workspace holds draws it, or its source. "Open in tab" hands the same page to the workspace.
 
 use crate::desktop::Desktop;
+use crate::desktop::caption::{self, HAS_CAPTION};
 use crate::desktop::chrome::{CARD_RADIUS, HAS_LIGHTS, HEADER, Overlay, Screen, drag_area, past_lights};
 use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -326,8 +327,10 @@ impl Desktop {
         // All of the chat's frame, as a page an agent made deserves the room; the sidebar and other panes stay in sight.
         let layer =
             div().absolute().flex().flex_col().overflow_hidden().bg(WINDOW_SOLID).occlude().child(head).child(div().flex_1().min_h_0().relative().child(body));
+        // The frame is in the window, and this is drawn in what the caption strip leaves of it.
+        let above = caption::height(HAS_CAPTION, self.store.appearance.zoom_factor());
         match frame {
-            Some(r) => layer.left(px(r.x)).top(px(r.y)).w(px(r.w)).h(px(r.h)).rounded(px(CARD_RADIUS)).border(px(BORDER)).border_color(SEPARATOR),
+            Some(r) => layer.left(px(r.x)).top(px(r.y - above)).w(px(r.w)).h(px(r.h)).rounded(px(CARD_RADIUS)).border(px(BORDER)).border_color(SEPARATOR),
             None => layer.inset_0(),
         }
     }
