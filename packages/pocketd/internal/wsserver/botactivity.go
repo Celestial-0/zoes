@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -107,7 +108,8 @@ func (c *conn) pushActivity(id, bot string) bool {
 	last, lastSuggested := c.activityBots[bot], c.activitySuggested[bot]
 	c.activityBots[bot], c.activitySuggested[bot] = entries, suggested
 	c.activityMu.Unlock()
-	if id == "" && last != nil && slices.Equal(last, entries) && slices.Equal(lastSuggested, suggested) {
+	if id == "" && last != nil && slices.EqualFunc(last, entries, func(a, b proto.ActivityEntry) bool { return reflect.DeepEqual(a, b) }) &&
+		slices.Equal(lastSuggested, suggested) {
 		return true
 	}
 	c.send(proto.NewBotActivity(id, bot, entries, suggested))
@@ -153,6 +155,12 @@ func (c *conn) readActivity(id string) ([]proto.ActivityEntry, []proto.Suggestio
 	}
 	if in.Handoffs, in.Workers, err = c.delegatedBy(id); err != nil {
 		return nil, nil, err
+	}
+	in.Recalled = map[string][]botstore.Fact{}
+	for _, w := range in.Workers {
+		if in.Recalled[w.ChildID], err = c.s.Bots.Recalled(w.ChildID); err != nil {
+			return nil, nil, err
+		}
 	}
 	in.Now = time.Now().UnixMilli()
 	return activityEntries(in), c.review(in), nil
@@ -248,7 +256,8 @@ type activityInput struct {
 	Wakes    []botstore.WakeRun
 	Handoffs []handoff
 	Workers  []orch.Delegation
-	Now      int64 // unix ms
+	Recalled map[string][]botstore.Fact // by worker session: what its preamble quoted
+	Now      int64                      // unix ms
 }
 
 // activityEntries is the bot's activity, newest first, at most proto.MaxActivity: the tickets it filed, the runs its
@@ -278,7 +287,7 @@ func activityEntries(in activityInput) []proto.ActivityEntry {
 		out = append(out, handoffEntry(h, in.Now))
 	}
 	for _, t := range in.Workers {
-		out = append(out, workerEntry(t))
+		out = append(out, workerEntry(t, in.Recalled[t.ChildID]))
 	}
 	for _, m := range in.Memory {
 		out = append(out, memoryEntry(m))
@@ -380,7 +389,7 @@ func handoffEntry(h handoff, now int64) proto.ActivityEntry {
 	}
 }
 
-func workerEntry(t orch.Delegation) proto.ActivityEntry {
+func workerEntry(t orch.Delegation, recalled []botstore.Fact) proto.ActivityEntry {
 	bucket := proto.BucketNow
 	switch {
 	case t.Terminal():
@@ -391,7 +400,16 @@ func workerEntry(t orch.Delegation) proto.ActivityEntry {
 	return proto.ActivityEntry{
 		ID: "worker:" + t.TaskID, Kind: proto.ActivityWorker, At: cmp.Or(t.SettledAt, t.CreatedAt), Title: automation.Plain(t.Title, 120), State: t.Status,
 		Detail: automation.Plain(cmp.Or(t.Error, t.Summary), 120), AgentID: t.ChildID, EndedAt: t.SettledAt, Bucket: bucket, PR: t.PR,
+		Recalled: recalledFacts(recalled),
 	}
+}
+
+func recalledFacts(fs []botstore.Fact) []proto.Recalled {
+	var out []proto.Recalled
+	for _, f := range fs {
+		out = append(out, proto.Recalled{ID: f.ID, Text: f.Text, Project: f.Project, Source: proto.MemorySource{Kind: f.SourceKind, Label: f.SourceLabel}})
+	}
+	return out
 }
 
 func memoryEntry(e botstore.MemoryEntry) proto.ActivityEntry {

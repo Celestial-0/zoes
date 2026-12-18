@@ -1,5 +1,6 @@
 //! Generic bots as pocketd's bots.v2 sends them: the list, the drafts bots proposed, each bot's skills and the bot files a client read, and the replies to the bot requests this client sent.
 
+pub mod review;
 pub mod thread;
 
 use crate::Event;
@@ -242,6 +243,7 @@ struct WireDraft {
     why: String,
     bot: Option<Value>,
     skill: Option<Value>,
+    memory: Option<Value>,
     result: DraftResult,
     created_at: i64,
     expires_at: i64,
@@ -249,7 +251,7 @@ struct WireDraft {
 
 impl From<WireDraft> for Draft {
     fn from(d: WireDraft) -> Self {
-        let body = d.bot.or(d.skill).unwrap_or_default();
+        let body = d.bot.or(d.skill).or(d.memory).unwrap_or_default();
         Draft {
             id: d.id,
             bot_id: d.proposer_bot_id,
@@ -281,6 +283,8 @@ pub struct Fact {
     pub text: String,
     pub state: String,
     pub source: FactSource,
+    /// The Project it applies to; empty for every Project the bot works in.
+    pub project: String,
     pub created_at: i64,
     pub changed_at: i64,
 }
@@ -324,6 +328,8 @@ pub enum FactChange {
     Keep,
     Archive,
     Text(String),
+    /// A Project id, or empty for every Project.
+    Project(String),
     Forget,
 }
 
@@ -355,6 +361,18 @@ pub struct ActivityEntry {
     pub bucket: String,
     /// A worker's pull request.
     pub pr: Option<PrRef>,
+    /// The facts a worker's preamble quoted.
+    pub recalled: Vec<Recalled>,
+}
+
+/// A fact quoted to a worker: its text and scope as they were then.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Recalled {
+    pub id: String,
+    pub text: String,
+    pub project: String,
+    pub source: FactSource,
 }
 
 /// A next step a review of a bot's work found: a failure nobody has taken up. `id` names its evidence ("worker:<task>",
@@ -829,10 +847,28 @@ mod tests {
     #[test]
     fn a_bot_memory_carries_its_facts_and_which_changes_can_be_undone() {
         let Some(Event::BotMemory { bot, memory }) = decoded(golden_text!("server/bot_memory.json")) else { panic!("no memory") };
-        assert_eq!((bot.as_str(), memory.facts.len()), ("bot-1", 2));
+        assert_eq!((bot.as_str(), memory.facts.len()), ("bot-1", 3));
         assert_eq!((memory.facts[0].state.as_str(), memory.facts[0].source.label.as_str()), ("new", "run Dec 1 9:00"));
         let undoable: Vec<bool> = memory.history.iter().map(|e| e.undoable).collect();
         assert_eq!(undoable, [true, true, false]);
+    }
+
+    #[test]
+    fn a_fact_carries_its_project_and_one_of_every_project_has_none() {
+        let Some(Event::BotMemory { memory, .. }) = decoded(golden_text!("server/bot_memory.json")) else { panic!("no memory") };
+        assert_eq!((memory.facts[0].project.as_str(), memory.facts[2].project.as_str()), ("", "p1"));
+    }
+
+    #[test]
+    fn a_memory_draft_carries_its_text_quote_and_the_fact_it_replaces() {
+        let Some(Event::DraftList(drafts)) = decoded(golden_text!("server/draft_list.json")) else { panic!("no drafts") };
+        let d = drafts.iter().find(|d| d.kind == "memory").expect("a memory draft");
+        let said = |k: &str| d.body[k].as_str().unwrap_or_default().to_string();
+        assert_eq!(
+            (said("text"), said("project"), said("previous"), said("quote")),
+            ("Indent with two spaces".into(), "p1".into(), "Indent with tabs".into(), "no, always indent with two spaces".into())
+        );
+        assert_eq!((d.bot_id.as_str(), d.status.as_str()), ("bot-1", "open"));
     }
 
     #[test]
@@ -1018,6 +1054,15 @@ mod tests {
         assert_eq!((entries[0].kind.as_str(), entries[0].state.as_str(), entries[0].agent_id.as_str()), ("worker", "completed", "a2"));
         assert_eq!(entries[0].pr, Some(PrRef { repo: "acme/site".into(), number: 7 }));
         assert_eq!(entries[1].pr, None);
+    }
+
+    #[test]
+    fn a_workers_entry_lists_the_notes_its_preamble_quoted() {
+        let Some(Event::BotActivity { entries, .. }) = decoded(golden_text!("server/bot_activity_work.json")) else { panic!("no activity") };
+        let notes = &entries[0].recalled;
+        assert_eq!(notes.len(), 1);
+        assert_eq!((notes[0].text.as_str(), notes[0].project.as_str(), notes[0].source.label.as_str()), ("Keep the sidebar on the left", "p1", "home chat"));
+        assert!(entries[1].recalled.is_empty());
     }
 
     #[test]

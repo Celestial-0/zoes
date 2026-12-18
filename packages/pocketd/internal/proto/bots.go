@@ -223,6 +223,8 @@ var GitHubIdentities = []string{IdentityApp, IdentityOwner}
 const (
 	DraftBot   = "bot"
 	DraftSkill = "skill"
+	// DraftMemory is a lesson a bot suggests from its owner's correction.
+	DraftMemory = "memory"
 
 	DraftOpen      = "open"
 	DraftAccepted  = "accepted"
@@ -311,11 +313,22 @@ type BotDraft struct {
 	Connectors []string     `json:"connectors"`
 }
 
-// DraftBody is a draft's content: exactly one of Bot and Skill, as its kind says. draft.accept's edits take
+// MemoryDraft is a lesson a bot suggests: Text as the fact would read, for Project ("" every Project), from the
+// owner's words Quote. Replaces is the fact it would change and Previous that fact's text.
+type MemoryDraft struct {
+	Text     string `json:"text"`
+	Project  string `json:"project,omitempty"`
+	Replaces string `json:"replaces,omitempty"`
+	Previous string `json:"previous,omitempty"`
+	Quote    string `json:"quote"`
+}
+
+// DraftBody is a draft's content: exactly one of Bot, Skill and Memory, as its kind says. draft.accept's edits take
 // the same shape and replace it whole.
 type DraftBody struct {
-	Bot   *BotDraft   `json:"bot,omitempty"`
-	Skill *SkillDraft `json:"skill,omitempty"`
+	Bot    *BotDraft    `json:"bot,omitempty"`
+	Skill  *SkillDraft  `json:"skill,omitempty"`
+	Memory *MemoryDraft `json:"memory,omitempty"`
 }
 
 // Kind is the kind of the one field set; "" when none or more than one is.
@@ -326,6 +339,9 @@ func (d DraftBody) Kind() string {
 	}
 	if d.Skill != nil {
 		kind, n = DraftSkill, n+1
+	}
+	if d.Memory != nil {
+		kind, n = DraftMemory, n+1
 	}
 	if n != 1 {
 		return ""
@@ -340,6 +356,8 @@ func (d DraftBody) Valid() bool {
 		return d.Bot.valid()
 	case DraftSkill:
 		return d.Skill.valid()
+	case DraftMemory:
+		return strings.TrimSpace(d.Memory.Text) != ""
 	}
 	return false
 }
@@ -525,6 +543,16 @@ type MemoryFact struct {
 	Source    MemorySource `json:"source"`
 	CreatedAt int64        `json:"createdAt"`
 	ChangedAt int64        `json:"changedAt"`
+	// Project is the project id the fact holds in; absent for every Project the bot works in.
+	Project string `json:"project,omitempty"`
+}
+
+// Recalled is a fact a worker's preamble quoted: its id, text, Project and where it came from.
+type Recalled struct {
+	ID      string       `json:"id"`
+	Text    string       `json:"text"`
+	Project string       `json:"project,omitempty"`
+	Source  MemorySource `json:"source"`
 }
 
 // MemoryMerge is lines of a memory a tidy-up made one: the texts it took in and the text it made.
@@ -642,6 +670,9 @@ type ActivityEntry struct {
 	// A work item: now, next or done. A worker's session is AgentID.
 	Bucket string `json:"bucket,omitempty"`
 	PR     PRRef  `json:"pr,omitzero"`
+
+	// A worker: the facts of its bot its preamble quoted.
+	Recalled []Recalled `json:"recalled,omitempty"`
 }
 
 // Suggestion is a next step a review of a bot's work found: a failure nobody has taken up. ID names its evidence

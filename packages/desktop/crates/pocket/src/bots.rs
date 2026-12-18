@@ -387,6 +387,8 @@ impl Desktop {
         match ev {
             MemoryEvent::Set { bot, fact, change } => _ = self.outbox.local.bot_memory_set(bot, fact, change),
             MemoryEvent::Undo { bot, entry } => _ = self.outbox.local.bot_memory_undo(bot, entry),
+            MemoryEvent::Remember { draft, edits } => _ = self.outbox.local.draft_accept(draft, edits.clone()),
+            MemoryEvent::Dismiss { draft } => _ = self.outbox.local.draft_dismiss(draft),
         }
         cx.notify();
     }

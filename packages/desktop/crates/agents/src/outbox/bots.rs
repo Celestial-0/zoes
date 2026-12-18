@@ -120,9 +120,19 @@ impl Outbox {
             FactChange::Keep => m["state"] = json!("kept"),
             FactChange::Archive => m["state"] = json!("archived"),
             FactChange::Text(text) => m["text"] = json!(text),
+            FactChange::Project(project) => m["project"] = json!(project),
             FactChange::Forget => m["forget"] = json!(true),
         }
         self.bot_verb("bot.memory.set", m)
+    }
+
+    /// Asks pocketd to draft a lesson the owner may remember, as `suggest_memory` does from a chat.
+    pub fn bot_memory_suggest(&self, bot_id: &str, text: &str, quote: &str, project: &str) -> String {
+        let mut m = json!({"botId": bot_id, "text": text, "quote": quote});
+        if !project.is_empty() {
+            m["project"] = json!(project);
+        }
+        self.bot_verb("bot.memory.suggest", m)
     }
 
     pub fn bot_memory_undo(&self, bot_id: &str, entry_id: &str) -> String {
@@ -424,7 +434,35 @@ mod tests {
         assert_eq!(set(FactChange::Archive)["state"], json!("archived"));
         assert_eq!(set(FactChange::Text("Ask first".into()))["text"], json!("Ask first"));
         assert_eq!(set(FactChange::Forget), json!({"type": "bot.memory.set", "botId": "bot-1", "factId": "mem-1", "forget": true}));
+        assert_eq!(set(FactChange::Project("proj-a".into()))["project"], json!("proj-a"));
+        assert_eq!(set(FactChange::Project(String::new()))["project"], json!(""));
         assert_eq!(sent(|o| o.bot_memory_undo("bot-1", "mch-2")), json!({"type": "bot.memory.undo", "botId": "bot-1", "entryId": "mch-2"}));
+    }
+
+    #[test]
+    fn a_scope_change_and_a_lesson_suggestion_are_like_their_goldens() {
+        let like = |golden: &str, mut frame: Value| {
+            let golden: Value = serde_json::from_str(golden).unwrap();
+            frame["id"] = golden["id"].clone();
+            assert_eq!(frame, golden);
+        };
+        let scope = sent(|o| o.bot_memory_set("bot-1", "mem-1", &FactChange::Project("p1".into())));
+        like(include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_memory_set_project.json"), scope);
+        let text = "Every bug fix ships with a regression test";
+        let suggest = sent(|o| o.bot_memory_suggest("bot-1", text, "always include a regression test for bug fixes", "p1"));
+        like(include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_memory_suggest.json"), suggest);
+    }
+
+    #[test]
+    fn suggesting_a_lesson_sends_its_text_quote_and_project_when_it_has_one() {
+        assert_eq!(
+            sent(|o| o.bot_memory_suggest("bot-1", "Add a test", "always test", "proj-a")),
+            json!({"type": "bot.memory.suggest", "botId": "bot-1", "text": "Add a test", "quote": "always test", "project": "proj-a"})
+        );
+        assert_eq!(
+            sent(|o| o.bot_memory_suggest("bot-1", "Add a test", "always test", "")),
+            json!({"type": "bot.memory.suggest", "botId": "bot-1", "text": "Add a test", "quote": "always test"})
+        );
     }
 
     #[test]

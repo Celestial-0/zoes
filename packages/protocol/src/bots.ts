@@ -229,10 +229,24 @@ export const BotDraft = Schema.Struct({
 });
 export type BotDraft = typeof BotDraft.Type;
 
-/** A draft's content, exactly one of `bot`, `skill`; draft.accept's `edits` replace it whole. */
+/**
+ * A lesson a bot suggests from the owner's correction: `text` as the fact would read, for `project` (absent: every
+ * Project), from the owner's words `quote`. `replaces` is the fact it would change and `previous` that fact's text.
+ */
+export const MemoryDraft = Schema.Struct({
+  text: Schema.String,
+  project: Schema.optional(Schema.String),
+  replaces: Schema.optional(Schema.String),
+  previous: Schema.optional(Schema.String),
+  quote: Schema.String,
+});
+export type MemoryDraft = typeof MemoryDraft.Type;
+
+/** A draft's content, exactly one of `bot`, `skill`, `memory`; draft.accept's `edits` replace it whole. */
 export const DraftBody = Schema.Struct({
   bot: Schema.optional(BotDraft),
   skill: Schema.optional(SkillDraft),
+  memory: Schema.optional(MemoryDraft),
 });
 export type DraftBody = typeof DraftBody.Type;
 
@@ -241,7 +255,7 @@ export const DraftResult = Schema.Struct({ botIds: Schema.Array(Schema.String) }
 export type DraftResult = typeof DraftResult.Type;
 
 /**
- * A draft as the owner sees it. `kind` (bot, skill) and `status` (open, accepted, dismissed, expired) are plain
+ * A draft as the owner sees it. `kind` (bot, skill, memory) and `status` (open, accepted, dismissed, expired) are plain
  * strings so a later one never breaks a decode. `result` is what accept made: the new bot's id (for a skill, the bot
  * that got it).
  */
@@ -253,6 +267,7 @@ export const DraftInfo = Schema.Struct({
   why: Schema.optional(Schema.String),
   bot: Schema.optional(BotDraft),
   skill: Schema.optional(SkillDraft),
+  memory: Schema.optional(MemoryDraft),
   result: Schema.optional(DraftResult),
   createdAt: Schema.Number,
   expiresAt: Schema.Number,
@@ -293,7 +308,8 @@ export type FactState = typeof FactState.Type;
 
 /**
  * One fact of a bot's memory, a line of its MEMORY.md unless archived. `source.kind` is chat, run, ticket, bot (another
- * bot) or owner; `source.label` names it ("home chat", "run Dec 1 9:00").
+ * bot) or owner; `source.label` names it ("home chat", "run Dec 1 9:00"). `project` is the project id it holds in;
+ * absent for every Project the bot works in.
  */
 export const MemoryFact = Schema.Struct({
   id: Schema.String,
@@ -302,6 +318,7 @@ export const MemoryFact = Schema.Struct({
   source: Schema.Struct({ kind: Schema.String, label: Schema.String }),
   createdAt: Schema.Number,
   changedAt: Schema.Number,
+  project: Schema.optional(Schema.String),
 });
 export type MemoryFact = typeof MemoryFact.Type;
 
@@ -331,6 +348,15 @@ export const MemoryEntry = Schema.Struct({
   archived: Schema.optional(Schema.Array(Schema.String)),
 });
 export type MemoryEntry = typeof MemoryEntry.Type;
+
+/** A fact a worker's preamble quoted: its id, text, Project and where it came from. */
+export const Recalled = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  project: Schema.optional(Schema.String),
+  source: Schema.Struct({ kind: Schema.String, label: Schema.String }),
+});
+export type Recalled = typeof Recalled.Type;
 
 /** What a bot's activity entry is: a ticket it filed, a run its wakes started, a job it handed on, or a change to its memory. */
 export const ActivityKind = Schema.Literal("ticket", "run", "handoff", "memory", "worker");
@@ -364,6 +390,8 @@ export const ActivityEntry = Schema.Struct({
   bucket: Schema.optional(Schema.Literal("now", "next", "done")),
   /** A worker's pull request. */
   pr: Schema.optional(PRRef),
+  /** The facts of its bot a worker's preamble quoted. */
+  recalled: Schema.optional(Schema.Array(Recalled)),
 });
 export type ActivityEntry = typeof ActivityEntry.Type;
 
@@ -435,14 +463,23 @@ export const BotClient = [
   Schema.Struct({ type: Schema.Literal("bot.connector.delete"), ...BotRef, name: Schema.String }),
   /** Asks for a bot's memory; pocketd answers with bot.memory and sends it again after each change. */
   Schema.Struct({ type: Schema.Literal("bot.memory"), ...BotRef }),
-  /** The owner's change to a fact: exactly one of `state`, `text` or `forget: true`. */
+  /** The owner's change to a fact: exactly one of `state`, `text`, `project` (a Project of the bot, "" for all) or `forget: true`. */
   Schema.Struct({
     type: Schema.Literal("bot.memory.set"),
     ...BotRef,
     factId: Schema.String,
     state: Schema.optional(Schema.Literal("kept", "archived")),
     text: Schema.optional(Schema.String),
+    project: Schema.optional(Schema.String),
     forget: Schema.optional(Schema.Literal(true)),
+  }),
+  /** The owner turns a lesson (from a session review) into a suggested lesson they then accept or dismiss like the bot's. */
+  Schema.Struct({
+    type: Schema.Literal("bot.memory.suggest"),
+    ...BotRef,
+    text: Schema.String,
+    quote: Schema.String,
+    project: Schema.optional(Schema.String),
   }),
   Schema.Struct({
     type: Schema.Literal("bot.memory.set"),

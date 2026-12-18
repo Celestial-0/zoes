@@ -2,8 +2,10 @@
 //! how a history entry reads.
 
 use crate::automations::logic::clock;
-use agents::bots::{Fact, MemoryEntry, Merged};
+use agents::bots::{Draft, Fact, MemoryEntry, Merged};
 use chrono::{DateTime, TimeZone};
+use serde_json::Value;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Sections<'a> {
@@ -107,11 +109,78 @@ pub(crate) fn entry_meta<Tz: TimeZone>(e: &MemoryEntry, bot: &str, facts: &[Fact
     format!("{who} · {at}")
 }
 
+/// A Project a bot works in, by the id pocketd keeps its facts under.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Scope {
+    pub(crate) id: String,
+    pub(crate) name: String,
+}
+
+/// The Projects of a bot (`paths`) that pocketd listed an id for, in the bot's order.
+pub(crate) fn scopes(paths: &[String], ids: &BTreeMap<String, String>) -> Vec<Scope> {
+    paths.iter().filter_map(|p| Some(Scope { id: ids.get(p).filter(|i| !i.is_empty())?.clone(), name: crate::util::basename(p) })).collect()
+}
+
+/// What a fact or lesson of Project `project` applies to; a Project the bot no longer works in reads as its id.
+pub(crate) fn scope_label(project: &str, scopes: &[Scope]) -> String {
+    if project.is_empty() {
+        return "All projects".into();
+    }
+    scopes.iter().find(|s| s.id == project).map_or_else(|| project.to_string(), |s| s.name.clone())
+}
+
+/// A lesson a bot suggested, as the Memory page and its chat card say it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Lesson {
+    pub(crate) id: String,
+    pub(crate) text: String,
+    pub(crate) scope: String,
+    pub(crate) quote: String,
+    /// The text of the fact it would replace.
+    pub(crate) previous: String,
+    body: Value,
+}
+
+pub(crate) fn lesson(d: &Draft, scopes: &[Scope]) -> Lesson {
+    let text = |key: &str| d.body.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    Lesson {
+        id: d.id.clone(),
+        text: text("text"),
+        scope: scope_label(&text("project"), scopes),
+        quote: text("quote"),
+        previous: text("previous"),
+        body: d.body.clone(),
+    }
+}
+
+impl Lesson {
+    /// The labelled lines under its text.
+    pub(crate) fn lines(&self) -> Vec<(&'static str, String)> {
+        [("Applies to", &self.scope), ("From your message", &self.quote), ("Replaces", &self.previous)]
+            .into_iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(label, v)| (label, v.clone()))
+            .collect()
+    }
+
+    /// What `draft.accept` takes to remember `text` instead; none when it is the proposed wording.
+    pub(crate) fn edits(&self, text: &str) -> Value {
+        let text = text.trim();
+        if text.is_empty() || text == self.text {
+            return Value::Null;
+        }
+        let mut body = self.body.clone();
+        body["text"] = Value::from(text);
+        serde_json::json!({"memory": body})
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use agents::bots::FactSource;
     use chrono::FixedOffset;
+    use serde_json::json;
 
     fn tz() -> FixedOffset {
         FixedOffset::east_opt(0).unwrap()
@@ -129,6 +198,7 @@ mod tests {
             source: FactSource { kind: "run".into(), label: "run Dec 1 9:00".into() },
             created_at,
             changed_at,
+            ..Default::default()
         }
     }
 
@@ -201,5 +271,52 @@ mod tests {
         assert_eq!(entry_meta(&entry("added", "bot"), "CI Watch", &facts, &tz()), "CI Watch · run Dec 1 9:00 · Dec 1 09:00");
         assert_eq!(entry_meta(&entry("added", "bot"), "CI Watch", &[], &tz()), "CI Watch · Dec 1 09:00");
         assert_eq!(entry_meta(&entry("tidied", "tidy"), "CI Watch", &facts, &tz()), "Tidy-up · Dec 1 09:00");
+    }
+
+    fn memory_draft(body: Value) -> Draft {
+        Draft { id: "drf_1".into(), bot_id: "bot-1".into(), kind: "memory".into(), body, status: "open".into(), ..Default::default() }
+    }
+
+    fn scope(id: &str, name: &str) -> Scope {
+        Scope { id: id.into(), name: name.into() }
+    }
+
+    #[test]
+    fn a_bots_projects_are_scopes_only_where_pocketd_gave_them_an_id() {
+        let ids = BTreeMap::from([("/code/app".to_string(), "p1".to_string()), ("/code/site".to_string(), String::new())]);
+        let paths = ["/code/app".to_string(), "/code/site".to_string(), "/code/other".to_string()];
+        assert_eq!(scopes(&paths, &ids), [scope("p1", "app")]);
+    }
+
+    #[test]
+    fn a_scope_reads_as_all_projects_a_project_name_or_the_id_of_one_the_bot_left() {
+        let list = [scope("p1", "app")];
+        assert_eq!(scope_label("", &list), "All projects");
+        assert_eq!(scope_label("p1", &list), "app");
+        assert_eq!(scope_label("p9", &list), "p9");
+    }
+
+    #[test]
+    fn a_lesson_says_its_scope_the_owners_words_and_the_fact_it_replaces() {
+        let d = memory_draft(
+            json!({"text": "Add a regression test to bug fixes", "project": "p1", "quote": "always add a test", "previous": "Tests are optional"}),
+        );
+        let l = lesson(&d, &[scope("p1", "app")]);
+        assert_eq!(
+            l.lines(),
+            [("Applies to", "app".to_string()), ("From your message", "always add a test".to_string()), ("Replaces", "Tests are optional".to_string())]
+        );
+        let plain = lesson(&memory_draft(json!({"text": "Ask first", "quote": "ask first"})), &[]);
+        assert_eq!(plain.lines(), [("Applies to", "All projects".to_string()), ("From your message", "ask first".to_string())]);
+    }
+
+    #[test]
+    fn a_lesson_accepted_as_proposed_sends_no_edits_and_an_edited_one_its_whole_body_with_the_new_wording() {
+        let body = json!({"text": "Add a test", "project": "p1", "quote": "always add a test"});
+        let l = lesson(&memory_draft(body.clone()), &[]);
+        assert_eq!(l.edits("Add a test"), Value::Null);
+        assert_eq!(l.edits("  Add a test "), Value::Null);
+        assert_eq!(l.edits("  "), Value::Null);
+        assert_eq!(l.edits(" Add a regression test "), json!({"memory": {"text": "Add a regression test", "project": "p1", "quote": "always add a test"}}));
     }
 }

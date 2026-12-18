@@ -147,6 +147,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botConnectorDelete(ClientMessage.ConnectorRef)
     case botMemory(ClientMessage.BotRef)
     case botMemorySet(ClientMessage.MemorySet)
+    case botMemorySuggest(ClientMessage.MemorySuggest)
     case botMemoryUndo(ClientMessage.MemoryUndo)
     case botActivity(ClientMessage.BotRef)
     case botSuggestionDismiss(ClientMessage.SuggestionDismiss)
@@ -331,6 +332,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bot.connector.delete": self = .botConnectorDelete(try ClientMessage.ConnectorRef(from: decoder))
         case "bot.memory": self = .botMemory(try ClientMessage.BotRef(from: decoder))
         case "bot.memory.set": self = .botMemorySet(try ClientMessage.MemorySet(from: decoder))
+        case "bot.memory.suggest": self = .botMemorySuggest(try ClientMessage.MemorySuggest(from: decoder))
         case "bot.memory.undo": self = .botMemoryUndo(try ClientMessage.MemoryUndo(from: decoder))
         case "bot.activity": self = .botActivity(try ClientMessage.BotRef(from: decoder))
         case "bot.suggestion.dismiss": self = .botSuggestionDismiss(try ClientMessage.SuggestionDismiss(from: decoder))
@@ -513,6 +515,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botConnectorDelete(let m): try m.encode(to: encoder)
         case .botMemory(let m): try m.encode(to: encoder)
         case .botMemorySet(let m): try m.encode(to: encoder)
+        case .botMemorySuggest(let m): try m.encode(to: encoder)
         case .botMemoryUndo(let m): try m.encode(to: encoder)
         case .botActivity(let m): try m.encode(to: encoder)
         case .botSuggestionDismiss(let m): try m.encode(to: encoder)
@@ -689,6 +692,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botConnectorDelete: "bot.connector.delete"
         case .botMemory: "bot.memory"
         case .botMemorySet: "bot.memory.set"
+        case .botMemorySuggest: "bot.memory.suggest"
         case .botMemoryUndo: "bot.memory.undo"
         case .botActivity: "bot.activity"
         case .botSuggestionDismiss: "bot.suggestion.dismiss"

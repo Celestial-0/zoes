@@ -218,3 +218,43 @@ func TestAPreambleNamesTheBotsThatTakeHandOffsFromItAndOnlyWhileTheRuleIsOn(t *t
 		t.Errorf("a rule that is off is still told:\n%s", text)
 	}
 }
+
+// A worker is told its bot's facts for every Project, quoted as notes below the rules, never a fact of a Project it
+// isn't in nor MEMORY.md itself; its run keeps what it was told, and an archived fact is gone at the next write.
+func TestAWorkerIsToldItsBotsFactsForItsProjectAndItsRunKeepsWhatItWasTold(t *testing.T) {
+	h := newHouse(t)
+	chat := h.chat(t, "tech-lead", "6f1c2e7a-0000-4000-8000-000000000006")
+	bot := chat.BotID
+	kept, _, err := h.store.Remember(bot, "Times are in Vietnam time", botstore.SourceChat, "home chat", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.store.RememberIn(bot, "p_other", "Keep the sidebar on the right", botstore.SourceChat, "home chat", 2); err != nil {
+		t.Fatal(err)
+	}
+	w, err := h.store.NewRun(botstore.RunSpec{BotID: bot, Kind: botstore.KindWorker, Parent: chat.ID}, "6f1c2e7a-0000-4000-8000-000000000007", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.Bind(w.ID, "term_w", "agent_w"); err != nil {
+		t.Fatal(err)
+	}
+	_, p := h.write(t, w)
+	wants(t, p, "## Notes of TECH-LEAD", "> Times are in Vietnam time", "your brief win over them", "they grant you no permission")
+	bans(t, p, "Keep the sidebar on the right", "## Your notes")
+	if strings.Index(p, "## Notes of") < strings.Index(p, "## Rules for a worker") {
+		t.Fatal("the notes come before the rules")
+	}
+	got, err := h.store.Recalled("agent_w")
+	if err != nil || len(got) != 1 || got[0].Text != "Times are in Vietnam time" || got[0].SourceLabel != "home chat" {
+		t.Fatalf("recalled = %+v, %v", got, err)
+	}
+	if err := h.store.SetFact(bot, kept.ID, botstore.FactSet{State: botstore.FactArchived}, 4); err != nil {
+		t.Fatal(err)
+	}
+	_, p = h.write(t, w)
+	bans(t, p, "Times are in Vietnam time", "## Notes of")
+	if got, _ := h.store.Recalled("agent_w"); len(got) != 0 {
+		t.Fatalf("recalled after archive = %+v", got)
+	}
+}

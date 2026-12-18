@@ -2,6 +2,7 @@
 
 mod library;
 pub(crate) mod logic;
+mod review;
 mod sheets;
 mod worker_log;
 
@@ -37,6 +38,7 @@ pub(crate) struct Panel {
     editor: Option<sheets::Editor>,
     searching: bool,
     pub(crate) locate: Option<String>,
+    reviews: review::Reviews,
 }
 
 impl Panel {
@@ -50,6 +52,7 @@ impl Panel {
         self.oldest_first = false;
         self.scroll.set_offset(point(px(0.), px(0.)));
         self.editor = None;
+        self.reviews.clear();
         self.searched.clear();
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
     }
@@ -86,6 +89,7 @@ impl Panel {
             typed: 0,
             editor: None,
             searching: false,
+            reviews: review::Reviews::default(),
         };
         (panel, subs)
     }

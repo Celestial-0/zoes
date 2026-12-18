@@ -250,7 +250,7 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
                         output: if call.status == "ok" { call.output.clone().unwrap_or_default() } else { String::new() },
                         open: call.status == "running",
                     })
-                } else if call.name.ends_with("propose_bot") && call.status != "error" {
+                } else if (call.name.ends_with("propose_bot") || call.name.ends_with("suggest_memory")) && call.status != "error" {
                     call.output.as_deref().and_then(draft_id).map(|draft| Kind::Proposal { draft })
                 } else if call.name.ends_with("__create_bot") && call.status == "ok" {
                     let made = call.output.as_deref().and_then(|o| serde_json::from_str::<Value>(o.trim()).ok());
@@ -443,6 +443,20 @@ mod tests {
         assert_eq!(draft_id(r#"{"draftId":"drf_ab12"}"#), Some("drf_ab12".into()));
         assert_eq!(draft_id("Proposed drf_zz9 for the owner."), Some("drf_zz9".into()));
         assert_eq!(draft_id("no draft here"), None);
+    }
+
+    #[test]
+    fn a_suggested_lesson_shows_as_a_proposal_unless_the_call_failed() {
+        let call = |status: &str| {
+            fold(
+                &items(
+                    json!([{"kind": "tool", "call": {"toolUseId": "t1", "name": "mcp__zoes__suggest_memory", "status": status, "output": "{\"draftId\":\"drf_m1\",\"status\":\"open\"}"}}]),
+                ),
+                &[],
+            )
+        };
+        assert_eq!(call("ok")[0].kind, Kind::Proposal { draft: "drf_m1".into() });
+        assert!(call("error").is_empty());
     }
 
     #[test]

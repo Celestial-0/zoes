@@ -8,9 +8,10 @@ import (
 
 	"pocketd/internal/botstore"
 	"pocketd/internal/proto"
+	"pocketd/internal/timeline"
 )
 
-// memoryVerb serves bot.memory, bot.memory.set and bot.memory.undo to a conn that offers bots.v2. bot.memory answers
+// memoryVerb serves bot.memory, bot.memory.set, bot.memory.suggest and bot.memory.undo to a conn that offers bots.v2. bot.memory answers
 // with the bot's memory and has the bots feed send it again after each change; a change answers with an ack.
 func (c *conn) memoryVerb(m proto.ClientMessage) error {
 	if c.s.Bots == nil || !slices.Contains(c.caps, proto.CapBotsV2) {
@@ -36,7 +37,14 @@ func (c *conn) memoryVerb(m proto.ClientMessage) error {
 			c.memoryDone(m.ID, c.s.Bots.EditNotes(m.BotID, m.PreviousNotes, m.Notes, now))
 			break
 		}
-		c.memoryDone(m.ID, c.s.Bots.SetFact(m.BotID, m.FactID, botstore.FactSet{State: m.FactState, Text: m.Text, Forget: m.Forget}, now))
+		c.memoryDone(m.ID, c.s.Bots.SetFact(m.BotID, m.FactID, botstore.FactSet{State: m.FactState, Text: m.Text, Project: m.FactProject, Forget: m.Forget}, now))
+	case "bot.memory.suggest":
+		if timeline.HasCredential(m.Text) || timeline.HasCredential(m.Quote) {
+			c.botDone(m.ID, errCredential)
+			break
+		}
+		_, _, err := c.s.Bots.SuggestMemory(m.BotID, botstore.MemoryDraft{Text: m.Text, Quote: m.Quote, Project: m.Project}, now)
+		c.memoryDone(m.ID, err)
 	case "bot.memory.undo":
 		c.memoryDone(m.ID, c.s.Bots.UndoMemory(m.BotID, m.EntryID, now))
 	default:
@@ -100,7 +108,7 @@ func memoryFacts(fs []botstore.Fact) []proto.MemoryFact {
 	out := make([]proto.MemoryFact, 0, len(fs))
 	for _, f := range fs {
 		out = append(out, proto.MemoryFact{ID: f.ID, Text: f.Text, State: f.State,
-			Source: proto.MemorySource{Kind: f.SourceKind, Label: f.SourceLabel}, CreatedAt: f.CreatedAt, ChangedAt: f.ChangedAt})
+			Source: proto.MemorySource{Kind: f.SourceKind, Label: f.SourceLabel}, CreatedAt: f.CreatedAt, ChangedAt: f.ChangedAt, Project: f.Project})
 	}
 	return out
 }

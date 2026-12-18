@@ -880,7 +880,7 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.botVerb(m)
 	case "bot.connector.set", "bot.connector.delete":
 		return c.connectorVerb(m)
-	case "bot.memory", "bot.memory.set", "bot.memory.undo":
+	case "bot.memory", "bot.memory.set", "bot.memory.suggest", "bot.memory.undo":
 		return c.memoryVerb(m)
 	case "bot.activity":
 		return c.activityVerb(m)

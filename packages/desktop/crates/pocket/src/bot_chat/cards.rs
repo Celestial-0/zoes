@@ -151,6 +151,11 @@ impl Desktop {
             Kind::File { bot_id, file_id, name, size } => self.bot_file(&id, bot_id, file_id, name, *size, cx).into_any_element(),
             Kind::Proposal { draft } => {
                 let d = self.agents.bots.drafts.iter().find(|d| d.id == *draft);
+                if let Some(d) = d.filter(|d| d.kind == "memory") {
+                    let scopes = self.agents.bots.bot(&d.bot_id).map(|b| crate::bots::memory::logic::scopes(&b.projects, &self.store.ids)).unwrap_or_default();
+                    let lesson = crate::bots::memory::logic::lesson(d, &scopes);
+                    return proposal::lesson_card(&id, &d.bot_id, &lesson, &proposal::shown(Some(d), crate::util::now_ms()), cx).into_any_element();
+                }
                 let bots: Vec<(String, String)> = self.agents.bots.bots.iter().map(|b| (b.id.clone(), b.name.clone())).collect();
                 let p = d.map(|d| proposal::proposal(d, &bots)).unwrap_or_default();
                 let shown = proposal::shown(d, crate::util::now_ms());

@@ -44,6 +44,7 @@ type Fact struct {
 	SourceLabel string `json:"sourceLabel"`
 	CreatedAt   int64  `json:"createdAt"`
 	ChangedAt   int64  `json:"changedAt"`
+	Project     string `json:"project,omitempty"` // project id; "" for every Project the bot works in
 }
 
 // MemoryEntry is one change to a fact. Text is the fact's text after it, or before it for a forget, and
@@ -58,9 +59,10 @@ type MemoryEntry struct {
 	Archived                                []string
 }
 
-// FactSet is the owner's change to a fact: a new state, a new text, or forgetting it.
+// FactSet is the owner's change to a fact: a new state, a new text, a new Project (non-nil; "" for all), or forgetting it.
 type FactSet struct {
 	State, Text string
+	Project     *string
 	Forget      bool
 }
 
@@ -73,11 +75,11 @@ func FactText(text string) (string, error) {
 	return text, nil
 }
 
-const factCols = `id, text, state, source_kind, source_label, created_at, changed_at`
+const factCols = `id, text, state, source_kind, source_label, created_at, changed_at, project`
 
 func scanFact(row interface{ Scan(...any) error }) (Fact, error) {
 	var f Fact
-	err := row.Scan(&f.ID, &f.Text, &f.State, &f.SourceKind, &f.SourceLabel, &f.CreatedAt, &f.ChangedAt)
+	err := row.Scan(&f.ID, &f.Text, &f.State, &f.SourceKind, &f.SourceLabel, &f.CreatedAt, &f.ChangedAt, &f.Project)
 	return f, err
 }
 
@@ -149,9 +151,9 @@ func memoryHistory(tx *sql.Tx, id string) ([]MemoryEntry, error) {
 	return history, nil
 }
 
-// facts is bot id's facts that match where, newest first.
-func facts(q querier, id, where string) ([]Fact, error) {
-	rows, err := q.Query(`SELECT `+factCols+` FROM bot_memory WHERE bot_id = ? AND `+where+` ORDER BY created_at DESC, rowid DESC`, id)
+// facts is bot id's facts that match where with args, newest first.
+func facts(q querier, id, where string, args ...any) ([]Fact, error) {
+	rows, err := q.Query(`SELECT `+factCols+` FROM bot_memory WHERE bot_id = ? AND `+where+` ORDER BY created_at DESC, rowid DESC`, append([]any{id}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -167,9 +169,14 @@ func facts(q querier, id, where string) ([]Fact, error) {
 	return out, rows.Err()
 }
 
-// Remember saves text as a New fact of bot id, from source kind and label, and says whether it added one: the same
-// text (any case) as a fact not archived adds none.
+// Remember saves text as a New fact of bot id for every Project, from source kind and label, and says whether it added
+// one: the same text (any case) as a fact not archived adds none.
 func (s *Store) Remember(id, text, kind, label string, now int64) (Fact, bool, error) {
+	return s.RememberIn(id, "", text, kind, label, now)
+}
+
+// RememberIn is Remember for a fact that holds only in Project project ("" for all).
+func (s *Store) RememberIn(id, project, text, kind, label string, now int64) (Fact, bool, error) {
 	text, err := FactText(text)
 	if err != nil {
 		return Fact{}, false, err
@@ -182,7 +189,7 @@ func (s *Store) Remember(id, text, kind, label string, now int64) (Fact, bool, e
 		if !errors.Is(err, sql.ErrNoRows) {
 			return false, err
 		}
-		f = Fact{ID: NewID("mem_", 8), Text: text, State: FactNew, SourceKind: kind, SourceLabel: label, CreatedAt: now, ChangedAt: now}
+		f = Fact{ID: NewID("mem_", 8), Text: text, State: FactNew, SourceKind: kind, SourceLabel: label, CreatedAt: now, ChangedAt: now, Project: project}
 		added = true
 		return true, record(tx, id, f.ID, ChangeAdded, ActorBot, nil, &f, now)
 	})
@@ -275,6 +282,11 @@ func (s *Store) SetFact(id, factID string, set FactSet, now int64) error {
 		}
 		after, change := before, ChangeEdited
 		switch {
+		case set.Project != nil:
+			if err := inProjects(tx, id, *set.Project); err != nil {
+				return false, err
+			}
+			after.Project = *set.Project
 		case set.Text != "":
 			after.Text = set.Text
 		case set.State == FactKept:
@@ -290,6 +302,24 @@ func (s *Store) SetFact(id, factID string, set FactSet, now int64) error {
 		after.ChangedAt = now
 		return true, record(tx, id, factID, change, ActorOwner, &before, &after, now)
 	})
+}
+
+// ErrNotBotProject refuses a fact scoped to a Project its bot doesn't work in.
+var ErrNotBotProject = errors.New("This bot doesn't work in that Project")
+
+// inProjects refuses a project that is neither "" nor one of bot id's Projects.
+func inProjects(q querier, id, project string) error {
+	if project == "" {
+		return nil
+	}
+	var in bool
+	if err := q.QueryRow(`SELECT EXISTS (SELECT 1 FROM bot_projects WHERE bot_id = ? AND project_id = ?)`, id, project).Scan(&in); err != nil {
+		return err
+	}
+	if !in {
+		return ErrNotBotProject
+	}
+	return nil
 }
 
 // UndoMemory takes back change entryID of bot id, which must be the latest change to its fact: the fact goes back to
@@ -353,8 +383,8 @@ func recordIn(tx *sql.Tx, tidy, id, factID, change, actor string, before, after 
 }
 
 func putFact(tx *sql.Tx, id string, f Fact) error {
-	_, err := tx.Exec(`INSERT INTO bot_memory (`+factCols+`, bot_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		f.ID, f.Text, f.State, f.SourceKind, f.SourceLabel, f.CreatedAt, f.ChangedAt, id)
+	_, err := tx.Exec(`INSERT INTO bot_memory (`+factCols+`, bot_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		f.ID, f.Text, f.State, f.SourceKind, f.SourceLabel, f.CreatedAt, f.ChangedAt, f.Project, id)
 	return err
 }
 
@@ -407,9 +437,39 @@ func renderMemory(tx *sql.Tx, id string) (string, error) {
 	}
 	var b strings.Builder
 	for i := len(shown) - 1; i >= 0; i-- {
-		b.WriteString("- " + shown[i].Text + "\n")
+		b.WriteString("- " + shown[i].Text + projectNote(tx, shown[i].Project) + "\n")
 	}
 	return b.String(), nil
+}
+
+// projectNote is how MEMORY.md marks a fact of Project project: "" for every Project.
+func projectNote(q querier, project string) string {
+	if project == "" {
+		return ""
+	}
+	return " (only in Project " + ProjectName(q, project) + ")"
+}
+
+// ProjectName is the folder name of Project id, or id itself when it is gone.
+func ProjectName(q querier, id string) string {
+	var path string
+	if err := q.QueryRow(`SELECT path FROM projects WHERE id = ?`, id).Scan(&path); err != nil || path == "" {
+		return id
+	}
+	return filepath.Base(path)
+}
+
+// MaxRecalled is the most facts a worker's preamble quotes.
+const MaxRecalled = 40
+
+// Recall is what a worker of bot id in Project project ("" for none) is told it remembers: its facts not archived that
+// hold in every Project or in project, newest first, at most MaxRecalled. A worker with no Project gets no fact of one.
+func (s *Store) Recall(id, project string) ([]Fact, error) {
+	all, err := facts(s.db, id, `state != ? AND (project = '' OR project = ?)`, FactArchived, project)
+	if len(all) > MaxRecalled {
+		all = all[:MaxRecalled]
+	}
+	return all, err
 }
 
 // adoptNotes makes each line of the MEMORY.md a bot wrote itself a Kept fact, once per bot, so pocketd's first rewrite

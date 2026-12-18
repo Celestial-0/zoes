@@ -303,6 +303,7 @@ var serverGolden = map[string]any{
 	"bot_memory": NewBotMemory("m1", "bot-1", []MemoryFact{
 		{ID: "mem-2", Text: "login.spec.ts is flaky: about 1 run in 6 on main", State: "new", Source: MemorySource{Kind: "run", Label: "run Dec 1 9:00"}, CreatedAt: 3, ChangedAt: 3},
 		{ID: "mem-1", Text: "Never merge without asking", State: "kept", Source: MemorySource{Kind: "chat", Label: "home chat"}, CreatedAt: 1, ChangedAt: 2},
+		{ID: "mem-0", Text: "Keep the sidebar on the left", State: "kept", Source: MemorySource{Kind: "chat", Label: "home chat"}, CreatedAt: 1, ChangedAt: 1, Project: "p1"},
 	}, []MemoryEntry{
 		{ID: "mch-3", FactID: "mem-2", Change: "added", Actor: "bot", Text: "login.spec.ts is flaky: about 1 run in 6 on main", At: 3, Undoable: true},
 		{ID: "mch-2", FactID: "mem-1", Change: "kept", Actor: "owner", Text: "Never merge without asking", At: 2, Undoable: true},
@@ -328,7 +329,8 @@ var serverGolden = map[string]any{
 	}, nil),
 	"bot_activity_empty": NewBotActivity("", "bot-2", nil, nil),
 	"bot_activity_work": NewBotActivity("a2", "bot-1", []ActivityEntry{
-		{ID: "worker:task-3", Kind: ActivityWorker, At: 9, Title: "Fix the login", State: "completed", Detail: "Opened the pull request", AgentID: "a2", EndedAt: 9, Bucket: BucketDone, PR: PRRef{Repo: "acme/site", Number: 7}},
+		{ID: "worker:task-3", Kind: ActivityWorker, At: 9, Title: "Fix the login", State: "completed", Detail: "Opened the pull request", AgentID: "a2", EndedAt: 9, Bucket: BucketDone, PR: PRRef{Repo: "acme/site", Number: 7},
+			Recalled: []Recalled{{ID: "mem-0", Text: "Keep the sidebar on the left", Project: "p1", Source: MemorySource{Kind: "chat", Label: "home chat"}}}},
 		{ID: "worker:task-4", Kind: ActivityWorker, At: 8, Title: "Bump the SDK", State: "queued", Bucket: BucketNext},
 		{ID: "handoff:task-2", Kind: ActivityHandoff, At: 7, Title: "Asked QA: check the login", State: "sent", Bucket: BucketNow},
 	}, nil),
@@ -352,6 +354,9 @@ var serverGolden = map[string]any{
 		{ID: "drf-3", Kind: DraftBot, ProposerBotID: "bot-1", Status: DraftAccepted,
 			DraftBody: DraftBody{Bot: &BotDraft{Name: "Scout"}},
 			Result:    &DraftResult{BotIDs: []string{"bot-3"}}, CreatedAt: 1, ExpiresAt: 2},
+		{ID: "drf-4", Kind: DraftMemory, ProposerBotID: "bot-1", Status: DraftOpen, Why: "no, always indent with two spaces",
+			DraftBody: DraftBody{Memory: &MemoryDraft{Text: "Indent with two spaces", Project: "p1", Replaces: "mem-1", Previous: "Indent with tabs", Quote: "no, always indent with two spaces"}},
+			CreatedAt: 1, ExpiresAt: 1209600001},
 	}),
 	"draft_list_empty": NewDraftList(nil),
 	"template_list": NewTemplateList("r1", []TemplateInfo{

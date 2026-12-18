@@ -24,6 +24,18 @@
       },
       "createdAt": 1,
       "changedAt": 2
+    },
+    {
+      "id": "mem-0",
+      "text": "Keep the sidebar on the left",
+      "state": "kept",
+      "source": {
+        "kind": "chat",
+        "label": "home chat"
+      },
+      "createdAt": 1,
+      "changedAt": 1,
+      "project": "p1"
     }
   ],
   "history": [

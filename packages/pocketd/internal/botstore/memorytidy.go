@@ -197,9 +197,12 @@ func planTidy(tidy Tidy, candidates []Fact, now int64) (tidyPlan, error) {
 			}
 			from = append(from, f)
 		}
+		if slices.ContainsFunc(from, func(f Fact) bool { return f.Project != from[0].Project }) {
+			return plan, badTidy("facts of different Projects can't be merged")
+		}
 		slices.SortStableFunc(from, func(a, b Fact) int { return cmp.Compare(a.CreatedAt, b.CreatedAt) })
 		into := Fact{ID: NewID("mem_", 8), Text: text, State: FactKept, SourceKind: from[0].SourceKind, SourceLabel: from[0].SourceLabel,
-			CreatedAt: from[0].CreatedAt, ChangedAt: now}
+			CreatedAt: from[0].CreatedAt, ChangedAt: now, Project: from[0].Project}
 		if slices.ContainsFunc(from, func(f Fact) bool { return f.State == FactNew }) {
 			into.State = FactNew
 		}

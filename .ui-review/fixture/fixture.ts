@@ -202,6 +202,13 @@ function write(path: string, text: string) {
   writeFileSync(path, text);
 }
 // FIXTURE_CHANGED=n changes n more files across 40 folders in the first repo's first worktree, the size of a big refactor.
+// FIXTURE_BOT_MEMORY=1: the captain's home chat holds the owner's correction and its suggest_memory call, whose card the lesson draft draws.
+const LESSON_CHAT = () => stamp("fix", [
+  { id: "fix-m1", kind: "user", text: "no, never merge even when CI is green" },
+  { id: "fix-m2", kind: "assistant", text: "Understood. I'll suggest keeping that." },
+  { id: "fix-m3", kind: "tool", call: { toolUseId: "tu-fix-m3", name: "mcp__zoes__suggest_memory", detail: { kind: "other", input: {} }, status: "ok", output: '{"draftId":"drf_mem1","status":"open"}', durationMs: 40 } },
+  { id: "fix-m4", kind: "result", ok: true, durationMs: 2_000 },
+] as Item[]);
 const CHANGED = Number(process.env.FIXTURE_CHANGED ?? 0);
 const changedFile = (i: number) => `src/gen/m${i % 40}/f${i}.ts`;
 const lines = (tag: string, n: number) => Array.from({ length: n }, (_, i) => `export const ${tag}${i} = ${i};`).join("\n") + "\n";
@@ -1973,6 +1980,23 @@ if (process.env.FIXTURE_BOTS) {
       return t;
     }),
   );
+  // FIXTURE_BOT_MEMORY=1: the captain's worker "Fix the coupon rounding" settled; its log holds the brief, `pnpm test` failing twice,
+  // an owner correction and a pass (see MEMORY_WORKER_LOG), and its Activity entry lists the note it was given.
+  if (process.env.FIXTURE_BOT_MEMORY) {
+    const t: Task = { taskId: "fix-rev", parentId: "fix", childId: "fix-rev", title: "Fix the coupon rounding", agent: "claude", status: "completed", summary: "Rounded coupons to cents; pnpm test passes.", createdAt: now - 180 * MIN, settledAt: now - 120 * MIN };
+    tasks.get("fix")!.push(t);
+    const at = (m: number) => now - (180 - m) * MIN;
+    const call = (id: string, status: string, output: string) => ({ toolUseId: id, name: "Bash", status, output, detail: { kind: "shell", command: "pnpm test" } });
+    childTimelines.set("fix-rev", [
+      { id: "rev-brief", seq: 1, ts: at(0), kind: "user", text: "Fix the coupon rounding in the cart total." },
+      { id: "rev-t1", seq: 2, ts: at(10), kind: "tool", call: call("tu-rev-1", "error", "FAIL cart.test.ts: expected 9.99, got 9.989999") },
+      { id: "rev-t2", seq: 3, ts: at(20), kind: "tool", call: call("tu-rev-2", "error", "FAIL cart.test.ts: expected 9.99, got 9.989999") },
+      { id: "rev-u1", seq: 4, ts: at(30), kind: "user", text: "Always round coupons to cents with toFixed(2), never with Math.floor" },
+      { id: "rev-t3", seq: 5, ts: at(40), kind: "tool", call: call("tu-rev-3", "ok", "12 passed") },
+      { id: "rev-r", seq: 6, ts: at(50), kind: "result", ok: true, durationMs: 3000 },
+    ] as Item[]);
+    summaries.push({ ...pm, id: "fix-rev", terminalId: "", title: t.title, provider: "claude", model: undefined, effort: undefined, status: "done", failed: false, pinned: false, chatOnly: true, recap: {}, parent: "fix", relationship: "subagent", createdBy: "agent:fix", delegation: { taskId: t.taskId, status: "completed", workState: "done" }, createdAt: t.createdAt, updatedAt: t.settledAt } as (typeof summaries)[number]);
+  }
 }
 // FIXTURE_BOTS_V2=1: pocketd also offers bots.v2. With FIXTURE_BOTS, its sessions become runs of generic bots: app-android's PM is
 // "Release captain" (its home chat "fix" waits on the user), its Dev and QA are bots of their own at work, app-ios's PM is "Planner"
@@ -2041,12 +2065,16 @@ if (BOTS_V2 && process.env.FIXTURE_BOTS) {
   // FIXTURE_BOT_HOST=1: the captain runs on devbox, which can't be reached; its Home chat there comes from bot.timeline.
   if (process.env.FIXTURE_BOT_HOST)
     BOT_LIST = BOT_LIST.map((b) => (b.id === "bot_captain" ? { ...b, terminalId: undefined, host: "devbox", homeAgentId: "devbox/a9", hostError: "Couldn't reach devbox" } : b));
+  if (process.env.FIXTURE_BOT_MEMORY) BOT_LIST = BOT_LIST.map((b) => (b.id === "bot_captain" ? { ...b, projects: [android] } : b));
   // Task 64: SEO watcher has two connectors to show and remove.
   BOT_LIST = BOT_LIST.map((b) => (b.id === "bot_seo" ? { ...b, connectors: ["github", "search-console"] } : b));
   DRAFT_LIST = [
     { id: "drf_1", kind: "bot", proposerBotId: "bot_planner", status: "open", why: "Broken links keep coming back after each deploy.", bot: { name: "Link checker", soul: "# Link checker\n\nChecks every page for broken links each night and reports them.\n", skills: [{ name: "link-audit", body: "Crawl the site and list broken links." }], connectors: ["github"] }, result: {}, createdAt: now - 600_000, expiresAt: now + 14 * 86_400_000 },
     { id: "drf_2", kind: "bot", proposerBotId: "bot_planner", status: "accepted", why: "The sitemap drifts.", bot: { name: "Sitemap keeper", soul: "Keeps the sitemap current.", skills: [], connectors: [] }, result: { botIds: ["bot_links"] }, createdAt: now - 900_000, expiresAt: now + 14 * 86_400_000 },
   ];
+  // FIXTURE_BOT_MEMORY=1: Release captain suggested a lesson from the owner's correction (its chat shows the card), replacing a kept fact.
+  if (process.env.FIXTURE_BOT_MEMORY)
+    DRAFT_LIST.push({ id: "drf_mem1", kind: "memory", proposerBotId: "bot_captain", status: "open", why: "no, never merge even when CI is green", memory: { text: "Never merge without asking, even when CI is green", project: registered.get(repoPath("app-android"))!.id, replaces: "mem_4", previous: "Never merge without asking", quote: "no, never merge even when CI is green" }, createdAt: now - 5 * MIN, expiresAt: now + 14 * 86_400_000 });
 }
 // FIXTURE_BOT_PROTO=1 (with FIXTURE_BOTS and FIXTURE_BOTS_V2): the bots and threads of the zoes-bot prototype, so its Bots
 // screens can be captured against the prototype's: Zoe (main), Quality (Scout, Specs, Patch) and Releases (Sprout, Quill).
@@ -2529,7 +2557,7 @@ const botSkillVerb = (ws: { send(s: string): unknown }, f: { type: string; id: s
 };
 // P3's memory: Release captain has two New facts, three Kept and one Archived. Set and undo change them and send the
 // memory again, with the latest change to each fact undoable.
-type Fact = { id: string; text: string; state: string; source: { kind: string; label: string }; createdAt: number; changedAt: number };
+type Fact = { id: string; text: string; state: string; source: { kind: string; label: string }; createdAt: number; changedAt: number; project?: string };
 type MemoryEntry = { id: string; factId: string; change: string; actor: string; text: string; at: number; before?: Fact };
 const fact = (id: string, text: string, state: string, kind: string, label: string, ago: number): Fact =>
   ({ id, text, state, source: { kind, label }, createdAt: now - ago * MIN, changedAt: now - ago * MIN });
@@ -2541,6 +2569,7 @@ let MEMORY: Fact[] = [
   fact("mem_2", "Changelog lines start with a verb", "kept", "bot", "from Dev", 9 * 1440),
   fact("mem_1", "Start a worker session for each flaky test", "archived", "run", "run Nov 30 9:00", 10 * 1440),
 ];
+if (process.env.FIXTURE_BOT_MEMORY) MEMORY.unshift({ ...fact("mem_7", "Keep the sidebar on the left", "kept", "chat", "home chat", 3 * 60), project: registered.get(repoPath("app-android"))!.id });
 type Tidy = { merged: { from: string[]; into: string }[]; archived: string[] };
 let MEMORY_LOG: (MemoryEntry & Partial<Tidy>)[] = [
   { id: "mch_7", factId: "", change: "tidied", actor: "tidy", text: "Tidied 5 lines: 2 merged, 3 moved to archive", at: now - 20 * MIN,
@@ -2625,6 +2654,7 @@ const EARLIER = [
   { id: "e6", seq: 5, kind: "result", ok: true, durationMs: 9_000 },
 ].map((i) => ({ ...i, ts: now - (1440 + 60 - i.seq) * MIN }));
 const P4_ACTIVITY = [
+  ...(process.env.FIXTURE_BOT_MEMORY ? [activity("worker", "fix-rev", 120, "Fix the coupon rounding", "completed", { agentId: "fix-rev", bucket: "done", endedAt: now - 120 * MIN, recalled: [{ id: "mem_7", text: "Keep the sidebar on the left", project: registered.get(repoPath("app-android"))!.id, source: { kind: "chat", label: "home chat" } }, { id: "mem_3", text: "Release branches are cut on the second Tuesday", source: { kind: "ticket", label: "#42 merged" } }] })] : []),
   activity("worker", "tk_2", 5, "Bump react-native to 0.77", "running", { agentId: "fix-dev", detail: "Dev", bucket: "now", pr: { repo: "acme/app-android", number: 415 } }),
   activity("run", "wake_au7_0", 1, "Woke on schedule", "held", { trigger: "schedule", automationId: "au7", bucket: "next" }),
   activity("worker", "tk_1", 1440 + 50, "Write release notes", "done", { agentId: "fix-dev", detail: "Dev", endedAt: now - (1440 + 50) * MIN, bucket: "done", pr: { repo: "acme/app-android", number: 412 } }),
@@ -2796,7 +2826,7 @@ Bun.serve({
         const a = scenario.agents.find((a) => a.id === f.agentId);
         if (a) {
           // Kept once numbered, so a reload after a rewind finds the same seqs the turns name.
-          const all = a.id === CHAT_AGENT && held.has(a.id) ? held.get(a.id)! : timeline(a);
+          const all = a.id === CHAT_AGENT && held.has(a.id) ? held.get(a.id)! : process.env.FIXTURE_BOT_MEMORY && a.id === "fix" ? LESSON_CHAT() : timeline(a);
           const items = all.filter((i: any) => i.seq < (cutFrom.get(a.id) ?? Infinity));
           held.set(a.id, items);
           ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: a.id, ...paged(items, f.limit) }));

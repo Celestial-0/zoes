@@ -16,7 +16,18 @@
       "pr": {
         "repo": "acme/site",
         "number": 7
-      }
+      },
+      "recalled": [
+        {
+          "id": "mem-0",
+          "text": "Keep the sidebar on the left",
+          "project": "p1",
+          "source": {
+            "kind": "chat",
+            "label": "home chat"
+          }
+        }
+      ]
     },
     {
       "id": "worker:task-4",

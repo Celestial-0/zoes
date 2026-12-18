@@ -77,12 +77,21 @@ var botVerbs = map[string]verbDecoder{
 	},
 	"bot.memory.set": func(f fields, m *ClientMessage) bool {
 		if f["notes"] != nil || f["previousNotes"] != nil {
-			return botRef(f, m) && f["factId"] == nil && f["state"] == nil && f["text"] == nil && f["forget"] == nil &&
+			return botRef(f, m) && f["factId"] == nil && f["state"] == nil && f["text"] == nil && f["forget"] == nil && f["project"] == nil &&
 				f.get("previousNotes", &m.PreviousNotes) && m.PreviousNotes != nil && f.get("notes", &m.Notes) && m.Notes != nil
+		}
+		if f.has("project") {
+			m.FactProject = new(string)
+			if !f.get("project", m.FactProject) {
+				return false
+			}
 		}
 		return botRef(f, m) && f.text("factId", &m.FactID) && f.optionalString("state", &m.FactState) &&
 			f.optionalString("text", &m.Text) && f.optionalBool("forget", &m.Forget) &&
-			(m.FactState == "" || slices.Contains(FactStates, m.FactState)) && oneOf(m.FactState != "", m.Text != "", m.Forget)
+			(m.FactState == "" || slices.Contains(FactStates, m.FactState)) && oneOf(m.FactState != "", m.Text != "", m.Forget, m.FactProject != nil)
+	},
+	"bot.memory.suggest": func(f fields, m *ClientMessage) bool {
+		return botRef(f, m) && f.text("text", &m.Text) && f.text("quote", &m.Quote) && f.optionalString("project", &m.Project)
 	},
 	"bot.memory.undo": func(f fields, m *ClientMessage) bool { return botRef(f, m) && f.text("entryId", &m.EntryID) },
 	"bot.ticket.hand": func(f fields, m *ClientMessage) bool { return botRef(f, m) && f.text("ticketId", &m.TicketID) },

@@ -2,6 +2,7 @@
 //! each reads and where a row goes when pressed; what its Library shows and asks pocketd for; and whether the panel
 //! shows its home or a worker's log.
 
+use crate::bots::memory::logic::{Scope, scope_label};
 use agents::bots::{ActivityEntry, LibraryEntry, LibraryPage, Suggestion};
 use ui::StepMark;
 
@@ -292,6 +293,31 @@ pub(super) fn can_bring(branch: &str, repo: &git::Repo) -> bool {
     repo.branch == branch && repo.base.as_deref().is_some_and(|base| git::github::base_branch(base) != branch)
 }
 
+/// A note a worker's preamble quoted, as its log lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Note {
+    pub(crate) text: String,
+    pub(crate) source: String,
+    pub(crate) scope: String,
+}
+
+/// The notes the worker of `task` (session `child`) was given, per its entry in the bot's activity; none when the
+/// activity has no such entry yet.
+pub(crate) fn given_notes(entries: &[ActivityEntry], task: &str, child: &str, scopes: &[Scope]) -> Option<Vec<Note>> {
+    let worker = entries.iter().find(|e| e.kind == "worker" && (e.id == format!("worker:{task}") || (!child.is_empty() && e.agent_id == child)))?;
+    Some(
+        worker
+            .recalled
+            .iter()
+            .map(|r| Note {
+                text: r.text.clone(),
+                source: if r.source.label.is_empty() { r.source.kind.clone() } else { r.source.label.clone() },
+                scope: scope_label(&r.project, scopes),
+            })
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -481,5 +507,22 @@ mod tests {
         );
         let bare = Suggestion { title: "Run failed: Nightly".into(), ..Default::default() };
         assert_eq!(ask_text(&bare), "A review of your work found: Run failed: Nightly.\nLook into it and take the next step.");
+    }
+
+    #[test]
+    fn a_worker_lists_the_notes_its_preamble_quoted_with_their_source_and_scope() {
+        let json = serde_json::json!([
+            {"id": "worker:t1", "kind": "worker", "agentId": "w1", "recalled": [
+                {"id": "m1", "text": "Keep tabs", "project": "p1", "source": {"kind": "chat", "label": "chat Dec 1"}},
+                {"id": "m2", "text": "Ask first", "source": {"kind": "owner"}}
+            ]},
+            {"id": "worker:t2", "kind": "worker", "agentId": "w2"}
+        ]);
+        let entries: Vec<ActivityEntry> = serde_json::from_value(json).unwrap();
+        let scopes = [Scope { id: "p1".into(), name: "app".into() }];
+        let note = |text: &str, source: &str, scope: &str| Note { text: text.into(), source: source.into(), scope: scope.into() };
+        assert_eq!(given_notes(&entries, "t1", "w1", &scopes), Some(vec![note("Keep tabs", "chat Dec 1", "app"), note("Ask first", "owner", "All projects")]));
+        assert_eq!(given_notes(&entries, "t2", "w2", &scopes), Some(vec![]), "a worker that was given none says so");
+        assert_eq!(given_notes(&entries, "t3", "w3", &scopes), None, "a worker the activity doesn't list yet says nothing");
     }
 }

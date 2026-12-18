@@ -197,6 +197,7 @@ dependencies = [
  "chrono",
  "futures",
  "rcgen",
+ "regex",
  "rustls",
  "rustls-webpki",
  "serde",

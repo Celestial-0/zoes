@@ -1,14 +1,28 @@
 //! The worker timeline, scoped to one task in the current bot's home chat.
 
-use super::logic::can_bring;
+use super::logic::{Note, can_bring, given_notes};
 use crate::bot_chat::pixels::{PixelMark, worker_mark};
 use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
+use agents::bots::BotInfo;
 use agents::delegations::Delegation;
 use gpui_kit::*;
 use theme::MONO;
 use ui::Variant;
+
+/// What the worker's preamble quoted from the bot's memory: each note with where it came from and where it applies.
+fn notes_list(notes: &[Note]) -> Div {
+    let list = div().flex().flex_col().gap(px(6.)).children(notes.iter().map(|n| {
+        div()
+            .flex()
+            .flex_col()
+            .child(div().text_color(TEXT_2).child(n.text.clone()))
+            .child(div().text_size(px(12.)).text_color(TEXT_3).child(format!("{} · {}", n.source, n.scope)))
+    }));
+    let heading = div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_3).child("Notes it was given");
+    div().flex().flex_col().gap(px(6.)).child(heading).child(if notes.is_empty() { div().text_color(TEXT_3).child("None") } else { list })
+}
 
 impl Desktop {
     fn worker_pr_tree(&self, worker: &Delegation) -> Option<&str> {
@@ -81,11 +95,11 @@ impl Desktop {
         if !d.phase().settled() {
             footer = footer.child(self.stop_worker_button(&bot, &d, cx).h(px(36.)))
         }
-        root = root.child(sheet.child(div().id("log-body").min_h_0().overflow_y_scroll().child(self.worker_detail(&d, cx))).child(footer.child(open)));
+        root = root.child(sheet.child(div().id("log-body").min_h_0().overflow_y_scroll().child(self.worker_detail(&bot, &d, cx))).child(footer.child(open)));
         root
     }
 
-    pub(crate) fn worker_detail(&self, d: &Delegation, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn worker_detail(&self, bot: &BotInfo, d: &Delegation, cx: &mut Context<Self>) -> Div {
         let mut body = div().flex().flex_col().gap(px(12.)).text_size(px(14.)).text_color(TEXT).child(
             div()
                 .flex()
@@ -152,6 +166,10 @@ impl Desktop {
         if let Some(cmd) = command {
             body = body.child(div().p(px(12.)).rounded(px(10.)).font_family(MONO).text_size(px(13.)).bg(FILL_1).child(cmd));
         }
+        let scopes = super::super::memory::logic::scopes(&bot.projects, &self.store.ids);
+        if let Some(notes) = self.agents.bots.activity.get(&bot.id).and_then(|e| given_notes(e, &d.task_id, &d.child_id, &scopes)) {
+            body = body.child(notes_list(&notes));
+        }
         if !d.summary.trim().is_empty() {
             body = body.child(div().p(px(12.)).rounded(px(10.)).font_family(MONO).text_size(px(13.)).bg(FILL_1).child(d.summary.clone()));
         }
@@ -165,6 +183,9 @@ impl Desktop {
                     .child(format!("{} #{}", pr.repo, pr.number))
                     .on_click(move |_, _, cx| cx.open_url(&url)),
             );
+        }
+        if d.phase().settled() {
+            body = body.child(self.review_button(d, cx)).children(self.review_section(bot, d, cx));
         }
         if d.phase() == agents::delegations::Phase::Done
             && let Some(tree) = self.worker_pr_tree(d).map(str::to_owned)

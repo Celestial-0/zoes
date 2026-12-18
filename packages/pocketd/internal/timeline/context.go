@@ -12,6 +12,9 @@ import (
 // Best effort for common credential formats. Never include raw tool output.
 var credentials = regexp.MustCompile(`(?im)(?:^.*(?:password|api[_-]?key|access[_-]?token|secret|authorization)["']?\s*[:=][^\n]*|bearer[ \t]+[^\s]+|(?:sk-|ghp_|github_pat_)[a-zA-Z0-9_-]{16,}|(?s:-----BEGIN [^-]*PRIVATE KEY-----.*?(?:-----END [^-]*PRIVATE KEY-----|$)))`)
 
+// HasCredential says whether s looks like it holds a password, token or key.
+func HasCredential(s string) bool { return mayContainCredential(s) && credentials.MatchString(s) }
+
 // A necessary (not sufficient) marker for each alternative in credentials.
 // Skip the expensive multiline regexp on ordinary prose. Err on the side
 // of scanning, including Unicode case folds such as the Kelvin sign in sk-.

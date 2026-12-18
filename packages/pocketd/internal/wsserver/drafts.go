@@ -9,7 +9,11 @@ import (
 
 	"pocketd/internal/botstore"
 	"pocketd/internal/proto"
+	"pocketd/internal/timeline"
 )
+
+// errCredential refuses a lesson that holds what looks like a secret.
+var errCredential = errors.New("A lesson can't hold a password, token or key")
 
 // draftVerb serves draft.accept and draft.dismiss to a client speaking bots.v2; without the cap they are as
 // unknown as before it.
@@ -20,6 +24,10 @@ func (c *conn) draftVerb(m proto.ClientMessage) error {
 	now := time.Now().UnixMilli()
 	if m.Type == "draft.dismiss" {
 		c.draftDone(m.ID, c.s.Bots.DismissDraft(m.DraftID, now))
+		return nil
+	}
+	if m.Edits != nil && m.Edits.Memory != nil && timeline.HasCredential(m.Edits.Memory.Text) {
+		c.botDone(m.ID, errCredential)
 		return nil
 	}
 	var edits json.RawMessage
@@ -73,6 +81,9 @@ func draftInfos(ds []botstore.Draft) []proto.DraftInfo {
 		case botstore.DraftSkill:
 			info.Skill = new(proto.SkillDraft)
 			err = json.Unmarshal(d.Body, info.Skill)
+		case botstore.DraftMemory:
+			info.Memory = new(proto.MemoryDraft)
+			err = json.Unmarshal(d.Body, info.Memory)
 		}
 		if err != nil {
 			log.Printf("bots: draft %s has a body clients can't read: %v", d.ID, err)

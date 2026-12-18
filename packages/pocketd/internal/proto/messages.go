@@ -163,8 +163,12 @@ type ClientMessage struct {
 	Secrets map[string]string
 	// bot.host.open's bot; From names the computer it comes from.
 	Shipment *botstore.Shipment
-	// bot.memory.set's fact and its one change: FactState, Text or Forget. bot.memory.undo names its change in EntryID.
+	// bot.memory.set's fact and its one change: FactState, Text, FactProject ("" for every Project) or Forget.
+	// bot.memory.undo names its change in EntryID. bot.memory.suggest's lesson is Text, from the owner's words Quote,
+	// for Project (none: every Project).
 	FactID, FactState    string
+	FactProject          *string
+	Quote                string
 	PreviousNotes, Notes []string
 	Forget               bool
 

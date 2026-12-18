@@ -9,13 +9,29 @@ use chrono::Local;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use logic::{Action, actions, entry_meta, entry_title, merge_lines, sections, tidy_undo_note, when};
+use logic::{Action, Lesson, Scope, actions, entry_meta, entry_title, merge_lines, scope_label, sections, tidy_undo_note, when};
+use serde_json::Value;
 use theme::*;
 use ui::Variant;
 
 pub(crate) enum MemoryEvent {
-    Set { bot: String, fact: String, change: FactChange },
-    Undo { bot: String, entry: String },
+    Set {
+        bot: String,
+        fact: String,
+        change: FactChange,
+    },
+    Undo {
+        bot: String,
+        entry: String,
+    },
+    /// Remember a suggested lesson; `edits` is Null when it is as proposed.
+    Remember {
+        draft: String,
+        edits: Value,
+    },
+    Dismiss {
+        draft: String,
+    },
 }
 
 /// The bot shown and its memory; none until the first `bot.memory` for it came.
@@ -24,6 +40,10 @@ pub(crate) struct Frame {
     pub bot: String,
     pub name: String,
     pub memory: Option<Memory>,
+    /// The Projects the bot works in.
+    pub scopes: Vec<Scope>,
+    /// The lessons it suggests, open.
+    pub lessons: Vec<Lesson>,
 }
 
 pub(crate) struct MemoryView {
@@ -31,7 +51,10 @@ pub(crate) struct MemoryView {
     pub(crate) history: bool,
     archived_open: bool,
     menu: Option<String>,
+    /// A fact or a lesson, by id.
     editing: Option<String>,
+    /// A lesson to start editing once its page has shown it.
+    want_edit: Option<String>,
     text: Entity<InputState>,
     _subs: Vec<Subscription>,
 }
@@ -46,7 +69,7 @@ impl MemoryView {
                 this.save_edit(cx);
             }
         })];
-        Self { frame: Frame::default(), history: false, archived_open: false, menu: None, editing: None, text, _subs: subs }
+        Self { frame: Frame::default(), history: false, archived_open: false, menu: None, editing: None, want_edit: None, text, _subs: subs }
     }
 
     pub(crate) fn set(&mut self, frame: Frame, cx: &mut Context<Self>) {
@@ -57,6 +80,12 @@ impl MemoryView {
             self.frame = frame;
             cx.notify();
         }
+    }
+
+    /// Edits lesson `id` as soon as the page shows it.
+    pub(crate) fn edit_lesson(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.want_edit = Some(id.to_string());
+        cx.notify();
     }
 
     pub(crate) fn menu_open(&self) -> bool {
@@ -80,21 +109,32 @@ impl MemoryView {
             Action::Keep => self.change(&f.id, FactChange::Keep, cx),
             Action::Archive => self.change(&f.id, FactChange::Archive, cx),
             Action::Forget => self.change(&f.id, FactChange::Forget, cx),
-            Action::Edit => {
-                (self.menu, self.editing) = (None, Some(f.id.clone()));
-                let text = f.text.clone();
-                self.text.update(cx, |s, cx| {
-                    s.set_value(text, window, cx);
-                    s.focus(window, cx);
-                });
-                cx.notify();
-            }
+            Action::Edit => self.start_edit(&f.id, f.text.clone(), window, cx),
         }
+    }
+
+    fn start_edit(&mut self, id: &str, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        (self.menu, self.editing) = (None, Some(id.to_string()));
+        self.text.update(cx, |s, cx| {
+            s.set_value(text, window, cx);
+            s.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    fn remember(&mut self, lesson: &Lesson, edited: Option<String>, cx: &mut Context<Self>) {
+        self.editing = None;
+        let edits = edited.map_or(Value::Null, |t| lesson.edits(&t));
+        cx.emit(MemoryEvent::Remember { draft: lesson.id.clone(), edits });
+        cx.notify();
     }
 
     fn save_edit(&mut self, cx: &mut Context<Self>) {
         let Some(fact) = self.editing.clone() else { return };
         let text = self.text.read(cx).value().trim().to_string();
+        if let Some(lesson) = self.frame.lessons.iter().find(|l| l.id == fact && !text.is_empty()).cloned() {
+            return self.remember(&lesson, Some(text), cx);
+        }
         let same = self.frame.memory.as_ref().and_then(|m| m.facts.iter().find(|f| f.id == fact)).is_some_and(|f| f.text == text);
         if text.is_empty() || same {
             self.editing = None;
@@ -175,7 +215,8 @@ impl MemoryView {
             .text_color(TEXT_3)
             .child("from")
             .child(chip)
-            .child(format!("· {}", when(f, now_ms(), &Local)));
+            .child(format!("· {}", when(f, now_ms(), &Local)))
+            .when(!f.project.is_empty(), |d| d.child(ui::tag(scope_label(&f.project, &self.frame.scopes))));
         let lines = div()
             .flex_1()
             .min_w_0()
@@ -200,10 +241,65 @@ impl MemoryView {
                 small(SharedString::from(format!("fact-{}-{:?}", f.id, a)), if a == Action::Keep { Variant::Secondary } else { Variant::Ghost }, a.label())
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.act(&fact, a, window, cx)))
             }))
+            .when(!self.frame.scopes.is_empty(), |r| r.child(self.more(f, cx)))
         } else {
             row.child(self.more(f, cx))
         };
         row.into_any_element()
+    }
+
+    /// A lesson the bot suggests: Remember, Edit or Dismiss; editing swaps its text for a field.
+    fn lesson_row(&self, l: &Lesson, cx: &mut Context<Self>) -> AnyElement {
+        if self.editing.as_deref() == Some(l.id.as_str()) {
+            let remember = small(SharedString::from(format!("lesson-{}-save", l.id)), Variant::Primary, "Remember")
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_edit(cx)));
+            return div()
+                .px(px(12.))
+                .py(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(ui::field_box().flex_1().min_w_0().h(px(32.)).child(Input::new(&self.text).appearance(false).flex_1().mx(px(-10.))))
+                .child(remember)
+                .into_any_element();
+        }
+        let details = l.lines().into_iter().map(|(label, value)| {
+            div()
+                .flex()
+                .gap(px(6.))
+                .text_size(px(12.))
+                .text_color(TEXT_3)
+                .child(div().flex_none().child(label))
+                .child(div().flex_1().min_w_0().text_color(TEXT_2).child(value))
+        });
+        let lines =
+            div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().text_size(px(13.)).text_color(TEXT).child(l.text.clone())).children(details);
+        let (remember, edit, dismiss) = (l.clone(), l.clone(), l.id.clone());
+        div()
+            .id(SharedString::from(format!("lesson-{}", l.id)))
+            .min_h(px(52.))
+            .px(px(16.))
+            .py(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .hover(|s| s.bg(FILL_1))
+            .child(lines)
+            .child(
+                small(SharedString::from(format!("lesson-{}-remember", l.id)), Variant::Secondary, "Remember")
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.remember(&remember, None, cx))),
+            )
+            .child(
+                small(SharedString::from(format!("lesson-{}-edit", l.id)), Variant::Ghost, "Edit")
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.start_edit(&edit.id, edit.text.clone(), window, cx))),
+            )
+            .child(small(SharedString::from(format!("lesson-{}-dismiss", l.id)), Variant::Ghost, "Dismiss").on_click(cx.listener(
+                move |_, _: &ClickEvent, _, cx| {
+                    cx.emit(MemoryEvent::Dismiss { draft: dismiss.clone() });
+                    cx.notify();
+                },
+            )))
+            .into_any_element()
     }
 
     fn more(&self, f: &Fact, cx: &mut Context<Self>) -> Div {
@@ -229,7 +325,8 @@ impl MemoryView {
             }),
         );
         let menu = open.then(|| {
-            let items = actions(&f.state).iter().map(|&a| {
+            let shown = if f.state == "new" { &[][..] } else { actions(&f.state) };
+            let items = shown.iter().map(|&a| {
                 let fact = f.clone();
                 let id = SharedString::from(format!("fact-menu-{a:?}"));
                 let item = if a == Action::Forget {
@@ -239,12 +336,23 @@ impl MemoryView {
                 };
                 item.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.act(&fact, a, window, cx))).into_any_element()
             });
-            let list = ui::pop(div().occlude().w(px(200.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col()).children(items).on_mouse_down_out(cx.listener(
-                |this, _: &MouseDownEvent, _, cx| {
+            let scopes = (!self.frame.scopes.is_empty()).then(|| {
+                let choices = std::iter::once(Scope { id: String::new(), name: "All projects".into() }).chain(self.frame.scopes.iter().cloned());
+                let rows = choices.enumerate().map(|(i, s)| {
+                    let (fact, project) = (f.id.clone(), s.id.clone());
+                    ui::menu_pick(("fact-scope", i), div(), &s.name, f.project == s.id)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(&fact, FactChange::Project(project.clone()), cx)))
+                        .into_any_element()
+                });
+                div().flex().flex_col().when(f.state != "new", |d| d.child(ui::menu_divider())).child(ui::menu_label("Applies to")).children(rows)
+            });
+            let list = ui::pop(div().occlude().w(px(200.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col())
+                .children(items)
+                .children(scopes)
+                .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                     this.menu = None;
                     cx.notify();
-                },
-            ));
+                }));
             ui::dropdown_right(28., ui::menu_in("fact-menu-in", list))
         });
         div().relative().child(trigger).children(menu)
@@ -253,6 +361,11 @@ impl MemoryView {
     fn facts(&self, memory: &Memory, cx: &mut Context<Self>) -> Div {
         let s = sections(&memory.facts);
         let mut list = div().flex().flex_col().pb(px(12.));
+        if !self.frame.lessons.is_empty() {
+            list = list
+                .child(self.section("memory-lessons", "Suggested", self.frame.lessons.len(), None))
+                .children(self.frame.lessons.iter().map(|l| self.lesson_row(l, cx)));
+        }
         if !s.new.is_empty() {
             let ids: Vec<String> = s.new.iter().map(|f| f.id.clone()).collect();
             let keep_all = small("memory-keep-all", Variant::Ghost, "Keep all").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -385,10 +498,15 @@ fn loading() -> Div {
 }
 
 impl Render for MemoryView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = div().size_full().flex().flex_col();
         let Some(memory) = self.frame.memory.clone() else { return root.child(loading()) };
-        if memory.facts.is_empty() && memory.history.is_empty() {
+        if let Some(l) = self.want_edit.as_ref().and_then(|id| self.frame.lessons.iter().find(|l| l.id == *id)).cloned() {
+            self.want_edit = None;
+            self.history = false;
+            self.start_edit(&l.id, l.text, window, cx);
+        }
+        if memory.facts.is_empty() && memory.history.is_empty() && self.frame.lessons.is_empty() {
             return root.child(empty(&self.frame.name));
         }
         let body = if self.history { self.history(&memory, cx) } else { self.facts(&memory, cx) };

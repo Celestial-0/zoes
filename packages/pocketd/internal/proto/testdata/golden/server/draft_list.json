@@ -53,6 +53,22 @@
       },
       "createdAt": 1,
       "expiresAt": 2
+    },
+    {
+      "id": "drf-4",
+      "kind": "memory",
+      "proposerBotId": "bot-1",
+      "status": "open",
+      "why": "no, always indent with two spaces",
+      "memory": {
+        "text": "Indent with two spaces",
+        "project": "p1",
+        "replaces": "mem-1",
+        "previous": "Indent with tabs",
+        "quote": "no, always indent with two spaces"
+      },
+      "createdAt": 1,
+      "expiresAt": 1209600001
     }
   ]
 }

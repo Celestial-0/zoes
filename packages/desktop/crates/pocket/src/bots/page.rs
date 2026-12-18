@@ -426,7 +426,21 @@ impl Desktop {
                 div().child(self.bot_screens.connectors.clone()).into_any_element()
             }
             Tab::Memory => {
-                let frame = super::memory::Frame { bot: bot.id.clone(), name: bot.name.clone(), memory: self.agents.bots.memory.get(&bot.id).cloned() };
+                let scopes = super::memory::logic::scopes(&bot.projects, &self.store.ids);
+                let now = crate::util::now_ms();
+                let lessons = (self.agents.bots.drafts.iter())
+                    .filter(|d| {
+                        d.kind == "memory" && d.bot_id == bot.id && crate::bot_chat::proposal::shown(Some(d), now) == crate::bot_chat::proposal::Shown::Open
+                    })
+                    .map(|d| super::memory::logic::lesson(d, &scopes))
+                    .collect();
+                let frame = super::memory::Frame {
+                    bot: bot.id.clone(),
+                    name: bot.name.clone(),
+                    memory: self.agents.bots.memory.get(&bot.id).cloned(),
+                    scopes,
+                    lessons,
+                };
                 self.bot_screens.memory.update(cx, |m, cx| m.set(frame, cx));
                 div()
                     .flex()

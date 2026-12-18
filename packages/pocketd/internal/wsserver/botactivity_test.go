@@ -2,6 +2,7 @@ package wsserver
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -227,5 +228,23 @@ func TestAHandoffTheOtherBotDidNotAnswerInTimeReadsAsUnanswered(t *testing.T) {
 	handoffs[0].Due = 0
 	if e := entry(t, activityEntries(activityInput{Bot: botstore.Bot{ID: "bot_a"}, Handoffs: handoffs, Now: 1 << 40}), "handoff:k1"); e.State != "sent" {
 		t.Errorf("with no rule = %+v", e)
+	}
+}
+
+// A worker's line carries the facts its preamble quoted, with where each came from; another worker's carries none.
+func TestAWorkerSaysWhichFactsItWasTold(t *testing.T) {
+	got := activityEntries(activityInput{Bot: botstore.Bot{ID: "bot_a"},
+		Workers:  []orch.Delegation{{TaskID: "t1", ChildID: "ag1", Title: "Fix the sidebar", Status: "completed"}, {TaskID: "t2", ChildID: "ag2", Title: "Bump", Status: "queued"}},
+		Recalled: map[string][]botstore.Fact{"ag1": {{ID: "mem_1", Text: "Keep the sidebar left", Project: "p1", SourceKind: botstore.SourceChat, SourceLabel: "home chat"}}}})
+	byID := map[string]proto.ActivityEntry{}
+	for _, e := range got {
+		byID[e.ID] = e
+	}
+	want := []proto.Recalled{{ID: "mem_1", Text: "Keep the sidebar left", Project: "p1", Source: proto.MemorySource{Kind: "chat", Label: "home chat"}}}
+	if r := byID["worker:t1"].Recalled; !reflect.DeepEqual(r, want) {
+		t.Fatalf("t1 recalled %+v", r)
+	}
+	if r := byID["worker:t2"].Recalled; r != nil {
+		t.Fatalf("t2 recalled %+v", r)
 	}
 }

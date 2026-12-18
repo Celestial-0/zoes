@@ -289,17 +289,36 @@ public struct BotDraft: Codable, Hashable, Sendable {
     }
 }
 
-/// A draft's content, exactly one of `bot`, `skill`; draft.accept's `edits` replace it whole.
-public struct DraftBody: Codable, Hashable, Sendable {
-    public var bot: BotDraft?
-    public var skill: SkillDraft?
-    public init(bot: BotDraft? = nil, skill: SkillDraft? = nil) {
-        self.bot = bot
-        self.skill = skill
+/// A lesson a bot drew from the owner's correction: the fact to keep (only in `project` when set), the fact it
+/// `replaces` and that fact's `previous` text, and the owner's words it came from.
+public struct MemoryDraft: Codable, Hashable, Sendable {
+    public var text: String
+    public var project: String?
+    public var replaces: String?
+    public var previous: String?
+    public var quote: String
+    public init(text: String, project: String? = nil, replaces: String? = nil, previous: String? = nil, quote: String) {
+        self.text = text
+        self.project = project
+        self.replaces = replaces
+        self.previous = previous
+        self.quote = quote
     }
 }
 
-/// A draft as the owner sees it. `kind` is bot or skill; `status` open, accepted, dismissed or expired;
+/// A draft's content, exactly one of `bot`, `skill`, `memory`; draft.accept's `edits` replace it whole.
+public struct DraftBody: Codable, Hashable, Sendable {
+    public var bot: BotDraft?
+    public var skill: SkillDraft?
+    public var memory: MemoryDraft?
+    public init(bot: BotDraft? = nil, skill: SkillDraft? = nil, memory: MemoryDraft? = nil) {
+        self.bot = bot
+        self.skill = skill
+        self.memory = memory
+    }
+}
+
+/// A draft as the owner sees it. `kind` is bot, skill or memory; `status` open, accepted, dismissed or expired;
 /// `result` what accept made, nil while it is open.
 public struct DraftInfo: Codable, Hashable, Sendable, Identifiable {
     public var id: String
@@ -309,13 +328,14 @@ public struct DraftInfo: Codable, Hashable, Sendable, Identifiable {
     public var why: String?
     public var bot: BotDraft?
     public var skill: SkillDraft?
+    public var memory: MemoryDraft?
     public var result: DraftResult?
     public var createdAt: Int
     public var expiresAt: Int
 
     public init(
         id: String, kind: String, proposerBotId: String, status: String, why: String? = nil, bot: BotDraft? = nil,
-        skill: SkillDraft? = nil, result: DraftResult? = nil, createdAt: Int, expiresAt: Int
+        skill: SkillDraft? = nil, memory: MemoryDraft? = nil, result: DraftResult? = nil, createdAt: Int, expiresAt: Int
     ) {
         self.id = id
         self.kind = kind
@@ -324,6 +344,7 @@ public struct DraftInfo: Codable, Hashable, Sendable, Identifiable {
         self.why = why
         self.bot = bot
         self.skill = skill
+        self.memory = memory
         self.result = result
         self.createdAt = createdAt
         self.expiresAt = expiresAt
@@ -391,7 +412,8 @@ public struct MemorySource: Codable, Hashable, Sendable {
     }
 }
 
-/// One fact of a bot's memory, a line of its MEMORY.md unless archived. `state` is new, kept or archived.
+/// One fact of a bot's memory, a line of its MEMORY.md unless archived. `state` is new, kept or archived; `project`
+/// the Project it holds in, nil for every Project.
 public struct MemoryFact: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var text: String
@@ -399,13 +421,32 @@ public struct MemoryFact: Codable, Hashable, Sendable, Identifiable {
     public var source: MemorySource
     public var createdAt: Int64
     public var changedAt: Int64
-    public init(id: String, text: String, state: String, source: MemorySource, createdAt: Int64, changedAt: Int64) {
+    public var project: String?
+    public init(
+        id: String, text: String, state: String, source: MemorySource, createdAt: Int64, changedAt: Int64,
+        project: String? = nil
+    ) {
         self.id = id
         self.text = text
         self.state = state
         self.source = source
         self.createdAt = createdAt
         self.changedAt = changedAt
+        self.project = project
+    }
+}
+
+/// A fact a worker's brief quoted from its bot's memory.
+public struct Recalled: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var text: String
+    public var project: String?
+    public var source: MemorySource
+    public init(id: String, text: String, project: String? = nil, source: MemorySource) {
+        self.id = id
+        self.text = text
+        self.project = project
+        self.source = source
     }
 }
 
@@ -486,10 +527,13 @@ public struct ActivityEntry: Codable, Hashable, Sendable, Identifiable {
     public var bucket: String?
     /// A worker's pull request.
     public var pr: PRRef?
+    /// The facts a worker's brief quoted.
+    public var recalled: [Recalled]?
     public init(
         id: String, kind: String, at: Int64, title: String, state: String, detail: String? = nil, ticketId: String? = nil,
         number: Int64? = nil, status: String? = nil, closedWhy: String? = nil, trigger: String? = nil, automationId: String? = nil,
-        agentId: String? = nil, endedAt: Int64? = nil, undo: String? = nil, bucket: String? = nil, pr: PRRef? = nil
+        agentId: String? = nil, endedAt: Int64? = nil, undo: String? = nil, bucket: String? = nil, pr: PRRef? = nil,
+        recalled: [Recalled]? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -508,6 +552,7 @@ public struct ActivityEntry: Codable, Hashable, Sendable, Identifiable {
         self.undo = undo
         self.bucket = bucket
         self.pr = pr
+        self.recalled = recalled
     }
 }
 
@@ -966,12 +1011,32 @@ extension ClientMessage {
         public var state: String?
         public var text: String?
         public var forget: Bool?
-        public init(botId: String, factId: String, state: String? = nil, text: String? = nil, forget: Bool? = nil) {
+        /// The Project the fact holds in; "" for every Project.
+        public var project: String?
+        public init(
+            botId: String, factId: String, state: String? = nil, text: String? = nil, forget: Bool? = nil,
+            project: String? = nil
+        ) {
             self.botId = botId
             self.factId = factId
             self.state = state
             self.text = text
             self.forget = forget
+            self.project = project
+        }
+    }
+
+    /// Suggests a lesson from the owner's words, which waits as a memory draft for the owner to accept.
+    public struct MemorySuggest: Codable, Hashable, Sendable {
+        public var botId: String
+        public var text: String
+        public var quote: String
+        public var project: String?
+        public init(botId: String, text: String, quote: String, project: String? = nil) {
+            self.botId = botId
+            self.text = text
+            self.quote = quote
+            self.project = project
         }
     }
 
