@@ -13,9 +13,9 @@ mod starters;
 mod trigger;
 
 use crate::composer::{Chips, ComposerEvent};
-use crate::desktop::Desktop;
 use crate::desktop::chrome::{Confirm, Screen, popup_closing};
 use crate::desktop::pages;
+use crate::desktop::{Desktop, caption};
 use crate::modals::new_session::default_first;
 use agents::automations::{Automations as Snapshot, Run};
 use agents::{Decision, Permission};
@@ -266,7 +266,7 @@ impl Desktop {
             a.bar(cx)
         });
         let bar = bar.map(|(crumb, right)| self.detail_bar(crumb, right, cx));
-        div().flex_1().min_w_0().min_h_0().flex().flex_col().children(bar).child(self.automations.clone())
+        div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().children(bar).child(self.automations.clone()).children(caption::corner())
     }
 
     pub(crate) fn on_automations_event(&mut self, _: &Entity<Automations>, ev: &AutomationsEvent, window: &mut Window, cx: &mut Context<Self>) {

@@ -1,4 +1,4 @@
-use crate::desktop::caption::{self, HAS_CAPTION};
+use crate::desktop::caption;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -157,7 +157,7 @@ pub(crate) trait Gallery: Sized + 'static {
 
     fn open_lightbox(&mut self, group: SharedString, pictures: Vec<Picture>, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let now = Instant::now();
-        let above = caption::height(HAS_CAPTION, window.zoom());
+        let above = caption::height(caption::strip_shown(), window.zoom());
         let from = self.thumb(&group, at).map(|b| Rect::of(b, above));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -250,7 +250,7 @@ pub(crate) trait Gallery: Sized + 'static {
     /// The preview over the window, all but its caption strip, while one is open.
     fn lightbox_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let viewport = window.viewport_size();
-        let above = caption::height(HAS_CAPTION, window.zoom());
+        let above = caption::height(caption::strip_shown(), window.zoom());
         let view: (f32, f32) = (viewport.width.into(), f32::from(viewport.height) - above);
         let now = Instant::now();
         let (picture, group, at) = self.lightbox().as_ref().map(|lb| (lb.pictures[lb.at].clone(), lb.group.clone(), lb.at))?;
@@ -363,7 +363,9 @@ pub(crate) trait Gallery: Sized + 'static {
                     bar_button("pr-lb-open", "external").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_link(url.clone(), window, cx))),
                 )
             })
-            .child(bar_button("pr-lb-close", "x").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_lightbox(cx))));
+            .child(bar_button("pr-lb-close", "x").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_lightbox(cx))))
+            // Occluding, so a press on them doesn't reach the picture below, whose click shuts the preview.
+            .children(caption::over(true).map(|c| c.self_stretch().mr(px(-10.)).occlude()));
         let nav = |id: &'static str, glyph: &'static str, by: isize, enabled: bool| {
             swallow(
                 div()

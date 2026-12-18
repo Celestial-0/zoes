@@ -1,8 +1,8 @@
 use super::Board;
 use super::Layout;
 use super::logic::{Body, body};
-use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
+use crate::desktop::{Desktop, caption};
 use crate::lightbox::Gallery as _;
 use gpui_kit::base::{h_resizable, resizable_panel};
 use gpui_kit::*;
@@ -134,5 +134,6 @@ impl Desktop {
             .children(sheet)
             .children(shortcuts)
             .children(palette)
+            .children(caption::corner())
     }
 }

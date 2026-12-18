@@ -15,7 +15,7 @@ mod tab_menu;
 pub(crate) mod tools;
 
 use crate::creating::{self, Creates};
-use crate::desktop::caption::{HAS_CAPTION, card_top};
+use crate::desktop::caption::{self, card_top, strip_shown};
 use crate::desktop::chrome::{drag_area, id, move_area};
 use crate::glide::Glide;
 use crate::modals::more::MoreMenu;
@@ -334,9 +334,10 @@ impl Panels {
     }
 
     /// The New session form, framed as the panes are, its head floating over it without the side panel's toggle.
-    pub(crate) fn page(&mut self, bar: BarFrame, fill: Option<Hsla>, side: Option<AnyElement>, body: AnyElement) -> Div {
+    pub(crate) fn page(&mut self, mut bar: BarFrame, fill: Option<Hsla>, side: Option<AnyElement>, body: AnyElement) -> Div {
+        let caption = bar.caption.take().map(|c| strip_end(c).into_any_element());
         let head::Head { lead, .. } = self.head(bar);
-        let top = head_row(Some(lead), None).absolute().top_0().left_0().right_0();
+        let top = head_row(Some(lead), caption).absolute().top_0().left_0().right_0();
         let card = div().relative().size_full().flex().child(body).child(top);
         shell(fill, [card.into_any_element()], side)
     }
@@ -457,11 +458,12 @@ impl Panels {
         let width = at.map_or(f32::MAX, |r| r.w);
         let top = at.is_some_and(|r| (r.y - self.bounds.y).abs() <= 1.);
         let filler = div().flex_1().min_w(px(16.)).self_stretch();
-        let filler = if top { move_area(filler) } else { filler }.id("pane-filler").on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-            if e.click_count() == 2 {
-                this.toggle_zoom(p, cx);
-            }
-        }));
+        let filler =
+            if top { caption::drag_space(move_area(filler)) } else { filler }.id("pane-filler").on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                if e.click_count() == 2 {
+                    this.toggle_zoom(p, cx);
+                }
+            }));
         div()
             .h(px(drop::STRIP_H))
             .flex_none()
@@ -638,8 +640,13 @@ fn head_row(lead: Option<Div>, trail: Option<AnyElement>) -> Div {
         .items_center()
         .px(px(STRIP_PAD))
         .children(lead)
-        .child(drag_area(div().flex_1().self_stretch()))
+        .child(caption::drag_space(drag_area(div().flex_1().self_stretch())))
         .children(trail)
+}
+
+/// `caption` at a strip's far end, up to the card's edge and down to the strip's rule.
+fn strip_end(caption: Div) -> Div {
+    caption.self_stretch().mr(px(-STRIP_PAD))
 }
 
 /// The main area's frame: a bordered card holding `card`, with `beside` to its right. A wash fills the card; else the window's background shows round it.
@@ -650,7 +657,7 @@ pub(crate) fn shell(fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElemen
             .flex_1()
             .min_h_0()
             .m(px(8.))
-            .mt(px(card_top(HAS_CAPTION, 8.)))
+            .mt(px(card_top(strip_shown(), 8.)))
             .flex()
             .child(
                 div()

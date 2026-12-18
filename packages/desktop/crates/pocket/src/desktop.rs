@@ -794,7 +794,12 @@ impl Desktop {
         let text = if self.project.is_none() { "Add a project to begin." } else { "Pick a session, or start a new one." };
         let observe = self.agents.observe_only();
         let (pad, toggle) = self.bar_start(12., cx);
-        let bar = chrome::drag_area(ui::page_bar()).pl(px(pad)).children(toggle).child(ui::breadcrumb(vec!["Sessions".into()]));
+        let bar = chrome::drag_area(ui::page_bar())
+            .pl(px(pad))
+            .children(toggle)
+            .child(ui::breadcrumb(vec!["Sessions".into()]))
+            .child(caption::drag_space(div().flex_1().self_stretch()));
+        let bar = chrome::with_caption(bar);
         div().flex_1().flex().flex_col().child(bar).when(observe, |d| d.child(chrome::observe_banner())).child(
             div().flex_1().flex().flex_col().items_center().justify_center().gap(px(14.)).text_size(px(14.)).text_color(TEXT_3).child(text).when(
                 self.project.is_some() && !observe,
@@ -819,6 +824,7 @@ impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Only the New session page draws the background image; `main_view` sets this when it shows that page.
         theme::set_image_behind(false);
+        caption::begin_frame(window);
         self.sync_machines();
         self.refresh_merges(cx);
         self.sync_panels(cx);
@@ -843,6 +849,8 @@ impl Render for Desktop {
         let shown = gate == crate::sign_in::Gate::Open && !self.first_run.welcome.as_ref().is_some_and(|w| w.read(cx).covers());
         let sign_in = self.sign_in_view(gate, cx);
         let gated = gate != crate::sign_in::Gate::Open;
+        // Each screen's top bar holds the caption buttons; the welcome and the sign-in have none, so the strip does.
+        caption::set_strip(caption::HAS_CAPTION && !shown);
         let settings = self.screen == Screen::Settings;
         if settings {
             self.sync_settings(cx);
@@ -862,7 +870,7 @@ impl Render for Desktop {
                 panes = framed;
                 if framed {
                     page.into_any_element()
-                } else if matches!(self.screen, Screen::Activity | Screen::Board | Screen::Automations) {
+                } else if caption::HAS_CAPTION || matches!(self.screen, Screen::Activity | Screen::Board | Screen::Automations) {
                     crate::desktop::chrome::page_frame(page)
                 } else {
                     page.into_any_element()
@@ -873,7 +881,7 @@ impl Render for Desktop {
         let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(nav_width, window, cx))).flatten();
         let overlay = if shown { self.overlay_view(window, cx).or_else(|| self.host_finder_view(cx)) } else { None };
         let consent = shown.then(|| self.consent_view()).flatten();
-        // Under the caption strip, so whatever covers the window leaves its buttons in reach.
+        // Under the caption strip, where there is one, so whatever covers the window leaves its buttons in reach.
         let body = div()
             .relative()
             .w_full()
@@ -1018,7 +1026,7 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::open_worktree_in))
                 .on_action(cx.listener(Self::toggle_side_panel))
             })
-            .children(caption::strip(window))
+            .children(caption::strip())
             .child(body)
     }
 }

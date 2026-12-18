@@ -1,7 +1,7 @@
 use super::tab_face::Lead;
 use super::{Panels, PanelsEvent};
-use crate::desktop::Desktop;
 use crate::desktop::chrome::{Overlay, observe_banner};
+use crate::desktop::{Desktop, caption};
 use crate::explorer::preview::relative;
 use gpui_kit::*;
 use std::collections::HashMap;
@@ -37,6 +37,8 @@ pub(crate) struct BarFrame {
     pub(super) toggle: Option<Stateful<Div>>,
     /// The side panel's toggle, at the top strips' right end.
     pub(super) side_toggle: AnyElement,
+    /// The caption buttons, at its far end where the side panel doesn't hold them.
+    pub(super) caption: Option<Div>,
 }
 
 pub(crate) type Press = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
@@ -115,10 +117,12 @@ impl Desktop {
             }
         };
         let panes = shown.iter().map(|pane| (pane.id, self.dress(tree, pane, window, cx))).collect();
+        // The side panel first: it steps its glide, which says whether it takes the caption buttons before the bar can.
+        let side = self.side_panel_view(None, window, cx);
         let bar = self.bar_frame(cx);
         let ghost = self.panels.read(cx).ghost_tab(cx).map(|tab| self.tab_lead(&tab, false, true, cx));
         let frame = Frame {
-            side: self.side_panel_view(None, window, cx),
+            side,
             tree: tree.to_string(),
             bar,
             fill: None,
@@ -131,16 +135,17 @@ impl Desktop {
 
     fn bar_frame(&self, cx: &mut Context<Self>) -> BarFrame {
         let (pad, toggle) = self.bar_start(6., cx);
-        BarFrame { pad, toggle, side_toggle: self.side_toggle(cx) }
+        let caption = caption::in_bar();
+        BarFrame { pad, toggle, side_toggle: self.side_toggle(cx), caption }
     }
 
     /// The New session form, framed as a session's panes are.
     pub(crate) fn new_session_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let side = self.side_panel_view(None, window, cx);
         let mut bar = self.bar_frame(cx);
         if self.store.appearance.background.is_some() {
             bar.toggle = bar.toggle.map(|t| t.bg(crate::field::veil()));
         }
-        let side = self.side_panel_view(None, window, cx);
         let form = self.new_form.clone().into_any_element();
         self.panels.update(cx, |p, _| p.page(bar, None, side, form))
     }

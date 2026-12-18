@@ -25,11 +25,12 @@ pub(super) fn ends(layout: &[(PaneId, Rect)], card: Rect) -> Option<(PaneId, Pan
 
 impl Panels {
     pub(super) fn head(&self, bar: BarFrame) -> Head {
-        let BarFrame { pad, toggle, side_toggle } = bar;
+        let BarFrame { pad, toggle, side_toggle, caption } = bar;
         let inset = pad - STRIP_X;
         let lights = (inset > 0.).then(|| move_area(div()).w(px(inset)).h_full().flex_none());
         let lead = div().h_full().flex().flex_none().items_center().gap(px(4.)).mr(px(4.)).children(lights).children(toggle);
-        Head { lead, trail: div().flex().flex_none().items_center().pl(px(2.)).child(side_toggle).into_any_element() }
+        let trail = div().self_stretch().flex().flex_none().items_center().pl(px(2.)).child(side_toggle).children(caption.map(super::strip_end));
+        Head { lead, trail: trail.into_any_element() }
     }
 }
 

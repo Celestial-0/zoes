@@ -2,7 +2,7 @@ use super::logic::{Col, column};
 use super::parts::{kbd, status_glyph};
 use super::side::{Detail, Run};
 use super::{Board, BoardEvent};
-use crate::desktop::Desktop;
+use crate::desktop::{Desktop, caption};
 use crate::util::{ago_long, now_ms};
 use agents::tickets::{State, Status, Ticket};
 use gpui_kit::component::input::Textarea;
@@ -97,9 +97,10 @@ impl Board {
             .border_b_1()
             .border_color(HAIRLINE)
             .child(tab)
-            .child(div().flex_1())
+            .child(caption::drag_space(div().flex_1().self_stretch()))
             .child(self.detail_steps(cx))
-            .child(self.detail_tools(ticket, true, cx));
+            .child(self.detail_tools(ticket, true, cx))
+            .children(caption::in_bar().map(|c| c.self_stretch().mr(px(-10.))));
         let body = div()
             .pt(px(16.))
             .px(px(20.))

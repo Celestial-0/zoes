@@ -1,15 +1,16 @@
 use crate::actions::ToggleSidePanel;
-use crate::desktop::Desktop;
+use crate::desktop::{Desktop, caption};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use store::SideTab;
 use theme::*;
 
+const PAD: f32 = 6.;
 const TABS: [(SideTab, &str); 2] = [(SideTab::Sessions, "Sessions"), (SideTab::Ports, "Ports")];
 
 impl Desktop {
-    /// The dock's tabs and its close button.
+    /// The dock's tabs, its close button, and the caption buttons while it holds them.
     pub(super) fn side_header(&self, cx: &mut Context<Self>) -> Div {
         let shown = self.side_panel.shown.tab;
         let tabs = TABS.into_iter().map(|(tab, label)| {
@@ -50,11 +51,12 @@ impl Desktop {
             .flex()
             .items_center()
             .gap(px(2.))
-            .px(px(6.))
+            .px(px(PAD))
             .border_b_1()
             .border_color(SEPARATOR)
             .children(tabs)
-            .child(div().flex_1())
+            .child(caption::drag_space(div().flex_1().self_stretch()))
             .child(close)
+            .children(self.side_panel.holds_caption().then(caption::in_bar).flatten().map(|c| c.self_stretch().mr(px(-PAD))))
     }
 }

@@ -1,7 +1,7 @@
 use crate::accounts::Key;
 use crate::actions::{ResetZoom, ToggleFocus, ToggleSidebar, ZoomIn, ZoomOut};
 use crate::desktop::Desktop;
-use crate::desktop::caption::{HAS_CAPTION, card_top};
+use crate::desktop::caption::{self, HAS_CAPTION, card_top, strip_shown};
 use crate::removal::{Inspection, Removal};
 use crate::settings::Section;
 use crate::sidebar::column::{changes_dot, has_changes};
@@ -35,16 +35,17 @@ pub(crate) fn card_fill() -> Hsla {
     if is_dark() { WINDOW_SOLID.into() } else { PAGE.into() }
 }
 
-/// A screen's page, inset and outlined as the panes' card is while the window shows through, where the page's fill alone draws no edge.
+/// A screen's page, inset and outlined as the panes' card is while the window shows through, where the page's fill alone draws no
+/// edge, and on Windows, whose caption buttons sit in the card's corner as they do on the panes'.
 pub(crate) fn page_frame(page: Div) -> AnyElement {
-    if theme::see_through() {
+    if theme::see_through() || HAS_CAPTION {
         div()
             .flex_1()
             .min_w_0()
             .h_full()
             .flex()
             .p(px(INSET))
-            .pt(px(card_top(HAS_CAPTION, INSET)))
+            .pt(px(card_top(strip_shown(), INSET)))
             .child(page.border_1().border_color(SEPARATOR).rounded(px(CARD_RADIUS)))
             .into_any_element()
     } else {
@@ -247,6 +248,17 @@ fn bar_press(click_count: usize, on_control: bool) -> Option<BarPress> {
         _ => None,
     }
 }
+
+/// `bar` with the caption buttons at its far end, up to the page's edge, where the window has them; the room before them moves
+/// the window, as the rest of a bar full of controls can't.
+pub(crate) fn with_caption(bar: Div) -> Div {
+    match caption::in_bar() {
+        Some(buttons) => bar.pr_0().child(caption::drag_space(div().w(px(GRIP)).flex_none().self_stretch())).child(buttons.self_stretch()),
+        None => bar,
+    }
+}
+
+const GRIP: f32 = 40.;
 
 pub fn drag_area(d: Div) -> Div {
     window_drag(d, true)
@@ -537,6 +549,7 @@ impl Desktop {
             .children(toggle)
             .child(crumb)
             .child(div().flex().flex_none().items_center().gap(px(8.)).child(right))
+            .map(with_caption)
     }
 
     pub(crate) fn toggle_sidebar(&mut self, _: &ToggleSidebar, _: &mut Window, cx: &mut Context<Self>) {
@@ -618,6 +631,7 @@ impl Desktop {
             .child(ui::breadcrumb(crumbs))
             .child(ui::meta_row(meta))
             .child(div().ml_auto().flex().flex_none().items_center().gap(px(8.)).child(right))
+            .map(with_caption)
     }
 }
 

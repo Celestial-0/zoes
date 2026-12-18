@@ -1444,9 +1444,9 @@ impl Settings {
                 .child(head)
                 .children(actions)
                 .children(advanced);
-            bar.h_auto().px_0().pt(px(20.)).pb(px(12.)).justify_center().child(content)
+            bar.h_auto().px_0().pt(px(20.)).pb(px(12.)).justify_center().relative().child(content).children(crate::desktop::caption::corner())
         } else {
-            bar.px(px(22.)).gap(px(12.)).child(head).children(actions).children(advanced)
+            crate::desktop::chrome::with_caption(bar.px(px(22.)).gap(px(12.)).child(head).children(actions).children(advanced))
         };
         let hero = (!searching && has_hero(section)).then(|| hero(section, self.subtitle(section).unwrap_or_default()));
         let column = div().flex().flex_col().children(hero).child(column.w_full());

@@ -74,6 +74,11 @@ impl SidePanel {
         }
     }
 
+    /// Whether it holds the caption buttons, at the window's top-right: only once it is all the way open, as till then its right end is cut off.
+    pub(crate) fn holds_caption(&self) -> bool {
+        self.shown.open && self.glide.at() >= 1.
+    }
+
     /// Types `query` into the search field.
     pub(crate) fn seek(&self, query: &str, window: &mut Window, cx: &mut App) {
         self.search.update(cx, |s, cx| s.set_value(query, window, cx));

@@ -59,6 +59,8 @@ impl Desktop {
         let Some(bot) = self.shown_bot() else {
             return page.child(self.detail_bar(div().flex_1(), div(), cx)).child(self.empty_bots(cx));
         };
+        // A bot's screens have no one top bar at the window's corner to hold the caption buttons, so the strip does.
+        crate::desktop::caption::set_strip(crate::desktop::caption::HAS_CAPTION);
         let now = crate::util::now_ms();
         let said = logic::said(&bot, &self.agents.list, &self.agents.pending, now);
         let tab = self.bot_screens.tab;

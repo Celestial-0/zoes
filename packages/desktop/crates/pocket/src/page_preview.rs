@@ -2,7 +2,7 @@
 //! browser tab no workspace holds draws it, or its source. "Open in tab" hands the same page to the workspace.
 
 use crate::desktop::Desktop;
-use crate::desktop::caption::{self, HAS_CAPTION};
+use crate::desktop::caption;
 use crate::desktop::chrome::{CARD_RADIUS, HAS_LIGHTS, HEADER, Overlay, Screen, drag_area, past_lights};
 use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -104,6 +104,11 @@ fn resolved(mut page: chat::Preview, cwd: &str) -> chat::Preview {
 /// dock); over the window before the card was ever measured.
 pub(crate) fn frame(chat: Option<Rect>, card: Rect) -> Option<Rect> {
     chat.or((card.w > 0. && card.h > 0.).then_some(card))
+}
+
+/// Whether a preview over `frame` hides the panes' top-right corner, where their caption buttons sit.
+pub(crate) fn covers_corner(frame: Option<Rect>, card: Rect) -> bool {
+    frame.is_none_or(|r| r.y <= card.y + 0.5 && r.x + r.w >= card.x + card.w - 0.5)
 }
 
 /// The preview's tab whose page may be placed: only while the preview shows it, and nothing but the preview covers it.
@@ -240,6 +245,7 @@ impl Desktop {
     pub(crate) fn page_preview_view(&mut self, cx: &mut Context<Self>) -> Div {
         let Some(shown) = self.browsers.preview.shown.as_ref() else { return div() };
         let frame = self.preview_frame(cx);
+        let caption = (covers_corner(frame, self.panels.read(cx).bounds) && !self.side_panel.holds_caption()).then(|| caption::over(false)).flatten();
         let left_pad = past_lights(HAS_LIGHTS, self.store.appearance.zoom_factor(), frame.map_or(0., |r| r.x), 10.);
         let heading = heading(frame.map_or(0., |r| r.w), left_pad);
         let (title, path, source) = (shown.page.title.clone(), shown.page.path.clone(), shown.source);
@@ -314,7 +320,8 @@ impl Desktop {
             .border_color(SEPARATOR)
             .child(name)
             .children(switch.map(|s| s.flex_none()))
-            .child(div().flex().flex_none().items_center().gap(px(2.)).child(in_tab).child(close));
+            .child(div().flex().flex_none().items_center().gap(px(2.)).child(in_tab).child(close))
+            .children(caption.map(|c| c.self_stretch().mr(px(-10.))));
         let page = (!source).then(|| self.browsers.preview.tab.and_then(|id| self.preview_pane_view(id, cx))).flatten();
         let body = match (page, &self.browsers.preview.source, unread) {
             (Some(page), _, _) => div().size_full().flex().flex_col().bg(gpui_kit::white()).child(page),
@@ -328,7 +335,7 @@ impl Desktop {
         let layer =
             div().absolute().flex().flex_col().overflow_hidden().bg(WINDOW_SOLID).occlude().child(head).child(div().flex_1().min_h_0().relative().child(body));
         // The frame is in the window, and this is drawn in what the caption strip leaves of it.
-        let above = caption::height(HAS_CAPTION, self.store.appearance.zoom_factor());
+        let above = caption::height(caption::strip_shown(), self.store.appearance.zoom_factor());
         match frame {
             Some(r) => layer.left(px(r.x)).top(px(r.y - above)).w(px(r.w)).h(px(r.h)).rounded(px(CARD_RADIUS)).border(px(BORDER)).border_color(SEPARATOR),
             None => layer.inset_0(),
@@ -357,9 +364,19 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Heading, PagePreview, Shown, away, capped, frame, heading, page_size, placed, read_source, resolved};
+    use super::{Heading, PagePreview, Shown, away, capped, covers_corner, frame, heading, page_size, placed, read_source, resolved};
     use gpui_kit::{px, size};
     use workspace::tree::Rect;
+
+    #[test]
+    fn a_preview_hides_the_caption_corner_only_over_the_top_right_pane() {
+        let card = Rect { x: 8., y: 8., w: 1000., h: 700. };
+        assert!(covers_corner(Some(card), card), "the only pane");
+        assert!(covers_corner(None, card), "the whole window");
+        assert!(covers_corner(Some(Rect { x: 508., w: 500., ..card }), card), "the right of a split");
+        assert!(!covers_corner(Some(Rect { w: 500., ..card }), card), "the left of a split");
+        assert!(!covers_corner(Some(Rect { x: 508., y: 358., w: 500., h: 350. }), card), "the bottom right");
+    }
 
     #[test]
     fn the_first_layout_uses_the_page_body_in_logical_pixels() {
