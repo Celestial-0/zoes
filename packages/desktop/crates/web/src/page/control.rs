@@ -1,5 +1,8 @@
 //! The command surface shared by CEF, WebView2 and WKWebView.
-use super::Page;
+use super::{
+    Page,
+    steer::{IDLE, Steer},
+};
 use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
@@ -9,6 +12,8 @@ use std::{
 use url::Url;
 
 type Response = Result<Value, String>;
+
+const STEPPED_IN: &str = "The user stepped in and used the page, so this didn't run. Take a browser_snapshot and go on from what it shows.";
 
 /// How far the page the agent last asked for has got. Until it commits, the one it replaces is still on screen, and
 /// stays there when the server has nothing to show (a 204 or a download).
@@ -118,14 +123,49 @@ impl Page {
         futures::join!(self.in_flight().settled(limit), self.opening().settled(limit));
     }
 
+    /// The agent looks at the page only once the user leaves it alone.
+    async fn wait_for_user(&self) -> Result<(), String> {
+        let from = Instant::now();
+        while self.steer().user_busy() {
+            if from.elapsed() > IDLE * 5 {
+                return Err("The user is still using the page. Take another browser_snapshot in a moment.".into());
+            }
+            async_io::Timer::after(Duration::from_millis(50)).await;
+            self.check_control()?;
+        }
+        Ok(())
+    }
+
+    fn still_mine(&self, acts: u64) -> Result<(), String> {
+        if self.steer().acts() == acts { Ok(()) } else { Err(STEPPED_IN.into()) }
+    }
+
+    /// What a press or key led to: the tab on its way elsewhere, or kept from going.
+    async fn aftermath(&self, moves: u64, action: &Value) -> Response {
+        let steer = self.steer();
+        wait_while(Duration::from_millis(60), || steer.moves() == moves && !steer.was_blocked()).await;
+        let mut value = json!({"performed":action});
+        if let Some(why) = steer.blocked() {
+            value["blocked"] = why.into();
+        } else if steer.moves() != moves {
+            value["navigating"] = true.into();
+        }
+        Ok(value)
+    }
+
     pub async fn wait_for_page(&self) -> Response {
+        let acts = self.steer().acts();
         for _ in 0..100 {
             async_io::Timer::after(Duration::from_millis(60)).await;
             if !self.control_active() {
                 return Err("Browser control ended".into());
             }
+            self.still_mine(acts)?;
             let stage = self.opening().0.get();
             if stage == Stage::Failed {
+                if let Some(why) = self.steer().blocked() {
+                    return Err(why);
+                }
                 return Err("The page didn't open. The server may be down, or have sent a download or nothing to show.".into());
             }
             if stage == Stage::Committed && !self.page_loading() && self.check_control().is_ok() {
@@ -206,11 +246,15 @@ impl Page {
         } else {
             self.check_control()?;
         }
+        let steer: &Steer = self.steer();
+        if matches!(tool, "browser_open" | "browser_act" | "browser_resize") && steer.unseen() {
+            return Err(STEPPED_IN.into());
+        }
         match tool {
             "browser_open" => {
                 let url = args["url"].as_str().ok_or("Missing URL")?;
-                if !self.same_origin(url) {
-                    return Err("Stop this tab before opening another origin".into());
+                if origin(url).is_none() {
+                    return Err("Only HTTP(S) without credentials is supported".into());
                 }
                 self.navigate(url);
                 self.wait_for_page().await
@@ -235,14 +279,36 @@ impl Page {
                 Ok(json!({"resized":true}))
             }
             "browser_console" => self.console_messages().await,
-            "browser_snapshot" | "browser_act" => {
+            "browser_snapshot" => {
+                self.wait_for_user().await?;
+                let (acts, stepped_in) = (steer.acts(), steer.unseen());
+                let mut value = self.control_step(args, false, reduced).await?;
+                steer.see(acts);
+                if stepped_in {
+                    value["userActed"] = true.into();
+                }
+                if let Some(why) = steer.blocked() {
+                    value["blocked"] = why.into();
+                }
+                Ok(value)
+            }
+            "browser_act" => {
+                let (acts, moves) = (steer.acts(), steer.moves());
+                steer.stepped();
                 let mut value = self.control_step(args, false, reduced).await?;
                 if let Some(ms @ 1..=250) = value["moveMs"].as_u64() {
                     // Yield to the webview and recorder. A hidden or released tab
                     // must never execute an action that was still in flight.
                     async_io::Timer::after(Duration::from_millis(ms)).await;
                     self.check_control()?;
+                    self.still_mine(acts)?;
+                    steer.stepped();
                     value = self.control_step(args, true, reduced).await?;
+                }
+                // These two are still to be sent; anything else has run by now.
+                #[cfg(not(wkwebview))]
+                if matches!(args["action"].as_str(), Some("click" | "press")) {
+                    self.still_mine(acts)?;
                 }
                 #[cfg(not(wkwebview))]
                 if args["action"] == "click" {
@@ -252,7 +318,7 @@ impl Page {
                     // Sent together, so a request cancelled here can't leave the button held down.
                     let (down, up) = futures::join!(mouse("mousePressed"), mouse("mouseReleased"));
                     down.and(up)?;
-                    return Ok(json!({"performed":"click"}));
+                    return self.aftermath(moves, &args["action"]).await;
                 }
                 #[cfg(not(wkwebview))]
                 if args["action"] == "press" {
@@ -270,6 +336,9 @@ impl Page {
                     };
                     let (down, up) = futures::join!(press("keyDown", if key == "Enter" { "\r" } else { "" }), press("keyUp", ""));
                     down.and(up)?;
+                }
+                if matches!(args["action"].as_str(), Some("click" | "press")) {
+                    return self.aftermath(moves, &args["action"]).await;
                 }
                 Ok(value)
             }

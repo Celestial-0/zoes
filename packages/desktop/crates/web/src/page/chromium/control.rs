@@ -1,6 +1,9 @@
 //! Only the session's private page attaches an in-process DevTools observer.
 //! There is no debugging listener and no agent-supplied script or method name.
-use super::super::control::{InFlight, Navigation, jumps_within, origin};
+use super::super::{
+    control::{InFlight, Navigation, jumps_within, origin},
+    steer::Steer,
+};
 use super::Page;
 use cef::*;
 use futures::{FutureExt, channel::oneshot, select};
@@ -19,7 +22,7 @@ type Replies = Rc<RefCell<HashMap<i32, (oneshot::Sender<Response>, Arc<()>)>>>;
 
 #[derive(Default)]
 pub(super) struct Control {
-    origin: RefCell<Option<String>>,
+    pub(super) steer: Steer,
     registration: RefCell<Option<Registration>>,
     serial: Cell<i32>,
     replies: Replies,
@@ -29,15 +32,12 @@ pub(super) struct Control {
 }
 
 impl Control {
-    pub(super) fn allows(&self, url: &str) -> bool {
-        self.origin.borrow().as_ref().is_none_or(|initial| origin(url).as_ref() == Some(initial))
-    }
     pub(super) fn reset_observer(&self) {
         self.registration.take();
         self.replies.borrow_mut().clear();
     }
     pub(super) fn log(&self, level: LogSeverity, message: &str, line: i32) {
-        if self.origin.borrow().is_none() {
+        if !self.steer.active() {
             return;
         }
         let level = if level == LogSeverity::ERROR {
@@ -77,11 +77,11 @@ impl Page {
     /// Call on a fresh private blank tab before its first navigation.
     pub fn start_control(&self, url: &str) -> Result<(), String> {
         let control = &self.shared.control;
-        if self.context.is_none() || control.origin.borrow().is_some() || self.url().is_some_and(|s| !s.is_empty() && s != "about:blank") {
+        if self.context.is_none() || control.steer.active() || self.url().is_some_and(|s| !s.is_empty() && s != "about:blank") {
             return Err("Browser control requires a new private tab".into());
         }
-        let initial = origin(url).ok_or("Use an HTTP or HTTPS URL without credentials")?;
-        control.origin.replace(Some(initial));
+        origin(url).ok_or("Use an HTTP or HTTPS URL without credentials")?;
+        control.steer.start();
         self.set_downloads(false);
         self.navigate(url);
         Ok(())
@@ -89,11 +89,15 @@ impl Page {
 
     pub(in crate::page) fn navigate(&self, url: &str) {
         self.opening().ask(self.url().is_some_and(|from| jumps_within(&from, url)));
-        self.load(url);
+        self.go(url);
     }
 
     pub(in crate::page) fn opening(&self) -> &Navigation {
         &self.shared.control.navigation
+    }
+
+    pub(in crate::page) fn steer(&self) -> &Steer {
+        &self.shared.control.steer
     }
 
     pub(in crate::page) fn in_flight(&self) -> &InFlight {
@@ -103,21 +107,18 @@ impl Page {
     pub fn stop_control(&self) {
         self.remove_pointer();
         let c = &self.shared.control;
-        c.origin.take();
+        c.steer.stop();
         c.reset_observer();
         c.console.borrow_mut().clear();
     }
 
     pub(in crate::page) fn control_active(&self) -> bool {
-        self.shared.control.origin.borrow().is_some()
+        self.steer().active()
     }
     pub(in crate::page) fn page_loading(&self) -> bool {
         self.browser().is_loading() != 0
     }
 
-    pub(in crate::page) fn same_origin(&self, url: &str) -> bool {
-        self.shared.control.allows(url)
-    }
     pub(in crate::page) async fn console_messages(&self) -> Response {
         Ok(json!({"messages":*self.shared.control.console.borrow()}))
     }
@@ -127,11 +128,10 @@ impl Page {
     }
 
     pub(in crate::page) fn check_control(&self) -> Result<(), String> {
-        let c = &self.shared.control;
         if !self.control_visible() {
             return Err("Show the agent's browser tab first".into());
         }
-        if !self.url().is_some_and(|s| c.allows(&s)) {
+        if !self.url().is_some_and(|s| origin(&s).is_some()) {
             return Err("The requested page isn't ready".into());
         }
         Ok(())
@@ -164,26 +164,5 @@ impl Page {
         };
         self.check_control()?;
         result
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn navigation_stays_on_the_initial_origin_of_this_tab() {
-        let c = Control::default();
-        c.origin.replace(origin("https://Example.org:443/start"));
-        assert!(c.allows("https://example.org/next"));
-        for url in [
-            "http://example.org",
-            "https://example.org:8443/",
-            "https://example.org.evil.test",
-            "file:///tmp/a",
-            "javascript:alert(1)",
-            "https://foo@example.org",
-        ] {
-            assert!(!c.allows(url), "{url}");
-        }
     }
 }

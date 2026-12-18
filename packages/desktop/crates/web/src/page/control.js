@@ -34,17 +34,28 @@
     }
     if (!el?.isConnected || !visible(el)) return {error: 'Control missing or hidden. Take a fresh snapshot.'};
     if (el.matches(':disabled,[aria-disabled=true],input[type=file]')) return {error: 'Control unavailable'};
+    const hits = ([x, y]) => el.contains(document.elementFromPoint(x, y));
+    // The middle, or the first spot where the control shows: a label can sit over part of a link, and a link that
+    // wraps has a middle that is none of it.
+    const spot = () => {
+        const steps = [0.5, 0.25, 0.75, 0.1, 0.9];
+        const spots = [el.getBoundingClientRect(), ...el.getClientRects()].flatMap(box => {
+            const left = Math.max(0, box.left), top = Math.max(0, box.top);
+            const width = Math.min(innerWidth, box.right) - left, height = Math.min(innerHeight, box.bottom) - top;
+            return width > 0 && height > 0 ? steps.flatMap(v => steps.map(u => [left + width * u, top + height * v])) : [];
+        });
+        return {middle: spots[0], open: spots.find(hits)};
+    };
+    let at = spot();
     // Keep visible controls still. Center offscreen ones away from sticky headers.
-    let box = el.getBoundingClientRect();
-    if (!commit && (box.top < 0 || box.bottom > innerHeight || box.left < 0 || box.right > innerWidth ||
-        !el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)))) {
+    const box = el.getBoundingClientRect();
+    if (!commit && (box.top < 0 || box.bottom > innerHeight || box.left < 0 || box.right > innerWidth || !at.open)) {
         el.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'});
-        box = el.getBoundingClientRect();
+        at = spot();
     }
-    const x = (Math.max(0, box.left) + Math.min(innerWidth, box.right)) / 2;
-    const y = (Math.max(0, box.top) + Math.min(innerHeight, box.bottom)) / 2;
     const click = args.action === 'click';
-    if (click && !el.contains(document.elementFromPoint(x, y))) return {error: 'Another element covers this control'};
+    if (click && !at.open) return {error: 'Another element covers this control'};
+    const [x, y] = at.open ?? at.middle ?? [innerWidth / 2, innerHeight / 2];
     if ((args.action === 'fill' || args.action === 'select') && (el.readOnly || el.type === 'password' || el.autocomplete === 'one-time-code'))
         return {error:'Enter this field manually'};
     const moving = point(el, x, y, commit, reduced, click);

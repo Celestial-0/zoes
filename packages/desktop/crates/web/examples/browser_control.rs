@@ -43,8 +43,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     web::set_profile(dir.path().to_owned());
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let url = format!("http://{}/", listener.local_addr()?);
+    let elsewhere = TcpListener::bind("127.0.0.1:0")?;
+    let away = format!("http://{}/", elsewhere.local_addr()?);
+    let links = format!(
+        r##"HTTP/1.0 200 OK
+Content-Type: text/html
+
+<title>Links</title>
+<style>div{{position:relative;height:90px}} a{{display:inline-block;padding-top:48px}} i{{position:absolute;inset:0 0 auto 0;height:46px;background:#eee}} .all i{{height:90px}}</style>
+<div id="partly"><a href="#reached">A link under a label</a><i>label</i></div>
+<div class="all" id="covered"><a href="#covered">A covered link</a><i>cover</i></div>
+<a id="away" href="{away}">Elsewhere</a> <a id="window" target="_blank" href="{away}window">A window of its own</a>"##
+    );
+    std::thread::spawn(move || {
+        for mut stream in elsewhere.incoming().flatten() {
+            let _ = stream.read(&mut [0; 2048]);
+            let _ = stream.write_all(b"HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\r\n<title>Elsewhere</title><p>Another origin</p>");
+        }
+    });
+    let to_away = away.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
+            let links = links.clone();
             std::thread::spawn(move || {
                 let mut s = stream;
                 let mut request = [0; 2048];
@@ -54,6 +74,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     // Long enough for the page before to move its own history meanwhile.
                     std::thread::sleep(Duration::from_millis(300));
                     let _ = s.write_all(b"HTTP/1.0 204 No Content\r\n\r\n");
+                    return;
+                }
+                if request.starts_with("GET /links ") {
+                    let _ = s.write_all(links.as_bytes());
                     return;
                 }
                 if request.starts_with("GET /moved ") {
@@ -186,7 +210,7 @@ document.addEventListener('click', event => {
         p.browser_command("browser_act", &json!({"action":"click","selector":"button"})).await?;
         assert!(p.browser_command("browser_act", &json!({"action":"fill","selector":"input","value":"?"})).await.is_err());
         assert!(p.browser_command("browser_act", &json!({"action":"fill","selector":"input[type=password]","value":"test"})).await.is_err());
-        assert!(p.browser_command("browser_open", &json!({"url":"https://example.org"})).await.is_err());
+        assert!(p.browser_command("browser_open", &json!({"url":"file:///tmp/doc"})).await.is_err());
         let console = p.browser_command("browser_console", &json!({})).await?;
         assert!(console.to_string().contains("test diagnostic"), "{console}");
         assert!(console.to_string().contains("pointer reached Save"), "{console}");
@@ -229,6 +253,53 @@ document.addEventListener('click', event => {
             let opened = p.browser_command("browser_open", &at(path)).await?;
             assert_eq!(opened["url"], format!("{url}{lands}"));
         }
+        let click = |selector: &str| json!({"action":"click","selector":selector});
+        let at_url = async |want: String| {
+            for _ in 0..100 {
+                if p.url().as_ref() == Some(&want) {
+                    return true;
+                }
+                async_io::Timer::after(Duration::from_millis(30)).await;
+            }
+            eprintln!("At {:?}, not {want}", p.url());
+            false
+        };
+        p.browser_command("browser_open", &at("links")).await?;
+        p.browser_command("browser_act", &click("#partly a")).await?;
+        assert!(at_url(format!("{url}links#reached")).await, "a link partly under a label takes the click");
+        assert!(p.browser_command("browser_act", &click("#covered a")).await.is_err(), "a covered link took the click");
+        for (link, lands) in [("#away", to_away.clone()), ("#window", format!("{to_away}window"))] {
+            let went = p.browser_command("browser_act", &click(link)).await?;
+            assert!(at_url(lands).await, "{link} leads to another origin, in this tab");
+            eprintln!("Followed {link}: {went}");
+            p.wait_for_page().await?;
+            assert!(p.browser_command("browser_snapshot", &json!({})).await?.to_string().contains("Another origin"));
+            p.browser_command("browser_open", &at("links")).await?;
+        }
+        #[cfg(chromium)]
+        {
+            // The user steps in: the agent's click under way is dropped, and it looks again before the next.
+            let press = async {
+                async_io::Timer::after(Duration::from_millis(60)).await;
+                p.send(web::Input::Press { x: 700., y: 500., button: web::Button::Left, clicks: 1, mods: Default::default() });
+                p.send(web::Input::Release { x: 700., y: 500., button: web::Button::Left, clicks: 1, mods: Default::default() });
+            };
+            let away = click("#away");
+            let (dropped, ()) = futures::join!(p.browser_command("browser_act", &away), press);
+            assert!(dropped.is_err_and(|why| why.contains("user stepped in")));
+            assert!(p.browser_command("browser_open", &at("")).await.is_err(), "the agent went on without looking");
+            assert_eq!(p.url(), Some(format!("{url}links")));
+            let from = Instant::now();
+            assert_eq!(p.browser_command("browser_snapshot", &json!({})).await?["userActed"], true);
+            assert!(from.elapsed() > Duration::from_secs(1), "the agent didn't wait for the user to finish");
+            assert!(p.browser_command("browser_snapshot", &json!({})).await?.get("userActed").is_none());
+            // An address of the user's keeps the agent along.
+            p.load(&to_away);
+            assert!(at_url(to_away.clone()).await);
+            let seen = p.browser_command("browser_snapshot", &json!({})).await?;
+            assert!(seen["userActed"] == true && seen.to_string().contains("Another origin"));
+        }
+        p.browser_command("browser_open", &at("")).await?;
         p.park();
         assert!(p.browser_command("browser_snapshot", &json!({})).await.is_err());
         p.place(web::Rect { x: 0., y: 0., width: 900., height: 650. });

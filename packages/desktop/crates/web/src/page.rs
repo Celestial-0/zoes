@@ -19,6 +19,8 @@ mod linux;
 mod macos;
 #[cfg(webview)]
 mod native_control;
+#[cfg(any(chromium, webview))]
+mod steer;
 
 #[cfg(all(chromium, target_os = "linux"))]
 pub use chromium::Parent;
@@ -184,7 +186,7 @@ impl Page {
         let saves = downloads.clone();
         let control = Rc::new(native_control::Control::new(private && reach.is_none() && url == "about:blank"));
         let nav_control = control.clone();
-        let [load_control, move_control] = [(); 2].map(|_| control.clone());
+        let [load_control, move_control, open_control] = [(); 3].map(|_| control.clone());
         let builder = WebViewBuilder::new()
             .with_initialization_script(MOVED)
             .with_initialization_script(crate::pick::SCRIPT)
@@ -193,6 +195,7 @@ impl Page {
                     move_control.moved();
                     ipc(Event::Moved)
                 }
+                "heard" => move_control.steer.heard(),
                 body => ipc(crate::pick::event(body).unwrap_or_else(|| Event::Posted(body.to_string()))),
             })
             .with_on_page_load_handler(move |event, url| {
@@ -217,6 +220,9 @@ impl Page {
                 } else {
                     url
                 };
+                if open_control.popped(&url) {
+                    return NewWindowResponse::Deny;
+                }
                 opens(if opens_here(&url) { Event::Open(url) } else { Event::External(url) });
                 NewWindowResponse::Deny
             })
@@ -245,8 +251,10 @@ impl Page {
             let builder = if reach.is_some() { builder } else { builder.with_url(url) };
             let view = builder.with_user_agent(macos::user_agent()).build_as_child(&frame)?;
             frame.fill(&view);
+            let view = Rc::new(view);
+            control.attach(&view);
             let page = Self {
-                view: Rc::new(view),
+                view,
                 control,
                 routes,
                 sink: sink.clone(),
@@ -271,7 +279,9 @@ impl Page {
         #[cfg(not(target_os = "macos"))]
         {
             let view = builder.with_url(url).with_bounds(bounds(parked)).with_visible(false).build_as_child(parent)?;
-            Ok(Self { control, view: Rc::new(view), placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default(), downloads })
+            let view = Rc::new(view);
+            control.attach(&view);
+            Ok(Self { control, view, placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default(), downloads })
         }
     }
 
@@ -326,7 +336,14 @@ impl Page {
         done(None);
     }
 
+    /// Goes where the user asked.
     pub fn load(&self, url: &str) {
+        self.control.steer.touch();
+        self.go(url);
+    }
+
+    fn go(&self, url: &str) {
+        self.control.steer.open(url);
         #[cfg(wkwebview)]
         if let Some(routes) = &self.routes {
             use wry::WebViewExtMacOS;
@@ -374,14 +391,17 @@ impl Page {
     }
 
     pub fn reload(&self) {
+        self.control.steer.touch();
         let _ = self.view.reload();
     }
 
     pub fn back(&self) {
+        self.control.steer.touch();
         let _ = self.view.go_back();
     }
 
     pub fn forward(&self) {
+        self.control.steer.touch();
         let _ = self.view.go_forward();
     }
 

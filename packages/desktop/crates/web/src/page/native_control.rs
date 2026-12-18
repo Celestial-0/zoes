@@ -3,6 +3,7 @@
 use super::{
     Page,
     control::{InFlight, Navigation, jumps_within, origin},
+    steer::Steer,
 };
 use futures::{FutureExt, channel::oneshot, select};
 use serde_json::Value;
@@ -10,15 +11,18 @@ use serde_json::Value;
 use serde_json::json;
 use std::{
     cell::{Cell, RefCell},
+    rc::{Rc, Weak},
     time::Duration,
 };
-use wry::{PageLoadEvent, WebViewBuilder};
+use wry::{PageLoadEvent, WebView, WebViewBuilder};
 
 type Response = Result<Value, String>;
 
 pub(super) struct Control {
     dedicated: bool,
-    origin: RefCell<Option<String>>,
+    pub(super) steer: Steer,
+    /// The view, once built, for a window the page asks for to open in.
+    view: RefCell<Weak<wry::WebView>>,
     loading: Cell<bool>,
     navigation: Navigation,
     in_flight: InFlight,
@@ -30,7 +34,8 @@ impl Control {
     pub(super) fn new(dedicated: bool) -> Self {
         Self {
             dedicated,
-            origin: RefCell::default(),
+            steer: Steer::default(),
+            view: RefCell::default(),
             loading: Cell::new(false),
             navigation: Navigation::default(),
             in_flight: InFlight::default(),
@@ -49,17 +54,35 @@ impl Control {
             static NEXT: AtomicU64 = AtomicU64::new(0);
             builder.with_profile_name(format!("ZoesAgent-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)))
         };
-        builder.with_initialization_script(include_str!("console.js"))
+        builder.with_initialization_script(include_str!("console.js")).with_initialization_script(include_str!("heard.js"))
     }
+    pub(super) fn attach(&self, view: &Rc<WebView>) {
+        *self.view.borrow_mut() = Rc::downgrade(view);
+    }
+    /// Whether a page, or a frame in it, may go to `url`.
     pub(super) fn allows(&self, url: &str) -> bool {
-        self.origin.borrow().as_ref().is_none_or(|first| origin(url).as_ref() == Some(first))
+        self.steer.allows(url) || matches!(url, "about:blank" | "about:srcdoc")
+    }
+    /// Takes the window an agent's page asks for, going there itself. False for any other page.
+    pub(super) fn popped(&self, url: &str) -> bool {
+        if !self.steer.active() {
+            return false;
+        }
+        if self.steer.allows(url)
+            && let Some(view) = self.view.borrow().upgrade()
+        {
+            self.steer.open(url);
+            let _ = view.load_url(url);
+        }
+        true
     }
     pub(super) fn loaded(&self, event: &PageLoadEvent, url: &str) {
-        if self.origin.borrow().is_some() && self.allows(url) {
+        if self.steer.active() && origin(url).is_some() {
             // Both engines report a page started once it commits, so one that never does ends in the caller's timeout.
             let started = matches!(event, PageLoadEvent::Started);
             self.loading.set(started);
             if started {
+                self.steer.arrive(url);
                 self.navigation.commit();
             }
         }
@@ -69,7 +92,7 @@ impl Control {
         self.navigation.moved()
     }
     #[cfg(wkwebview)]
-    pub(super) fn fit(&self, view: &wry::WebView, mut rect: super::Rect) -> super::Rect {
+    pub(super) fn fit(&self, view: &WebView, mut rect: super::Rect) -> super::Rect {
         let Some((w, h)) = self.viewport.get() else { return rect };
         let zoom = (rect.width / w as f32).min(rect.height / h as f32).clamp(0.1, 1.);
         let _ = view.zoom(zoom.into());
@@ -110,8 +133,8 @@ impl Page {
                 return Err("WebView2 could not open a private tab".into());
             }
         }
-        let first = origin(url).ok_or("Use HTTP(S) without credentials")?;
-        self.control.origin.replace(Some(first));
+        origin(url).ok_or("Use HTTP(S) without credentials")?;
+        self.control.steer.start();
         self.set_downloads(false);
         self.control.loading.set(true);
         self.navigate(url);
@@ -125,11 +148,15 @@ impl Page {
         if from.is_some() && from == url::Url::parse(url).ok().map(String::from) {
             self.opening().moved();
         }
-        self.load(url);
+        self.go(url);
     }
 
     pub(super) fn opening(&self) -> &Navigation {
         &self.control.navigation
+    }
+
+    pub(super) fn steer(&self) -> &Steer {
+        &self.control.steer
     }
 
     pub(super) fn in_flight(&self) -> &InFlight {
@@ -138,7 +165,7 @@ impl Page {
 
     pub fn stop_control(&self) {
         self.remove_pointer();
-        self.control.origin.take();
+        self.control.steer.stop();
         #[cfg(wkwebview)]
         if self.control.viewport.take().is_some() {
             let _ = self.view.zoom(1.);
@@ -153,13 +180,10 @@ impl Page {
     }
 
     pub(super) fn control_active(&self) -> bool {
-        self.control.origin.borrow().is_some()
+        self.control.steer.active()
     }
     pub(super) fn page_loading(&self) -> bool {
         self.control.loading.get()
-    }
-    pub(super) fn same_origin(&self, url: &str) -> bool {
-        self.control.allows(url)
     }
     pub fn control_visible(&self) -> bool {
         self.control_active() && self.placed.get().is_some() && !self.closed()
@@ -169,7 +193,7 @@ impl Page {
         if !self.control_visible() {
             return Err("Show the agent's browser tab first".into());
         }
-        if self.page_loading() || !self.url().is_some_and(|s| self.same_origin(&s)) {
+        if self.page_loading() || !self.url().is_some_and(|s| origin(&s).is_some()) {
             return Err("The requested page isn't ready".into());
         }
         Ok(())

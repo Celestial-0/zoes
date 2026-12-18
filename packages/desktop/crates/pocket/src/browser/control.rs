@@ -42,10 +42,21 @@ impl Driver {
         if self.capturing() { "● Recording · Stop agent" } else { "Agent · Stop" }
     }
 
+    pub(super) fn follows(&self, url: &str) -> bool {
+        !self.filling && web_page(url).is_some()
+    }
+
     fn capturing(&self) -> bool {
         self.recording.as_ref().is_some_and(|clip| !clip.stop.is_canceled())
     }
 }
+
+/// `url`, if an agent may open it.
+fn web_page(url: &str) -> Option<url::Url> {
+    let url = url::Url::parse(url).ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.username().is_empty() && url.password().is_none()).then_some(url)
+}
+
 impl Drop for Driver {
     fn drop(&mut self) {
         if let Some(page) = self.page.upgrade() {
@@ -135,10 +146,9 @@ impl Desktop {
             if self.overlay.is_some() {
                 return reply.refuse("Dismiss the open dialog before opening a browser");
             }
-            let Some(url) = req.args["url"].as_str().and_then(|s| url::Url::parse(s).ok()) else { return reply.refuse("Invalid browser URL") };
-            if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
+            let Some(url) = req.args["url"].as_str().and_then(web_page) else {
                 return reply.refuse("Only HTTP(S) without credentials is supported");
-            }
+            };
             let place = self.beside_chat(Place::Pane(Some(pane)), cx);
             let Some(tree) = self.place(cx) else { return reply.refuse("Cannot open the browser") };
             let id = self.browsers.open();
@@ -293,5 +303,18 @@ impl Desktop {
             reply.finish(work, stopped, page.settled()).await
         });
         driver.running = Some(Running { request, stop: Some(stop), _task: task });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::web_page;
+
+    #[test]
+    fn an_agent_goes_along_only_to_web_pages_without_credentials() {
+        assert!(web_page("http://localhost:3000").is_some() && web_page("https://zoes.dev").is_some());
+        for url in ["file:///tmp/a", "about:blank", "https://me:secret@example.org", "zoes.dev"] {
+            assert!(web_page(url).is_none(), "{url}");
+        }
     }
 }

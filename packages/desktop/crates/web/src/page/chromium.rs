@@ -107,6 +107,11 @@ struct Shared {
 }
 
 impl Shared {
+    fn touch(&self) {
+        self.touched.set(Some(Instant::now()));
+        self.control.steer.touch();
+    }
+
     fn show(&self, frame: crate::Frame) {
         // One event per frame taken: the app takes only the newest.
         if self.frame.replace(Some(frame)).is_none() {
@@ -283,21 +288,31 @@ impl Page {
         done(None);
     }
 
+    /// Goes where the user asked.
     pub fn load(&self, url: &str) {
+        self.shared.control.steer.touch();
+        self.go(url);
+    }
+
+    fn go(&self, url: &str) {
+        self.shared.control.steer.open(url);
         if let Some(frame) = self.browser().main_frame() {
             frame.load_url(Some(&url.into()));
         }
     }
 
     pub fn reload(&self) {
+        self.shared.control.steer.touch();
         self.browser().reload();
     }
 
     pub fn back(&self) {
+        self.shared.control.steer.touch();
         self.browser().go_back();
     }
 
     pub fn forward(&self) {
+        self.shared.control.steer.touch();
         self.browser().go_forward();
     }
 
@@ -334,7 +349,7 @@ impl Page {
     /// Copy and cut also reach the app, as [`Event::Copied`]. Paste is the app's to send, as [`Input::Text`]:
     /// Chromium would read a clipboard of its own, and wait on it.
     pub fn edit(&self, edit: Edit) {
-        self.shared.touched.set(Some(Instant::now()));
+        self.shared.touch();
         let Some(frame) = self.browser().focused_frame().or_else(|| self.browser().main_frame()) else { return };
         match edit {
             Edit::Copy => frame.copy(),
@@ -409,7 +424,7 @@ impl Page {
             Input::Move { x, y, held, mods } => host.send_mouse_move_event(Some(&mouse(x, y, input::flags(mods, held))), 0),
             Input::Leave => host.send_mouse_move_event(Some(&mouse(0., 0., 0)), 1),
             Input::Press { x, y, button, clicks, mods } => {
-                self.shared.touched.set(Some(Instant::now()));
+                self.shared.touch();
                 (self.shared.sink)(Event::Pressed);
                 host.send_mouse_click_event(Some(&mouse(x, y, input::flags(mods, Some(button)))), kind(button), 0, clicks.clamp(1, 3) as _);
             }
@@ -418,7 +433,7 @@ impl Page {
             }
             Input::Wheel { x, y, dx, dy, mods } => host.send_mouse_wheel_event(Some(&mouse(x, y, input::flags(mods, None))), dx.round() as _, dy.round() as _),
             Input::KeyDown { key, mods } => {
-                self.shared.touched.set(Some(Instant::now()));
+                self.shared.touch();
                 let mods = input::held(&key, mods);
                 let code = input::vkey(&key);
                 let flags = input::flags(mods, None);
@@ -454,15 +469,18 @@ impl Page {
                     }));
                 }
             }
-            Input::Text(text) => match text.encode_utf16().collect::<Vec<_>>()[..] {
-                // A character typed goes as a key's char, as a keyboard sends it; more, or an input method's commit, as text.
-                [c] => self.char(c, 0),
-                _ => host.ime_commit_text(Some(&text.as_str().into()), Some(&NO_RANGE), 0),
-            },
+            Input::Text(text) => {
+                self.shared.control.steer.touch();
+                match text.encode_utf16().collect::<Vec<_>>()[..] {
+                    // A character typed goes as a key's char, as a keyboard sends it; more, or an input method's commit, as text.
+                    [c] => self.char(c, 0),
+                    _ => host.ime_commit_text(Some(&text.as_str().into()), Some(&NO_RANGE), 0),
+                }
+            }
             Input::Compose(text) if text.is_empty() => host.ime_cancel_composition(),
             Input::Compose(text) => host.ime_set_composition(Some(&text.as_str().into()), None, Some(&NO_RANGE), None),
             Input::Paste(text) => {
-                self.shared.touched.set(Some(Instant::now()));
+                self.shared.touch();
                 // As the page's own paste would: one undoable edit, newlines kept where the field takes them.
                 let text = serde_json::to_string(&text).unwrap_or_default();
                 if let Some(frame) = self.browser().focused_frame().or_else(|| self.browser().main_frame()) {

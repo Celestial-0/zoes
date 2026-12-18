@@ -65,6 +65,14 @@ impl Browser {
         }
         None
     }
+    /// The user typed `url` in the address bar. The agent goes along to any page it could open itself.
+    fn user_goes(&mut self, _url: &str) {
+        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+        if self.driver.as_ref().is_some_and(|d| !d.follows(_url)) {
+            self.stop_driver();
+        }
+    }
+
     fn stop_driver(&mut self) {
         #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
         {

@@ -601,10 +601,11 @@ impl Desktop {
                 }
             }
             BrowserEvent::Browse(text) => {
+                let url = web::resolve(text, self.store.browser.search_url());
                 if let Some(b) = self.browsers.tabs.get_mut(&id) {
-                    b.stop_driver();
+                    b.user_goes(&url);
                 }
-                self.browse(id, web::resolve(text, self.store.browser.search_url()), window, cx)
+                self.browse(id, url, window, cx)
             }
             BrowserEvent::Pick => self.toggle_pick(id, window, cx),
             BrowserEvent::Answer(ok, text) => self.answer_page(id, *ok, text.clone(), window, cx),

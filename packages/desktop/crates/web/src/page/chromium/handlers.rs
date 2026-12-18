@@ -2,7 +2,7 @@
 //! messages its script posts, and what it asks the app (dialogs, files, downloads, its right-click menu, the camera
 //! and microphone). All run on the main thread, inside [`super::pump`]; so do the replies, from the app's loop.
 
-use super::super::opens_here;
+use super::super::{control::origin, opens_here};
 use super::Shared;
 use super::engine::{COPIED, IPC};
 use std::time::Duration;
@@ -207,7 +207,7 @@ wrap_display_handler! {
         /// Fires for loads and for the page moving its own history (`pushState`, `#hash`), which wry reports as `Moved`.
         fn on_address_change(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
             if frame.is_some_and(|f| f.is_main() != 0) {
-                if self.shared.control.allows(&text(url)) {
+                if origin(&text(url)).is_some() {
                     self.shared.control.navigation.moved();
                 }
                 (self.shared.sink)(Event::Moved);
@@ -274,7 +274,9 @@ wrap_load_handler! {
         fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
             let Some(frame) = frame.filter(|f| f.is_main() != 0) else { return };
             // Not the blank page the tab opens on.
-            if self.shared.control.allows(&CefString::from(&frame.url()).to_string()) {
+            let url = CefString::from(&frame.url()).to_string();
+            if origin(&url).is_some() {
+                self.shared.control.steer.arrive(&url);
                 self.shared.control.navigation.commit();
             }
         }
@@ -294,6 +296,7 @@ wrap_load_handler! {
             _failed_url: Option<&CefString>,
         ) {
             if frame.is_some_and(|f| f.is_main() != 0) {
+                self.shared.control.steer.stay();
                 self.shared.control.navigation.fail();
             }
         }
@@ -306,16 +309,17 @@ wrap_life_span_handler! {
     }
 
     impl LifeSpanHandler {
-        /// A link or script asking for a window of its own: the app opens a tab instead.
+        /// A link or script asking for a window of its own: the app opens a tab instead. An agent's tab goes there
+        /// itself, so the agent and the user stay on one page.
         fn on_before_popup(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
             _popup_id: c_int,
             target_url: Option<&CefString>,
             _target_frame_name: Option<&CefString>,
             _target_disposition: WindowOpenDisposition,
-            _user_gesture: c_int,
+            user_gesture: c_int,
             _popup_features: Option<&PopupFeatures>,
             _window_info: Option<&mut WindowInfo>,
             _client: Option<&mut Option<Client>>,
@@ -324,6 +328,15 @@ wrap_life_span_handler! {
             _no_javascript_access: Option<&mut c_int>,
         ) -> c_int {
             let url = target_url.map(|u| u.to_string()).unwrap_or_default();
+            let steer = &self.shared.control.steer;
+            if steer.active() {
+                // Without a press behind it, it's a pop-up.
+                if user_gesture != 0 && steer.allows(&url) && let Some(frame) = browser.and_then(|b| b.main_frame()) {
+                    steer.open(&url);
+                    frame.load_url(Some(&url.as_str().into()));
+                }
+                return 1;
+            }
             if !url.is_empty() {
                 (self.shared.sink)(if opens_here(&url) { Event::Open(url) } else { Event::External(url) });
             }
@@ -343,7 +356,7 @@ wrap_request_handler! {
             let url = request.map(|r| CefString::from(&r.url()).to_string()).unwrap_or_default();
             if _frame.is_some_and(|f| f.is_main() != 0) {
                 self.shared.control.navigation.begin();
-                if !self.shared.control.allows(&url) {
+                if !self.shared.control.steer.allows(&url) {
                     return 1;
                 }
             }
