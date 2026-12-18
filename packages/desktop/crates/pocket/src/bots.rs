@@ -497,7 +497,6 @@ impl Desktop {
     pub(crate) fn on_bot_reply(&mut self, request: &str, error: Option<&BotError>, window: &mut Window, cx: &mut Context<Self>) {
         self.panel_reply(request, error.is_none(), window, cx);
         self.thread_created(request, error.is_none(), window, cx);
-        self.role_saved(request, error.is_none(), cx);
         if self.new_bot_reply(request, error, window, cx) {
             return;
         }

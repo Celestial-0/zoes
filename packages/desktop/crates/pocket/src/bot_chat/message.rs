@@ -151,19 +151,6 @@ impl Desktop {
             Row::Earlier(n) => self.bot_earlier(*n, cx),
             Row::NewMessages => new_messages(),
             Row::WelcomeTime(text) => day(text).pb(px(11.)),
-            Row::Role => self.role_card(&bot, cx),
-            Row::RoleAnswer(answer) => column(
-                div()
-                    .px(px(16.))
-                    .py(px(8.))
-                    .flex()
-                    .items_center()
-                    .gap(px(9.))
-                    .text_size(px(13.))
-                    .text_color(TEXT_2)
-                    .child(icon("check", 16., SUCCESS_TEXT))
-                    .child(div().flex_1().truncate().child(answer.clone())),
-            ),
             Row::Typing { active } => {
                 let mut line = div().px(px(16.)).h(px(40.)).flex().flex_col().justify_center();
                 if *active && let Some(activity) = self.bot_screens.chat.activity.get(&bot.id) {

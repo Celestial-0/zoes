@@ -38,100 +38,7 @@ fn check(on: bool) -> Div {
     if on { b.bg(TEXT).child(icon("check", 11., ON_TEXT)) } else { b.border(px(1.5)).border_color(TEXT_3) }
 }
 
-pub(super) const ROLE_ID: &str = "new-bot-role";
-const ROLE_QUESTION: &str = "Bạn muốn mình phụ việc gì chính?";
-
-fn roles(bot: &BotInfo, pending: bool) -> [String; 5] {
-    let project = crate::modals::bot_fields::project_name(&bot.project);
-    let review = if project.is_empty() { "Review code".into() } else { format!("Review code cho {project}") };
-    let mut choices = [review, "Sắp xếp việc hằng ngày".into(), "Theo dõi việc cần duyệt".into(), super::logic::TRY.into(), "Việc khác…".into()];
-    let name = bot.name.to_lowercase();
-    let hints: &[&[&str]] = &[&["code", "review", "dev", "qa", "test"], &["daily", "personal", "trợ lý", "lịch"], &["status", "digest", "report", "tiến độ"]];
-    let first = hints.iter().position(|words| words.iter().any(|w| name.contains(w))).unwrap_or(if pending {
-        2
-    } else if project.is_empty() {
-        1
-    } else {
-        0
-    });
-    choices[..=first].rotate_right(1);
-    choices
-}
-
 impl Desktop {
-    pub(super) fn choose_role(&mut self, bot: &BotInfo, role: &str, cx: &mut Context<Self>) {
-        if self.live_chat(bot).is_none()
-            || self.bot_screens.chat.saving_roles.values().any(|(id, _)| id == &bot.id)
-            || !self.bot_screens.chat.rows.contains(&super::logic::Row::Role)
-        {
-            return;
-        }
-        if role == super::logic::TRY {
-            self.bot_resend(role, None, vec![], cx);
-            return;
-        }
-        let request = self.outbox.local.bot_update(&bot.id, &agents::bots::BotPatch { job: Some(role.into()), ..Default::default() });
-        self.bot_screens.chat.saving_roles.insert(request, (bot.id.clone(), role.into()));
-        cx.notify();
-    }
-
-    pub(super) fn role_card(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
-        let pending = self.thread_list(bot).iter().any(|d| matches!(d.phase(), agents::delegations::Phase::Asking));
-        let busy = self.bot_screens.chat.saving_roles.values().any(|(id, _)| id == &bot.id);
-        let choices = roles(bot, pending).into_iter().enumerate().map(|(i, text)| {
-            let key = div()
-                .size(px(24.))
-                .flex_none()
-                .rounded(px(8.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(FILL_1)
-                .border_1()
-                .border_color(HAIRLINE)
-                .text_size(px(12.))
-                .text_color(TEXT_2)
-                .child(((b'A' + i as u8) as char).to_string());
-            div()
-                .id(("role", i))
-                .flex()
-                .items_center()
-                .min_h(px(40.))
-                .gap(px(10.))
-                .p(px(8.))
-                .rounded(px(10.))
-                .text_size(px(14.))
-                .font_weight(FontWeight::NORMAL)
-                .text_color(if i == 4 { TEXT_2 } else { TEXT })
-                .child(key)
-                .child(div().flex_1().min_w_0().child(text.clone()))
-                .when(!busy, |d| {
-                    d.cursor_pointer().hover(|s| s.bg(FILL_2)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        let Some(bot) = this.shown_bot() else { return };
-                        if i == 4 {
-                            this.bot_set_reply(super::Reply { id: ROLE_ID.into(), who: bot.name, text: ROLE_QUESTION.into() }, window, cx);
-                        } else {
-                            this.choose_role(&bot, &text, cx);
-                        }
-                    }))
-                })
-        });
-        let width = if self.bot_screens.chat.pane.get() <= 600. { 1. } else { 0.65 };
-        super::message::column(
-            div().px(px(16.)).py(px(6.)).child(
-                div()
-                    .w(relative(width))
-                    .bg(COMPOSER_SURFACE)
-                    .rounded(px(22.))
-                    .shadow(vec![ui::ring(HAIRLINE, 1.)])
-                    .p(px(8.))
-                    .pt(px(16.))
-                    .child(div().mx(px(8.)).mb(px(10.)).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(ROLE_QUESTION))
-                    .children(choices),
-            ),
-        )
-    }
-
     fn bot_wizard(&mut self, request: &str, questions: usize) -> &mut Wizard {
         self.bot_screens.chat.wizards.entry(request.to_string()).or_insert_with(|| Wizard::new(questions))
     }
@@ -429,20 +336,5 @@ mod tests {
         assert_eq!((answers["Which suites?"].as_str(), answers["Where?"].as_str()), ("Web, Go", "release"));
         let out = r#"User has answered your questions: "Which suites?"="Web, Go", "Where?"="release". You can now continue."#;
         assert_eq!(picks(&qs, out), [("Which suites?".to_string(), "Web, Go".to_string()), ("Where?".to_string(), "release".to_string())]);
-    }
-}
-
-#[cfg(test)]
-mod role_tests {
-    use super::{BotInfo, roles};
-    #[test]
-    fn roles_only_use_the_bots_own_project_and_respect_its_name() {
-        let mut bot = BotInfo::default();
-        assert_eq!(roles(&bot, false)[0], "Sắp xếp việc hằng ngày");
-        bot.project = "/repo/Zoes".into();
-        assert_eq!(roles(&bot, false)[0], "Review code cho Zoes");
-        assert_eq!(roles(&bot, true)[0], "Theo dõi việc cần duyệt");
-        bot.name = "QA".into();
-        assert_eq!(roles(&bot, true)[0], "Review code cho Zoes");
     }
 }

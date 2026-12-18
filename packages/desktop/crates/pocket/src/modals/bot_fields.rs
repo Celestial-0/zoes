@@ -34,11 +34,6 @@ impl Choices {
     }
 }
 
-/// The last part of a project's path, as the sidebar names it.
-pub(crate) fn project_name(path: &str) -> String {
-    path.trim_end_matches('/').rsplit('/').next().unwrap_or(path).to_string()
-}
-
 /// The folders typed as "apps/web/**, packages/ui/**": split on commas and line breaks, blanks dropped.
 pub(crate) fn folders(text: &str) -> Vec<String> {
     text.split([',', '\n']).map(str::trim).filter(|f| !f.is_empty()).map(String::from).collect()

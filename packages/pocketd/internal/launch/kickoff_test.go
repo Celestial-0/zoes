@@ -208,6 +208,14 @@ func TestTheFirstRunRulesAreInAFirstRunBotsChatPreambleOnly(t *testing.T) {
 	if !strings.Contains(rules, "## Your first run") || !strings.Contains(rules, `"`+proto.BotKickoff+`"`) {
 		t.Fatalf("a first-run chat's preamble:\n%s", rules)
 	}
+	for _, want := range []string{"zoes_thread_read", "AskUserQuestion", "use English"} {
+		if !strings.Contains(rules, want) {
+			t.Errorf("the kickoff rule doesn't name %q, so the bot greets without reading its owner's sessions", want)
+		}
+	}
+	if strings.Contains(rules, "Vietnamese") {
+		t.Error("the kickoff rule binds the greeting to Vietnamese")
+	}
 	for _, kind := range []string{botstore.KindWorker, botstore.KindDelegated, botstore.KindAutomation} {
 		in.Run.Kind = kind
 		if strings.Contains(bots.Preamble(in), "## Your first run") {

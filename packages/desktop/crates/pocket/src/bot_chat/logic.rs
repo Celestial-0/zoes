@@ -85,8 +85,6 @@ pub(crate) enum Row {
     Earlier(usize),
     NewMessages,
     WelcomeTime(String),
-    Role,
-    RoleAnswer(String),
     Entry(Entry, Run),
     /// Keep the same space above the composer when the dots disappear.
     Typing {
@@ -108,8 +106,6 @@ impl Row {
             Row::Time(t) => format!("time-{t}"),
             Row::Earlier(_) => "earlier".into(),
             Row::WelcomeTime(text) => format!("welcome-{text}"),
-            Row::Role => "role".into(),
-            Row::RoleAnswer(answer) => format!("role-{answer}"),
             Row::NewMessages => "new-messages".into(),
             Row::Entry(e, _) => e.id.clone(),
             Row::Typing { .. } => "typing".into(),
@@ -264,10 +260,7 @@ pub(crate) fn rows(entries: &[Entry], sending: &[Entry], unread: Option<&str>, n
     out
 }
 
-pub(super) const ROLE_PREFIX: &str = "Vai trò chính: ";
-pub(super) const TRY: &str = "Chỉ muốn thử trước";
-
-pub(super) fn onboarding(rows: &mut Vec<Row>, offer: bool, now: i64) {
+pub(super) fn onboarding(rows: &mut Vec<Row>, now: i64) {
     let Some(start) = rows.iter().rposition(|row| matches!(row, Row::Entry(Entry { kind: Kind::Act { icon: "sparkle", .. }, .. }, _))) else {
         if let Some(Row::Entry(e, _)) = rows.first() {
             rows.insert(0, Row::WelcomeTime(format!("{} {}", day(e.at, now), clock_12(e.at))));
@@ -277,32 +270,19 @@ pub(super) fn onboarding(rows: &mut Vec<Row>, offer: bool, now: i64) {
     if let Row::Entry(e, _) = &rows[start] {
         rows[start] = Row::WelcomeTime(format!("{} {}", day(e.at, now), clock_12(e.at)));
     }
-    let mut greeting = None;
-    for (i, row) in rows.iter_mut().enumerate().skip(start + 1) {
-        let text = match row {
-            Row::Entry(Entry { kind: Kind::Bot { live: false, text, .. }, .. }, _) if greeting.is_none() => {
+    for row in rows.iter_mut().skip(start + 1) {
+        match row {
+            Row::Entry(Entry { kind: Kind::Bot { live: false, text, .. }, .. }, _) => {
                 if let Some((first, rest)) = text.split_once('\n')
                     && first.contains('👋')
                 {
                     *text = format!("{}  \n{}", first.trim_end(), rest.trim_start());
                 }
-                greeting = Some(i);
-                continue;
+                return;
             }
-            Row::Entry(Entry { kind: Kind::Owner { text, .. }, .. }, _) => text,
-            _ => continue,
-        };
-        if greeting.is_some()
-            && let Some(answer) = text.strip_prefix(ROLE_PREFIX).or_else(|| (text == TRY).then_some(TRY))
-        {
-            *row = Row::RoleAnswer(answer.into());
+            Row::Entry(Entry { kind: Kind::Owner { .. }, .. }, _) => return,
+            _ => {}
         }
-        return;
-    }
-    if let Some(i) = greeting
-        && offer
-    {
-        rows.insert(i + 1, Row::Role);
     }
 }
 
@@ -549,28 +529,18 @@ mod tests {
     }
 
     #[test]
-    fn only_the_kickoff_reply_offers_roles_and_a_pick_stays_compact_after_echo() {
-        use super::{ROLE_PREFIX, TRY, onboarding};
+    fn the_kickoff_shows_its_time_and_keeps_the_greetings_wave_on_its_own_line() {
         let t = at(15, 9, 0);
         let created = Entry { kind: Kind::Act { icon: "sparkle", text: "Bot created".into() }, ..bot("c", t) };
-        let hello = bot("hello", t);
-        let view = |entries: &[Entry], sent: &[String], offer| {
-            let pending = sent.iter().map(|s| owner(s, t)).collect::<Vec<_>>();
-            let mut r = rows(entries, &pending, None, t, false);
-            onboarding(&mut r, offer, t);
-            r
-        };
-        let start = [created.clone(), hello.clone()];
-        assert!(matches!(view(&start, &[], true).last(), Some(Row::Role)));
-        assert!(!view(&start, &[], false).contains(&Row::Role));
-        assert!(!view(&start, &["normal message".into()], true).contains(&Row::Role));
-        for answer in ["Review code", "Custom role", TRY] {
-            let text = if answer == TRY { TRY.into() } else { format!("{ROLE_PREFIX}{answer}") };
-            let pending = view(&start, std::slice::from_ref(&text), true);
-            let sent = view(&[created.clone(), hello.clone(), owner(&text, t)], &[], false);
-            assert_eq!(pending, sent);
-            assert_eq!(sent.last(), Some(&Row::RoleAnswer(answer.into())));
-        }
+        let hello =
+            Entry { kind: Kind::Bot { text: "Hi, I'm Scout 👋\nWhat should I take on?".into(), via: None, live: false, stopped: false }, ..bot("hello", t) };
+        let mut r = rows(&[created, hello], &[], None, t, false);
+        super::onboarding(&mut r, t);
+        assert!(matches!(&r[0], Row::WelcomeTime(_)));
+        assert!(
+            r.iter()
+                .any(|row| matches!(row, Row::Entry(Entry { kind: Kind::Bot { text, .. }, .. }, _) if text == "Hi, I'm Scout 👋  \nWhat should I take on?"))
+        );
     }
 
     #[test]

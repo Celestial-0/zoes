@@ -21,6 +21,8 @@
 // FIXTURE_FAILED_ERROR=<text> is the error a failed session ends with, in place of "exit 1".
 // FIXTURE_INSPECT_MS=<ms> delays each worktree.inspect reply, as git over a big tree does.
 // FIXTURE_NO_AUTOMATIONS=1 sends no automations and no runs, as on a first launch.
+// FIXTURE_FIRST_RUN=greeted (with FIXTURE_BOTS_V2): new bot Scout answered its kickoff with only a greeting. =asked: Scout
+// greeted in its owner's language and asks, with AskUserQuestion, what to help with, offering what the owner's sessions show.
 // FIXTURE_NO_HOSTS=1 leaves out hosts.v1, as a pocketd older than the hosts move, with devbox saved in desktop.json.
 // FIXTURE_HOST_FILES=1 runs devbox's own pocketd on its socket, answering status, the file reads the host finder makes, file writes and git in its
 // repositories; devbox's app-ios is a project, the twin of this Mac's, and 10.0.4.12 (retrying) holds one called api.
@@ -2418,6 +2420,15 @@ const BOT_TEMPLATES = [
   { id: "tpl_seo", name: "SEO watcher", source: "user", description: "Watches search rankings. Reports every morning.", connectors: ["search-console"], automations: 1,
     members: [{ key: "seo", name: "SEO watcher", access: "ask", skills: ["rank-report", "find-drops"] }] },
 ];
+const FIRST_RUN_GREETED = process.env.FIXTURE_FIRST_RUN === "greeted";
+const FIRST_RUN_ASKS = process.env.FIXTURE_FIRST_RUN === "asked";
+const FIRST_RUN_SEEDED = FIRST_RUN_GREETED || FIRST_RUN_ASKS;
+const FIRST_RUN_QUESTION = { questions: [{ question: "Com o que você quer que eu ajude mais?", header: "Ajuda", options: [{ label: "Revisar os PRs do app-android", description: "Você pediu reviews lá esta semana" }, { label: "Acompanhar os testes e2e instáveis", description: "Três sessões recentes foram sobre isso" }, { label: "Só quero testar primeiro", description: "" }], multiSelect: false }] };
+const FIRST_RUN_TIMELINE = [
+  { id: "fr-created", seq: 1, ts: now - 60_000, kind: "notice", created: true, text: "Scout was created" },
+  { id: "fr-hello", seq: 2, ts: now - 55_000, kind: "assistant", text: "Oi, eu sou o Scout 👋\nVi que você anda mexendo no app-android." },
+  ...(FIRST_RUN_ASKS ? [{ id: "fr-ask", seq: 3, ts: now - 54_000, kind: "tool", call: { toolUseId: "tu-fr-ask", name: "AskUserQuestion", status: "running", detail: { kind: "other", name: "AskUserQuestion", input: FIRST_RUN_QUESTION } } }] : []),
+];
 if (BOTS_V2 && process.env.FIXTURE_FIRST_RUN) {
   const home = (terminalId: string, botId: string, status: string, extra: Record<string, unknown>) => {
     const pm = summaries.find((s) => s.id === "ios-pm") as Record<string, unknown>;
@@ -2425,10 +2436,10 @@ if (BOTS_V2 && process.env.FIXTURE_FIRST_RUN) {
     if (s.bot) s.bot.botId = botId;
     summaries.push(s as (typeof summaries)[number]);
   };
-  home("scout-home", "bot_scout", "working", {});
+  home("scout-home", "bot_scout", FIRST_RUN_SEEDED ? "idle" : "working", {});
   home("nova-home", "bot_nova", "done", { failed: true, error: "claude exited with status 1" });
   BOT_LIST.push(
-    { id: "bot_scout", name: "Scout", access: "ask", firstRun: true, kickoff: "running", terminalId: "scout-home", createdAt: now - 60_000 },
+    { id: "bot_scout", name: "Scout", access: "ask", firstRun: true, kickoff: FIRST_RUN_GREETED ? "replied" : "running", terminalId: "scout-home", createdAt: now - 60_000 },
     { id: "bot_nova", name: "Nova", access: "ask", firstRun: true, kickoff: "no_reply", kickoffError: "Invalid API key · Please run /login", terminalId: "nova-home", createdAt: now - 120_000 },
   );
 }
@@ -2724,6 +2735,7 @@ Bun.serve({
           botLists(ws);
           if (process.env.FIXTURE_BOTS) u4Lists(ws);
           if (BOT_P6) for (const request of P6_ASKS) ws.send(JSON.stringify({ type: "permission.request", request }));
+          if (FIRST_RUN_ASKS) ws.send(JSON.stringify({ type: "permission.request", request: { requestId: "question-first-run", agentId: "scout-home", toolName: "AskUserQuestion", detail: { kind: "other", name: "AskUserQuestion", input: FIRST_RUN_QUESTION } } }));
           if (BOT_PROTO) ws.send(JSON.stringify({ type: "permission.request", request: { requestId: "question-scout", agentId: "scout-home", toolName: "AskUserQuestion", detail: { kind: "other", name: "AskUserQuestion", input: { questions: [{ question: "The fix changes title regen for everyone. Ship it behind the `title_regen` flag first, or to everyone?", header: "Ship", options: [{ label: "Behind a flag", description: "" }, { label: "To everyone", description: "" }], multiSelect: false }] } } } }));
           else if (!process.env.FIXTURE_BOTS) ws.send(JSON.stringify({ type: "draft.list", drafts: [] }));
         }
@@ -2820,6 +2832,7 @@ Bun.serve({
       if (f.type === "agent.delegations") ws.send(JSON.stringify({ type: "agent.delegations", id: f.id, agentId: f.agentId, items: tasks.get(f.agentId) ?? hostOnly(f.agentId) }));
       if (f.type === "agent.timeline" && childTimelines.has(f.agentId)) ws.send(JSON.stringify({ type: "agent.timeline", agentId: f.agentId, items: childTimelines.get(f.agentId) }));
       if (f.type === "agent.timeline" && f.beforeSeq != null) ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: f.agentId, ...paged((held.get(f.agentId) ?? []).filter((i) => i.seq < f.beforeSeq), f.limit) }));
+      else if (FIRST_RUN_SEEDED && f.type === "agent.timeline" && f.agentId === "scout-home") ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: f.agentId, ...paged(FIRST_RUN_TIMELINE, f.limit) }));
       else if (BOT_PROTO && f.type === "agent.timeline" && PROTO_TIMELINES.has(f.agentId)) ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: f.agentId, ...paged(PROTO_TIMELINES.get(f.agentId)!, f.limit) }));
       else if (BOTS_V2 && process.env.FIXTURE_BOTS && f.type === "agent.timeline" && f.agentId === "ios-pm") ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: "ios-pm", ...paged(stamp("ios-pm", PLANNER_HOME), f.limit) }));
       else if (f.type === "agent.timeline") {

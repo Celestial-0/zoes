@@ -47,7 +47,7 @@ pub(crate) enum Menu {
     Plus { at: Point<Pixels> },
 }
 
-type RowsKey = (String, u64, usize, Option<String>, usize, bool, bool, bool);
+type RowsKey = (String, u64, usize, Option<String>, usize, bool, bool);
 
 #[derive(Default)]
 struct Draft {
@@ -101,7 +101,6 @@ pub(crate) struct BotChat {
     sent: Vec<Entry>,
     after: Option<String>,
     next_send: usize,
-    saving_roles: HashMap<String, (String, String)>,
     pub(crate) reply: Option<Reply>,
     /// The reply's message, typed as a quote token at the head of the composer, as the session composer quotes.
     held: Option<HeldQuote>,
@@ -190,7 +189,6 @@ impl BotChat {
             sent: Vec::new(),
             after: None,
             next_send: 0,
-            saving_roles: HashMap::new(),
             reply: None,
             held: None,
             quotes: Vec::new(),
@@ -374,8 +372,7 @@ impl Desktop {
         let divider = self.bot_divider(&bot.id);
         let working = agent.and_then(|a| self.agents.get(a)).is_some_and(|a| a.status == "working");
         let chat = &self.bot_screens.chat;
-        let offer = bot.first_run && bot.job.trim().is_empty() && bot.kickoff() == agents::bots::Kickoff::Replied;
-        let key = (agent.unwrap_or_default().to_string(), revision, shape, divider.clone(), chat.sent.len(), chat.unfold, working, offer);
+        let key = (agent.unwrap_or_default().to_string(), revision, shape, divider.clone(), chat.sent.len(), chat.unfold, working);
         let queued = agent.map_or(&[][..], |id| self.agents.queues.of(id));
         if chat.made.as_ref() == Some(&key) && chat.queued == queued {
             return;
@@ -411,12 +408,12 @@ impl Desktop {
                 chat.rising.insert(to.to_string(), rise);
             }
         });
-        let key = (key.0, key.1, key.2, key.3, chat.sent.len(), key.5, key.6, key.7);
+        let key = (key.0, key.1, key.2, key.3, chat.sent.len(), key.5, key.6);
         queued.clone_into(&mut chat.queued);
         let now = crate::util::now_ms();
         let pending = logic::pending_messages(&chat.sent, queued, now);
         let mut rows = logic::rows(&entries, &pending, divider.as_deref(), now, chat.unfold);
-        logic::onboarding(&mut rows, offer, crate::util::now_ms());
+        logic::onboarding(&mut rows, crate::util::now_ms());
         let active = working
             || (bot.first_run
                 && matches!(bot.kickoff(), agents::bots::Kickoff::Starting | agents::bots::Kickoff::Running)
@@ -591,15 +588,6 @@ impl Desktop {
             cx.notify();
             return;
         }
-        if !chip && !files && self.bot_screens.chat.reply.as_ref().is_some_and(|r| r.id == question::ROLE_ID) && self.bot_screens.chat.rows.contains(&Row::Role)
-        {
-            self.choose_role(&bot, typed.trim(), cx);
-            let chat = &mut self.bot_screens.chat;
-            chat.reply = None;
-            chat.held = None;
-            chat.input.update(cx, |s, cx| s.set_value("", window, cx));
-            return;
-        }
         let reply = self.bot_screens.chat.reply.take();
         self.bot_screens.chat.held = None;
         let (text, to) = match &reply {
@@ -623,21 +611,6 @@ impl Desktop {
             self.outbox.prompt_bot(&agent, &text, queue, to.as_ref().map(|(a, i)| (a.as_str(), i.as_str())), &[]);
         }
         cx.notify();
-    }
-
-    pub(crate) fn role_saved(&mut self, request: &str, ok: bool, cx: &mut Context<Self>) {
-        let Some((id, role)) = self.bot_screens.chat.saving_roles.remove(request) else {
-            return;
-        };
-        if !ok {
-            return;
-        }
-        let text = format!("{}{role}", logic::ROLE_PREFIX);
-        if self.shown_bot().is_some_and(|b| b.id == id) {
-            self.bot_resend(&text, None, vec![], cx);
-        } else if let Some(agent) = self.agents.bots.bot(&id).and_then(|b| self.live_chat(b)) {
-            self.outbox.prompt_bot(&agent, &text, false, None, &[]);
-        }
     }
 
     /// Sends a message again as it was first sent, its files already with pocketd, leaving the composer as it is.
