@@ -657,6 +657,19 @@ func (m *Manager) StopBotTask(ctx context.Context, id, botID, taskID string) err
 	return err
 }
 
+// CloseBotGoal closes goal goalID of bot botID on host id.
+func (m *Manager) CloseBotGoal(ctx context.Context, id, botID, goalID string) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	_, c, err := m.botConn(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	_, err = c.Call(ctx, "ack", map[string]any{"type": "bot.goal.close", "botId": botID, "goalId": goalID})
+	return err
+}
+
 // BotProof is what to check before merging the PR of a worker of bot botID on host id.
 func (m *Manager) BotProof(ctx context.Context, id, botID, taskID string) (proto.BotProof, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)

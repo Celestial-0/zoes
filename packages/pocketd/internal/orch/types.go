@@ -55,6 +55,10 @@ const (
 	CmdTransferMerge   = "transfer.merge_back"
 	CmdBackgroundHold  = "background.hold"
 	CmdWorkflowStop    = "workflow.stop"
+	CmdGoalOpen        = "goal.open"
+	CmdGoalCheck       = "goal.check"
+	CmdGoalRetry       = "goal.retry"
+	CmdGoalUpdate      = "goal.update"
 )
 
 const (
@@ -224,6 +228,8 @@ type Delegation struct {
 	Diff proto.WorkDiff `json:"diff,omitzero"`
 	// AwaitsStart holds a queued task back until its owner says Start.
 	AwaitsStart bool `json:"awaitsStart,omitempty"`
+	// Goal is the goal the task works toward, by id; "" for none.
+	Goal string `json:"goal,omitempty"`
 }
 
 func (d Delegation) Terminal() bool {
@@ -320,6 +326,8 @@ type Hop struct {
 	AskStart bool
 	// Workers are the harnesses the calling bot's workers may run on; none for a session that is no bot.
 	Workers []string
+	// Away says the target bot runs on another computer, whose store a goal can't reach.
+	Away bool
 }
 
 // accessRank orders access from narrowest to broadest; settings is ask.

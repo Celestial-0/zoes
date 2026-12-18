@@ -122,3 +122,13 @@ func (c *conn) saveAlways(a openAsk) error {
 	}
 	return nil
 }
+
+// closeGoal serves bot.goal.close: the owner ends a goal of their bot, whether or not its criteria hold, from a client
+// or from the owner's pocketd on another computer for a bot of its that runs here.
+func (c *conn) closeGoal(m proto.ClientMessage) error {
+	if c.s.CloseGoal == nil || (!slices.Contains(c.caps, proto.CapBotsHost) && !slices.Contains(c.caps, proto.CapBotsV2)) {
+		return proto.ErrMalformed
+	}
+	go func() { c.botDone(m.ID, c.s.CloseGoal(context.WithoutCancel(c.ctx), m.BotID, m.GoalID)) }()
+	return nil
+}

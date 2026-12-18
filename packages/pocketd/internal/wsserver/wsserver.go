@@ -205,6 +205,8 @@ type Server struct {
 	// StopTask and Proof serve bot.worker.stop and bot.proof; nil serves neither.
 	StopTask func(ctx context.Context, bot, task string) error
 	Proof    func(ctx context.Context, bot, task string) (proto.BotProof, error)
+	// CloseGoal serves bot.goal.close; nil serves it not.
+	CloseGoal func(ctx context.Context, bot, goal string) error
 	// marking keeps two clients' marks apart: a reaction is read then written, and a pin is kept in two stores.
 	marking sync.Mutex
 	// botFeeds are the conns the bots feed serves.
@@ -902,6 +904,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.botStop(m)
 	case "bot.worker.stop", "bot.proof":
 		return c.botTask(m)
+	case "bot.goal.close":
+		return c.closeGoal(m)
 	case "bot.ticket.hand":
 		return c.handTicket(m)
 	case "bot.host.open", "bot.host.pull":

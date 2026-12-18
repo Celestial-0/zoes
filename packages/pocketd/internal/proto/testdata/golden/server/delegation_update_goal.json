@@ -1,0 +1,43 @@
+{
+  "type": "delegation.update",
+  "agentId": "a1",
+  "delegation": {
+    "taskId": "task1",
+    "parentId": "a1",
+    "childId": "a2",
+    "title": "Fix sign-in",
+    "agent": "claude",
+    "status": "completed",
+    "createdAt": 1,
+    "goal": {
+      "id": "goal_1",
+      "text": "Fix sign-in and prove it stays fixed",
+      "owner": "bot-1",
+      "state": "open",
+      "blocker": "QA's run",
+      "needsYou": "Keep the old cookie?",
+      "next": "Recheck after the retry",
+      "retries": 1,
+      "attempts": 1,
+      "criteria": [
+        {
+          "text": "A second click submits once",
+          "verify": true,
+          "status": "passed",
+          "previous": "failed",
+          "how": "go test -run TestDouble",
+          "evidence": "ok",
+          "revision": "abc123"
+        },
+        {
+          "text": "Works in Safari",
+          "status": "unverified",
+          "stale": true,
+          "claim": true,
+          "reason": "no browser",
+          "next": "run on a Mac"
+        }
+      ]
+    }
+  }
+}

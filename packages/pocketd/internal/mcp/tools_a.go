@@ -283,7 +283,7 @@ func groupA() []Tool {
 			Description: "Start a child session on any agent with a brief, in a new worktree by default. mode 'async' (default) wakes you with its report when it finishes; 'wait' returns the result if it lands within 45 s. The child runs with your access.",
 			Schema: `{"type":"object","required":["task"],"properties":{"task":{"type":"string","description":"The brief: the child's only prompt."},"target":` + targetSchema + `,"title":{"type":"string"},"role":{"type":"string","enum":["implementation","research","review","design","test","general"]},` +
 				`"bot":{"type":"string","description":"Any other bot on this host, by name (list_bots names them): the job lands in that bot's Home chat. Leave it out, or say dev, to start a worker that runs as you."},` +
-				`"project":{"type":"string","description":"Absolute path of the project (repo) the work runs in. Needed when you are in no project; otherwise yours."},` +
+				`"project":{"type":"string","description":"Absolute path of the project (repo) the work runs in. Needed when you are in no project; otherwise yours."},"goal":{"type":"string","description":"The goal (goal_open) this work is for. With bot, the other bot answers for the goal from then on."},` +
 				`"isolation":{"type":"string","enum":["worktree","shared"],"description":"On this machine: 'worktree' (default) is a new worktree from your HEAD commit, or from the project's default branch when you are a bot, without uncommitted edits; 'shared' uses your checkout, which a bot's worker never gets. Remote and auto tasks receive your uncommitted code in their own worktree."},` +
 				`"mode":{"type":"string","enum":["async","wait"]},"completionWake":{"type":"string","enum":["settled_only","always"],"description":"'always' also wakes you when the task is cancelled."},"timeoutMs":{"type":"number","description":"wait only; at most 45000."},"clientRequestId":{"type":"string"}}}`,
 			Run: delegateTask},
@@ -398,6 +398,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 		ClientRequestID string `json:"clientRequestId"`
 		Bot             string `json:"bot"`
 		Project         string `json:"project"`
+		Goal            string `json:"goal"`
 	}
 	if err := c.args(&p); err != nil {
 		return nil, err
@@ -444,7 +445,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	}
 	r, err := c.dispatch(orch.NewCommand(commandID(c, "delegate_task", p.ClientRequestID), orch.CmdDelegate, c.Caller.ID, orch.DelegatePayload{
 		Agent: agent, Model: p.Target.Model, Effort: p.Target.Effort, Title: p.Title, Brief: p.Task, Role: p.Role, Isolation: p.Isolation, Mode: p.Mode, CompletionWake: p.CompletionWake, ClientRequestID: p.ClientRequestID,
-		Environment: p.Target.Environment, HostProject: hostProject, OutsideGit: c.Host.OutsideGit(cmp.Or(p.Project, c.Caller.Cwd)), Bot: p.Bot, Project: p.Project}))
+		Environment: p.Target.Environment, HostProject: hostProject, OutsideGit: c.Host.OutsideGit(cmp.Or(p.Project, c.Caller.Cwd)), Bot: p.Bot, Project: p.Project, Goal: p.Goal}))
 	if err != nil {
 		return nil, err
 	}

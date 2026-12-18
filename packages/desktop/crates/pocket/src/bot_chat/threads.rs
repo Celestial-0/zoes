@@ -13,6 +13,7 @@ use theme::icon;
 mod activity;
 mod create;
 mod draft;
+mod goal;
 mod inbox;
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -102,6 +103,11 @@ fn action(id: impl Into<ElementId>, glyph: &'static str, label: &str) -> Statefu
         .when(!label.is_empty(), |s| s.child(label.to_owned()))
 }
 
+/// Two goals handed to one Home chat share its child, so a thread is its child and its goal, as `agents::threads` keeps them.
+fn same_thread(a: &Delegation, b: &Delegation) -> bool {
+    a.child_id == b.child_id && a.goal.as_ref().map(|g| &g.id) == b.goal.as_ref().map(|g| &g.id)
+}
+
 impl Desktop {
     pub(crate) fn thread_list(&self, bot: &BotInfo) -> Vec<&Delegation> {
         Self::threads_for(&self.agents, bot, self.live_chat(bot))
@@ -115,7 +121,7 @@ impl Desktop {
         if d.child_id.is_empty() {
             return d;
         }
-        self.agents.delegations.of(&d.parent_id).iter().find(|t| t.child_id == d.child_id).unwrap_or(d)
+        self.agents.delegations.of(&d.parent_id).iter().find(|t| same_thread(t, d)).unwrap_or(d)
     }
 
     pub(crate) fn selected_thread(&self) -> Option<&Delegation> {
@@ -126,7 +132,7 @@ impl Desktop {
         if d.child_id.is_empty() {
             return Some(d);
         }
-        self.agents.delegations.of(&d.parent_id).iter().rev().find(|t| t.child_id == d.child_id)
+        self.agents.delegations.of(&d.parent_id).iter().rev().find(|t| same_thread(t, d))
     }
 
     pub(crate) fn show_threads(&mut self, view: View, cx: &mut Context<Self>) {

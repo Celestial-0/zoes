@@ -39,6 +39,8 @@ pub struct Delegation {
     pub queued_for: String,
     /// The permission it waits on.
     pub ask: Option<WorkerAsk>,
+    /// The goal it works toward, shared by every task of it.
+    pub goal: Option<Box<crate::goals::Goal>>,
 }
 
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
@@ -113,10 +115,11 @@ impl Delegation {
     }
 }
 
-/// A follow-up is a new delegation in the same conversation. Queued tasks have no child yet.
+/// A follow-up is a new delegation in the same conversation. Queued tasks have no child yet. Hand-offs of two goals
+/// to one Home chat share its child, so each goal keeps its own row.
 pub fn threads(items: &[Delegation]) -> Vec<&Delegation> {
     let mut seen = std::collections::HashSet::new();
-    let mut rows: Vec<_> = items.iter().rev().filter(|d| d.child_id.is_empty() || seen.insert(&d.child_id)).collect();
+    let mut rows: Vec<_> = items.iter().rev().filter(|d| d.child_id.is_empty() || seen.insert((&d.child_id, d.goal.as_ref().map(|g| &g.id)))).collect();
     rows.reverse();
     rows
 }
@@ -239,6 +242,15 @@ mod tests {
         assert_eq!(threads(&items).iter().map(|d| d.task_id.as_str()).collect::<Vec<_>>(), ["a", "b", "two"]);
     }
 
+    #[test]
+    fn two_goals_handed_to_one_home_chat_keep_a_row_each() {
+        let goal = |id: &str| Some(Box::new(crate::goals::Goal { id: id.into(), ..Default::default() }));
+        let a = Delegation { child_id: "home".into(), goal: goal("ga"), ..task("a", "working", 1) };
+        let b = Delegation { child_id: "home".into(), goal: goal("gb"), ..task("b", "working", 2) };
+        let again = Delegation { child_id: "home".into(), goal: goal("gb"), ..task("b2", "working", 3) };
+        assert_eq!(threads(&[a, b, again]).iter().map(|d| d.task_id.as_str()).collect::<Vec<_>>(), ["a", "b2"]);
+    }
+
     fn task(id: &str, status: &str, at: i64) -> Delegation {
         Delegation { task_id: id.into(), title: id.into(), status: status.into(), created_at: at, ..Default::default() }
     }
@@ -356,6 +368,16 @@ mod tests {
         let d = updated(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/delegation_update_diff.json"));
         assert_eq!(d.diff, Some(WorkDiff { additions: 48, deletions: 12, files: 3 }));
         assert_eq!(d.step_of(), Some((1, 1)));
+    }
+
+    #[test]
+    fn a_task_of_a_goal_carries_the_goal_with_each_criterions_result() {
+        let d = updated(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/delegation_update_goal.json"));
+        let g = d.goal.expect("goal");
+        assert_eq!((g.id.as_str(), g.needs_you.as_str(), g.retries, g.attempts), ("goal_1", "Keep the old cookie?", 1, 1));
+        let marks: Vec<_> = g.criteria.iter().map(crate::goals::Criterion::standing).collect();
+        assert_eq!(marks, [crate::goals::Standing::Met, crate::goals::Standing::Stale]);
+        assert_eq!(g.criteria[0].previous, "failed");
     }
 
     #[test]

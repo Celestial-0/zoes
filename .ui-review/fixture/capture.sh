@@ -52,6 +52,7 @@ for spec in "$@"; do
         botproto-cards-*) extra="$extra FIXTURE_BOT_P6=1 FIXTURE_BOT_P7=1" ;;
         botproto-welcome*) extra="$extra FIXTURE_BOT_LIST=alone" ;;
         botproto-wait-*) extra="$extra FIXTURE_BOT_LIST=loading" ;;
+        botproto-goal-*) extra="$extra FIXTURE_GOAL=1" ;;
       esac ;;
     botlist-chat*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_CHAT=1 FIXTURE_CHAT=long-markdown" ;;
     botlist*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1" ;;

@@ -528,7 +528,7 @@ func (h *Host) Hop(session, name string) orch.Hop {
 		hop.Target = target.ID
 		return refuse(e, target.Name)
 	}
-	hop.Target = target.ID
+	hop.Target, hop.Away = target.ID, target.RunsOn != ""
 	if run != nil {
 		if group, shares, err := h.Bots.Shares(run.BotID, target.ID); err == nil && shares {
 			hop.Group = group

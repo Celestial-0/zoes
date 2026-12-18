@@ -240,6 +240,11 @@ impl Outbox {
         self.bot_verb("bot.library", m)
     }
 
+    /// Closes a goal of the bot, whether or not its criteria hold.
+    pub fn bot_goal_close(&self, bot_id: &str, goal_id: &str) -> String {
+        self.bot_verb("bot.goal.close", json!({"botId": bot_id, "goalId": goal_id}))
+    }
+
     /// Asks what to check before merging the PR of the bot's worker `task_id`; pocketd answers with `bot.proof`.
     pub fn bot_proof(&self, bot_id: &str, task_id: &str) -> String {
         self.bot_verb("bot.proof", json!({"botId": bot_id, "taskId": task_id}))
@@ -344,6 +349,7 @@ mod tests {
             "bot_attachment_put" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_attachment_put.json"),
             "bot_worker_stop" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_worker_stop.json"),
             "bot_proof" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_proof.json"),
+            "bot_goal_close" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_goal_close.json"),
             "bot_library" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_library.json"),
             "bot_library_search" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_library_search.json"),
             "bot_update_design" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_update_design.json"),
@@ -399,6 +405,7 @@ mod tests {
         assert_eq!(sent(|o| o.bot_react("bot-1", "a1", "i3", "🎉")), client("bot_react"));
         assert_eq!(sent(|o| o.bot_worker_stop("bot-1", "task1")), client("bot_worker_stop"));
         assert_eq!(sent(|o| o.bot_proof("bot-1", "task1")), client("bot_proof"));
+        assert_eq!(sent(|o| o.bot_goal_close("bot-1", "goal_1")), client("bot_goal_close"));
         assert_eq!(sent(|o| o.bot_merge("/Users/me/dev/pocket", 118)), client("gh_pr_merge"));
         let png = [0x89, 0x50, 0x4e, 0x47];
         assert_eq!(sent(|o| o.bot_attachment_put("bot-1", "f4k2", "chart.png", &png)), client("bot_attachment_put"));

@@ -502,7 +502,7 @@ func serve(sock, handed string) error {
 	writer.Saved = o.saved
 	ws := &wsserver.Server{Browser: o.tools.Browser, Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Bots: botStore, WakeBot: func(bot, key, text string) error { _, err := o.host.WakeBot(bot, key, text); return err }, Secrets: secretStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
 	ws.Switched = o.host.SwitchHarness
-	ws.StopBot, ws.StopTask, ws.Proof = o.host.StopBot, o.host.StopTask, o.host.Proof
+	ws.StopBot, ws.StopTask, ws.Proof, ws.CloseGoal = o.host.StopBot, o.host.StopTask, o.host.Proof, o.host.CloseGoal
 	ws.Moved, ws.HostError, ws.Lent = o.host.MoveHome, remote.HostError, lent
 	l.Remote = remote
 	ws.Wake = func(bot string) {

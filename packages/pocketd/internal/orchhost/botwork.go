@@ -256,6 +256,29 @@ func (h *Host) StopTask(ctx context.Context, botID, id string) error {
 	return err
 }
 
+// CloseGoal closes goal id of bot botID where the bot runs, whether or not its criteria hold.
+func (h *Host) CloseGoal(ctx context.Context, botID, id string) error {
+	b, err := h.Bots.Bot(botID)
+	if err != nil {
+		return err
+	}
+	if b.RunsOn != "" {
+		if h.Hosts == nil {
+			return errHostsOff
+		}
+		return h.Hosts.CloseBotGoal(ctx, b.RunsOn, botID, id)
+	}
+	g, err := h.engine.Store().Goal(id)
+	switch {
+	case err != nil:
+		return err
+	case g == nil || g.Owner != botID:
+		return &orch.Failure{Code: orch.CodeNotFound, Message: "This bot has no such goal"}
+	}
+	_, err = h.engine.Dispatch(orch.NewCommand("", orch.CmdGoalUpdate, g.Session, orch.GoalPayload{GoalID: g.ID, State: orch.GoalClosed, Owner: true}))
+	return err
+}
+
 // Proof is what to check before merging the PR of task id, a worker of bot botID.
 func (h *Host) Proof(ctx context.Context, botID, id string) (proto.BotProof, error) {
 	b, err := h.Bots.Bot(botID)

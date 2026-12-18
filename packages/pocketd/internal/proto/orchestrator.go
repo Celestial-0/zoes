@@ -46,6 +46,38 @@ type Delegation struct {
 	QueuedFor string `json:"queuedFor,omitempty"`
 	// Ask is the permission the worker waits on, answered with permission.resolve.
 	Ask *WorkAsk `json:"ask,omitempty"`
+	// Goal is the request the task works toward, shared by every task of it.
+	Goal *BotGoal `json:"goal,omitempty"`
+}
+
+// BotGoal is one request an owner made of a bot, followed across its workers and hand-offs.
+type BotGoal struct {
+	ID       string             `json:"id"`
+	Text     string             `json:"text"`
+	Owner    string             `json:"owner,omitempty"` // the bot that answers for it, by id
+	State    string             `json:"state"`           // open done closed
+	Blocker  string             `json:"blocker,omitempty"`
+	NeedsYou string             `json:"needsYou,omitempty"`
+	Next     string             `json:"next,omitempty"`
+	Retries  int                `json:"retries,omitempty"`
+	Attempts int                `json:"attempts,omitempty"`
+	Criteria []BotGoalCriterion `json:"criteria,omitempty"`
+}
+
+// BotGoalCriterion is a criterion with its latest result. Status is unchecked, passed, failed or unverified; Previous is
+// the result before it, as a retry's before and after.
+type BotGoalCriterion struct {
+	Text     string `json:"text"`
+	Verify   bool   `json:"verify,omitempty"`
+	Status   string `json:"status"`
+	Previous string `json:"previous,omitempty"`
+	Stale    bool   `json:"stale,omitempty"`
+	Claim    bool   `json:"claim,omitempty"`
+	How      string `json:"how,omitempty"`
+	Evidence string `json:"evidence,omitempty"`
+	Revision string `json:"revision,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	Next     string `json:"next,omitempty"`
 }
 
 const (

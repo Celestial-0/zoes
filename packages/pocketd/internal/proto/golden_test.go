@@ -270,6 +270,10 @@ var serverGolden = map[string]any{
 		Earlier: 2, Total: 6, Branch: "fix/retry", Ask: &WorkAsk{RequestID: "r1", AgentID: "a2", Command: "pnpm vitest run apps/web"}}),
 	"delegation_update_diff": NewDelegationUpdate("a1", Delegation{TaskID: "task1", ParentID: "a1", ChildID: "a2", Title: "Retry uploads", Agent: "claude", Status: "failed", CreatedAt: 1, SettledAt: 2,
 		Steps: []WorkStep{{Text: "Run the tests", State: "fail"}}, Total: 1, Branch: "fix/retry", Diff: &WorkDiff{Additions: 48, Deletions: 12, Files: 3}}),
+	"delegation_update_goal": NewDelegationUpdate("a1", Delegation{TaskID: "task1", ParentID: "a1", ChildID: "a2", Title: "Fix sign-in", Agent: "claude", Status: "completed", CreatedAt: 1,
+		Goal: &BotGoal{ID: "goal_1", Text: "Fix sign-in and prove it stays fixed", Owner: "bot-1", State: "open", Blocker: "QA's run", NeedsYou: "Keep the old cookie?", Next: "Recheck after the retry", Retries: 1, Attempts: 1,
+			Criteria: []BotGoalCriterion{{Text: "A second click submits once", Verify: true, Status: "passed", Previous: "failed", How: "go test -run TestDouble", Evidence: "ok", Revision: "abc123"},
+				{Text: "Works in Safari", Status: "unverified", Stale: true, Claim: true, Reason: "no browser", Next: "run on a Mac"}}}}),
 	"delegation_update_queued": NewDelegationUpdate("a1", Delegation{TaskID: "task1", ParentID: "a1", Title: "Retry uploads", Agent: "claude", Status: "queued", CreatedAt: 1, QueuedFor: QueuedForStart}),
 	"bot_timeline_work": NewBotTimeline("tl", "bot-1", []BotChat{
 		{AgentID: "a2", StartedAt: 5, Items: []Item{

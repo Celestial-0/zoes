@@ -542,6 +542,8 @@ export const BotClient = [
   Schema.Struct({ type: Schema.Literal("bot.worker.stop"), ...BotRef, taskId: Schema.String }),
   /** Asks what to check before merging the PR of one of the bot's workers. */
   Schema.Struct({ type: Schema.Literal("bot.proof"), ...BotRef, taskId: Schema.String }),
+  /** The owner closes a goal of their bot, whether or not its criteria hold. */
+  Schema.Struct({ type: Schema.Literal("bot.goal.close"), ...BotRef, goalId: Schema.String }),
   /** The owner read the bot's chat up to item `seq` of Home chat `agentId`; a mark already past it stays. With `unread`
    * (Mark as unread), the mark moves back to just before the bot's latest message instead. */
   Schema.Struct({ type: Schema.Literal("bot.read"), ...BotRef, agentId: Schema.String, seq: Schema.Number, unread: Schema.optional(Schema.Literal(true)) }),

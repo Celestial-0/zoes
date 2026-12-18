@@ -51,6 +51,7 @@ var botVerbs = map[string]verbDecoder{
 	"bot.stop":        botRef,
 	"bot.worker.stop": workerRef,
 	"bot.proof":       workerRef,
+	"bot.goal.close":  func(f fields, m *ClientMessage) bool { return botRef(f, m) && f.text("goalId", &m.GoalID) },
 	"bots.stop":       func(fields, *ClientMessage) bool { return true },
 	"bot.react": func(f fields, m *ClientMessage) bool {
 		return botRef(f, m) && itemRef(f, m) && f.get("emoji", &m.Emoji) && slices.Contains(botstore.Reactions, m.Emoji)

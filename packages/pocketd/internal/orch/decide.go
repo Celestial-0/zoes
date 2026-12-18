@@ -58,6 +58,11 @@ type State struct {
 	Asleep bool
 	// Hop is the bot store's verdict on a delegate command's hand-off; zero for a session that is no bot.
 	Hop Hop
+	// Goal is the goal the payload or Task names, and GoalTasks every task of it.
+	Goal      *Goal
+	GoalTasks []Delegation
+	// Worker is Task's child session, for a goal retry.
+	Worker *Session
 }
 
 // Decision is what a command does: facts, row writes, effects and the
@@ -68,6 +73,7 @@ type Decision struct {
 	Delegations []Delegation
 	Queue       []QueueEntry
 	Requests    []Request
+	Goals       []Goal
 	Lineage     []Session // parent_id, relationship, depth, created_by
 	Transfers   []Transfer
 	Hold        []string
@@ -128,6 +134,8 @@ type (
 		Bot string `json:"bot,omitempty"`
 		// Project is the project the call names, for a caller in none; a path here, ignored with an Environment.
 		Project string `json:"project,omitempty"`
+		// Goal is the goal the task works toward; a hand-off with one makes the bot it goes to answer for it.
+		Goal string `json:"goal,omitempty"`
 	}
 	TaskPayload struct {
 		Access         string         `json:"access,omitempty"`
@@ -432,6 +440,12 @@ func decide(st State, cmd Command) (Decision, error) {
 			return Decision{}, refuse(CodeUnsupported, "Only Claude runs workflows a tool can stop")
 		}
 		return Decision{Effects: []Effect{effect(cmd.Session, EffStopTask, p)}}, nil
+	case CmdGoalOpen, CmdGoalCheck, CmdGoalRetry, CmdGoalUpdate:
+		var p GoalPayload
+		if err := decode(cmd, &p); err != nil {
+			return Decision{}, err
+		}
+		return goalCommand(st, cmd, p, &ids)
 	case CmdTransferFork, CmdTransferMerge, CmdTransferStarted:
 		var p TransferPayload
 		if err := decode(cmd, &p); err != nil {
@@ -724,6 +738,12 @@ func stop(st State, cmd Command) (Decision, error) {
 		default:
 			e.State = EntryCancelled
 			d.Queue = append(d.Queue, e)
+			// A hand-off withdrawn before its turn settles, so the bot that handed it hears and gets its goal back.
+			if e.Origin == OriginHandoff {
+				for _, task := range e.Refs {
+					d.Follow = append(d.Follow, NewCommand("", CmdDelegateCancel, cmd.Session, TaskPayload{TaskID: task}))
+				}
+			}
 		}
 	}
 	for _, t := range st.Children {
@@ -942,11 +962,16 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	}
 	t := Delegation{TaskID: p.TaskID, ParentID: parent.ID, Title: title, Role: p.Role, Agent: p.Agent, Model: p.Model, Effort: p.Effort, Brief: p.Brief,
 		Isolation: isolation, Mode: mode, Status: TaskQueued, Access: access, SteppedDown: stepped, CompletionWake: wake, Delivery: DeliverNone,
-		PlacedAuto: p.Environment == "auto", ClientRequestID: p.ClientRequestID, ParentTurn: st.Turn, Environment: p.Environment, HostProject: cmp.Or(named, p.HostProject), Bot: p.Bot, BotID: st.Hop.Target, Depth: max(parent.Depth, st.HandedDepth) + 1, CreatedAt: st.Now}
+		PlacedAuto: p.Environment == "auto", ClientRequestID: p.ClientRequestID, ParentTurn: st.Turn, Environment: p.Environment, HostProject: cmp.Or(named, p.HostProject), Bot: p.Bot, BotID: st.Hop.Target, Depth: max(parent.Depth, st.HandedDepth) + 1, CreatedAt: st.Now, Goal: p.Goal}
 	if t.TaskID == "" {
 		t.TaskID = ids.next("task")
 	}
 	d := Decision{Events: []Event{{parent.ID, "delegation.requested", t.TaskID}}}
+	if t.Goal != "" {
+		if err := linkGoal(st, cmd, &t, &d); err != nil {
+			return Decision{}, err
+		}
+	}
 	running := 0
 	for _, c := range st.Children {
 		if c.Running() && !c.Home() {
@@ -1090,7 +1115,11 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 			return Decision{}, nil
 		}
 		if cmd.Kind == CmdDelegateFailed {
-			return settle(st, t, TaskFailed, "", cmp.Or(p.Error, "The session couldn't start"), false)
+			d, err := settle(st, t, TaskFailed, "", cmp.Or(p.Error, "The session couldn't start"), false)
+			if err == nil {
+				goalSettled(st, t, TaskFailed, &d)
+			}
+			return d, err
 		}
 		if p.PR != (proto.PRRef{}) {
 			t.PR = p.PR
@@ -1102,7 +1131,11 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 			t.Access = p.Access
 		}
 		t.ResultBranch, t.Diff = p.ResultBranch, p.Diff
-		return settle(st, t, p.Status, p.Summary, p.Error, p.Stopped)
+		d, err := settle(st, t, p.Status, p.Summary, p.Error, p.Stopped)
+		if err == nil {
+			goalSettled(st, t, p.Status, &d)
+		}
+		return d, err
 	case CmdDelegateFollow:
 		if !t.Terminal() {
 			return Decision{}, nil
@@ -1163,6 +1196,9 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 				d.Effects = append(d.Effects, effect(x.ChildID, EffInterrupt, nil))
 			}
 			d.Events = append(d.Events, Event{x.ParentID, "delegation.cancelled", x.TaskID})
+		}
+		if !t.Terminal() {
+			goalSettled(st, t, TaskCancelled, &d)
 		}
 		d.Follow = append(d.Follow, Command{Kind: CmdDelegatePump, Session: t.ParentID})
 		d.Result = map[string]any{"cancelled": len(d.Delegations)}
