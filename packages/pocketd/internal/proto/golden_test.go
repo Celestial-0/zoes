@@ -224,7 +224,7 @@ var serverGolden = map[string]any{
 	"bot_list": NewBotList([]BotInfo{
 		{ID: "bot-1", Name: "Tech Lead", Project: "/Users/me/dev/pocket", Template: "tpl_abcdefghijklmnop", Model: "opus", Effort: "high",
 			Access: "full", GitHubIdentity: "app", Paused: true, TerminalID: "t1", CreatedAt: 1, Connectors: []string{"linear", "search-console"},
-			CodeWork: "queued", OpenAtOnce: 3, TicketQuiet: []string{"closed"}, TicketOnlyFound: true, Tickets: true,
+			CodeWork: "queued", OpenAtOnce: 3, TicketQuiet: []string{"closed"}, TicketOnlyFound: true, Tickets: true, Reviews: true,
 			BotWakes: []BotWake{{From: "bot-2", About: "a test that fails after a bump", AnswerWithinHours: 24, Enabled: true}}},
 		{ID: "bot-2", Name: "Scout", Access: "ask", CreatedAt: 2, Unread: true, UnreadAgentID: "a1", UnreadItemID: "i4"},
 	}),
@@ -325,12 +325,18 @@ var serverGolden = map[string]any{
 		{ID: "handoff:task-1", Kind: ActivityHandoff, At: 3, Title: "Asked Dep Review: did Renovate PR #417 touch login", State: "answered", Detail: "only devDependencies changed"},
 		{ID: "run:run-1", Kind: ActivityRun, At: 2, Title: "Woke on schedule: gh isn't signed in", State: "failed", Trigger: TriggerSchedule, AutomationID: "auto-1", EndedAt: 2},
 		{ID: "ticket:t-38", Kind: ActivityTicket, At: 1, Title: "Retry flaky websocket test", State: "closed", ClosedWhy: "closed", TicketID: "t-38", Number: 38},
-	}),
-	"bot_activity_empty": NewBotActivity("", "bot-2", nil),
+	}, nil),
+	"bot_activity_empty": NewBotActivity("", "bot-2", nil, nil),
 	"bot_activity_work": NewBotActivity("a2", "bot-1", []ActivityEntry{
 		{ID: "worker:task-3", Kind: ActivityWorker, At: 9, Title: "Fix the login", State: "completed", Detail: "Opened the pull request", AgentID: "a2", EndedAt: 9, Bucket: BucketDone, PR: PRRef{Repo: "acme/site", Number: 7}},
 		{ID: "worker:task-4", Kind: ActivityWorker, At: 8, Title: "Bump the SDK", State: "queued", Bucket: BucketNext},
 		{ID: "handoff:task-2", Kind: ActivityHandoff, At: 7, Title: "Asked QA: check the login", State: "sent", Bucket: BucketNow},
+	}, nil),
+	"bot_activity_suggestions": NewBotActivity("a3", "bot-1", []ActivityEntry{
+		{ID: "worker:task-5", Kind: ActivityWorker, At: 9, Title: "Fix the login", State: "failed", Detail: "go test ./... exited 1", AgentID: "a5", EndedAt: 9, Bucket: BucketDone},
+	}, []Suggestion{
+		{ID: "worker:task-5", At: 9, Title: "Worker failed: Fix the login", Why: "go test ./... exited 1", AgentID: "a5", TaskID: "task-5"},
+		{ID: "ticket:t-7/a7", At: 4, Title: "Ticket failed: Bump the SDK", AgentID: "a7", TicketID: "t-7"},
 	}),
 	"bot_timeline": NewBotTimeline("tl", "bot-1", []BotChat{
 		{AgentID: "a1", StartedAt: 1, Items: []Item{{ID: "i1", Seq: 1, Ts: 1, Kind: "user", Text: "hi"}}},

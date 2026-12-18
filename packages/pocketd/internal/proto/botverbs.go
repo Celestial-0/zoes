@@ -45,10 +45,13 @@ var botVerbs = map[string]verbDecoder{
 	"bot.connector.delete": func(f fields, m *ClientMessage) bool { return botRef(f, m) && connectorRef(f, m) },
 	"bot.memory":           botRef,
 	"bot.activity":         botRef,
-	"bot.stop":             botRef,
-	"bot.worker.stop":      workerRef,
-	"bot.proof":            workerRef,
-	"bots.stop":            func(fields, *ClientMessage) bool { return true },
+	"bot.suggestion.dismiss": func(f fields, m *ClientMessage) bool {
+		return botRef(f, m) && f.text("suggestionId", &m.SuggestionID)
+	},
+	"bot.stop":        botRef,
+	"bot.worker.stop": workerRef,
+	"bot.proof":       workerRef,
+	"bots.stop":       func(fields, *ClientMessage) bool { return true },
 	"bot.react": func(f fields, m *ClientMessage) bool {
 		return botRef(f, m) && itemRef(f, m) && f.get("emoji", &m.Emoji) && slices.Contains(botstore.Reactions, m.Emoji)
 	},
@@ -212,7 +215,7 @@ func (p BotPatch) valid() bool {
 		p.Avatar != nil || p.Paused != nil || p.Askers != nil || p.Tools != nil || p.AllTools || p.DisallowedTools != nil ||
 		p.CodeWork != nil || p.OpenAtOnce != nil || p.TicketQuiet != nil || p.TicketOnlyFound != nil || p.Tickets != nil || p.BotWakes != nil ||
 		p.Agent != nil || p.Workers != nil || p.Host != nil || p.Projects != nil || p.Pinned != nil || p.Job != nil ||
-		p.NewWork != nil || p.Folders != nil || p.Allow != nil
+		p.NewWork != nil || p.Folders != nil || p.Allow != nil || p.Reviews != nil
 	return changes &&
 		(p.Projects == nil || distinct(*p.Projects)) &&
 		(p.NewWork == nil || slices.Contains(NewWorks, *p.NewWork)) &&

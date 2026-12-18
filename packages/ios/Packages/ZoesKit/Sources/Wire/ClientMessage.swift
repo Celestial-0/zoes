@@ -149,6 +149,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botMemorySet(ClientMessage.MemorySet)
     case botMemoryUndo(ClientMessage.MemoryUndo)
     case botActivity(ClientMessage.BotRef)
+    case botSuggestionDismiss(ClientMessage.SuggestionDismiss)
     case botTimeline(ClientMessage.BotTimelinePage)
     case botRead(ClientMessage.BotRead)
     case botAttachment(ClientMessage.BotAttachmentRead)
@@ -332,6 +333,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bot.memory.set": self = .botMemorySet(try ClientMessage.MemorySet(from: decoder))
         case "bot.memory.undo": self = .botMemoryUndo(try ClientMessage.MemoryUndo(from: decoder))
         case "bot.activity": self = .botActivity(try ClientMessage.BotRef(from: decoder))
+        case "bot.suggestion.dismiss": self = .botSuggestionDismiss(try ClientMessage.SuggestionDismiss(from: decoder))
         case "bot.timeline": self = .botTimeline(try ClientMessage.BotTimelinePage(from: decoder))
         case "bot.read": self = .botRead(try ClientMessage.BotRead(from: decoder))
         case "bot.attachment": self = .botAttachment(try ClientMessage.BotAttachmentRead(from: decoder))
@@ -513,6 +515,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botMemorySet(let m): try m.encode(to: encoder)
         case .botMemoryUndo(let m): try m.encode(to: encoder)
         case .botActivity(let m): try m.encode(to: encoder)
+        case .botSuggestionDismiss(let m): try m.encode(to: encoder)
         case .botTimeline(let m): try m.encode(to: encoder)
         case .botRead(let m): try m.encode(to: encoder)
         case .botAttachment(let m): try m.encode(to: encoder)
@@ -688,6 +691,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botMemorySet: "bot.memory.set"
         case .botMemoryUndo: "bot.memory.undo"
         case .botActivity: "bot.activity"
+        case .botSuggestionDismiss: "bot.suggestion.dismiss"
         case .botTimeline: "bot.timeline"
         case .botRead: "bot.read"
         case .botAttachment: "bot.attachment"

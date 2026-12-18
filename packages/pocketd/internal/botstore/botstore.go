@@ -76,7 +76,9 @@ type Bot struct {
 	// Allow are the commands it runs without asking, in the order they were added.
 	Allow []string
 	// Brief is what the bot that made it said to start with; its kickoff turn carries it.
-	Brief     string
+	Brief string
+	// Reviews lets pocketd read the bot's work for failures worth a next step, shown as suggestions.
+	Reviews   bool
 	CreatedAt int64
 	Position  int
 }
@@ -284,7 +286,7 @@ func readTools(s sql.NullString) ([]string, error) {
 
 const botCols = `b.id, b.name, b.host, COALESCE(b.project_id, ''), b.template, b.template_key, COALESCE(b.model, ''), b.effort, b.tools, b.disallowed_tools, b.access, COALESCE(b.github_identity, ''), b.askers, b.avatar, b.paused, b.first_run, b.kickoff, b.kickoff_error, b.terminal, b.look_around, b.tidy_up, b.code_work, b.open_at_once, b.ticket_quiet, b.ticket_only_found, b.tickets, b.bot_wakes, b.agent, b.workers, b.runs_on, b.remote_home, b.created_at, b.position,
 	(SELECT json_group_array(project_id) FROM (SELECT project_id FROM bot_projects WHERE bot_id = b.id ORDER BY position)),
-	COALESCE(b.pinned_at, 0), b.new_work, b.keep_to, b.brief,
+	COALESCE(b.pinned_at, 0), b.new_work, b.keep_to, b.brief, b.reviews,
 	(SELECT json_group_array(rule) FROM (SELECT rule FROM bot_allow WHERE bot_id = b.id ORDER BY added_at, rule))`
 
 func scanBot(row scanner) (Bot, error) {
@@ -293,7 +295,7 @@ func scanBot(row scanner) (Bot, error) {
 	var disallowed, askers, ticketQuiet, botWakes, projects, keepTo, allow string
 	err := row.Scan(&b.ID, &b.Name, &b.Host, &b.Project, &b.Template, &b.TemplateKey, &b.Model, &b.Effort, &tools, &disallowed,
 		&b.Access, &b.GitHubIdentity, &askers, &b.Avatar, &b.Paused, &b.FirstRun, &b.Kickoff, &b.KickoffError, &b.Terminal, &b.LookAround, &b.TidyUp, &b.CodeWork, &b.OpenAtOnce, &ticketQuiet, &b.TicketOnlyFound, &b.Tickets, &botWakes, &b.Agent, &workers, &b.RunsOn, &b.RemoteHome, &b.CreatedAt, &b.Position,
-		&projects, &b.PinnedAt, &b.NewWork, &keepTo, &b.Brief, &allow)
+		&projects, &b.PinnedAt, &b.NewWork, &keepTo, &b.Brief, &b.Reviews, &allow)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Bot{}, ErrUnknown
 	}
@@ -385,11 +387,11 @@ func prepareBot(b Bot, now int64) (Bot, error) {
 
 func insertBot(q querier, b *Bot) error {
 	*b = withProjects(*b)
-	if err := q.QueryRow(`INSERT INTO bots (id, name, host, project_id, template, template_key, model, effort, tools, disallowed_tools, access, github_identity, askers, avatar, paused, first_run, terminal, look_around, tidy_up, code_work, open_at_once, ticket_quiet, tickets, agent, workers, pinned_at, new_work, keep_to, brief, created_at, position)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM bots)) RETURNING position`,
+	if err := q.QueryRow(`INSERT INTO bots (id, name, host, project_id, template, template_key, model, effort, tools, disallowed_tools, access, github_identity, askers, avatar, paused, first_run, terminal, look_around, tidy_up, code_work, open_at_once, ticket_quiet, tickets, agent, workers, pinned_at, new_work, keep_to, brief, reviews, created_at, position)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM bots)) RETURNING position`,
 		b.ID, b.Name, b.Host, null(b.Project), b.Template, b.TemplateKey, null(b.Model), b.Effort, nullList(b.Tools), jsonList(b.DisallowedTools),
 		b.Access, null(b.GitHubIdentity), jsonList(b.Askers), b.Avatar, b.Paused, b.FirstRun, b.Terminal, b.LookAround, b.TidyUp, b.CodeWork, b.OpenAtOnce, jsonList(b.QuietTicketChanges), b.Tickets, b.Agent, nullList(b.Workers),
-		nullTime(b.PinnedAt), cmp.Or(b.NewWork, NewWorkAsk), jsonList(b.KeepTo), b.Brief, b.CreatedAt).Scan(&b.Position); err != nil {
+		nullTime(b.PinnedAt), cmp.Or(b.NewWork, NewWorkAsk), jsonList(b.KeepTo), b.Brief, b.Reviews, b.CreatedAt).Scan(&b.Position); err != nil {
 		return err
 	}
 	if err := setProjects(q, b.ID, b.Projects); err != nil {

@@ -125,6 +125,8 @@ export const BotInfo = Schema.Struct({
   job: Schema.optional(Schema.String),
   /** How its new work starts: "now" (Starts right away) or "ask" (Asks before starting). */
   newWork: Schema.optional(NewWork),
+  /** pocketd reads its work for failures worth a next step: its bot.activity's `suggestions`. */
+  reviews: Schema.optional(Schema.Boolean),
   /** The folders it keeps to, globs relative to the project such as `apps/web/**`; none is anywhere. An edit outside them is flagged before merge, never blocked. */
   folders: Schema.optional(Schema.Array(Schema.String)),
   /** The commands it runs without asking: the command text, with an optional trailing `*`. */
@@ -199,6 +201,7 @@ export const BotPatch = Schema.Struct({
   /** Rewrites only SOUL.md's first paragraph; "" puts back the placeholder that asks the owner. */
   job: Schema.optional(Schema.String),
   newWork: Schema.optional(NewWork),
+  reviews: Schema.optional(Schema.Boolean),
   /** Replace their lists; Remove in settings sends `allow` without that rule. */
   folders: Schema.optional(Schema.Array(Schema.String)),
   allow: Schema.optional(Schema.Array(Schema.String)),
@@ -364,6 +367,23 @@ export const ActivityEntry = Schema.Struct({
 });
 export type ActivityEntry = typeof ActivityEntry.Type;
 
+/**
+ * A next step a review of a bot's work found: a failure nobody has taken up. `id` names its evidence ("worker:<task>",
+ * "run:<run>", "ticket:<ticket>/<session>"), so new evidence is a new suggestion; bot.suggestion.dismiss takes it. `at`
+ * is when it failed. `why` says what failed; `agentId` is the session it failed in, `taskId` the worker whose log shows
+ * it, `ticketId` its ticket.
+ */
+export const Suggestion = Schema.Struct({
+  id: Schema.String,
+  at: Schema.Number,
+  title: Schema.String,
+  why: Schema.optional(Schema.String),
+  agentId: Schema.optional(Schema.String),
+  taskId: Schema.optional(Schema.String),
+  ticketId: Schema.optional(Schema.String),
+});
+export type Suggestion = typeof Suggestion.Type;
+
 /** `error.code` when bot.memory.set names a fact that is gone. */
 export const CODE_UNKNOWN_FACT = "unknown_fact";
 /** `error.code` when bot.memory.undo names a change that is gone. */
@@ -434,6 +454,8 @@ export const BotClient = [
   Schema.Struct({ type: Schema.Literal("bot.memory.undo"), ...BotRef, entryId: Schema.String }),
   /** Asks for a bot's activity; pocketd answers with bot.activity and sends it again after each change. */
   Schema.Struct({ type: Schema.Literal("bot.activity"), ...BotRef }),
+  /** Hides a suggestion; its id names its evidence, so new evidence comes as a new one. */
+  Schema.Struct({ type: Schema.Literal("bot.suggestion.dismiss"), ...BotRef, suggestionId: Schema.String }),
   /** A page of a bot's chat across its Home chats: the newest, or with `agentId` and `beforeSeq` the one before that item. */
   Schema.Struct({
     type: Schema.Literal("bot.timeline"),
@@ -533,8 +555,14 @@ export const BotServer = [
     facts: Schema.Array(MemoryFact),
     history: Schema.Array(MemoryEntry),
   }),
-  /** A bot's activity (at most 200 entries), newest first: the answer to bot.activity (with its `id`), and a push after a change (without). */
-  Schema.Struct({ type: Schema.Literal("bot.activity"), id: Schema.optional(Schema.String), botId: Schema.String, entries: Schema.Array(ActivityEntry) }),
+  /** A bot's activity (at most 200 entries) and its suggestions, newest first: the answer to bot.activity (with its `id`), and a push after a change (without). */
+  Schema.Struct({
+    type: Schema.Literal("bot.activity"),
+    id: Schema.optional(Schema.String),
+    botId: Schema.String,
+    entries: Schema.Array(ActivityEntry),
+    suggestions: Schema.optional(Schema.Array(Suggestion)),
+  }),
   /** The answer to bot.attachment; `data` is base64. */
   Schema.Struct({ type: Schema.Literal("bot.attachment"), id: Schema.String, botId: Schema.String, fileId: Schema.String, name: Schema.String, data: Schema.String }),
   Schema.Struct({ type: Schema.Literal("bot.attachment.done"), id: Schema.String, botId: Schema.String, fileId: Schema.String }),

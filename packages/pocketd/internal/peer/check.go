@@ -139,6 +139,7 @@ var Needs = map[string]Scope{
 	"ws:group.delete":            Own,
 	"ws:draft.accept":            Own,
 	"ws:draft.dismiss":           Own,
+	"ws:bot.suggestion.dismiss":  Own,
 	"ws:template.list":           Own,
 	"ws:template.save":           Own,
 	"ws:template.delete":         Own,

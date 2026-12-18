@@ -109,6 +109,8 @@ pub struct BotInfo {
     pub projects: Vec<String>,
     /// How its new work starts: `now`, or `ask` (an older pocketd sends none).
     pub new_work: String,
+    /// pocketd reads its work for failures worth a next step: its activity's suggestions.
+    pub reviews: bool,
     /// Globs, relative to a project, that its edits keep to; empty is anywhere.
     pub folders: Vec<String>,
     /// The commands it runs without asking, a trailing `*` covering the rest of the line.
@@ -355,6 +357,22 @@ pub struct ActivityEntry {
     pub pr: Option<PrRef>,
 }
 
+/// A next step a review of a bot's work found: a failure nobody has taken up. `id` names its evidence ("worker:<task>",
+/// "run:<run>", "ticket:<ticket>/<session>"), so new evidence is a new suggestion; `bot.suggestion.dismiss` takes it.
+/// `at` is when it failed. `why` says what failed; `agent_id` is the session it failed in, `task_id` the worker whose
+/// log shows it, `ticket_id` its ticket.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Suggestion {
+    pub id: String,
+    pub at: i64,
+    pub title: String,
+    pub why: String,
+    pub agent_id: String,
+    pub task_id: String,
+    pub ticket_id: String,
+}
+
 /// A bot's facts and its latest changes, newest first, as its last `bot.memory` said.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct Memory {
@@ -460,6 +478,8 @@ pub struct BotPatch {
     pub job: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub new_work: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reviews: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folders: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -579,6 +599,8 @@ pub struct Roster {
     pub memory: HashMap<String, Memory>,
     /// The activity of each bot asked for, by bot id.
     pub activity: HashMap<String, Arc<[ActivityEntry]>>,
+    /// What a review of each bot asked for suggests, newest first, by bot id.
+    pub suggestions: HashMap<String, Arc<[Suggestion]>>,
     /// The bot files read or written, by bot id and path.
     pub files: HashMap<(String, String), BotFile>,
     /// Each bot's earlier home chats asked for, by bot id.
@@ -612,6 +634,7 @@ struct Frame {
     facts: Vec<Fact>,
     history: Vec<MemoryEntry>,
     entries: Vec<ActivityEntry>,
+    suggestions: Vec<Suggestion>,
     path: String,
     content: String,
     revision: String,
@@ -666,7 +689,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
         "draft.list" => Some(Event::DraftList(f.drafts.into_iter().map(Draft::from).collect())),
         "bot.skills" => Some(Event::BotSkills { bot: f.bot_id, skills: f.skills }),
         "bot.memory" => Some(Event::BotMemory { bot: f.bot_id, memory: Memory { facts: f.facts, history: f.history } }),
-        "bot.activity" => Some(Event::BotActivity { bot: f.bot_id, entries: f.entries }),
+        "bot.activity" => Some(Event::BotActivity { bot: f.bot_id, entries: f.entries, suggestions: f.suggestions }),
         "bot.file" => Some(Event::BotFile { request: f.id, file: BotFile { bot_id: f.bot_id, path: f.path, content: f.content, revision: f.revision } }),
         "bot.timeline" => Some(Event::BotTimeline { bot: f.bot_id, chats: f.chats, has_older: f.has_older }),
         "bot.attachment" => {
@@ -826,7 +849,8 @@ mod tests {
 
     #[test]
     fn a_bots_activity_carries_each_entry_with_what_its_kind_needs() {
-        let Some(Event::BotActivity { bot, entries }) = decoded(golden_text!("server/bot_activity.json")) else { panic!("no activity") };
+        let Some(Event::BotActivity { bot, entries, suggestions }) = decoded(golden_text!("server/bot_activity.json")) else { panic!("no activity") };
+        assert!(suggestions.is_empty());
         assert_eq!((bot.as_str(), entries.len()), ("bot-1", 6));
         let kinds: Vec<&str> = entries.iter().map(|e| e.kind.as_str()).collect();
         assert_eq!(kinds, ["memory", "run", "ticket", "handoff", "run", "ticket"]);
@@ -974,6 +998,16 @@ mod tests {
     fn a_bot_attachment_carries_the_files_bytes() {
         let Some(Event::BotAttachment { bot, file_id, name, data }) = decoded(golden_text!("server/bot_attachment.json")) else { panic!("no file") };
         assert_eq!((bot.as_str(), file_id.as_str(), name.as_str(), data.as_slice()), ("bot-1", "F4K2", "report.pdf", b"%PDF-".as_slice()));
+    }
+
+    #[test]
+    fn a_bots_activity_carries_its_suggestions_with_their_evidence() {
+        let Some(Event::BotActivity { suggestions, .. }) = decoded(golden_text!("server/bot_activity_suggestions.json")) else { panic!("no activity") };
+        let ids: Vec<&str> = suggestions.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["worker:task-5", "ticket:t-7/a7"]);
+        let worker = &suggestions[0];
+        assert_eq!((worker.at, worker.why.as_str(), worker.task_id.as_str(), worker.agent_id.as_str()), (9, "go test ./... exited 1", "task-5", "a5"));
+        assert_eq!(suggestions[1].ticket_id, "t-7");
     }
 
     #[test]

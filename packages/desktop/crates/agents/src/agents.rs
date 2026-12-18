@@ -359,7 +359,11 @@ impl Agents {
             Event::GroupList(list) if source.is_none() => Arc::make_mut(&mut self.bots).groups = list,
             Event::BotSkills { bot, skills } if source.is_none() => _ = Arc::make_mut(&mut self.bots).skills.insert(bot, skills),
             Event::BotMemory { bot, memory } if source.is_none() => _ = Arc::make_mut(&mut self.bots).memory.insert(bot, memory),
-            Event::BotActivity { bot, entries } if source.is_none() => _ = Arc::make_mut(&mut self.bots).activity.insert(bot, entries.into()),
+            Event::BotActivity { bot, entries, suggestions } if source.is_none() => {
+                let bots = Arc::make_mut(&mut self.bots);
+                bots.suggestions.insert(bot.clone(), suggestions.into());
+                bots.activity.insert(bot, entries.into());
+            }
             Event::BotFile { file, .. } if source.is_none() => {
                 _ = Arc::make_mut(&mut self.bots).files.insert((file.bot_id.clone(), file.path.clone()), file);
             }

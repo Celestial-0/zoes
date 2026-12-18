@@ -2,7 +2,7 @@
 //! each reads and where a row goes when pressed; what its Library shows and asks pocketd for; and whether the panel
 //! shows its home or a worker's log.
 
-use agents::bots::{ActivityEntry, LibraryEntry, LibraryPage};
+use agents::bots::{ActivityEntry, LibraryEntry, LibraryPage, Suggestion};
 use ui::StepMark;
 
 /// Below this window width the panel hides; ⌥⌘0 still opens it over the chat.
@@ -30,11 +30,37 @@ pub(crate) enum Tone {
     Quiet,
 }
 
-/// Where a row goes: a ticket on the Board, or the session a run or hand-off ran in.
+/// Where a row goes: a ticket on the Board, the session a run or hand-off ran in, or a worker's log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Open {
     Ticket(String),
     Chat(String),
+    Log(String),
+}
+
+/// Where a suggestion's evidence shows best: the failed worker's log, else its ticket, else the session it failed in.
+pub(crate) fn evidence(s: &Suggestion) -> Option<Open> {
+    [(&s.task_id, Open::Log as fn(String) -> Open), (&s.ticket_id, Open::Ticket), (&s.agent_id, Open::Chat)]
+        .into_iter()
+        .find(|(id, _)| !id.is_empty())
+        .map(|(id, open)| open(id.clone()))
+}
+
+/// What Ask bot tells the bot: the failure and where its evidence is, for the bot to take up as it takes any work.
+pub(crate) fn ask_text(s: &Suggestion) -> String {
+    let mut text = format!("A review of your work found: {}.", s.title);
+    if !s.why.is_empty() {
+        text += &format!("\nWhat failed: {}", s.why);
+    }
+    let refs: Vec<String> = [("worker", &s.task_id), ("ticket", &s.ticket_id), ("session", &s.agent_id)]
+        .into_iter()
+        .filter(|(_, id)| !id.is_empty())
+        .map(|(what, id)| format!("{what} {id}"))
+        .collect();
+    if !refs.is_empty() {
+        text += &format!("\nEvidence: {}", refs.join(", "));
+    }
+    text + "\nLook into it and take the next step."
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -420,5 +446,40 @@ mod tests {
         assert!(shows(None, 1180.));
         assert!(shows(Some(true), 900.));
         assert!(!shows(Some(false), 1400.));
+    }
+
+    fn failed_worker() -> Suggestion {
+        Suggestion {
+            id: "worker:w1".into(),
+            at: 5,
+            title: "Worker failed: Fix the login".into(),
+            why: "go test ./... exited 1".into(),
+            agent_id: "s1".into(),
+            task_id: "w1".into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_suggestion_opens_the_worker_log_first_then_its_ticket_then_its_session() {
+        let mut s = failed_worker();
+        assert_eq!(evidence(&s), Some(Open::Log("w1".into())));
+        s.task_id.clear();
+        s.ticket_id = "t1".into();
+        assert_eq!(evidence(&s), Some(Open::Ticket("t1".into())));
+        s.ticket_id.clear();
+        assert_eq!(evidence(&s), Some(Open::Chat("s1".into())));
+        s.agent_id.clear();
+        assert_eq!(evidence(&s), None);
+    }
+
+    #[test]
+    fn ask_bot_carries_the_failure_and_its_evidence() {
+        assert_eq!(
+            ask_text(&failed_worker()),
+            "A review of your work found: Worker failed: Fix the login.\nWhat failed: go test ./... exited 1\nEvidence: worker w1, session s1\nLook into it and take the next step."
+        );
+        let bare = Suggestion { title: "Run failed: Nightly".into(), ..Default::default() };
+        assert_eq!(ask_text(&bare), "A review of your work found: Run failed: Nightly.\nLook into it and take the next step.");
     }
 }

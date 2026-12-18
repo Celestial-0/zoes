@@ -120,6 +120,8 @@ type BotInfo struct {
 	Job string `json:"job,omitempty"`
 	// NewWork is how its new work starts: now (right away) or ask (asks before starting).
 	NewWork string `json:"newWork,omitempty"`
+	// Reviews lets pocketd read its work for failures worth a next step: its activity's suggestions.
+	Reviews bool `json:"reviews,omitempty"`
 	// Folders are the folders it keeps to, globs relative to the project such as "apps/web/**"; none is anywhere.
 	// An edit outside them is flagged before merge, never blocked.
 	Folders []string `json:"folders,omitempty"`
@@ -280,6 +282,7 @@ type BotPatch struct {
 	// Job rewrites only SOUL.md's first paragraph; "" puts back the placeholder that asks the owner.
 	Job     *string `json:"job,omitempty"`
 	NewWork *string `json:"newWork,omitempty"`
+	Reviews *bool   `json:"reviews,omitempty"`
 	// Folders and Allow replace their lists; Remove in settings sends Allow without that rule.
 	Folders *[]string `json:"folders,omitempty"`
 	Allow   *[]string `json:"allow,omitempty"`
@@ -641,20 +644,35 @@ type ActivityEntry struct {
 	PR     PRRef  `json:"pr,omitzero"`
 }
 
-// BotActivity is a bot's entries, newest first. It answers bot.activity (ID is its request id) and is sent again,
-// with no ID, after each change to what it holds.
-type BotActivity struct {
-	Type    string          `json:"type"`
-	ID      string          `json:"id,omitempty"`
-	BotID   string          `json:"botId"`
-	Entries []ActivityEntry `json:"entries"`
+// Suggestion is a next step a review of a bot's work found: a failure nobody has taken up. ID names its evidence
+// ("worker:<task>", "run:<run>", "ticket:<ticket>/<session>"), so new evidence is a new suggestion; bot.suggestion.dismiss
+// takes it. At is when it failed, unix ms. Why says what failed; AgentID is the session it failed in, TaskID the
+// worker whose log shows it, TicketID its ticket.
+type Suggestion struct {
+	ID       string `json:"id"`
+	At       int64  `json:"at"`
+	Title    string `json:"title"`
+	Why      string `json:"why,omitempty"`
+	AgentID  string `json:"agentId,omitempty"`
+	TaskID   string `json:"taskId,omitempty"`
+	TicketID string `json:"ticketId,omitempty"`
 }
 
-func NewBotActivity(id, botID string, entries []ActivityEntry) BotActivity {
+// BotActivity is a bot's entries, newest first, and its suggestions, newest first. It answers bot.activity (ID is its
+// request id) and is sent again, with no ID, after each change to what it holds.
+type BotActivity struct {
+	Type        string          `json:"type"`
+	ID          string          `json:"id,omitempty"`
+	BotID       string          `json:"botId"`
+	Entries     []ActivityEntry `json:"entries"`
+	Suggestions []Suggestion    `json:"suggestions,omitempty"`
+}
+
+func NewBotActivity(id, botID string, entries []ActivityEntry, suggestions []Suggestion) BotActivity {
 	if entries == nil {
 		entries = []ActivityEntry{}
 	}
-	return BotActivity{"bot.activity", id, botID, entries}
+	return BotActivity{"bot.activity", id, botID, entries, suggestions}
 }
 
 // ItemMarks is the owner's marks on one item of a bot's chat: its reactions, in the order they were added, and

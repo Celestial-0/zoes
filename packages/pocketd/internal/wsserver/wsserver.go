@@ -254,8 +254,10 @@ type conn struct {
 	// sends each again when it changed.
 	activityMu   sync.Mutex
 	activityBots map[string][]proto.ActivityEntry
-	activityOn   bool
-	activitySend sync.Mutex
+	// activitySuggested is each such bot's suggestions as last sent.
+	activitySuggested map[string][]proto.Suggestion
+	activityOn        bool
+	activitySend      sync.Mutex
 
 	stopAutomations func()
 	stopBoard       func()
@@ -870,6 +872,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.memoryVerb(m)
 	case "bot.activity":
 		return c.activityVerb(m)
+	case "bot.suggestion.dismiss":
+		return c.dismissSuggestion(m)
 	case "bot.timeline":
 		return c.botTimeline(m)
 	case "bot.read":

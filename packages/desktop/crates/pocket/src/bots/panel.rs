@@ -10,7 +10,7 @@ use super::tab::Tab;
 use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
-use agents::bots::BotInfo;
+use agents::bots::{BotInfo, Suggestion};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -370,7 +370,10 @@ impl Desktop {
             ));
             before.push(more.into_any_element());
         }
+        let suggested = self.agents.bots.suggestions.get(&bot.id).cloned().unwrap_or_default();
+        let suggestions = suggested.iter().enumerate().map(|(i, s)| self.suggestion_row(&bot.id, i, s, cx).into_any_element()).collect();
         [
+            group("Suggestions", None, suggestions),
             group("Threads", Some(activity.into_any_element()), threads),
             group("Automations", Some(plus.into_any_element()), autos),
             group("Computer", None, vec![comp.into_any_element()]),
@@ -396,11 +399,69 @@ impl Desktop {
             None => when,
         };
         trow(SharedString::from(format!("bot-panel-{of:?}-{i}")), mark(l.tone, SharedString::from(format!("bot-panel-spin-{of:?}-{i}"))), l.title, meta)
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match &open {
-                Some(Open::Ticket(id)) => this.show_ticket_on_board(id, window, cx),
-                Some(Open::Chat(agent)) => this.open_bot_session(agent, window, cx),
-                None => {}
-            }))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_line(open.as_ref(), window, cx)))
+    }
+
+    fn open_line(&mut self, open: Option<&Open>, window: &mut Window, cx: &mut Context<Self>) {
+        match open {
+            Some(Open::Ticket(id)) => self.show_ticket_on_board(id, window, cx),
+            Some(Open::Chat(agent)) => self.open_bot_session(agent, window, cx),
+            Some(Open::Log(task)) => self.open_worker_log(task, window, cx),
+            None => {}
+        }
+    }
+
+    /// A suggestion: what failed and why, opening its evidence when pressed, with Ask bot and Dismiss.
+    fn suggestion_row(&mut self, bot: &str, i: usize, s: &Suggestion, cx: &mut Context<Self>) -> Stateful<Div> {
+        let open = logic::evidence(s);
+        let (bot_id, suggestion) = (bot.to_string(), s.clone());
+        let ask = ui::button(("bot-suggestion-ask", i), ui::Variant::Ghost, None, "Ask bot").h(px(24.)).on_click(cx.listener({
+            let (bot_id, suggestion) = (bot_id.clone(), suggestion.clone());
+            move |this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.ask_about_suggestion(&bot_id, &suggestion, window, cx);
+            }
+        }));
+        let dismiss = ui::button(("bot-suggestion-dismiss", i), ui::Variant::Ghost, None, "Dismiss").h(px(24.)).on_click(cx.listener(
+            move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.outbox.local.bot_suggestion_dismiss(&bot_id, &suggestion.id);
+            },
+        ));
+        let buttons = div().pt(px(4.)).flex().gap(px(6.)).child(ask).child(dismiss);
+        div()
+            .id(("bot-suggestion", i))
+            .px(px(8.))
+            .py(px(6.))
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .rounded(px(10.))
+            .hover(|s| s.bg(FILL_2))
+            .cursor_pointer()
+            .child(div().truncate().text_size(px(13.)).text_color(TEXT_BODY).child(s.title.clone()))
+            .when(!s.why.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(TEXT_3).line_clamp(2).child(s.why.clone())))
+            .child(buttons)
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_line(open.as_ref(), window, cx)))
+    }
+
+    /// Tells the shown bot about suggestion `s` in its Home chat, where its own start and approval settings apply, and
+    /// takes the suggestion down. With no Home chat open the text is added to the composer instead.
+    fn ask_about_suggestion(&mut self, bot: &str, s: &Suggestion, window: &mut Window, cx: &mut Context<Self>) {
+        let text = logic::ask_text(s);
+        if self.shown_bot().is_some_and(|b| b.id == bot && self.live_chat(&b).is_some()) {
+            self.bot_resend(&text, None, Vec::new(), cx);
+            self.outbox.local.bot_suggestion_dismiss(bot, &s.id);
+        } else {
+            self.bot_screens.chat.input.update(cx, |i, cx| {
+                let draft = i.value();
+                if !draft.contains(&text) {
+                    let value = if draft.trim().is_empty() { text } else { format!("{}\n\n{text}", draft.trim_end()) };
+                    i.set_value(value, window, cx);
+                }
+            });
+        }
+        self.change_tab(Tab::Chat, cx);
     }
 
     pub(crate) fn open_worker_log(&mut self, task: &str, window: &mut Window, cx: &mut Context<Self>) {

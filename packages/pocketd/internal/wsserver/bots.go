@@ -137,7 +137,7 @@ func botInfos(bs []botstore.Bot, paths map[string]string, connectors map[string]
 			Avatar: b.Avatar, FirstRun: b.FirstRun, Kickoff: b.Kickoff, KickoffError: b.KickoffError, CreatedAt: b.CreatedAt, Connectors: connectors[b.ID],
 			CodeWork: b.CodeWork, OpenAtOnce: b.OpenAtOnce, TicketQuiet: b.QuietTicketChanges, TicketOnlyFound: b.TicketOnlyFound, Tickets: b.Tickets,
 			BotWakes: botWakes(b.BotWakes), Host: b.RunsOn, HomeAgentID: home,
-			Projects: projectsAt(b.Projects, paths), Pinned: b.PinnedAt != 0, PinnedAt: b.PinnedAt, NewWork: b.NewWork, Folders: b.KeepTo, Allow: b.Allow,
+			Projects: projectsAt(b.Projects, paths), Pinned: b.PinnedAt != 0, PinnedAt: b.PinnedAt, NewWork: b.NewWork, Folders: b.KeepTo, Allow: b.Allow, Reviews: b.Reviews,
 		})
 	}
 	return out

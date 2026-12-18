@@ -18,7 +18,7 @@ func decodeBotVerb(t *testing.T, raw string) ClientMessage {
 
 // The bots.v2 client verbs are exactly these.
 func TestTheBotsV2VerbsAreTheKnownList(t *testing.T) {
-	want := []string{"bot.activity", "bot.attachment", "bot.attachment.put", "bot.connector.delete", "bot.connector.set", "bot.create", "bot.delete", "bot.file.read", "bot.file.write", "bot.kickoff.retry", "bot.library", "bot.memory", "bot.memory.set", "bot.memory.undo", "bot.open", "bot.pin", "bot.proof", "bot.react", "bot.read", "bot.skill.approve", "bot.skill.reject", "bot.stop", "bot.thread", "bot.ticket.hand", "bot.timeline", "bot.update", "bot.worker.stop", "bots.stop",
+	want := []string{"bot.activity", "bot.attachment", "bot.attachment.put", "bot.connector.delete", "bot.connector.set", "bot.create", "bot.delete", "bot.file.read", "bot.file.write", "bot.kickoff.retry", "bot.library", "bot.memory", "bot.memory.set", "bot.memory.undo", "bot.open", "bot.pin", "bot.proof", "bot.react", "bot.read", "bot.skill.approve", "bot.skill.reject", "bot.stop", "bot.suggestion.dismiss", "bot.thread", "bot.ticket.hand", "bot.timeline", "bot.update", "bot.worker.stop", "bots.stop",
 		"draft.accept", "draft.dismiss", "group.create", "group.delete", "group.move", "group.update", "template.delete", "template.list", "template.save"}
 	if got := BotVerbs(); !slices.Equal(got, want) {
 		t.Fatalf("BotVerbs = %v\nwant %v", got, want)
@@ -114,6 +114,9 @@ func TestGroupUpdatesRefsDraftsAndTemplatesDecode(t *testing.T) {
 	if m := decodeBotVerb(t, `{"type":"draft.accept","id":"r2","draftId":"drf_a"}`); m.Edits != nil {
 		t.Fatalf("draft.accept as it stands = %+v", m)
 	}
+	if m := decodeBotVerb(t, `{"type":"bot.suggestion.dismiss","id":"r1","botId":"bot_a","suggestionId":"worker:w1"}`); m.BotID != "bot_a" || m.SuggestionID != "worker:w1" {
+		t.Fatalf("bot.suggestion.dismiss = %+v", m)
+	}
 	if m := decodeBotVerb(t, `{"type":"draft.dismiss","id":"r1","draftId":"drf_a"}`); m.DraftID != "drf_a" {
 		t.Fatalf("draft.dismiss = %+v", m)
 	}
@@ -163,6 +166,8 @@ func TestABotsV2VerbMissingWhatItNeedsIsRefused(t *testing.T) {
 		`{"type":"draft.accept","id":"1","draftId":"drf_a","edits":{}}`,
 		`{"type":"draft.accept","id":"1","draftId":"drf_a","edits":{"skill":{"name":"seo","body":"x"},"bot":{"name":"A","soul":"","skills":[],"connectors":[]}}}`,
 		`{"type":"draft.dismiss","id":"1","draftId":""}`,
+		`{"type":"bot.suggestion.dismiss","id":"1","botId":"bot_a"}`,
+		`{"type":"bot.suggestion.dismiss","id":"1","suggestionId":"worker:w1"}`,
 		`{"type":"template.save","id":"1","groupId":"grp_a"}`,
 		`{"type":"template.delete","id":"1"}`,
 	} {
@@ -259,7 +264,7 @@ func TestASkillNameIsAFolderNameInKebabCase(t *testing.T) {
 // Every bots.v2 client verb has a hand-written golden, which the TS schema and the Swift kit decode too.
 func TestEveryBotsV2VerbHasAGolden(t *testing.T) {
 	seen := map[string]bool{}
-	for _, name := range []string{"bot_create", "bot_create_bare", "bot_create_from_automation", "bot_connector_set", "bot_connector_delete", "bot_update", "bot_update_all_tools", "bot_update_code_work", "bot_update_ticket_quiet", "bot_update_ticket_only_found", "bot_update_tickets", "bot_update_bot_wakes", "bot_update_harness", "bot_update_host", "bot_update_host_here", "bot_delete", "bot_open", "bot_kickoff_retry", "bot_activity", "bot_attachment", "bot_read", "bot_timeline", "bot_timeline_before", "bot_memory", "bot_memory_set_state", "bot_memory_set_text", "bot_memory_set_forget", "bot_memory_undo", "bot_thread", "bot_ticket_hand", "bot_react", "bot_pin", "bot_library", "bot_library_search", "bot_attachment_put", "bot_stop", "bots_stop", "bot_worker_stop", "bot_proof",
+	for _, name := range []string{"bot_create", "bot_create_bare", "bot_create_from_automation", "bot_connector_set", "bot_connector_delete", "bot_update", "bot_update_all_tools", "bot_update_code_work", "bot_update_ticket_quiet", "bot_update_ticket_only_found", "bot_update_tickets", "bot_update_bot_wakes", "bot_update_harness", "bot_update_host", "bot_update_host_here", "bot_delete", "bot_open", "bot_kickoff_retry", "bot_activity", "bot_attachment", "bot_read", "bot_timeline", "bot_timeline_before", "bot_memory", "bot_memory_set_state", "bot_memory_set_text", "bot_memory_set_forget", "bot_memory_undo", "bot_thread", "bot_ticket_hand", "bot_react", "bot_pin", "bot_library", "bot_library_search", "bot_attachment_put", "bot_stop", "bots_stop", "bot_worker_stop", "bot_proof", "bot_suggestion_dismiss", "bot_update_reviews",
 		"bot_file_read", "bot_file_write", "bot_skill_approve", "bot_skill_reject", "group_create", "group_create_template",
 		"group_update", "group_move", "group_move_out", "group_delete", "draft_accept", "draft_accept_as_is", "draft_dismiss", "template_list",
 		"template_save", "template_delete"} {

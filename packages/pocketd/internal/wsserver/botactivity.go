@@ -13,6 +13,7 @@ import (
 	"pocketd/internal/botstore"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
+	"pocketd/internal/registry"
 )
 
 // activityPoll is how often a watched bot's activity is read again for what no store announces: a hand-off's answer
@@ -28,7 +29,7 @@ func (c *conn) activityVerb(m proto.ClientMessage) error {
 	// Listed before the read, so a change committed in between is pushed rather than missed.
 	c.activityMu.Lock()
 	if c.activityBots == nil {
-		c.activityBots = map[string][]proto.ActivityEntry{}
+		c.activityBots, c.activitySuggested = map[string][]proto.ActivityEntry{}, map[string][]proto.Suggestion{}
 	}
 	c.activityBots[m.BotID] = nil
 	c.activityMu.Unlock()
@@ -36,6 +37,7 @@ func (c *conn) activityVerb(m proto.ClientMessage) error {
 	if !c.pushActivity(m.ID, m.BotID) {
 		c.activityMu.Lock()
 		delete(c.activityBots, m.BotID)
+		delete(c.activitySuggested, m.BotID)
 		c.activityMu.Unlock()
 	}
 	return nil
@@ -91,7 +93,7 @@ func (c *conn) pushActivity(id, bot string) bool {
 	// Read and sent under one lock, so a snapshot read before a change never lands after the one read after it.
 	c.activitySend.Lock()
 	defer c.activitySend.Unlock()
-	entries, err := c.readActivity(bot)
+	entries, suggested, err := c.readActivity(bot)
 	if err != nil {
 		if id != "" {
 			c.botDone(id, err)
@@ -102,13 +104,13 @@ func (c *conn) pushActivity(id, bot string) bool {
 		return false
 	}
 	c.activityMu.Lock()
-	last := c.activityBots[bot]
-	c.activityBots[bot] = entries
+	last, lastSuggested := c.activityBots[bot], c.activitySuggested[bot]
+	c.activityBots[bot], c.activitySuggested[bot] = entries, suggested
 	c.activityMu.Unlock()
-	if id == "" && last != nil && slices.Equal(last, entries) {
+	if id == "" && last != nil && slices.Equal(last, entries) && slices.Equal(lastSuggested, suggested) {
 		return true
 	}
-	c.send(proto.NewBotActivity(id, bot, entries))
+	c.send(proto.NewBotActivity(id, bot, entries, suggested))
 	return true
 }
 
@@ -124,23 +126,24 @@ func (c *conn) pushActivities() {
 		if !c.pushActivity("", id) {
 			c.activityMu.Lock()
 			delete(c.activityBots, id)
+			delete(c.activitySuggested, id)
 			c.activityMu.Unlock()
 		}
 	}
 }
 
-// readActivity gathers what bot id did from each store that knows a part of it.
-func (c *conn) readActivity(id string) ([]proto.ActivityEntry, error) {
+// readActivity gathers what bot id did from each store that knows a part of it, and what a review of it suggests.
+func (c *conn) readActivity(id string) ([]proto.ActivityEntry, []proto.Suggestion, error) {
 	bot, err := c.s.Bots.Bot(id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	in := activityInput{Bot: bot}
 	if _, in.Memory, err = c.s.Bots.Memory(id); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if in.Wakes, err = c.s.Bots.WakeRuns(id); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if c.s.Board != nil {
 		in.Tickets, _ = c.s.Board.Snapshot()
@@ -149,10 +152,40 @@ func (c *conn) readActivity(id string) ([]proto.ActivityEntry, error) {
 		in.Autos, in.Runs = c.s.Automations.Snapshot()
 	}
 	if in.Handoffs, in.Workers, err = c.delegatedBy(id); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	in.Now = time.Now().UnixMilli()
-	return activityEntries(in), nil
+	return activityEntries(in), c.review(in), nil
+}
+
+// review is suggestions for in's bot, less those the owner dismissed. A worker's project is its run's.
+func (c *conn) review(in activityInput) []proto.Suggestion {
+	if !in.Bot.Reviews || in.Bot.Paused {
+		return nil
+	}
+	dismissed, err := c.s.Bots.DismissedSuggestions(in.Bot.ID)
+	if err != nil {
+		log.Printf("bots: reading the dismissed suggestions of %s: %v", in.Bot.ID, err)
+		return nil
+	}
+	var f registry.File
+	if c.s.Registry != nil {
+		f = c.s.Registry.Load()
+	}
+	paths := projectsAt(in.Bot.Projects, projectPaths(f))
+	workerIn := func(agent string) bool {
+		r, err := c.s.Bots.RunOfAgent(agent)
+		return err == nil && (slices.Contains(in.Bot.Projects, r.Project) || slices.Contains(paths, r.Project))
+	}
+	return suggestions(in, paths, workerIn, dismissed)
+}
+
+func (c *conn) dismissSuggestion(m proto.ClientMessage) error {
+	if c.s.Bots == nil || !slices.Contains(c.caps, proto.CapBotsV2) {
+		return proto.ErrMalformed
+	}
+	c.botDone(m.ID, c.s.Bots.DismissSuggestion(m.BotID, m.SuggestionID))
+	return nil
 }
 
 // delegatedBy is what sessions that run as bot id delegated: the jobs handed to other bots, and the workers.

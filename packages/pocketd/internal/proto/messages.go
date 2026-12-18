@@ -141,7 +141,9 @@ type ClientMessage struct {
 	// The bots.v2 verbs' fields (generic bots, Phase 1). They also read Name, HostID, Project (a path), Path and
 	// Sha. Content is bot.file.write's file text.
 	// Edits is nil when draft.accept takes the draft as it stands.
-	BotID, GroupID, DraftID, TemplateID   string
+	BotID, GroupID, DraftID, TemplateID string
+	// SuggestionID is the suggestion bot.suggestion.dismiss hides.
+	SuggestionID                          string
 	Template, Job, Avatar, GitHubIdentity string
 	Members, Omit                         []string
 	// BotAgent is the harness bot.create makes its bot on, Workers those its workers may run on.

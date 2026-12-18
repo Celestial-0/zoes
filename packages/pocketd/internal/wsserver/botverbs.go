@@ -253,7 +253,7 @@ func (s *Server) updateBot(m proto.ClientMessage) error {
 	patch := botstore.BotPatch{Name: p.Name, Model: p.Model, Effort: p.Effort, Access: p.Access, Agent: p.Agent, Workers: p.Workers,
 		GitHubIdentity: p.GitHubIdentity, Avatar: p.Avatar, Tools: p.Tools, DisallowedTools: p.DisallowedTools,
 		Askers: p.Askers, Paused: p.Paused, CodeWork: p.CodeWork, OpenAtOnce: p.OpenAtOnce, QuietTicketChanges: p.TicketQuiet, TicketOnlyFound: p.TicketOnlyFound, Tickets: p.Tickets, BotWakes: storeBotWakes(p.BotWakes),
-		Pinned: p.Pinned, Job: p.Job, NewWork: p.NewWork, KeepTo: p.Folders, Allow: p.Allow}
+		Pinned: p.Pinned, Job: p.Job, NewWork: p.NewWork, KeepTo: p.Folders, Allow: p.Allow, Reviews: p.Reviews}
 	if p.Projects != nil {
 		ids, err := s.projectIDs(*p.Projects)
 		if err != nil {

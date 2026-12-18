@@ -19,7 +19,7 @@ import (
 type BotPatch struct {
 	Name, Project, Model, Effort, Access, GitHubIdentity, Avatar, CodeWork, Agent, RunsOn, NewWork, Job *string
 	Tools, DisallowedTools, Askers, QuietTicketChanges, Workers, Projects, KeepTo, Allow                *[]string
-	Paused, TicketOnlyFound, Tickets, Pinned                                                            *bool
+	Paused, TicketOnlyFound, Tickets, Pinned, Reviews                                                   *bool
 	OpenAtOnce                                                                                          *int
 	BotWakes                                                                                            *[]BotWake
 }
@@ -114,10 +114,10 @@ func (s *Store) UpdateBot(id string, p BotPatch) (Bot, error) {
 			soul = []byte(WithJob(string(cur), *p.Job))
 		}
 		if err := s.inTx(func(tx *sql.Tx) error {
-			if err := updateOne(tx, `UPDATE bots SET name = ?, project_id = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?, github_identity = ?, askers = ?, avatar = ?, paused = ?, code_work = ?, open_at_once = ?, ticket_quiet = ?, ticket_only_found = ?, tickets = ?, bot_wakes = ?, agent = ?, workers = ?, runs_on = ?, remote_home = ?, pinned_at = ?, new_work = ?, keep_to = ? WHERE id = ?`,
+			if err := updateOne(tx, `UPDATE bots SET name = ?, project_id = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?, github_identity = ?, askers = ?, avatar = ?, paused = ?, code_work = ?, open_at_once = ?, ticket_quiet = ?, ticket_only_found = ?, tickets = ?, bot_wakes = ?, agent = ?, workers = ?, runs_on = ?, remote_home = ?, pinned_at = ?, new_work = ?, keep_to = ?, reviews = ? WHERE id = ?`,
 				b.Name, null(b.Project), null(b.Model), b.Effort, nullList(b.Tools), jsonList(b.DisallowedTools), b.Access,
 				null(b.GitHubIdentity), jsonList(b.Askers), b.Avatar, b.Paused, b.CodeWork, b.OpenAtOnce, jsonList(b.QuietTicketChanges), b.TicketOnlyFound, b.Tickets, jsonBotWakes(b.BotWakes), b.Agent, nullList(b.Workers), b.RunsOn, b.RemoteHome,
-				nullTime(b.PinnedAt), b.NewWork, jsonList(b.KeepTo), b.ID); err != nil {
+				nullTime(b.PinnedAt), b.NewWork, jsonList(b.KeepTo), b.Reviews, b.ID); err != nil {
 				return err
 			}
 			if p.Projects != nil || p.Project != nil {
@@ -190,6 +190,9 @@ func patched(b Bot, p BotPatch, now int64) (Bot, error) {
 	}
 	if p.Paused != nil {
 		b.Paused = *p.Paused
+	}
+	if p.Reviews != nil {
+		b.Reviews = *p.Reviews
 	}
 	if p.OpenAtOnce != nil {
 		b.OpenAtOnce = *p.OpenAtOnce

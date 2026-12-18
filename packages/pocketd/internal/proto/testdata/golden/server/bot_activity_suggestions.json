@@ -1,0 +1,35 @@
+{
+  "type": "bot.activity",
+  "id": "a3",
+  "botId": "bot-1",
+  "entries": [
+    {
+      "id": "worker:task-5",
+      "kind": "worker",
+      "at": 9,
+      "title": "Fix the login",
+      "state": "failed",
+      "detail": "go test ./... exited 1",
+      "agentId": "a5",
+      "endedAt": 9,
+      "bucket": "done"
+    }
+  ],
+  "suggestions": [
+    {
+      "id": "worker:task-5",
+      "at": 9,
+      "title": "Worker failed: Fix the login",
+      "why": "go test ./... exited 1",
+      "agentId": "a5",
+      "taskId": "task-5"
+    },
+    {
+      "id": "ticket:t-7/a7",
+      "at": 4,
+      "title": "Ticket failed: Bump the SDK",
+      "agentId": "a7",
+      "ticketId": "t-7"
+    }
+  ]
+}

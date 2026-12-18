@@ -31,7 +31,8 @@
           "answerWithinHours": 24,
           "enabled": true
         }
-      ]
+      ],
+      "reviews": true
     },
     {
       "id": "bot-2",

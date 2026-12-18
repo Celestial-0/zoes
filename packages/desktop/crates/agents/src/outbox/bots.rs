@@ -134,6 +134,10 @@ impl Outbox {
         self.bot_verb("bot.activity", json!({"botId": bot_id}))
     }
 
+    pub fn bot_suggestion_dismiss(&self, bot_id: &str, suggestion: &str) -> String {
+        self.bot_verb("bot.suggestion.dismiss", json!({"botId": bot_id, "suggestionId": suggestion}))
+    }
+
     /// Asks for a page of the bot's chat across its home chats: the newest, or what comes before item `seq` of home chat
     /// `agent`.
     pub fn bot_timeline(&self, bot_id: &str, before: Option<(&str, i64)>) -> String {
@@ -426,6 +430,15 @@ mod tests {
     #[test]
     fn asking_for_a_bots_activity_names_the_bot() {
         assert_eq!(sent(|o| o.bot_activity("bot-1")), json!({"type": "bot.activity", "botId": "bot-1"}));
+    }
+
+    #[test]
+    fn dismissing_a_suggestion_names_it_and_its_evidence_like_the_golden() {
+        let golden: Value =
+            serde_json::from_str(include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_suggestion_dismiss.json")).unwrap();
+        let mut frame = sent(|o| o.bot_suggestion_dismiss("bot-1", "worker:task-9"));
+        frame["id"] = golden["id"].clone();
+        assert_eq!(frame, golden);
     }
 
     #[test]

@@ -403,6 +403,19 @@ fn field(name: &str, input: impl IntoElement) -> Div {
     div().flex_none().flex().flex_col().gap(px(7.)).child(label(name)).child(input)
 }
 
+fn switch_row(title: &str, note: &str) -> Div {
+    div().flex().items_center().gap(px(12.)).child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .child(div().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(title.to_string()))
+            .child(div().text_size(px(12.5)).text_color(TEXT_3).child(note.to_string())),
+    )
+}
+
 impl Render for BotSettingsForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let close = ui::icon_button("bot-set-close", "x")
@@ -474,23 +487,13 @@ impl Render for BotSettingsForm {
                 .into_any_element(),
             None => div().text_size(px(12.5)).text_color(TEXT_3).child("Reading SOUL.md\u{2026}").into_any_element(),
         });
-        let pinned = self.now.pinned;
-        let pin = div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .gap(px(1.))
-                    .child(div().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child("Pin to top"))
-                    .child(div().text_size(px(12.5)).text_color(TEXT_3).child("Shows in the strip under Zoe.")),
-            )
+        let (pinned, reviews) = (self.now.pinned, self.now.reviews);
+        let pin = switch_row("Pin to top", "Shows in the strip under Zoe.")
             .child(ui::switch("bot-set-pin", pinned).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set(|f| f.pinned = !pinned, cx))));
+        let review = switch_row("Suggest next steps", "Looks over failed work in its projects. Read-only.")
+            .child(ui::switch("bot-set-reviews", reviews).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set(|f| f.reviews = !reviews, cx))));
         let allow = div().flex().flex_col().gap(px(6.)).child(label("Runs without asking")).child(self.allow_rows(cx));
-        let advanced = div().flex().flex_col().gap(px(12.)).child(self.rows(cx)).child(folders).child(instructions).child(pin).child(allow);
+        let advanced = div().flex().flex_col().gap(px(12.)).child(self.rows(cx)).child(folders).child(instructions).child(pin).child(review).child(allow);
         let body = div()
             .id("bot-set-scroll")
             .min_h_0()

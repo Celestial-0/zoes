@@ -22,6 +22,7 @@ pub(crate) struct Fields {
     /// SOUL.md below its job; none until pocketd sent the file.
     pub(crate) instructions: Option<String>,
     pub(crate) pinned: bool,
+    pub(crate) reviews: bool,
     pub(crate) allow: Vec<String>,
 }
 
@@ -41,6 +42,7 @@ impl Fields {
             folders: bot.folders.clone(),
             instructions: None,
             pinned: bot.pinned,
+            reviews: bot.reviews,
             allow: bot.allow.clone(),
         }
     }
@@ -99,6 +101,7 @@ pub(crate) fn save(bot: &BotInfo, was: &Fields, now: &Fields, bots: &[BotInfo]) 
         new_work: changed(&was.new_work, &now.new_work),
         folders: changed(&was.folders, &now.folders),
         pinned: changed(&was.pinned, &now.pinned),
+        reviews: changed(&was.reviews, &now.reviews),
         allow: changed(&was.allow, &now.allow),
         ..Default::default()
     };
@@ -138,6 +141,7 @@ mod tests {
         let now = Fields {
             new_work: "now".into(),
             pinned: true,
+            reviews: true,
             folders: vec!["apps/web/**".into()],
             allow: vec!["git status*".into()],
             look: Look { acc: Acc::None, body: Body::Teal },
@@ -148,6 +152,7 @@ mod tests {
             avatar: Some("mascot:none:teal".into()),
             new_work: Some("now".into()),
             pinned: Some(true),
+            reviews: Some(true),
             folders: Some(vec!["apps/web/**".into()]),
             allow: Some(vec!["git status*".into()]),
             ..Default::default()

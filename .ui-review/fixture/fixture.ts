@@ -2638,10 +2638,24 @@ const botChatVerb = (ws: { send(s: string): unknown }, f: { type: string; id: st
     return ws.send(JSON.stringify({ type: "bot.attachment", id: f.id, botId: f.botId, fileId: f.fileId, name: "release-notes-2.4.md", data: Buffer.from("# Android 2.4\n").toString("base64") })), true;
   return false;
 };
-const botActivityVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string }): boolean => {
+// FIXTURE_SUGGESTIONS=1: a review of the Release captain's work suggests two next steps; bot.suggestion.dismiss takes
+// one down and the activity goes out again.
+let SUGGESTIONS: Record<string, unknown>[] = process.env.FIXTURE_SUGGESTIONS
+  ? [
+      { id: "worker:w-build", at: Date.now() - 20 * 60_000, title: "Worker failed: Check the release build", why: "./gradlew assembleRelease exited 1: lint found 3 errors", agentId: "fix", taskId: "w-build" },
+      { id: "run:r-nightly", at: Date.now() - 3 * 3_600_000, title: "Run failed: Nightly smoke test", why: "adb: device offline", agentId: "fix" },
+    ]
+  : [];
+const botActivityVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; suggestionId?: string }): boolean => {
+  if (f.type === "bot.suggestion.dismiss") {
+    SUGGESTIONS = SUGGESTIONS.filter((s) => s.id !== f.suggestionId);
+    ws.send(JSON.stringify({ type: "ack", id: f.id }));
+    f = { type: "bot.activity", id: "", botId: f.botId };
+  }
   if (f.type !== "bot.activity") return false;
   if (process.env.FIXTURE_BOT_ACTIVITY === "error") return ws.send(JSON.stringify({ type: "error", id: f.id, code: "internal", message: "activity unavailable" })), true;
-  ws.send(JSON.stringify({ type: "bot.activity", id: f.id, botId: f.botId, entries: f.botId === "bot_captain" ? (BOT_P4 ? P4_ACTIVITY : ACTIVITY) : [] }));
+  const captain = f.botId === "bot_captain";
+  ws.send(JSON.stringify({ type: "bot.activity", ...(f.id ? { id: f.id } : {}), botId: f.botId, entries: captain ? (BOT_P4 ? P4_ACTIVITY : ACTIVITY) : [], ...(captain && SUGGESTIONS.length ? { suggestions: SUGGESTIONS } : {}) }));
   return true;
 };
 let droppedPrompt = false;

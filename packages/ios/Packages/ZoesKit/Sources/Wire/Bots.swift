@@ -71,6 +71,8 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
     public var job: String?
     /// How its new work starts: now or ask.
     public var newWork: String?
+    /// pocketd reads its work for failures worth a next step: its activity's suggestions.
+    public var reviews: Bool?
     /// The folders it keeps to, globs relative to the project; nil is anywhere.
     public var folders: [String]?
     /// The commands it runs without asking.
@@ -90,7 +92,7 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
         botWakes: [BotWake]? = nil, unread: Bool? = nil, unreadAgentId: String? = nil, unreadItemId: String? = nil,
         host: String? = nil, homeAgentId: String? = nil, hostError: String? = nil,
         projects: [String]? = nil, pinned: Bool? = nil, pinnedAt: Int? = nil, job: String? = nil, newWork: String? = nil,
-        folders: [String]? = nil, allow: [String]? = nil, running: Int? = nil, needs: String? = nil
+        reviews: Bool? = nil, folders: [String]? = nil, allow: [String]? = nil, running: Int? = nil, needs: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -127,6 +129,7 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
         self.pinnedAt = pinnedAt
         self.job = job
         self.newWork = newWork
+        self.reviews = reviews
         self.folders = folders
         self.allow = allow
         self.running = running
@@ -204,6 +207,7 @@ public struct BotPatch: Codable, Hashable, Sendable {
     /// Rewrites only SOUL.md's first paragraph.
     public var job: String?
     public var newWork: String?
+    public var reviews: Bool?
     /// Replace their lists.
     public var folders: [String]?
     public var allow: [String]?
@@ -215,12 +219,13 @@ public struct BotPatch: Codable, Hashable, Sendable {
         codeWork: String? = nil, openAtOnce: Int? = nil, ticketQuiet: [String]? = nil, ticketOnlyFound: Bool? = nil,
         tickets: Bool? = nil, botWakes: [BotWake]? = nil, host: String? = nil,
         projects: [String]? = nil, pinned: Bool? = nil, job: String? = nil, newWork: String? = nil,
-        folders: [String]? = nil, allow: [String]? = nil
+        reviews: Bool? = nil, folders: [String]? = nil, allow: [String]? = nil
     ) {
         self.projects = projects
         self.pinned = pinned
         self.job = job
         self.newWork = newWork
+        self.reviews = reviews
         self.folders = folders
         self.allow = allow
         self.name = name
@@ -506,14 +511,39 @@ public struct ActivityEntry: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// A bot's activity, newest first (at most 200): the answer to bot.activity (with the frame's id) and a push after a
-/// change.
+/// A next step a review of a bot's work found: a failure nobody has taken up. `id` names its evidence ("worker:<task>",
+/// "run:<run>", "ticket:<ticket>/<session>"), so new evidence is a new suggestion; bot.suggestion.dismiss takes it. `at`
+/// is when it failed (unix ms). `why` says what failed; `agentId` is the session it failed in, `taskId` the worker whose
+/// log shows it, `ticketId` its ticket.
+public struct Suggestion: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var at: Int64
+    public var title: String
+    public var why: String?
+    public var agentId: String?
+    public var taskId: String?
+    public var ticketId: String?
+    public init(id: String, at: Int64, title: String, why: String? = nil, agentId: String? = nil, taskId: String? = nil, ticketId: String? = nil) {
+        self.id = id
+        self.at = at
+        self.title = title
+        self.why = why
+        self.agentId = agentId
+        self.taskId = taskId
+        self.ticketId = ticketId
+    }
+}
+
+/// A bot's activity, newest first (at most 200), and its suggestions, newest first: the answer to bot.activity (with
+/// the frame's id) and a push after a change.
 public struct BotActivity: Codable, Hashable, Sendable {
     public var botId: String
     public var entries: [ActivityEntry]
-    public init(botId: String, entries: [ActivityEntry]) {
+    public var suggestions: [Suggestion]?
+    public init(botId: String, entries: [ActivityEntry], suggestions: [Suggestion]? = nil) {
         self.botId = botId
         self.entries = entries
+        self.suggestions = suggestions
     }
 }
 
@@ -942,6 +972,16 @@ extension ClientMessage {
             self.state = state
             self.text = text
             self.forget = forget
+        }
+    }
+
+    /// Hides a suggestion; its id names its evidence, so new evidence comes as a new one.
+    public struct SuggestionDismiss: Codable, Hashable, Sendable {
+        public var botId: String
+        public var suggestionId: String
+        public init(botId: String, suggestionId: String) {
+            self.botId = botId
+            self.suggestionId = suggestionId
         }
     }
 
