@@ -30,6 +30,7 @@ import (
 //	workflow <label>  launch a Workflow in the background, then go on as slow
 //	/compact     compact
 //	mcp <tool> <json>  call a Zoes tool through --mcp-config, then reply its result
+//	mcp-hang <tool> <json>  call a Zoes tool, then stay in the turn until interrupted
 //	put-file <path> <text>  write text to path under its cwd, as an Edit would, then reply "wrote <path>"
 //	history      reply the prompts the conversation holds before this one, as "echo: a | b"
 //
@@ -259,9 +260,10 @@ func (c *chatter) turn(text string) {
 		c.s.write(map[string]any{"type": "attachment", "attachment": map[string]any{"type": "unknown_command_fallback", "commandName": strings.Fields(text)[0][1:]}})
 		c.reply(model, text)
 	case text == "hang":
-		<-c.stop
-		c.s.write(user("[Request interrupted by user]"))
-		failed = true
+		failed = c.hang()
+	case strings.HasPrefix(text, "mcp-hang "):
+		callMCP(strings.TrimPrefix(text, "mcp-hang "))
+		failed = c.hang()
 	default:
 		c.reply(model, text)
 	}
@@ -305,6 +307,13 @@ func (c *chatter) narrate(model, note string) {
 	a["thinkingDisplay"] = "updates"
 	c.s.write(a)
 	c.reply(model, "done")
+}
+
+// hang stays in the turn until interrupted.
+func (c *chatter) hang() (failed bool) {
+	<-c.stop
+	c.s.write(user("[Request interrupted by user]"))
+	return true
 }
 
 // slow replies text after 3s, unless interrupted first.
