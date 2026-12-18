@@ -47,13 +47,15 @@ pub(crate) struct Toasts {
     told: Option<(String, u64)>,
     pr: Entity<PrSide>,
     frame: Frame,
+    /// Where the toasts that park a native page under them drew last, in the window.
+    covering: Vec<Bounds<Pixels>>,
     _subs: Vec<Subscription>,
 }
 
 impl Toasts {
     pub(crate) fn new(pr: Entity<PrSide>, cx: &mut Context<Self>) -> Self {
         let _subs = vec![cx.observe(&pr, |_, _, cx| cx.notify())];
-        Self { error: None, told: None, pr, frame: Frame::default(), _subs }
+        Self { error: None, told: None, pr, frame: Frame::default(), covering: Vec::new(), _subs }
     }
 
     pub(crate) fn fail(&mut self, failure: Failure, cx: &mut Context<Self>) {
@@ -95,6 +97,10 @@ impl Toasts {
             .child(icon("circle-check", 15., SUCCESS_TEXT))
             .child(text.clone());
         Some(toast.with_animation(("told-toast-in", *n as usize), Animation::new(MENU_IN).with_easing(ease_out_quint()), |d, t| d.opacity(t)))
+    }
+
+    pub(crate) fn covering(&self) -> &[Bounds<Pixels>] {
+        &self.covering
     }
 
     pub(crate) fn clear_error(&mut self, cx: &mut Context<Self>) {
@@ -215,15 +221,29 @@ impl Toasts {
 
 impl Render for Toasts {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+        let this = cx.weak_entity();
+        // Only toasts that go on their own or can be closed park the page under them; deleting stays until git is done.
+        let parking = div()
             .absolute()
             .inset_0()
+            .on_children_prepainted(move |drawn, _, cx| {
+                if this.upgrade().is_some_and(|t| t.read(cx).covering != drawn) {
+                    let this = this.clone();
+                    cx.defer(move |cx| {
+                        this.update(cx, |t, cx| {
+                            t.covering = drawn;
+                            cx.notify();
+                        })
+                        .ok();
+                    });
+                }
+            })
             .children(self.error_toast(cx))
             .children(self.told_toast())
-            .children(self.deleting_toast())
             .children(self.added_toast())
             .children(self.tree_toast(cx))
-            .children(self.pr_notice(cx))
+            .children(self.pr_notice(cx));
+        div().absolute().inset_0().children(self.deleting_toast()).child(parking)
     }
 }
 

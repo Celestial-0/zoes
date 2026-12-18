@@ -36,8 +36,8 @@ struct Look {
     /// The page's picture, drawn in its place while it is parked, and its opacity.
     shot: Option<(Arc<RenderImage>, f32)>,
     focus: Option<FocusHandle>,
-    /// An open menu a page under it must make room for.
-    menu: Option<Bounds<Pixels>>,
+    /// An open menu or toasts, which a page under one must make room for.
+    covers: Vec<Bounds<Pixels>>,
     /// The page's question, numbered by its tab and its asks there, for the sheet over it.
     ask: Option<((u64, u64), Sheet)>,
     /// The page's right-click menu: where, in the page, and its rows.
@@ -287,7 +287,7 @@ impl Render for BrowserPane {
                     }
                 })))
             });
-        let (page, focus, menu) = (look.page.clone(), look.focus.clone(), look.menu);
+        let (page, focus, covers) = (look.page.clone(), look.focus.clone(), look.covers.clone());
         let (shot, sim) = (look.shot.clone(), look.sim);
         let (ask, page_menu) = (look.ask.clone(), look.page_menu.clone());
         // While the page asks, the sheet holds the keys; a page holding them would take its Enter.
@@ -330,12 +330,12 @@ impl Render for BrowserPane {
             page => canvas(
                 |_, _, _| {},
                 move |bounds, _, window, _| {
-                    let covered = menu.is_some_and(|m| m.intersects(&bounds));
+                    let under = covered(&covers, bounds);
                     let bounds = window.unzoomed(bounds);
                     let rect =
                         web::Rect { x: bounds.origin.x.into(), y: bounds.origin.y.into(), width: bounds.size.width.into(), height: bounds.size.height.into() };
                     let Some(page) = page.and_then(|p| p.upgrade()) else { return };
-                    if covered {
+                    if under {
                         page.park();
                     } else if page.place(rect) && focused && focus.as_ref().is_some_and(|f| f.is_focused(window)) {
                         page.take_keys();
@@ -512,8 +512,13 @@ impl Desktop {
         }
         let view = self.browser_entity(pane, window, cx);
         let focus = (pane == self.focused_pane(cx)).then(|| self.browsers.focus.clone());
-        let menu = (!web::OFFSCREEN && self.overlay == Some(Overlay::More)).then(|| self.panels.read(cx).more.read(cx).frame());
-        let look = self.look(id, focus, menu, false, cx);
+        let covers = if web::OFFSCREEN {
+            Vec::new()
+        } else {
+            let menu = (self.overlay == Some(Overlay::More)).then(|| self.panels.read(cx).more.read(cx).frame());
+            menu.into_iter().chain(self.toasts.read(cx).covering().iter().copied()).collect()
+        };
+        let look = self.look(id, focus, covers, false, cx);
         view.update(cx, |p, _| p.look = look);
         div().flex_1().min_h_0().flex().flex_col().child(view)
     }
@@ -521,7 +526,7 @@ impl Desktop {
     /// The page preview's page, without the address bar: it shows one file, and holds the keys.
     pub(crate) fn preview_pane_view(&mut self, id: u64, cx: &mut Context<Self>) -> Option<Div> {
         let view = self.browsers.preview.pane.as_ref()?.view.clone();
-        let look = self.look(id, Some(self.browsers.focus.clone()), None, true, cx)?;
+        let look = self.look(id, Some(self.browsers.focus.clone()), Vec::new(), true, cx)?;
         view.update(cx, |p, _| p.look = Some(look));
         Some(div().flex_1().min_h_0().flex().flex_col().child(view))
     }
@@ -541,7 +546,7 @@ impl Desktop {
     }
 
     /// What tab `id`'s view draws; `bare` drops the address bar.
-    fn look(&self, id: u64, focus: Option<FocusHandle>, menu: Option<Bounds<Pixels>>, bare: bool, cx: &mut Context<Self>) -> Option<Look> {
+    fn look(&self, id: u64, focus: Option<FocusHandle>, covers: Vec<Bounds<Pixels>>, bare: bool, cx: &mut Context<Self>) -> Option<Look> {
         let b = self.browsers.tabs.get(&id)?;
         if let Some(page) = &b.page {
             page.set_marks(&self.pick_marks(b, cx));
@@ -562,7 +567,7 @@ impl Desktop {
             // Faded under a held tab, to show the page is in motion; whole under a menu or sheet.
             shot: b.shot.clone().map(|s| (s, if self.panels.read(cx).holding() { 0.6 } else { 1. })),
             focus,
-            menu,
+            covers,
             ask: b.asking.as_ref().map(|a| ((id, b.asked), a.sheet(&b.url))),
             page_menu: b.menu.as_ref().map(|m| {
                 let rows = menu_items(m, b.page.as_ref().is_some_and(|p| p.can_go_back()), b.page.as_ref().is_some_and(|p| p.can_go_forward()));
@@ -605,5 +610,27 @@ impl Desktop {
             BrowserEvent::Answer(ok, text) => self.answer_page(id, *ok, text.clone(), window, cx),
             BrowserEvent::MenuPick(item) => self.page_menu_pick(id, *item, window, cx),
         }
+    }
+}
+
+/// Whether a page drawn at `page` sits under any of `covers`, and so must park.
+fn covered(covers: &[Bounds<Pixels>], page: Bounds<Pixels>) -> bool {
+    covers.iter().any(|c| c.intersects(&page))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::covered;
+    use gpui_kit::{Bounds, point, px, size};
+
+    #[test]
+    fn a_page_parks_under_a_toast_and_stays_beside_one() {
+        let page = Bounds::new(point(px(900.), px(120.)), size(px(1300.), px(1500.)));
+        let toast = Bounds::new(point(px(1880.), px(56.)), size(px(300.), px(80.)));
+        let menu = Bounds::new(point(px(100.), px(40.)), size(px(230.), px(76.)));
+        assert!(covered(&[menu, toast], page), "a toast over the page's corner");
+        let beside = Bounds::new(point(px(500.), px(56.)), size(px(300.), px(80.)));
+        assert!(!covered(&[menu, beside], page), "a menu and a toast over another pane");
+        assert!(!covered(&[], page));
     }
 }

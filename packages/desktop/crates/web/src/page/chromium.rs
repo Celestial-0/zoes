@@ -263,6 +263,11 @@ impl Page {
         !was
     }
 
+    /// Whether the page is hidden, with nothing to picture.
+    pub fn parked(&self) -> bool {
+        !self.shared.placed.get()
+    }
+
     /// Hides the page: it stops drawing until placed again.
     pub fn park(&self) {
         if self.shared.placed.replace(false) {

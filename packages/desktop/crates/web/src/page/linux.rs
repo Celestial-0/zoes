@@ -39,6 +39,10 @@ impl Page {
         match self.0 {}
     }
 
+    pub fn parked(&self) -> bool {
+        match self.0 {}
+    }
+
     pub fn park(&self) {
         match self.0 {}
     }

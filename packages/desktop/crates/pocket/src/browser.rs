@@ -95,6 +95,8 @@ pub struct Browsers {
     sim_url: Option<String>,
     /// Whether GPUI content covered the panes at the last sync, so a new cover is seen as it begins.
     covered: bool,
+    /// Whether a toast parked the pages under it at the last sync, seen apart from `covered` so a cover over a toast still begins.
+    toasted: bool,
     /// The page preview, whose page a tab no workspace holds draws.
     pub(crate) preview: crate::page_preview::PagePreview,
 }
@@ -116,7 +118,7 @@ impl Browsers {
                 let image = cx.background_spawn(async move { tiff.and_then(|t| shot(&t)) }).await;
                 let applied = this.update_in(cx, |d: &mut Desktop, window, cx| {
                     // Kept only while a tab is held or a cover is up: one landing later would cover the live page.
-                    if (d.panels.read(cx).holding() || d.browsers.covered)
+                    if (d.panels.read(cx).holding() || d.browsers.covered || d.browsers.toasted)
                         && let Some(b) = d.browsers.tabs.get_mut(&id)
                     {
                         if let Some(old) = std::mem::replace(&mut b.shot, image) {
@@ -141,6 +143,7 @@ impl Browsers {
             shots,
             sim_url: None,
             covered: false,
+            toasted: false,
             preview: Default::default(),
         }
     }
@@ -221,8 +224,11 @@ impl Desktop {
             }
         }
         let cover = self.covers_pages(cx);
-        let began = cover && !self.browsers.covered;
+        // A toast parks only the pages under it, but they too show their picture meanwhile.
+        let toasted = !web::OFFSCREEN && !self.toasts.read(cx).covering().is_empty();
+        let began = (cover && !self.browsers.covered) || (toasted && !self.browsers.toasted);
         self.browsers.covered = cover;
+        self.browsers.toasted = toasted;
         if self.browsers.tabs.is_empty() {
             return;
         }
@@ -245,7 +251,7 @@ impl Desktop {
         };
         let live: HashSet<u64> =
             self.workspaces.read(cx).values().flat_map(|w| w.tops()).flat_map(|t| t.panes()).flat_map(|p| &p.tabs).filter_map(web).collect();
-        let ended = !self.panels.read(cx).holding() && !self.browsers.covered;
+        let ended = !self.panels.read(cx).holding() && !self.browsers.covered && !self.browsers.toasted;
         for shot in self.browsers.tabs.iter_mut().filter(|(id, _)| ended || !live.contains(*id)).filter_map(|(_, b)| b.shot.take()) {
             window.drop_image(shot).ok();
         }
@@ -268,6 +274,10 @@ impl Desktop {
         let shown: Vec<u64> = w.shown().into_iter().filter_map(|(_, t)| web(t)).collect();
         for id in shown {
             let Some(b) = self.browsers.tabs.get_mut(&id) else { continue };
+            // Already parked, as under a toast: it has nothing new to picture, so it keeps the one it has.
+            if b.page.as_ref().is_some_and(|p| p.parked()) {
+                continue;
+            }
             if let Some(old) = b.shot.take() {
                 window.drop_image(old).ok();
             }
@@ -338,6 +348,8 @@ impl Desktop {
     }
 
     pub(crate) fn browse(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        // An error toast left up would keep the page under it parked through the retry.
+        self.toasts.update(cx, |t, cx| t.clear_error(cx));
         let events = self.browsers.events.clone();
         #[cfg(all(feature = "cef", any(target_os = "linux", target_os = "macos")))]
         let preview = (self.browsers.preview.tab == Some(id)).then(|| self.preview_size(window, cx));

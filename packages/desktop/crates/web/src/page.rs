@@ -287,6 +287,11 @@ impl Page {
         was.is_none()
     }
 
+    /// Whether the page is off screen, with nothing to picture.
+    pub fn parked(&self) -> bool {
+        self.placed.get().is_none()
+    }
+
     pub fn park(&self) {
         let Some(rect) = self.placed.take() else { return };
         self.give_keys();
