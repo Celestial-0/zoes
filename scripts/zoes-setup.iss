@@ -50,6 +50,21 @@ Filename: "{app}\pocket-desktop.exe"; Description: "Open Zoes"; Flags: nowait po
 Filename: "{app}\pocketd.exe"; Parameters: "service uninstall --label {#Label}"; Flags: runhidden; RunOnceId: "service"
 
 [Code]
+// An update the app started (/relaunch=1, crates/updater) runs silent, so "Open Zoes" above skips it. The app has quit by
+// then, so it opens again here, on the new version or, when PrepareToInstall gave up, the old one. A failed install
+// skipped [Run], so the task that PrepareToInstall ended is started again first.
+procedure DeinitializeSetup();
+var
+  Code: Integer;
+begin
+  if WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1') then
+  try
+    Exec('schtasks.exe', '/Run /TN {#Label}', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Exec(ExpandConstant('{app}\pocket-desktop.exe'), '', '', SW_SHOWNORMAL, ewNoWait, Code);
+  except
+  end;
+end;
+
 // The running pocketd holds pocketd.exe open. /End ends only the process the task started, so like bootstrap.ps1 this
 // also stops a pocketd running from this folder and waits for it, closing its terminals as a host update does.
 function PrepareToInstall(var NeedsRestart: Boolean): String;

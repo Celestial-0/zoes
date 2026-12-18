@@ -33,7 +33,7 @@ jobs:
         run: |
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty')
           touched() { grep -qE "^(scripts/build-ghostty\.sh|\.github/workflows/ci\.yml)$|$1" <<< "$files" && echo true || echo false; }
-          echo "go=$(touched '^(packages/pocketd/|scripts/go-test-shard\.sh$)')" >> "$GITHUB_OUTPUT"
+          echo "go=$(touched '^(packages/pocketd/|scripts/sign-update/|scripts/go-test-shard\.sh$)')" >> "$GITHUB_OUTPUT"
           echo "pushrelay=$(touched '^(packages/pushrelay/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-push\.yml)$)')" >> "$GITHUB_OUTPUT"
           # The protocol and iOS tests decode every golden frame pocketd writes.
           echo "protocol=$(touched '^((packages/protocol|packages/pocketd/internal/proto/testdata)/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$)')" >> "$GITHUB_OUTPUT"
@@ -82,6 +82,11 @@ jobs:
 
       - name: Test
         run: scripts/go-test-shard.sh unit
+
+      # What the Linux and Windows releases sign their update manifests with.
+      - name: Update signer
+        working-directory: scripts/sign-update
+        run: test -z "$(gofmt -l . | tee /dev/stderr)" && go vet ./... && go test ./...
 
   # The e2e tests take ~16m in one process on macOS. Runners are too few to give parts a job each and have
   # three cores, so two parts run at once on one (three starve timing tests). Outside the required go.

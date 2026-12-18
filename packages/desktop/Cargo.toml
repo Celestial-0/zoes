@@ -33,6 +33,7 @@ telemetry = { path = "crates/telemetry" }
 term = { path = "crates/term" }
 theme = { path = "crates/theme" }
 ui = { path = "crates/ui" }
+updater = { path = "crates/updater" }
 web = { path = "crates/web" }
 workspace = { path = "crates/workspace" }
 

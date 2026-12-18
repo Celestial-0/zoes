@@ -2,17 +2,19 @@
 # Builds the Linux or Windows desktop: pocket-desktop with pocketd beside it, which installs itself as the
 # user's service on first launch (crates/daemon/src/service/bundled.rs), packed as
 # packages/desktop/target/release-<target>/Zoes-<target>.tar.gz (.zip on Windows, plus Zoes-windows-amd64-setup.exe from
-# scripts/zoes-setup.iss). Unsigned, no auto-update.
+# scripts/zoes-setup.iss). Unsigned. A published build also gets the signed manifest the installed apps update from.
 # Usage: scripts/release-desktop.sh <version> <linux-amd64|linux-arm64|windows-amd64> [--publish]    e.g. 0.1.0 linux-amd64
 # Linux builds for the machine it runs on.
 # Windows builds on Windows: gpui compiles its release shaders with the SDK's fxc.exe. It needs cargo-zigbuild and Inno Setup's iscc.
-# --publish needs tag v<version> at HEAD, a clean tree, gh logged in and the R2 keys scripts/upload-r2.sh needs, and adds the
-# archive to dl.zoes.dev and to the release scripts/release-mac.sh creates, waiting up to two hours for it.
+# --publish needs tag v<version> at HEAD, a clean tree, gh logged in, the R2 keys scripts/upload-r2.sh needs and the release key
+# in ANYWHERE_SPARKLE_KEY, and adds the archive to dl.zoes.dev and to the release scripts/release-mac.sh creates, waiting up
+# to two hours for it.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DESKTOP="$ROOT/packages/desktop"
 TARGET="${CARGO_TARGET_DIR:-$DESKTOP/target}"
 REPO=mingo023/zoes
+UPDATE_PUBLIC_KEY=$(sed -n 's/^SPARKLE_PUBLIC_KEY=//p' "$ROOT/scripts/release-mac.sh")
 
 fail() {
   echo "release-desktop: $*" >&2
@@ -83,7 +85,24 @@ pack() {
   esac
 }
 
+# What the installed apps poll (crates/updater): the file they install from, the setup on Windows, at its immutable
+# v<version>/ URL, signed with the release key.
+manifest() {
+  file=${SETUP:-$ARCHIVE}
+  url="https://dl.zoes.dev/v$VERSION/$(basename "$file")"
+  MANIFEST="$OUT/Zoes-$PLATFORM.json"
+  # A rerun of the tag publishes the file already at that URL, which caches keep for a year, so the digest stays its own.
+  if curl -fsSL -o "$file.published" "$url"; then mv "$file.published" "$file"; else rm -f "$file.published"; fi
+  (cd "$ROOT/scripts/sign-update" && go run . "$PLATFORM" "$VERSION" "$url" "$UPDATE_PUBLIC_KEY") <"$file" >"$MANIFEST"
+}
+
+latest() {
+  [ "$(gh release view --repo "$REPO" --json tagName -q .tagName)" = "v$VERSION" ]
+}
+
 publish() {
+  # Signed first, so a key that doesn't fit fails before anything is uploaded.
+  manifest
   tries=0
   until gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; do
     tries=$((tries + 1))
@@ -92,9 +111,12 @@ publish() {
   done
   "$ROOT/scripts/upload-r2.sh" "v$VERSION" "$ARCHIVE" ${SETUP:+"$SETUP"}
   gh release upload "v$VERSION" "$ARCHIVE" ${SETUP:+"$SETUP"} --repo "$REPO" --clobber
-  # An older tag's run that ends last mustn't replace a newer archive.
-  if [ "$(gh release view --repo "$REPO" --json tagName -q .tagName)" = "v$VERSION" ]; then
+  # An older tag's run that ends last mustn't replace a newer archive. A prerelease is never the latest release, so its
+  # manifest never goes up; it goes last, once the file it names is there.
+  if latest; then
     "$ROOT/scripts/upload-r2.sh" latest "$ARCHIVE" ${SETUP:+"$SETUP"}
+    # Asked again: a newer tag may have become the latest while the archive went up.
+    if latest; then "$ROOT/scripts/upload-r2.sh" latest "$MANIFEST"; fi
   fi
 }
 

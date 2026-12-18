@@ -143,6 +143,8 @@ pub enum Confirm {
     CloseFile(String),
     Quit(usize),
     Relaunch(usize),
+    #[cfg(not(target_os = "macos"))]
+    RestartToUpdate(usize),
     OpenExternal(String),
     DeleteAutomation(String),
     DeleteTicket(String),

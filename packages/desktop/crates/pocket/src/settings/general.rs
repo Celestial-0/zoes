@@ -42,6 +42,8 @@ fn index<T: PartialEq>(options: &[T], value: T, fallback: usize) -> usize {
 pub(super) const ROWS: &[Setting] = &[
     Setting::custom("update", "Software update", "Software update", |d, _, cx| d.update_row(cx)).hint("Check for a new version of Zoes"),
     Setting::custom("star", "Software update", "Star Zoes on GitHub", |d, _, cx| d.star_row(cx)).hint(STAR_HINT),
+    // Windows installs only on "Restart to update", since its setup ends the terminals pocketd hosts.
+    #[cfg(not(windows))]
     Setting::switch("auto-install", "Software update", "Install updates automatically", |s| s.general.auto_install, |s, on| s.general.auto_install = on)
         .hint("Downloads in the background and installs the next time you quit")
         .effect(follow_updates),

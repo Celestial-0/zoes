@@ -3,13 +3,21 @@ use crate::desktop::Desktop;
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui_kit::*;
+#[cfg(target_os = "macos")]
 use std::time::Duration;
 use store::Store;
 
+#[cfg(not(target_os = "macos"))]
+mod feed;
 #[cfg(target_os = "macos")]
 mod sparkle;
 #[cfg(target_os = "macos")]
 pub(crate) mod transition;
+
+#[cfg(not(target_os = "macos"))]
+use feed::Feed as Updater;
+#[cfg(target_os = "macos")]
+use sparkle::Sparkle as Updater;
 
 /// A version's release page, for "What's new".
 pub fn release_url(version: &str) -> String {
@@ -56,36 +64,44 @@ pub fn launch(version: &str, seen: &mut Option<String>, announce: bool) -> Updat
     }
 }
 
-/// Sent from Sparkle's delegate on the main thread.
-#[cfg_attr(not(target_os = "macos"), expect(dead_code, reason = "only Sparkle sends one"))]
+/// What the updater reports, read on the main thread.
 pub enum Event {
     Ready(String),
+    #[cfg(target_os = "macos")]
     Aborted,
+    /// What "Check now" found, when it isn't an update to install.
+    #[cfg(not(target_os = "macos"))]
+    Told(String),
+    #[cfg(not(target_os = "macos"))]
+    Failed(String),
 }
 
 /// Sparkle usually quits the app as soon as the installer starts.
+#[cfg(target_os = "macos")]
 const QUIT_WITHIN: Duration = Duration::from_secs(6);
 
-/// The sidebar's update state, and Sparkle when this build carries it.
+/// The sidebar's update state, and the updater when this build carries one: Sparkle on macOS, the release feed elsewhere.
 pub struct Updates {
     pub update: Update,
-    sparkle: Option<sparkle::Sparkle>,
+    updater: Option<Updater>,
+    #[cfg(target_os = "macos")]
     installing: Option<Task<()>>,
     #[cfg(target_os = "macos")]
     cover: Option<transition::Cover>,
 }
 
 impl Updates {
-    /// Starts Sparkle in a release build; dev builds have no feed.
+    /// Starts the updater in a release build; dev builds have none, unless built against a feed to prove updates with.
     pub fn new(store: &mut Store, cx: &mut Context<Desktop>) -> Self {
         let mut updates = Self {
             update: Update::Idle,
-            sparkle: None,
+            updater: None,
+            #[cfg(target_os = "macos")]
             installing: None,
             #[cfg(target_os = "macos")]
             cover: None,
         };
-        if !channel::is_release() {
+        if !channel::is_release() && !updater::proof_feed() {
             return updates;
         }
         let before = store.seen_version.clone();
@@ -96,8 +112,16 @@ impl Updates {
             cx.background_executor().spawn(async move { store::write(&path, &raw).ok() }).detach();
         }
         let (tx, mut rx) = mpsc::unbounded();
-        updates.sparkle = sparkle::Sparkle::start(tx);
+        updates.updater = Updater::start(tx);
         updates.follow(&store.general);
+        #[cfg(not(any(target_os = "macos", windows)))]
+        cx.on_app_quit(|d, _| {
+            if let Some(feed) = &d.updates.updater {
+                feed.at_exit(d.store.general.auto_install);
+            }
+            async {}
+        })
+        .detach();
         cx.spawn(async move |this, cx| {
             while let Some(event) = rx.next().await {
                 if this.update(cx, |d, cx| d.on_update(event, cx)).is_err() {
@@ -110,36 +134,40 @@ impl Updates {
     }
 
     pub fn available(&self) -> bool {
-        self.sparkle.is_some()
+        self.updater.is_some()
     }
 
-    /// Hands Sparkle the update settings, which it keeps in its own defaults.
+    /// Hands the updater the update settings; Sparkle keeps them in its own defaults.
     pub fn follow(&self, general: &store::prefs::General) {
-        if let Some(s) = &self.sparkle {
-            s.configure(general.auto_install, f64::from(general.check_hours) * 3600.);
+        if let Some(u) = &self.updater {
+            u.configure(general.auto_install, f64::from(general.check_hours) * 3600.);
         }
     }
 
-    /// Sparkle's own "Check for Updates…" dialogs.
+    /// Sparkle's own "Check for Updates…" dialogs, or a toast with what the feed holds.
     pub fn check(&self) {
-        if let Some(s) = &self.sparkle {
-            s.check();
+        if let Some(u) = &self.updater {
+            u.check();
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
+    fn restart(&mut self, cx: &mut Context<Desktop>) -> Result<(), String> {
+        self.updater.as_ref().map_or(Ok(()), |feed| feed.install(cx))
+    }
+
+    #[cfg(target_os = "macos")]
     fn restart(&mut self, cx: &mut Context<Desktop>) {
         if self.installing.is_some() {
             return;
         }
-        let Some(install) = self.sparkle.as_ref().and_then(|s| s.installer()) else { return };
-        #[cfg(target_os = "macos")]
+        let Some(install) = self.updater.as_ref().and_then(|s| s.installer()) else { return };
         let shown = transition::show(&self.update, cx).map(|pending| {
             self.cover = Some(pending.cover);
             pending.visible
         });
         // Sparkle terminates the app inside the call, and AppKit's terminate re-enters GPUI, so it can't run inside this update.
         self.installing = Some(cx.spawn(async move |this, cx| {
-            #[cfg(target_os = "macos")]
             if let Some(shown) = shown
                 && !shown.await
             {
@@ -151,31 +179,11 @@ impl Updates {
         }));
     }
 
+    #[cfg(target_os = "macos")]
     fn abandon_install(&mut self) {
         self.installing = None;
-        #[cfg(target_os = "macos")]
         if let Some(cover) = self.cover.take() {
             cover.dismiss();
-        }
-    }
-}
-
-/// No Sparkle off macOS.
-#[cfg(not(target_os = "macos"))]
-mod sparkle {
-    pub struct Sparkle;
-
-    impl Sparkle {
-        pub fn start(_: futures::channel::mpsc::UnboundedSender<super::Event>) -> Option<Self> {
-            None
-        }
-
-        pub fn check(&self) {}
-
-        pub fn configure(&self, _: bool, _: f64) {}
-
-        pub fn installer(&self) -> Option<Box<dyn FnOnce()>> {
-            None
         }
     }
 }
@@ -184,7 +192,12 @@ impl Desktop {
     fn on_update(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
             Event::Ready(version) => self.updates.update.ready(version),
+            #[cfg(target_os = "macos")]
             Event::Aborted => self.updates.abandon_install(),
+            #[cfg(not(target_os = "macos"))]
+            Event::Told(text) => self.tell(text, cx),
+            #[cfg(not(target_os = "macos"))]
+            Event::Failed(text) => self.fail(text, cx),
         }
         cx.notify();
     }
@@ -193,8 +206,29 @@ impl Desktop {
         self.updates.check();
     }
 
+    #[cfg(target_os = "macos")]
     pub(crate) fn restart_to_update(&mut self, cx: &mut Context<Self>) {
         self.updates.restart(cx);
+    }
+
+    /// Asks first about unsaved edits, and on Windows about the terminals that close as its setup restarts pocketd.
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn restart_to_update(&mut self, cx: &mut Context<Self>) {
+        let unsaved = self.preview.read(cx).drafts.len();
+        if cfg!(windows) || unsaved > 0 {
+            self.ask(crate::desktop::chrome::Confirm::RestartToUpdate(unsaved), cx);
+            cx.notify();
+        } else {
+            self.install_update(cx);
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn install_update(&mut self, cx: &mut Context<Self>) {
+        if let Err(e) = self.updates.restart(cx) {
+            self.fail(format!("Couldn't install the update: {e}"), cx);
+            cx.notify();
+        }
     }
 
     pub(crate) fn dismiss_whats_new(&mut self, cx: &mut Context<Self>) {

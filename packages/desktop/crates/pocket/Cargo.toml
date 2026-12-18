@@ -51,6 +51,7 @@ tree-sitter-vue-next.workspace = true
 ttf-parser.workspace = true
 ui.workspace = true
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+updater.workspace = true
 url.workspace = true
 web.workspace = true
 workspace.workspace = true

@@ -132,6 +132,14 @@ impl ConfirmText {
         Self::unsaved("Restart", unsaved)
     }
 
+    /// On Windows the setup restarts pocketd, which can't hand its terminals on as it does elsewhere.
+    #[cfg(not(target_os = "macos"))]
+    fn restart_to_update(unsaved: usize) -> Self {
+        let closes = cfg!(windows).then(|| format!("pocketd restarts, so terminals on this {} close", channel::this_machine!(bare)));
+        let edits = (unsaved > 0).then(|| if unsaved == 1 { "1 file has unsaved edits".to_string() } else { format!("{unsaved} files have unsaved edits") });
+        Self { title: "Restart to update?".into(), action: "Restart", facts: closes.into_iter().chain(edits).collect(), dirty: 0, lost: 0, danger: true }
+    }
+
     fn unsaved(action: &'static str, unsaved: usize) -> Self {
         let files = if unsaved == 1 { "1 file has".to_string() } else { format!("{unsaved} files have") };
         Self { title: format!("{action} without saving?"), action, facts: vec![format!("{files} unsaved edits")], dirty: 0, lost: 0, danger: true }
@@ -572,6 +580,8 @@ impl Desktop {
             Confirm::CloseFile(path) => ConfirmText::close_file(path),
             Confirm::Quit(n) => ConfirmText::quit(*n),
             Confirm::Relaunch(n) => ConfirmText::relaunch(*n),
+            #[cfg(not(target_os = "macos"))]
+            Confirm::RestartToUpdate(n) => ConfirmText::restart_to_update(*n),
             Confirm::OpenExternal(url) => ConfirmText::open_external(url),
             Confirm::DeleteAutomation(id) => {
                 ConfirmText::delete_automation(self.agents.automations.items.iter().find(|a| &a.id == id).map_or("this automation", |a| a.name.as_str()))
@@ -660,6 +670,8 @@ impl Desktop {
             Confirm::CloseFile(path) => self.save_file(path, true, cx),
             Confirm::Quit(_) => cx.quit(),
             Confirm::Relaunch(_) => cx.restart(),
+            #[cfg(not(target_os = "macos"))]
+            Confirm::RestartToUpdate(_) => self.install_update(cx),
             Confirm::OpenExternal(url) => cx.open_url(&url),
             Confirm::DeleteAutomation(id) => self.delete_automation(&id, cx),
             Confirm::DeleteTicket(id) => self.delete_ticket(&id),
@@ -688,6 +700,15 @@ mod tests {
 
     fn text(title: &str, action: &'static str, facts: &[&str], dirty: usize) -> ConfirmText {
         ConfirmText { title: title.into(), action, facts: facts.iter().map(|f| f.to_string()).collect(), dirty, lost: 0, danger: true }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn restarting_to_update_names_unsaved_edits_and_on_windows_the_terminals_that_close() {
+        let closes: &[&str] = if cfg!(windows) { &["pocketd restarts, so terminals on this PC close"] } else { &[] };
+        assert_eq!(ConfirmText::restart_to_update(0), text("Restart to update?", "Restart", closes, 0));
+        let both: Vec<&str> = closes.iter().copied().chain(["2 files have unsaved edits"]).collect();
+        assert_eq!(ConfirmText::restart_to_update(2), text("Restart to update?", "Restart", &both, 0));
     }
 
     #[test]

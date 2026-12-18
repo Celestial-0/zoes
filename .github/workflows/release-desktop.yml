@@ -1,5 +1,6 @@
 # Adds the Linux and Windows desktops to a tagged release: scripts/release-desktop.sh, which waits for release-mac.yml to create it.
-# Runs on a v* tag push, or dispatched on a tag by release.yml. Unsigned. Windows also gets a setup .exe.
+# Runs on a v* tag push, or dispatched on a tag by release.yml. Unsigned. Windows also gets a setup .exe. Each also gets
+# the manifest the installed apps update from, signed with the release key.
 # Dispatched on a branch, it only builds, as version 0.0.0, and keeps the archives as the run's artifacts.
 name: Release Linux and Windows
 
@@ -56,6 +57,7 @@ jobs:
           ZOES_POSTHOG_KEY: ${{ vars.ZOES_POSTHOG_KEY }}
           AWS_ACCESS_KEY_ID: ${{ secrets.ZOES_R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.ZOES_R2_SECRET_ACCESS_KEY }}
+          ANYWHERE_SPARKLE_KEY: ${{ secrets.ANYWHERE_SPARKLE_KEY }}
         run: scripts/release-desktop.sh "${GITHUB_REF_NAME#v}" linux-amd64 --publish
 
       - name: Build
@@ -111,6 +113,7 @@ jobs:
           ZOES_POSTHOG_KEY: ${{ vars.ZOES_POSTHOG_KEY }}
           AWS_ACCESS_KEY_ID: ${{ secrets.ZOES_R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.ZOES_R2_SECRET_ACCESS_KEY }}
+          ANYWHERE_SPARKLE_KEY: ${{ secrets.ANYWHERE_SPARKLE_KEY }}
         run: scripts/release-desktop.sh "${GITHUB_REF_NAME#v}" windows-amd64 --publish
 
       - name: Build
