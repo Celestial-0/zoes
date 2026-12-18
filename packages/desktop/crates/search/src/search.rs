@@ -44,10 +44,12 @@ impl Query {
     fn globs(root: &Path, globs: &str, not: &str) -> Result<Override, String> {
         let mut built = OverrideBuilder::new(root);
         for glob in globs.split(',').map(str::trim).filter(|g| !g.is_empty()) {
-            // A bare folder name means everything inside it too.
-            for g in [format!("{not}{glob}"), format!("{not}{glob}/**")] {
-                built.add(&g).map_err(|e| e.to_string())?;
-            }
+            built.add(&format!("{not}{glob}")).map_err(|e| e.to_string())?;
+            // Adding a slash anchors a bare name at the root. Keep its descendants
+            // matching at any depth too, while respecting explicit paths like /src.
+            let folder = glob.strip_suffix('/').unwrap_or(glob);
+            let prefix = if folder.contains('/') || folder.is_empty() { "" } else { "**/" };
+            built.add(&format!("{not}{prefix}{folder}/**")).map_err(|e| e.to_string())?;
         }
         built.build().map_err(|e| e.to_string())
     }
@@ -380,6 +382,15 @@ mod tests {
         assert_eq!(run(&root, &Query { include: "src".into(), exclude: "vendor".into(), ..query("needle") }).0, ["src/a.rs"]);
         assert_eq!(run(&root, &Query { include: "*.md, *.txt".into(), ..query("needle") }).0, ["docs/c.md"]);
         assert_eq!(run(&root, &Query { include: "*.rs".into(), ..query("needle") }).0, ["src/a.rs", "src/vendor/b.rs"]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_bare_folder_includes_its_contents_at_any_depth() {
+        let root = scratch("nested", &[("pkg/src/lib/a.rs", b"needle"), ("src/b.rs", b"needle"), ("pkg/doc/c.rs", b"needle")]);
+        assert_eq!(run(&root, &Query { include: "src".into(), ..query("needle") }).0, ["pkg/src/lib/a.rs", "src/b.rs"]);
+        assert_eq!(run(&root, &Query { include: "src/".into(), ..query("needle") }).0, ["pkg/src/lib/a.rs", "src/b.rs"]);
+        assert_eq!(run(&root, &Query { include: "/src".into(), ..query("needle") }).0, ["src/b.rs"]);
         std::fs::remove_dir_all(root).unwrap();
     }
 
