@@ -8,7 +8,7 @@ runs:
       id: cache
       with:
         path: ${{ runner.temp }}/zig
-        key: zig-0.17.0-${{ runner.os }}-${{ runner.arch }}
+        key: zig-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/actions/setup-zig/action.yml') }}
 
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
