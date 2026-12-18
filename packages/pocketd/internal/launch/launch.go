@@ -105,7 +105,9 @@ type Launcher struct {
 	// botTerms holds the run of each bot terminal spawned and not yet bound, by terminal id.
 	botTerms sync.Map
 	// retried holds the bots whose failed kickoff an open retried.
-	retried  sync.Map
+	retried sync.Map
+	// judging holds, for each bot, the channels its latest turn's two judgments close once they are done.
+	judging  sync.Map
 	generate func(provider, exe, prompt string, env []string) (naming.Result, error)
 	trees    *receipts[built]
 	running  atomic.Int32

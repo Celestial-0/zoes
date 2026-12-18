@@ -3,10 +3,14 @@ package launch
 import (
 	"strings"
 	"testing"
+	"time"
 
+	"pocketd/internal/agent"
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
+	"pocketd/internal/hub"
 	"pocketd/internal/proto"
+	"pocketd/internal/timeline"
 )
 
 var created = proto.Item{Kind: "notice", Text: "Bot created", Created: true}
@@ -70,6 +74,52 @@ func TestTheFirstRunEndsWhenTheOwnersFirstMessageIsAnswered(t *testing.T) {
 	}
 	if got := b.TurnPrefix("t1"); !strings.Contains(got, "No longer part of your instructions: Your first run.") {
 		t.Fatalf("the chat was told %q", got)
+	}
+}
+
+// A copy of a bot taken once its turn ended, as its owner's computer takes one, has its first run over: the daemon
+// reports the chat idle only after TurnEnded, which doesn't wait for a Home that is opening the chat.
+func TestABotCopiedAfterItsFirstTurnsEndHasItsFirstRunOver(t *testing.T) {
+	b, s, r := firstRunChat(t)
+	l := &Launcher{Bots: b}
+	a := agent.NewRegistry(hub.New()).Add("a1", "/w", "claude", nil)
+	a.Record(timeline.Event{Kind: "user", Text: "Watch example.com's ranking"})
+	a.Record(timeline.Event{Kind: "assistant_text", Text: "example.com is 4th for 'widgets'."})
+
+	opening := lockHome(r.ID)
+	returned := make(chan struct{})
+	go func() {
+		l.TurnEnded("t1", a)
+		close(returned)
+	}()
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("TurnEnded waited for the bot's Home chat to open")
+	}
+	opening()
+	l.Judged(r.ID)
+	if botNow(t, s, r.ID).FirstRun {
+		t.Fatal("the first run outlived the judgment of the turn that answered the owner")
+	}
+}
+
+// What the transcript shows after the turn ended is judged once settled, and a copy taken meanwhile waits for it.
+func TestABotCopiedWhileItsFirstRunMayStillEndWaitsForTheSettledJudgment(t *testing.T) {
+	b, s, r := firstRunChat(t)
+	was := kickoffSettle
+	kickoffSettle = 300 * time.Millisecond
+	t.Cleanup(func() { kickoffSettle = was })
+	l := &Launcher{Bots: b}
+	a := agent.NewRegistry(hub.New()).Add("a1", "/w", "claude", nil)
+	a.Record(timeline.Event{Kind: "assistant_text", Text: "example.com is 4th for 'widgets'."})
+	l.TurnEnded("t1", a)
+	a.Record(timeline.Event{Kind: "user", Text: "Watch example.com's ranking"})
+	a.Record(timeline.Event{Kind: "assistant_text", Text: "Watching."})
+
+	l.Judged(r.ID)
+	if botNow(t, s, r.ID).FirstRun {
+		t.Fatal("the copy was taken before the settled judgment")
 	}
 }
 

@@ -209,11 +209,12 @@ func (d *Daemon) cleared(pr *presence) {
 	}()
 }
 
+// turnEnded tells OnTurnEnded before it reports the agent idle, so whoever sees it idle finds the turn already noted.
 func (d *Daemon) turnEnded(pr *presence, failed bool) {
-	pr.a.TurnEnded(failed)
 	if d.OnTurnEnded != nil {
 		d.OnTurnEnded(pr.t.Info().ID, pr.a)
 	}
+	pr.a.TurnEnded(failed)
 	d.place(pr)
 	go d.switchPending(pr)
 }
