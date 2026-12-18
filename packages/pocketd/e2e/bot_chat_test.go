@@ -41,6 +41,14 @@ func botNow(h *Harness, id string) proto.BotInfo {
 	return waitBot(h.Owner(proto.CapBotsV2), "the bot list on hello", id, func(proto.BotInfo) bool { return true })
 }
 
+// botSoon waits for bot to be as a client connecting now is told of it. A client already connected may still hold
+// lists that predate what it waits for.
+func botSoon(h *Harness, what, id string, ok func(proto.BotInfo) bool) proto.BotInfo {
+	var b proto.BotInfo
+	h.eventually(what, func() bool { b = botNow(h, id); return ok(b) })
+	return b
+}
+
 // createBot is a bot whose workers start at once.
 func createBot(p *Phone, h *Harness, name string) string {
 	p.Send(map[string]any{"type": "bot.create", "id": "bc-" + name, "name": name, "project": h.Repo, "job": "Help."})
@@ -62,26 +70,38 @@ func turnEnd(agent string) func(Message) bool {
 	return func(m Message) bool { return m.Type == "agent.stream" && m.AgentID == agent && m.Item.Kind == "result" }
 }
 
-// botChatOpens waits for a Home chat of bot that is not one of notThese to be the one the bot list names, which is
-// once its history is the bot's.
-func botChatOpens(p *Phone, bot string, notThese ...string) string {
-	var home, terminal string
+// homeChat waits for a Home chat of bot that is not one of notThese, and gives it with its terminal.
+func homeChat(p *Phone, bot string, notThese ...string) (home, terminal string) {
 	p.WaitFor("the bot's Home chat", func(m Message) bool {
 		if m.Type == "agent.update" && strings.Contains(m.Raw, `"botId":"`+bot+`"`) && m.Agent.Status != "closed" && !slices.Contains(notThese, m.Agent.ID) {
 			home, terminal = m.Agent.ID, m.Agent.TerminalID
 		}
 		return home != ""
 	})
-	waitBot(p, "the bot list to name the new chat", bot, func(b proto.BotInfo) bool { return b.TerminalID == terminal })
+	return home, terminal
+}
+
+func namesTerminal(bot, terminal string) func(Message) bool {
+	return func(m Message) bool {
+		return slices.ContainsFunc(botList(m), func(b proto.BotInfo) bool { return b.ID == bot && b.TerminalID == terminal })
+	}
+}
+
+// botChatOpens waits for a Home chat of bot that is not one of notThese to be the one the bot list names, which is
+// once its history is the bot's.
+func botChatOpens(p *Phone, bot string, notThese ...string) string {
+	home, terminal := homeChat(p, bot, notThese...)
+	p.WaitFor("the bot list to name the new chat", namesTerminal(bot, terminal))
 	return home
 }
 
-// startBot makes a bot and opens its Home chat, past the first-run kickoff turn.
+// startBot makes a bot and opens its Home chat, past the first-run kickoff turn. The kickoff turn can end before the
+// bot list names the chat, so it waits for both in either order.
 func startBot(p *Phone, h *Harness, name string) (bot, home string) {
 	bot = createBot(p, h, name)
 	p.Send(map[string]any{"type": "bot.open", "id": "bo-" + name, "botId": bot})
-	home = botChatOpens(p, bot)
-	p.WaitFor("the kickoff turn's end", turnEnd(home))
+	home, terminal := homeChat(p, bot)
+	p.WaitAll("the bot list to name the chat and the kickoff turn's end", namesTerminal(bot, terminal), turnEnd(home))
 	return bot, home
 }
 
@@ -163,10 +183,10 @@ func TestAReplyMarksTheBotUnreadUntilItIsRead(t *testing.T) {
 	items := botTimeline(other, "t1", map[string]any{"botId": bot}).Chats[0].Items
 	last := items[len(items)-1].Seq
 	other.Send(map[string]any{"type": "bot.read", "id": "r1", "botId": bot, "agentId": home, "seq": last})
-	waitBot(phone, "the read to clear the first client", bot, func(b proto.BotInfo) bool { return !b.Unread })
+	botSoon(h, "the read to clear the first client", bot, func(b proto.BotInfo) bool { return !b.Unread })
 
 	phone.Prompt(home, "say more")
-	next := waitBot(phone, "the next reply unread", bot, func(b proto.BotInfo) bool { return b.Unread })
+	next := botSoon(h, "the next reply unread", bot, func(b proto.BotInfo) bool { return b.Unread })
 	for _, it := range botTimeline(other, "t2", map[string]any{"botId": bot}).Chats[0].Items {
 		if it.ID == next.UnreadItemID && (it.Seq <= last || it.Kind == "user") {
 			t.Fatalf("the divider is above %+v", it)
