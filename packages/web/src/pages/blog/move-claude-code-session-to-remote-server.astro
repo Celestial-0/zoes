@@ -1,7 +1,7 @@
 ---
 import Blog from "../../layouts/Blog.astro";
 ---
-<Blog title="Move a Claude Code session to a remote server – Zoes, coding agent workspace" description="Move a running Claude Code or Codex session from your Mac to a Linux box over SSH, with the branch, uncommitted files and conversation. DIY and Zoes." path="/blog/move-claude-code-session-to-remote-server" article={{author: "Minh Ngo", published: "2026-11-23", modified: "2026-11-23"}}>
+<Blog title="Move a Claude Code session to a remote server – Zoes, coding agent workspace" description="Move a running Claude Code or Codex session from your Mac to a Linux box over SSH, with the branch, uncommitted files and conversation. DIY and Zoes." path="/blog/move-claude-code-session-to-remote-server" article={{author: "Minh Ngo", published: "2026-11-23", modified: "2026-12-17"}}>
 	<script is:inline slot="head" type="application/ld+json">
 {
 	"@context": "https://schema.org",
@@ -12,7 +12,7 @@ import Blog from "../../layouts/Blog.astro";
 			"headline": "How to move a Claude Code session to a remote server, conversation included",
 			"description": "Move a running Claude Code or Codex session from your Mac to a Linux box over SSH, with the branch, uncommitted files and conversation. DIY and Zoes.",
 			"datePublished": "2026-11-23",
-			"dateModified": "2026-11-23",
+			"dateModified": "2026-12-17",
 			"inLanguage": "en",
 			"keywords": "move claude code session to another machine, transfer claude code conversation to another computer, continue claude code session on remote server, run claude code on remote server from mac, hand off codex session to remote machine, claude --resume another machine",
 			"author": { "@type": "Person", "name": "Minh Ngo" },
@@ -24,6 +24,7 @@ import Blog from "../../layouts/Blog.astro";
 		{
 			"@type": "FAQPage",
 			"mainEntity": [
+				{ "@type": "Question", "name": "Can I move a Claude Code session to another folder on the same machine?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Run /cd <path> inside the session to move it to a new working directory while keeping the conversation. Or run claude --resume <session-id> from the new directory; for a transcript at a known path, claude --resume <transcript-path> opens it." } },
 				{ "@type": "Question", "name": "Does claude --resume work after copying the transcript?", "acceptedAnswer": { "@type": "Answer", "text": "Yes, if the transcript sits in the project folder Claude Code expects for the directory you run it in, and the paths inside it point at that directory. Run claude --resume <session-id> from the project folder on the new machine." } },
 				{ "@type": "Question", "name": "Do I need to commit before moving a session?", "acceptedAnswer": { "@type": "Answer", "text": "Not with Zoes. It packs uncommitted and untracked files into a temporary commit, and lays them back on the host as uncommitted changes. Files your .gitignore excludes stay behind. By hand, you need some way to carry them: a WIP commit you undo on the server, or a copy of the files." } },
 				{ "@type": "Question", "name": "Does it work for Codex?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Codex keeps each conversation as a rollout JSONL file under ~/.codex/sessions. Zoes carries Claude Code and Codex conversations. For other agents it moves the code and starts a fresh session from a summary." } },
@@ -44,6 +45,16 @@ import Blog from "../../layouts/Blog.astro";
 	</script>
 	<p class="lede">Claude Code keeps each conversation as a JSONL transcript under <code>~/.claude/projects/&lt;path-slug&gt;/</code>. Moving a session means moving the code (the branch and its uncommitted files) and that transcript, fixing the absolute paths inside it, then running <code>claude --resume</code> on the other machine. You can do it by hand or with a script. Zoes does it from a menu, <strong>Hand off to a host…</strong>, for the Claude Code and Codex sessions it started.</p>
 	<p>This guide covers both ways, what each one needs on the server, and when you are better off starting on the server in the first place.</p>
+
+	<h2 id="another-folder">Another folder, another screen, or another computer?</h2>
+	<p>To move a session to another folder on the same machine, run <code>/cd &lt;path&gt;</code> inside it. Only a move to another computer needs the steps in this guide. Pick the case that matches yours:</p>
+	<ul>
+		<li><strong>Another folder on the same machine.</strong> <code>/cd &lt;path&gt;</code> moves the session to the new working directory and keeps the conversation. Claude Code loads that directory's <code>CLAUDE.md</code> and asks you to trust the workspace if it is new. Afterward, <code>claude --resume</code> from the new directory finds the moved session (<a href="https://code.claude.com/docs/en/permissions#move-the-session-to-another-directory">Claude Code docs</a>).</li>
+		<li><strong>The same machine, reopened later.</strong> <code>claude --resume &lt;session-id&gt;</code> works from any directory. Claude Code checks the current project and its worktrees first, then other projects on the machine, and resolves the ID in another project only when exactly one of them holds a transcript for it. <code>claude --resume &lt;transcript-path&gt;</code> resumes the session in a <code>.jsonl</code> transcript at that absolute path (<a href="https://code.claude.com/docs/en/sessions">sessions docs</a>).</li>
+		<li><strong>Another screen for the same running session.</strong> Use <a href="https://code.claude.com/docs/en/remote-control">Remote Control</a>. The Claude Code process, code execution and file access stay on the machine running it, so that computer must stay on with the process running.</li>
+		<li><strong>Another computer.</strong> Read on. To do it with Zoes, start from <a href="/docs/install">Install Zoes</a>, then add the other computer as a host per <a href="/docs/hosts">Run agents on another machine over SSH</a>.</li>
+		<li><strong>A cloud session, into your terminal.</strong> <code>claude --teleport</code>, or <code>/teleport</code>, pulls it in. The terminal gets its own copy of the session, and new work there stays local (<a href="https://code.claude.com/docs/en/claude-code-on-the-web">Claude Code on the web</a>).</li>
+	</ul>
 
 	<h2 id="why-move">Why move a session instead of starting fresh?</h2>
 	<p>A session that has run for an hour holds context you don't want to explain again: what you asked for, which files it read, what it tried and dropped. Reasons to move it rather than start over:</p>
@@ -186,6 +197,8 @@ claude --resume &lt;session-id&gt;</code></pre>
 
 	<section class="faq" aria-labelledby="faq">
 		<h2 id="faq">FAQ</h2>
+		<h3>Can I move a Claude Code session to another folder on the same machine?</h3>
+		<p>Yes. Run <code>/cd &lt;path&gt;</code> inside the session to move it to a new working directory while keeping the conversation. Or run <code>claude --resume &lt;session-id&gt;</code> from the new directory; for a transcript at a known path, <code>claude --resume &lt;transcript-path&gt;</code> opens it.</p>
 		<h3>Does claude --resume work after copying the transcript?</h3>
 		<p>Yes, if the transcript sits in the project folder Claude Code expects for the directory you run it in, and the paths inside it point at that directory. Run claude --resume &lt;session-id&gt; from the project folder on the new machine.</p>
 		<h3>Do I need to commit before moving a session?</h3>
