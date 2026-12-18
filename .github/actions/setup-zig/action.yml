@@ -1,0 +1,44 @@
+name: Set up Zig
+description: Install Zig 0.17.0 and put it on PATH.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: cache
+      with:
+        path: ${{ runner.temp }}/zig
+        key: zig-0.17.0-${{ runner.os }}-${{ runner.arch }}
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        ZIG_DIR: ${{ runner.temp }}/zig
+      run: |
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64)   target=x86_64-linux    sum=1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026 ;;
+          macOS-ARM64) target=aarch64-macos   sum=b607e9b9234790a008116ae5bdb71c6243b84b9fb42a53a9e70fde41c06c536a ;;
+          Windows-X64) target=x86_64-windows  sum=b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428 ;;
+          *) echo "::error::no Zig build for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+        esac
+        name=zig-$target-0.17.0
+        ext=tar.xz
+        [ "$RUNNER_OS" = Windows ] && ext=zip
+        archive="$RUNNER_TEMP/$name.$ext"
+        curl -fsSL --retry 3 -o "$archive" "https://ziglang.org/download/0.17.0/$name.$ext"
+        if command -v sha256sum >/dev/null; then check="sha256sum -c -"; else check="shasum -a 256 -c -"; fi
+        echo "$sum  $archive" | $check
+        if [ "$ext" = zip ]; then
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+        else
+          tar -xJf "$archive" -C "$RUNNER_TEMP"
+        fi
+        mv "$RUNNER_TEMP/$name" "$ZIG_DIR"
+        rm "$archive"
+
+    - shell: bash
+      env:
+        ZIG_DIR: ${{ runner.temp }}/zig
+      run: |
+        echo "$ZIG_DIR" >> "$GITHUB_PATH"
+        "$ZIG_DIR/zig" version

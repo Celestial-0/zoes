@@ -45,10 +45,8 @@ jobs:
           key: cargo-dev-${{ steps.rust.outputs.rustc }}-${{ hashFiles('packages/desktop/Cargo.lock', 'packages/desktop/Cargo.toml') }}
           restore-keys: cargo-dev-${{ steps.rust.outputs.rustc }}-
 
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - uses: ./.github/actions/setup-zig
         if: steps.ghostty.outputs.cache-hit != 'true'
-        with:
-          version: 0.17.0
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:

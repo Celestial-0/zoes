@@ -57,10 +57,8 @@ jobs:
           key: cargo-release-${{ steps.rust.outputs.rustc }}-${{ hashFiles('packages/desktop/Cargo.lock', 'packages/desktop/Cargo.toml') }}
           restore-keys: cargo-release-${{ steps.rust.outputs.rustc }}-
 
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - uses: ./.github/actions/setup-zig
         if: steps.ghostty.outputs.cache-hit != 'true'
-        with:
-          version: 0.17.0
 
       - name: Ghostty
         if: steps.ghostty.outputs.cache-hit != 'true'
@@ -156,10 +154,8 @@ jobs:
           restore-keys: cargo-ci-linux-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-
 
       # dev-mac.yml can save this key holding only the macOS lib.
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - uses: ./.github/actions/setup-zig
         if: steps.cargo.outputs.cache-hit != 'true' && hashFiles('third_party/ghostty/zig-out-linux-amd64/lib/libghostty-vt.a') == ''
-        with:
-          version: 0.17.0
 
       - name: Ghostty
         if: steps.cargo.outputs.cache-hit != 'true'
