@@ -21,6 +21,8 @@ mod permission;
 mod phase;
 mod pin;
 mod pr_link;
+#[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+mod private;
 pub(crate) mod question;
 mod question_marker;
 mod quote_card;
@@ -85,6 +87,10 @@ fn route(chat_shown: bool, bracketed: bool) -> Route {
 }
 
 pub(crate) struct ChatState {
+    #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+    private: HashMap<String, private::Card>,
+    #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+    validating_private: HashMap<String, String>,
     pub(crate) input: Entity<TextareaState>,
     pub(crate) views: HashMap<String, Entity<transcript::View>>,
     view_subs: HashMap<String, Subscription>,
@@ -131,6 +137,10 @@ impl ChatState {
         subs.extend(find_subs);
         (
             Self {
+                #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+                private: HashMap::new(),
+                #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+                validating_private: HashMap::new(),
                 input,
                 views: HashMap::new(),
                 view_subs: HashMap::new(),
@@ -176,6 +186,10 @@ impl Desktop {
     }
 
     pub(crate) fn chat_focus_input(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+        if let Some(card) = self.chats.private.get(agent) {
+            return card.focus(window, cx);
+        }
         self.chat_take_input(agent, window, cx);
         self.chats.input.update(cx, |s, cx| s.focus(window, cx));
     }
@@ -194,8 +208,11 @@ impl Desktop {
 
     /// A session's agent can be listed after its terminal took focus; keys then belong to the chat's input.
     pub(crate) fn focus_arrived_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.terminal.focus.is_focused(window) && self.terminal.focused.as_ref().is_some_and(|t| self.chat_shown(t)) {
-            self.chats.input.update(cx, |s, cx| s.focus(window, cx));
+        if self.terminal.focus.is_focused(window)
+            && let Some(t) = self.terminal.focused.as_deref().filter(|t| self.chat_shown(t))
+            && let Some(id) = self.summary(t).map(|a| a.id.clone())
+        {
+            self.chat_focus_input(&id, window, cx);
         }
     }
 
@@ -263,6 +280,8 @@ impl Desktop {
     /// Drops a closed agent's chat, with its draft and what it never sent.
     pub(crate) fn chat_closed(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.chats.composer.update(cx, |c, cx| c.close_draft(agent, window, cx));
+        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+        self.cancel_private(agent, cx);
         self.chats.transcripts.remove(agent);
         self.chats.view_subs.remove(agent);
         self.delegated_forget(agent);
@@ -299,6 +318,9 @@ impl Desktop {
             }
             None => div().flex_1().into_any_element(),
         };
+        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+        let composer = agent.as_deref().and_then(|id| self.private_card(id, window, cx)).unwrap_or_else(|| self.chat_composer(terminal, window, cx));
+        #[cfg(not(any(feature = "cef", target_os = "windows", target_os = "macos")))]
         let composer = self.chat_composer(terminal, window, cx);
         let composer = match &agent {
             Some(agent) => crate::creating::arriving(&self.creates, agent, crate::creating::DOCK, composer, window, cx),

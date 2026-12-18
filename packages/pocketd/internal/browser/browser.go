@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 )
@@ -46,12 +47,19 @@ type pending struct {
 	abandoned bool
 }
 
+type approval struct {
+	desktop *Desktop
+	agent   string
+	scope   string
+}
+
 type Bridge struct {
-	mu       sync.Mutex
-	desktops []*Desktop
-	waiting  map[string]pending
-	busy     map[string]bool
-	owners   map[string]*Desktop // browser_open through browser_stop, even across a second hello
+	approvals map[string]approval
+	mu        sync.Mutex
+	desktops  []*Desktop
+	waiting   map[string]pending
+	busy      map[string]bool
+	owners    map[string]*Desktop // browser_open through browser_stop, even across a second hello
 }
 
 func (b *Bridge) Connect(d *Desktop) func() {
@@ -64,6 +72,11 @@ func (b *Bridge) Connect(d *Desktop) func() {
 		for agent, owner := range b.owners {
 			if owner == d {
 				delete(b.owners, agent)
+			}
+		}
+		for ref, a := range b.approvals {
+			if a.desktop == d {
+				delete(b.approvals, ref)
 			}
 		}
 		for id, p := range b.waiting {
@@ -99,7 +112,7 @@ func (b *Bridge) settle(id string, p pending, result Result) {
 
 func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMessage) (json.RawMessage, error) {
 	timeout := 15 * time.Second
-	if tool == "browser_open" {
+	if tool == "browser_open" || tool == "request_secret" {
 		timeout = 45 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -119,8 +132,28 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 		b.waiting = make(map[string]pending)
 		b.busy = make(map[string]bool)
 		b.owners = make(map[string]*Desktop)
+		b.approvals = make(map[string]approval)
+	}
+	var target struct {
+		Ref   string `json:"secretRef"`
+		Scope string `json:"scope"`
 	}
 	d := b.owners[agent]
+	if tool == "use_secret" || tool == "request_secret" {
+		if json.Unmarshal(args, &target) != nil {
+			b.mu.Unlock()
+			return nil, errors.New("Invalid private request")
+		}
+		if tool == "use_secret" {
+			a, ok := b.approvals[target.Ref]
+			if !ok || a.agent != agent || a.scope != target.Scope {
+				b.mu.Unlock()
+				return nil, errors.New("No matching desktop approval")
+			}
+			d = a.desktop
+			delete(b.approvals, target.Ref)
+		}
+	}
 	if d == nil {
 		d = b.desktops[len(b.desktops)-1]
 		// Navigation may time out with a usable tab still on this desktop.
@@ -167,6 +200,23 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 		}
 		if len(result.Value) == 0 {
 			return nil, errors.New("Empty browser result")
+		}
+		if tool == "request_secret" {
+			var status struct {
+				OK bool `json:"ok"`
+			}
+			if json.Unmarshal(result.Value, &status) == nil && status.OK && target.Ref != "" {
+				b.mu.Lock()
+				if slices.Contains(b.desktops, d) {
+					b.approvals[target.Ref] = approval{desktop: d, agent: agent, scope: target.Scope}
+					time.AfterFunc(time.Minute, func() {
+						b.mu.Lock()
+						delete(b.approvals, target.Ref)
+						b.mu.Unlock()
+					})
+				}
+				b.mu.Unlock()
+			}
 		}
 		return result.Value, nil
 	}

@@ -253,10 +253,10 @@ func TestBrowserIsAvailableBeforeToolSearch(t *testing.T) {
 				t.Fatal(err)
 			}
 			path := "/mcp"
-			want := "delegate_task,html_render,orchestrator_capabilities,task_status,tool_search"
+			want := "delegate_task,html_render,orchestrator_capabilities,request_secret,task_status,tool_search,use_secret"
 			if agent == "codex" {
 				path += "?direct=1"
-				want = "delegate_task,zoes_thread_wait"
+				want = "delegate_task,request_secret,use_secret,zoes_thread_wait"
 			}
 			_, init := f.rpc(t, path, token, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
 			instructions := init["result"].(map[string]any)["instructions"].(string)

@@ -12,7 +12,7 @@ pub struct Request {
     pub agent_id: String,
     pub tool: String,
     pub args: Value,
-    deadline: u64,
+    pub deadline: u64,
 }
 
 impl Request {

@@ -90,8 +90,9 @@ func delegatedInWorktrees(t *testing.T, h *Harness) (parentTree, childTree strin
 	}
 	h.WaitScreen(done.TerminalID, "fake claude ready")
 	phone.Prompt(done.AgentID, `mcp delegate_task {"task":"hello","title":"Notes"}`)
-	phone.WaitFor("the child done", func(m Message) bool {
-		return m.Type == "agent.update" && m.Agent.Parent == done.AgentID && m.Agent.Status == "done"
+	// The child can finish before the fake's prompt-based branch rename lands.
+	phone.WaitFor("the child done and its branch renamed", func(m Message) bool {
+		return m.Type == "agent.update" && m.Agent.Parent == done.AgentID && m.Agent.Status == "done" && m.Agent.Branch == "say-hello"
 	})
 	for _, line := range strings.Split(gitOut(t, h.Repo, "worktree", "list", "--porcelain"), "\n") {
 		path, ok := strings.CutPrefix(line, "worktree ")
@@ -123,7 +124,6 @@ func TestDeletingTheParentsWorktreeFromThePhoneTakesTheOneItsSubagentWorkedIn(t 
 			t.Errorf("%s stayed: %v", tree, err)
 		}
 	}
-	// The child's branch may have been renamed from its prompt by now.
 	if branches := gitOut(t, h.Repo, "branch", "--format=%(refname:short)"); branches != "main" {
 		t.Errorf("branches %q, want main alone", branches)
 	}

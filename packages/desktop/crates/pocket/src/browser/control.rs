@@ -17,6 +17,7 @@ pub(super) struct Driver {
     agent: String,
     page: Weak<Surface>,
     recording: Option<Recording>,
+    filling: bool,
     /// What the last recording came to, for a stop whose answer never reached the chat.
     recorded: Option<Value>,
     running: Option<Running>,
@@ -70,7 +71,8 @@ impl Desktop {
         }
     }
 
-    fn cancel_browser_request(&mut self, req: &Request) {
+    fn cancel_browser_request(&mut self, req: &Request, cx: &mut Context<Self>) {
+        self.withdraw_private(&req.agent_id, &req.id, cx);
         for driver in self.browsers.tabs.values_mut().filter_map(|b| b.driver.as_mut()) {
             if let Some(stop) = driver.running.as_mut().filter(|r| r.request == req.id).and_then(|r| r.stop.take()) {
                 let _ = stop.send(());
@@ -79,7 +81,7 @@ impl Desktop {
     }
 
     /// The pane showing the calling chat, be it its own tab or one of its owner's opened on it.
-    fn caller_pane(&self, agent: &str, cx: &App) -> Option<PaneId> {
+    pub(crate) fn caller_pane(&self, agent: &str, cx: &App) -> Option<PaneId> {
         let terminal = &self.agents.get(agent)?.terminal_id;
         self.workspaces
             .read(cx)
@@ -89,14 +91,41 @@ impl Desktop {
             .find_map(|(pane, tab)| matches!(tab, Tab::Term(id) if self.delegated_term(id) == *terminal).then_some(pane))
     }
 
+    pub(crate) fn credential_page(&self, agent: &str) -> Option<(u64, Rc<Surface>)> {
+        self.browsers.tabs.iter().find_map(|(&id, b)| {
+            let driver = b.driver.as_ref()?;
+            if driver.agent != agent || driver.capturing() || driver.filling || !self.browsers.shown.contains(&id) || b.asking.is_some() {
+                return None;
+            }
+            Some((id, b.page.clone()?))
+        })
+    }
+
+    // Acquire on the UI thread before yielding to the engine. Even if the
+    // caller disconnects, this page cannot serve another agent command.
+    pub(crate) fn begin_private_fill(&mut self, agent: &str, id: u64) -> Option<Rc<Surface>> {
+        let (_, page) = self.credential_page(agent).filter(|(tab, _)| *tab == id)?;
+        self.browsers.tabs.get_mut(&id)?.driver.as_mut()?.filling = true;
+        Some(page)
+    }
+
+    pub(crate) fn release_private_page(&mut self, id: u64) {
+        if let Some(b) = self.browsers.tabs.get_mut(&id) {
+            b.stop_driver();
+        }
+    }
+
     pub(crate) fn browser_request(&mut self, req: Request, window: &mut Window, cx: &mut Context<Self>) {
         if req.tool == browser::CANCEL {
-            return self.cancel_browser_request(&req);
+            return self.cancel_browser_request(&req, cx);
+        }
+        if req.expired() {
+            return self.outbox.local.browser_reply(&req).refuse("Browser request expired");
+        }
+        if matches!(req.tool.as_str(), "request_secret" | "use_secret") {
+            return self.private_request(req, window, cx);
         }
         let reply = self.outbox.local.browser_reply(&req);
-        if req.expired() {
-            return reply.refuse("Browser request expired");
-        }
         let tab = self.browsers.tabs.iter().find_map(|(&id, b)| b.driver.as_ref().filter(|d| d.agent == req.agent_id).map(|_| id));
         let Some(id) = tab else {
             if req.tool != "browser_open" {
@@ -134,6 +163,7 @@ impl Desktop {
                 page: weak,
                 recording: None,
                 recorded: None,
+                filling: false,
                 running: Some(Running { request: req.id, stop: Some(stop), _task: task }),
             });
             self.publish_browser(&tree, id, place, cx);
@@ -147,6 +177,9 @@ impl Desktop {
             return reply.send(Ok(json!({"stopped":true})));
         }
         let Some(driver) = b.driver.as_mut() else { return reply.refuse("No browser control") };
+        if driver.filling {
+            return reply.refuse("Private delivery in progress");
+        }
         if req.tool == "browser_record" && req.args["action"] == "stop" {
             let Some(recording) = driver.recording.take() else {
                 return match driver.recorded.clone() {
@@ -189,7 +222,12 @@ impl Desktop {
                     this.update(cx, |d, cx| {
                         let mut clip = clip?;
                         let driver = d.browsers.tabs.get_mut(&id).and_then(|b| b.driver.as_mut()).ok_or("Browser control ended")?;
-                        if req.expired() || driver.agent != req.agent_id || !driver.page.ptr_eq(&Rc::downgrade(&page)) || driver.recording.is_some() {
+                        if req.expired()
+                            || driver.filling
+                            || driver.agent != req.agent_id
+                            || !driver.page.ptr_eq(&Rc::downgrade(&page))
+                            || driver.recording.is_some()
+                        {
                             return Err("Recording request expired or superseded".into());
                         }
                         let (stop, mut stopped) = oneshot::channel();

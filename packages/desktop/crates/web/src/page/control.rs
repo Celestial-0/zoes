@@ -154,8 +154,35 @@ impl Page {
         let script = include_str!("control.js");
         let pointer = include_str!("pointer.js");
         let expression = format!("({script})({args}, {}, ({pointer}), {commit}, {reduced})", cfg!(wkwebview));
+        self.eval_control(&expression).await
+    }
+
+    // Keep private input out of browser_act, its JSON response and its
+    // failure messages. The desktop rechecks the same field at delivery.
+    pub async fn private_field(&self, site: &str, field: &str, input: Option<(&str, &str)>) -> Option<String> {
+        self.check_control().ok()?;
+        let url = Url::parse(&self.url()?).ok()?;
+        if url.origin().ascii_serialization() != site
+            || self.page_loading()
+            || !(url.scheme() == "https" || url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
+        {
+            return None;
+        }
+        let script = include_str!("private.js");
+        let argument = input.map(|(kind, text)| json!({"type":kind,"text":text}));
+        let result = self.eval_control(&format!("({script})({},{},{})", json!(site), json!(field), json!(argument))).await.ok()?;
+        if let Some((kind, _)) = input {
+            return (result["ok"] == true).then(|| kind.into());
+        }
+        match result["type"].as_str()? {
+            kind @ ("Password" | "One-time code") => Some(kind.into()),
+            _ => None,
+        }
+    }
+
+    async fn eval_control(&self, expression: &str) -> Response {
         #[cfg(wkwebview)]
-        let value = self.evaluate_control(&expression).await?;
+        let value = self.evaluate_control(expression).await?;
         #[cfg(not(wkwebview))]
         let value = self.command("Runtime.evaluate", json!({"expression":expression,"returnByValue":true})).await?["result"]["value"].take();
         if let Some(message) = value["error"].as_str() {

@@ -203,6 +203,8 @@ dependencies = [
  "serde_json",
  "tungstenite",
  "uds_windows",
+ "wait-timeout",
+ "zeroize",
 ]
 
 [[package]]

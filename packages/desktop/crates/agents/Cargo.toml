@@ -11,6 +11,8 @@ path = "src/agents.rs"
 browser = []
 
 [dependencies]
+wait-timeout = "0.2"
+zeroize = "1.9"
 base64.workspace = true
 chrono.workspace = true
 futures.workspace = true

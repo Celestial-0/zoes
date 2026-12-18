@@ -132,7 +132,7 @@ type Tool struct {
 
 // Direct tools are listed from the start. The browser is also listed up
 // front, but remains searchable for clients that defer their own tool lists.
-var Direct = []string{"orchestrator_capabilities", "delegate_task", "task_status", "tool_search", "html_render"}
+var Direct = []string{"orchestrator_capabilities", "delegate_task", "task_status", "tool_search", "html_render", "request_secret", "use_secret"}
 
 var browserNames = func() []string {
 	var names []string
@@ -144,7 +144,7 @@ var browserNames = func() []string {
 
 // Codex exposes these tools outside code mode and deferred search. Its
 // configuration excludes the same names from the regular server.
-var DirectOnly = slices.Concat([]string{"zoes_thread_wait", "delegate_task"}, browserNames)
+var DirectOnly = slices.Concat([]string{"zoes_thread_wait", "delegate_task", "request_secret", "use_secret"}, browserNames)
 
 // Toolkit holds the tools and which ones each session has loaded.
 type Toolkit struct {

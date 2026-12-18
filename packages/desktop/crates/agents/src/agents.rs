@@ -11,6 +11,7 @@ pub mod catalogs;
 pub mod chat_handoff;
 pub mod checkpoints;
 pub mod cloud;
+pub mod credential;
 pub mod delegations;
 pub mod direct;
 pub mod host_links;

@@ -168,7 +168,7 @@ func (s *Server) call(ctx context.Context, g Grant, direct bool, req rpcRequest)
 		if g.Agent == "codex" {
 			browserHint += " on zoes-direct"
 		}
-		browserHint += ", then use browser_snapshot and browser_act. Use another browser only if the user requests one."
+		browserHint += ". For passwords, tokens and codes, call request_secret and use_secret. Never ask for them in chat text. Use another browser only if the user requests one."
 		res.Result = map[string]any{
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": true}},

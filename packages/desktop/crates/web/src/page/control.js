@@ -45,7 +45,7 @@
     const y = (Math.max(0, box.top) + Math.min(innerHeight, box.bottom)) / 2;
     const click = args.action === 'click';
     if (click && !el.contains(document.elementFromPoint(x, y))) return {error: 'Another element covers this control'};
-    if ((args.action === 'fill' || args.action === 'select') && (el.readOnly || el.type === 'password'))
+    if ((args.action === 'fill' || args.action === 'select') && (el.readOnly || el.type === 'password' || el.autocomplete === 'one-time-code'))
         return {error:'Enter this field manually'};
     const moving = point(el, x, y, commit, reduced, click);
     if (moving) return moving;

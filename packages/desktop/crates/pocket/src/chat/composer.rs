@@ -816,6 +816,10 @@ impl Desktop {
     }
 
     fn chat_mode(&self, terminal: &str, cx: &App) -> Mode {
+        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+        if self.summary(terminal).is_some_and(|a| self.chats.private.contains_key(&a.id)) {
+            return Mode::ViewOnly;
+        }
         // A prompt sent once a handoff began would miss the code and conversation the host gets.
         if self.summary(terminal).is_some_and(|a| self.handoff_mark(&a.id, cx).is_some()) {
             return Mode::ViewOnly;
@@ -883,9 +887,8 @@ impl Desktop {
         ];
         let open: Vec<&str> = menus.iter().filter(|(_, on)| *on).map(|(n, _)| *n).collect();
         let line = format!(
-            "{} key={:?} focus={focus} active={} screen={:?} tree={} create={} overlay={} menus={open:?} mode={mode:?} replying={}\n",
+            "{} focus={focus} active={} screen={:?} tree={} create={} overlay={} menus={open:?} mode={mode:?} replying={}\n",
             now_ms(),
-            key.key,
             window.is_window_active(),
             self.screen,
             self.session_tree(cx).is_some(),

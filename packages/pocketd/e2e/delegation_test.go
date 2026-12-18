@@ -78,7 +78,7 @@ func TestAClaudeParentDelegatesToACodexChildAndIsWokenWithItsResult(t *testing.T
 }
 
 const initialTools = "browser_act browser_console browser_open browser_record browser_resize browser_screenshot browser_snapshot browser_stop " +
-	"delegate_task html_render orchestrator_capabilities task_status tool_search"
+	"delegate_task html_render orchestrator_capabilities request_secret task_status tool_search use_secret"
 
 func TestACodexParentSeesTheZoesToolsAndDelegates(t *testing.T) {
 	h, phone, _, parent := chatCodex(t, map[string]any{"access": "ask"})

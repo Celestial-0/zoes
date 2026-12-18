@@ -160,7 +160,10 @@ impl Desktop {
                 if host.is_none() {
                     self.fleet.hosts.unreachable();
                     #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
-                    self.disconnect_browser(cx);
+                    {
+                        self.disconnect_browser(cx);
+                        self.clear_private(cx);
+                    }
                 }
                 return;
             }
@@ -230,6 +233,7 @@ impl Desktop {
         #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
         if host.is_none() && listed.is_some() {
             self.release_closed_browsers(cx);
+            self.prune_private(cx);
         }
         if bots_came {
             self.on_bot_list(window, cx);
