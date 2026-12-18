@@ -23,6 +23,7 @@ const (
 type Monitor struct {
 	roots func() map[int]string
 	scan  func(map[int]string, bool) ([]proto.Port, error)
+	mine  func() ([]proto.Port, error)
 	hub   *hub.Hub
 
 	mu   sync.Mutex
@@ -30,7 +31,7 @@ type Monitor struct {
 }
 
 func NewMonitor(roots func() map[int]string) *Monitor {
-	return &Monitor{roots: roots, scan: scan, hub: hub.New()}
+	return &Monitor{roots: roots, scan: scan, mine: mine, hub: hub.New()}
 }
 
 // Subscribe takes each new ports.list.
@@ -59,12 +60,23 @@ func (m *Monitor) List() []proto.Port {
 	return found
 }
 
-// Fresh only returns verified listeners for port.dial and Stop. Discovery
-// hints and cached results cannot authorize either operation.
+// Fresh only returns verified listeners for Stop. Discovery hints and
+// cached results cannot authorize it.
 func (m *Monitor) Fresh() ([]proto.Port, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.scan(m.roots(), false)
+}
+
+// Dialable is what port.dial may reach on port, scanned now: the Terminals' listeners when one holds it, so another
+// program of the user on the same number (AirPlay holds 5000 on macOS) can't shadow a dev server, else every listener
+// of this user but pocketd itself. A root pocketd keeps to the Terminals.
+func (m *Monitor) Dialable(port int) ([]proto.Port, error) {
+	ports, err := m.Fresh()
+	if err != nil || os.Getuid() == 0 || slices.ContainsFunc(ports, func(p proto.Port) bool { return p.Port == port }) {
+		return ports, err
+	}
+	return m.mine()
 }
 
 func same(a, b proto.Port) bool {

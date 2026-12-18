@@ -1,10 +1,11 @@
-// Package ports finds the TCP ports the processes under pocketd's Terminals listen on.
+// Package ports finds the TCP ports the processes under pocketd's Terminals, or of its user, listen on.
 package ports
 
 import (
 	"cmp"
 	"maps"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 
@@ -25,7 +26,7 @@ func Scan(roots map[int]string) ([]proto.Port, error) {
 	return scan(roots, true)
 }
 
-// Listing may use inherited hints. Dial and Stop require kernel ancestry or
+// Listing may use inherited hints. Stop requires kernel ancestry or
 // membership in a session whose leader belongs to a live Terminal.
 func scan(roots map[int]string, hints bool) ([]proto.Port, error) {
 	if len(roots) == 0 {
@@ -52,6 +53,24 @@ func scan(roots map[int]string, hints bool) ([]proto.Port, error) {
 		}
 	}
 	return out, nil
+}
+
+func mine() ([]proto.Port, error) {
+	procs, err := proc.Table()
+	if err != nil {
+		return nil, err
+	}
+	table := map[int]proc.Entry{}
+	var pids []int
+	for _, p := range procs {
+		table[p.Pid] = p
+		// pocketd's own listeners (MCP, previews, sign-in callbacks) stay out of reach.
+		if !p.Zombie && p.Pid != os.Getpid() {
+			pids = append(pids, p.Pid)
+		}
+	}
+	ls := slices.DeleteFunc(listeners(pids), func(l listener) bool { return !proc.Mine(l.pid) })
+	return list(ls, table, nil), nil
 }
 
 // An agent's shell may exit before its server. An adopted process of this

@@ -235,3 +235,5 @@ func Kill(pids []int, grace time.Duration) {
 		Terminate(pid)
 	}
 }
+
+func Mine(int) bool { return false }

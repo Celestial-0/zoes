@@ -71,13 +71,18 @@ impl Request {
         signed[4..6].copy_from_slice(&self.port.to_be_bytes());
         ring::rand::SystemRandom::new().fill(&mut signed[6..22]).map_err(|_| io::Error::other("No preview challenge available"))?;
         lease.write_all(&signed[..22])?;
-        lease.read_exact(&mut signed[22..])?;
         let mut proof = [0; 64];
-        lease.read_exact(&mut proof)?;
+        lease.read_exact(&mut signed[22..]).and_then(|()| lease.read_exact(&mut proof)).map_err(|e| match e.kind() {
+            io::ErrorKind::UnexpectedEof => io::Error::other("The host refused the preview"),
+            _ => e,
+        })?;
         signature::UnparsedPublicKey::new(&signature::ED25519, key).verify(&signed, &proof).map_err(|_| io::Error::other("Unverified host preview"))?;
         let local = u16::from_be_bytes([signed[22], signed[23]]);
         if local == 0 {
-            return Err(io::Error::other("The host refused the preview"));
+            let mut reason = String::new();
+            let _ = (&mut lease).take(512).read_to_string(&mut reason);
+            let reason = reason.trim();
+            return Err(io::Error::other(if reason.is_empty() { "The host refused the preview" } else { reason }));
         }
         let lease = Arc::new(Async::new(lease)?);
         Ok(Forward { request: self, local, lease })
@@ -296,6 +301,41 @@ mod tests {
         let result = Request::parse("http://localhost:4321/").unwrap().open(port, [1; 32]);
         server.join().unwrap();
         assert_eq!(result.err().unwrap().to_string(), "Unverified host preview");
+    }
+
+    #[test]
+    fn a_refused_preview_says_why() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let key = Ed25519KeyPair::from_seed_unchecked(&[1; 32]).unwrap().public_key().as_ref().try_into().unwrap();
+        for (reason, shown) in [("Nothing of yours listens on that port", "Nothing of yours listens on that port"), ("", "The host refused the preview")] {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let preview = listener.local_addr().unwrap().port();
+            let server = std::thread::spawn(move || {
+                let signer = Ed25519KeyPair::from_seed_unchecked(&[1; 32]).unwrap();
+                let (mut c, _) = listener.accept().unwrap();
+                let mut bytes = [0; 24];
+                c.read_exact(&mut bytes[..22]).unwrap();
+                c.write_all(&bytes[22..]).unwrap();
+                c.write_all(signer.sign(&bytes).as_ref()).unwrap();
+                c.write_all(reason.as_bytes()).unwrap();
+            });
+            let result = Request::parse("http://localhost:8746/").unwrap().open(preview, key);
+            server.join().unwrap();
+            assert_eq!(result.err().unwrap().to_string(), shown);
+        }
+    }
+
+    #[test]
+    fn a_host_that_hangs_up_is_a_refusal_not_a_short_read() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut c, _) = listener.accept().unwrap();
+            c.read_exact(&mut [0; 22]).unwrap();
+        });
+        let result = Request::parse("http://localhost:8746/").unwrap().open(port, [1; 32]);
+        server.join().unwrap();
+        assert_eq!(result.err().unwrap().to_string(), "The host refused the preview");
     }
 
     #[test]

@@ -20,10 +20,11 @@ import (
 // fakeHost is a pocketd that answers port.dial on a unix socket: ok then an echo for the ports in open, else an
 // error. asked has each port it was asked for.
 type fakeHost struct {
-	path  string
-	open  map[int]bool
-	mu    sync.Mutex
-	asked []int
+	path   string
+	open   map[int]bool
+	reason string
+	mu     sync.Mutex
+	asked  []int
 }
 
 func newFakeHost(t *testing.T, open ...int) *fakeHost {
@@ -72,14 +73,22 @@ func (h *fakeHost) serve(c net.Conn) {
 	}
 	h.mu.Lock()
 	h.asked = append(h.asked, m.Port)
+	reason := h.reason
 	h.mu.Unlock()
 	if !h.open[m.Port] {
-		c.Write([]byte(`{"ev":"error","id":"1","errorCode":"port_unknown"}` + "\n"))
+		reply, _ := json.Marshal(map[string]string{"ev": "error", "id": "1", "error": reason, "errorCode": "port_unknown"})
+		c.Write(append(reply, '\n'))
 		return
 	}
 	// Bytes behind the reply must reach the client too.
 	c.Write([]byte(`{"ev":"ok","id":"1"}` + "\nhi:"))
 	io.Copy(c, r)
+}
+
+func (h *fakeHost) refuseWith(reason string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.reason = reason
 }
 
 func (h *fakeHost) dial() (net.Conn, error) { return net.Dial("unix", h.path) }

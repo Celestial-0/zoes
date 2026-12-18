@@ -238,7 +238,7 @@ type Server struct {
 	// Ports and Own gate port.dial: a port is dialled only when Ports lists it and Own, the ports pocketd listens on
 	// itself, doesn't. A nil either refuses every port.dial.
 	Ports interface {
-		Fresh() ([]proto.Port, error)
+		Dialable(port int) ([]proto.Port, error)
 	}
 	Own func() []int
 

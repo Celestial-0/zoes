@@ -259,3 +259,6 @@ func split(b []byte) []string {
 	}
 	return out
 }
+
+// Mine is whether pid runs as this user.
+func Mine(pid int) bool { return ruid(pid) == os.Getuid() }

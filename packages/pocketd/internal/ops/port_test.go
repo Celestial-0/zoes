@@ -16,7 +16,7 @@ import (
 
 type fakePorts []proto.Port
 
-func (f fakePorts) Fresh() ([]proto.Port, error) { return f, nil }
+func (f fakePorts) Dialable(int) ([]proto.Port, error) { return f, nil }
 
 func listing(addr string, ports ...int) []proto.Port {
 	var out []proto.Port
@@ -154,7 +154,7 @@ func TestATerminalPeerCannotDialAPort(t *testing.T) {
 	}
 }
 
-func TestAPortNoTerminalListensOnIsUnknownEvenWhenSomethingListensThere(t *testing.T) {
+func TestAPortNotListedAsTheUsersIsUnknownEvenWhenSomethingListensThere(t *testing.T) {
 	port := tcpPort(t, upstream(t, "127.0.0.1:0", echo))
 	c := start(t, portServer(fakePorts(listing("127.0.0.1", port+1))))
 	dialPort(t, c, port)
@@ -167,7 +167,7 @@ func TestAPortNoTerminalListensOnIsUnknownEvenWhenSomethingListensThere(t *testi
 
 type failedScan struct{}
 
-func (failedScan) Fresh() ([]proto.Port, error) { return nil, errors.New("no process table") }
+func (failedScan) Dialable(int) ([]proto.Port, error) { return nil, errors.New("no process table") }
 
 func TestAPortIsRefusedWhenTheScanFails(t *testing.T) {
 	port := tcpPort(t, upstream(t, "127.0.0.1:0", echo))

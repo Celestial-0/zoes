@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"time"
@@ -20,19 +21,27 @@ type forward struct {
 
 // ZPF2 signs the request (magic, big-endian target, 16 random bytes) and
 // the assigned port. A new listener at a stale proxy address cannot impersonate this link.
+// A refusal signs port 0, then sends its reason as text until EOF.
 func (s *server) lease(ctx context.Context, c net.Conn, r io.Reader) {
 	var request [22]byte
 	if _, err := io.ReadFull(r, request[:]); err != nil || string(request[:4]) != "ZPF2" {
 		return
 	}
+	answer := func(port int, reason string) error {
+		signed := binary.BigEndian.AppendUint16(request[:], uint16(port))
+		_, err := c.Write(append(append(signed[len(request):], ed25519.Sign(s.key, signed)...), reason...))
+		return err
+	}
 	target := int(binary.BigEndian.Uint16(request[4:]))
 	if target == 0 {
+		answer(0, "No such port")
 		return
 	}
 	// Check host eligibility before reserving a slot. Every actual request
 	// still gets a fresh port.dial, even if ownership changes after this probe.
 	up, err := s.dial()
 	if err != nil {
+		answer(0, "Couldn't reach the host")
 		return
 	}
 	stop := context.AfterFunc(ctx, func() { up.Close() })
@@ -40,15 +49,16 @@ func (s *server) lease(ctx context.Context, c net.Conn, r io.Reader) {
 	stop()
 	up.Close()
 	if err != nil {
+		answer(0, refusal(err))
 		return
 	}
 	f := s.acquire(ctx, target)
 	if f == nil {
+		answer(0, "Couldn't open a local port for the preview")
 		return
 	}
 	defer s.release(target)
-	signed := binary.BigEndian.AppendUint16(request[:], uint16(f.local))
-	if _, err := c.Write(append(signed[len(request):], ed25519.Sign(s.key, signed)...)); err != nil {
+	if answer(f.local, "") != nil {
 		return
 	}
 	// Send EOF to revoke the preview, but keep the listener reserved until
@@ -56,6 +66,17 @@ func (s *server) lease(ctx context.Context, c net.Conn, r io.Reader) {
 	defer context.AfterFunc(ctx, func() { c.(*net.TCPConn).CloseWrite() })()
 	c.SetDeadline(time.Time{})
 	io.ReadFull(r, request[:1])
+}
+
+func refusal(err error) string {
+	var refused hostError
+	switch {
+	case !errors.As(err, &refused):
+		return "Couldn't reach the host"
+	case refused == "":
+		return "The host refused the preview"
+	}
+	return string(refused)
 }
 
 func (s *server) acquire(ctx context.Context, target int) *forward {

@@ -3,6 +3,7 @@
 package preview
 
 import (
+	"crypto/ed25519"
 	"encoding/binary"
 	"io"
 	"net"
@@ -31,6 +32,42 @@ func lease(t *testing.T, proxy int, target uint16) (net.Conn, int) {
 		t.Fatal(err)
 	}
 	return c, int(local)
+}
+
+func refused(t *testing.T, r io.Reader, target uint16) (uint16, string) {
+	t.Helper()
+	var answer [66]byte
+	if _, err := io.ReadFull(r, answer[:]); err != nil {
+		t.Fatalf("no answer: %v", err)
+	}
+	signed := append(leaseRequest(target), answer[:2]...)
+	if !ed25519.Verify(ed25519.NewKeyFromSeed(make([]byte, 32)).Public().(ed25519.PublicKey), signed, answer[2:]) {
+		t.Fatal("unsigned answer")
+	}
+	reason, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return binary.BigEndian.Uint16(answer[:2]), string(reason)
+}
+
+func TestARefusedLeaseSaysWhyTheHostRefused(t *testing.T) {
+	h := newFakeHost(t, 4321)
+	const why = "Nothing of yours listens on that port"
+	h.refuseWith(why)
+	p, _ := proxy(t, h, anyone)
+	c, r := connect(t, p)
+	c.Write(leaseRequest(8746))
+	if local, reason := refused(t, r, 8746); local != 0 || reason != why {
+		t.Fatalf("got port %d, reason %q", local, reason)
+	}
+
+	h.refuseWith("")
+	c, r = connect(t, p)
+	c.Write(leaseRequest(8746))
+	if _, reason := refused(t, r, 8746); reason != "The host refused the preview" {
+		t.Fatalf("reason %q", reason)
+	}
 }
 
 func TestTabsShareAForwardUntilTheLastLeaseEnds(t *testing.T) {
@@ -99,8 +136,8 @@ func TestAForwardCannotBypassPortDialOrOutliveTheHost(t *testing.T) {
 	for target := 1; target <= maxForwards; target++ {
 		c, r := connect(t, p)
 		c.Write(leaseRequest(uint16(target)))
-		if _, err := r.ReadByte(); err != io.EOF {
-			t.Fatalf("unauthorized lease: %v", err)
+		if local, _ := refused(t, r, uint16(target)); local != 0 {
+			t.Fatalf("unauthorized lease got port %d", local)
 		}
 		c.Close()
 	}

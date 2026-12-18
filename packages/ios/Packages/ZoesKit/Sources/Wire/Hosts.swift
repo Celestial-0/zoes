@@ -100,7 +100,7 @@ public struct Host: Codable, Hashable, Sendable, Identifiable {
     /// The local end of the tunnel to the host's pocketd.
     public var socket: String
     public var link: HostLinkState
-    /// The loopback port of a SOCKS5 proxy to the host's Terminal ports, set only while online. The phone ignores it.
+    /// The loopback port of a SOCKS5 proxy to the host user's servers, set only while online. The phone ignores it.
     public var preview: Int?
 
     public init(id: String, name: String, target: HostTarget, windows: Bool? = nil, boat: String? = nil, socket: String, link: HostLinkState, preview: Int? = nil) {

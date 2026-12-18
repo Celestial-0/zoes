@@ -40,7 +40,7 @@ Who can open a tunnel, and to what:
 |---|---|---|
 | Op scope | host pocketd, `peer.Needs` | `"ops:port.dial": Own`. Processes in the host's Terminals (`PTY`) and MCP tokens are refused. |
 | Target host | host pocketd | The message carries a port only. pocketd dials `127.0.0.1`, then `::1`, never a name or another address. |
-| Target port | host pocketd | **Only ports the host's `ports` Monitor currently lists** (servers under its Terminals). Each dial scans again, and is refused when the scan fails. Everything else gets `port_unknown`. Redis, Postgres, other users' services and anything outside Terminals are unreachable. |
+| Target port | host pocketd | **Only ports a process of pocketd's own user listens on** (`ports.Monitor.Dialable`), in a Terminal or not, so a server started through `systemd-run`, `setsid` or another login previews too. Each dial scans again, and is refused when the scan fails. Everything else gets `port_unknown`. Other users' services (a system Postgres, Redis run as `redis`) are unreachable. When a Terminal's server holds the port, only it is dialled, so another program of the user on the same number (AirPlay on 5000) can't shadow it. A pocketd running as root keeps to servers under Terminals. Stopping a server (`port.stop`) still keeps to servers under Terminals. |
 | pocketd's own ports | host pocketd | Always refused, even if listed: the phones port (`reach`), `ownerListen`, and the owner TCP port. These are taken from the live listeners, not from config defaults. |
 | SOCKS listener | pocketd here | Binds `127.0.0.1:0` only. One listener per online host whose pocketd has `port.tunnel.v1`. |
 | Local user | pocketd here | Each accepted conn's peer is looked up in `/proc/net/tcp{,6}`, or on macOS among the sockets this user's processes hold. It must be ours, or the conn is closed before any SOCKS byte is read. |
@@ -51,7 +51,7 @@ Who can open a tunnel, and to what:
 Accepted, stated plainly:
 
 - **Same-user processes on this machine can use the listener.** That is parity with today: such a process can already open `~/.zoes/hosts/<id>.sock` and act as the owner on H. Tightening that socket is a separate issue.
-- **Any page in the host profile can reach H's listed dev ports.** That includes an outside site the tab navigated to. This is what a browser on H itself could do, limited further to ports under Terminals.
+- **Any page in the host profile can reach H's listed dev ports.** That includes an outside site the tab navigated to. This is what a browser on H itself could do, limited further to this user's own listeners.
 
 The desktop must fail closed:
 
@@ -82,7 +82,7 @@ Each wire change gets Go goldens, `packages/protocol` schemas and ZoesKit decodi
   - Half-close each direction on EOF. Close both when either side errors.
 - [ ] 2. **Port gate.**
   - `ops.Server` gets the `ports.Monitor` (wired in `serve.go` next to `ws.Ports`) and a `Own func() []int` that returns the ports of pocketd's live listeners.
-  - A port is allowed when it is in `Monitor.Fresh()`, a new scan, and is not in `Own()`.
+  - A port is allowed when it is in `Monitor.Dialable()`, a new scan of this user's listeners but pocketd's own, and is not in `Own()`.
 - [ ] 3. **Cap** `port.tunnel.v1` in `ops.HostCaps`.
 - [ ] 4. **Tests:**
   - an owner dials a listed port and bytes round-trip, including bytes sent right after `ok`;
@@ -136,12 +136,11 @@ Each wire change gets Go goldens, `packages/protocol` schemas and ZoesKit decodi
 - [ ] 13. **Verify end to end** with `verify-anywhere` against a fake pocketd for the panel and tab states. Then on a real Linux desktop linked to a real Mac:
   - `pnpm dev` on the Mac in a Terminal; open the port from Linux;
   - edit a file and see HMR;
-  - confirm `curl --socks5-hostname 127.0.0.1:<P> localhost:6379` is refused when Redis runs outside a Terminal;
+  - confirm `curl --socks5-hostname 127.0.0.1:<P> localhost:6379` is refused when Redis runs as another user;
   - confirm another Linux user can't connect to `<P>`.
 
 ## Not in this plan
 
 - **macOS builds without Chromium, and Windows, as the viewer.** A macOS build with the `cef` feature opens a host's ports (`2026-12-14-chromium-on-macos.md`).
 - **Opening a host's port in the system browser** (a same-port local forward).
-- **Servers started outside a Terminal**, such as an agent's own background process. They aren't in the Monitor's list, so they're refused by design. Widening the list needs its own security review.
 - **Tightening who may open `~/.zoes/hosts/<id>.sock`** locally (see Security model).

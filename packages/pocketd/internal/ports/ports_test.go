@@ -129,3 +129,22 @@ func TestAStopSparesTheTerminalsOwnProcessAndPocketd(t *testing.T) {
 		t.Fatalf("a Terminal that is the server: %v", got)
 	}
 }
+
+func TestATerminalsServerIsDialledEvenWhenAnotherProgramHoldsItsPort(t *testing.T) {
+	flask := proto.Port{Pid: 10, Port: 5000, Address: "127.0.0.1", TerminalID: "t1"}
+	airplay := []proto.Port{{Pid: 20, Port: 5000, Address: "0.0.0.0"}, {Pid: 20, Port: 7000, Address: "0.0.0.0"}}
+	m := &Monitor{
+		roots: func() map[int]string { return map[int]string{1: "t1"} },
+		scan:  func(map[int]string, bool) ([]proto.Port, error) { return []proto.Port{flask}, nil },
+		mine:  func() ([]proto.Port, error) { return append([]proto.Port{flask}, airplay...), nil },
+	}
+	if os.Getuid() == 0 {
+		t.Skip("a root pocketd keeps to the Terminals")
+	}
+	if got, err := m.Dialable(5000); err != nil || len(got) != 1 || got[0].Pid != flask.Pid {
+		t.Fatalf("port 5000: %v, %v", got, err)
+	}
+	if got, err := m.Dialable(7000); err != nil || len(got) != 3 {
+		t.Fatalf("port 7000: %v, %v", got, err)
+	}
+}

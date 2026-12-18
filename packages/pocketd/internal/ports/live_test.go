@@ -189,3 +189,36 @@ func TestAdoptedServerInAnotherLiveSessionNeedsBothInheritedMarkers(t *testing.T
 		}
 	}
 }
+
+func TestAServerOutsideEveryTerminalCanBeDialledButNotStopped(t *testing.T) {
+	cmd, port := serve(t)
+	m := NewMonitor(func() map[int]string { return map[int]string{} })
+	held := func(ports []proto.Port) bool {
+		return slices.ContainsFunc(ports, func(p proto.Port) bool { return p.Port == port && p.Pid == cmd.Process.Pid })
+	}
+	dialable, err := m.Dialable(port)
+	if err != nil || !held(dialable) {
+		t.Fatalf("port %d not dialable: %v, %v", port, dialable, err)
+	}
+	if fresh, _ := m.Fresh(); held(fresh) {
+		t.Fatal("a server outside the Terminals was listed as theirs")
+	}
+	if m.Stop(cmd.Process.Pid) {
+		t.Fatal("stopped a server outside the Terminals")
+	}
+}
+
+func TestPocketdsOwnListenersAreNotDialable(t *testing.T) {
+	own, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer own.Close()
+	dialable, err := NewMonitor(func() map[int]string { return nil }).Dialable(own.Addr().(*net.TCPAddr).Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(dialable, func(p proto.Port) bool { return p.Port == own.Addr().(*net.TCPAddr).Port }) {
+		t.Fatal("pocketd's own listener is dialable")
+	}
+}

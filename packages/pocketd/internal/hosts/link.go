@@ -32,7 +32,7 @@ type Link struct {
 	Version string
 	Uptime  uint64
 	Failure Failure
-	// Preview is the local port of the proxy to the host's Terminal ports, 0 for none.
+	// Preview is the local port of the proxy to the host user's servers, 0 for none.
 	Preview    int
 	PreviewKey *[32]byte
 }

@@ -14,7 +14,7 @@ import (
 	"pocketd/internal/proto"
 )
 
-// previewing is the proxy to a host's Terminal ports, served while its link is online.
+// previewing is the proxy to a host's own servers, served while its link is online.
 type previewing struct {
 	cancel context.CancelFunc
 	port   int

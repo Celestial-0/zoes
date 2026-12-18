@@ -3,11 +3,11 @@ package proto
 // CapPorts gates ports.list and port.stop.
 const CapPorts = "ports.v1"
 
-// CapPortTunnel gates port.dial: a raw tunnel to a port the host's Terminals listen on.
+// CapPortTunnel gates port.dial: a raw tunnel to a port the host's user listens on.
 const CapPortTunnel = "port.tunnel.v1"
 
 const (
-	// CodePortUnknown: no listener the Terminals started has the pid port.stop names, or the port port.dial names.
+	// CodePortUnknown: no listener the Terminals started has the pid port.stop names, or none of this user's has the port port.dial names.
 	CodePortUnknown = "port_unknown"
 	// CodePortRefused: port.dial named a port pocketd listens on itself.
 	CodePortRefused = "port_refused"

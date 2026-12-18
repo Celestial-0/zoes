@@ -46,7 +46,7 @@ func connect(t *testing.T, port int, host string, to int) (net.Conn, byte) {
 	return c, reply[3]
 }
 
-func TestAHostsTerminalServerOpensThroughItsPreviewProxyAndNothingElseDoes(t *testing.T) {
+func TestAHostsOwnServersOpenThroughItsPreviewProxyAndNothingElseDoes(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("needs python3 for a dev server")
 	}
@@ -59,11 +59,13 @@ func TestAHostsTerminalServerOpensThroughItsPreviewProxyAndNothingElseDoes(t *te
 	// An agent keeps its Terminal while the shell that started the server exits.
 	adopted := freePort(t)
 	host.Spawn("sh", "-c", `sh -c 'python3 -m http.server "$0" --bind 127.0.0.1 &' "$0"; sleep 60`, strconv.Itoa(adopted))
-	other, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
+	outside := freePort(t)
+	server := exec.Command("python3", "-m", "http.server", strconv.Itoa(outside), "--bind", "127.0.0.1")
+	if err := server.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer other.Close()
+	defer func() { server.Process.Kill(); server.Wait() }()
+	closed := freePort(t)
 
 	owner := mac.Owner(proto.CapHosts)
 	addDevbox(owner)
@@ -75,7 +77,7 @@ func TestAHostsTerminalServerOpensThroughItsPreviewProxyAndNothingElseDoes(t *te
 		return ok && h.Link.State == proto.LinkOnline && h.Preview != 0
 	})
 
-	for _, port := range []int{dev, adopted} {
+	for _, port := range []int{dev, adopted, outside} {
 		var page string
 		host.eventually(fmt.Sprintf("server on %d to answer through the proxy", port), func() bool {
 			c, code := connect(t, preview, "localhost", port)
@@ -119,8 +121,23 @@ func TestAHostsTerminalServerOpensThroughItsPreviewProxyAndNothingElseDoes(t *te
 	}
 	t.Logf("through the forward on :%d, localhost:%d said %q", local, adopted, resp.Status)
 
-	if _, code := connect(t, preview, "localhost", other.Addr().(*net.TCPAddr).Port); code != 5 {
-		t.Fatalf("a port no Terminal listens on answered %d, want refused", code)
+	if _, code := connect(t, preview, "localhost", closed); code != 5 {
+		t.Fatalf("a port nothing listens on answered %d, want refused", code)
+	}
+	refused, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", preview), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer refused.Close()
+	refused.SetDeadline(time.Now().Add(10 * time.Second))
+	req = append(binary.BigEndian.AppendUint16([]byte("ZPF2"), uint16(closed)), make([]byte, 16)...)
+	if _, err := refused.Write(req); err != nil {
+		t.Fatal(err)
+	}
+	answer, err := io.ReadAll(refused)
+	if err != nil || len(answer) < 66 || binary.BigEndian.Uint16(answer) != 0 ||
+		!ed25519.Verify(key[:], append(req, answer[:2]...), answer[2:66]) || string(answer[66:]) != "Nothing of yours listens on that port" {
+		t.Fatalf("a lease for a closed port answered %q, %v", answer, err)
 	}
 	if _, code := connect(t, preview, "example.com", 80); code != 2 {
 		t.Fatalf("a host that isn't loopback answered %d, want not allowed", code)

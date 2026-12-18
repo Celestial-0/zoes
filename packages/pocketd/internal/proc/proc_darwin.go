@@ -91,3 +91,9 @@ split:
 	}
 	return argv, env
 }
+
+// Mine is whether pid runs as this user.
+func Mine(pid int) bool {
+	kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	return err == nil && kp.Proc.P_pid == int32(pid) && kp.Eproc.Pcred.P_ruid == uint32(unix.Getuid())
+}
