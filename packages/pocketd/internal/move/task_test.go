@@ -4,9 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"pocketd/internal/proto"
+	"pocketd/internal/registry"
+	"pocketd/internal/worktree"
 )
 
 func TestATaskReceivesOnlyMissingCommitsAndTheCallersUncommittedCode(t *testing.T) {
@@ -32,6 +37,33 @@ func TestATaskReceivesOnlyMissingCommitsAndTheCallersUncommittedCode(t *testing.
 	if git(t, cwd, "status", "--porcelain") != before {
 		t.Fatal("caller index changed")
 	}
+}
+
+func TestATasksWorktreeStaysOffTheSidebarUntilTracked(t *testing.T) {
+	src, cwd, dst, project := repos(t)
+	p, err := PackFor(src, cwd, dst, project, "hidden1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	placed, err := PlaceTask(dst, project, "hidden1", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listed(t, project, placed.Path, registry.File{}) {
+		t.Fatal("task worktree listed")
+	}
+	if !listed(t, project, placed.Path, registry.File{Tracked: []string{placed.Path}}) {
+		t.Fatal("tracked task worktree not listed")
+	}
+}
+
+func listed(t *testing.T, project, tree string, f registry.File) bool {
+	t.Helper()
+	ws, err := worktree.List(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.ContainsFunc(worktree.Listed(f, ws), func(w proto.Worktree) bool { return w.Path == tree })
 }
 
 func TestATaskReturnsABranchWithoutMergingAndRemovesItsWorktree(t *testing.T) {
@@ -96,6 +128,9 @@ func TestAFailedFetchKeepsTheTaskWorktree(t *testing.T) {
 	}
 	if _, err = os.Stat(placed.Path); err != nil {
 		t.Fatal("worktree lost", err)
+	}
+	if !listed(t, project, placed.Path, registry.File{}) {
+		t.Fatal("the kept worktree, holding the task's work, isn't listed")
 	}
 }
 

@@ -643,7 +643,7 @@ func (m *Manager) openThere(ctx context.Context, j *job) error {
 		if j.Thread {
 			placed, err = PlaceHere(dst, j.Placed.Project, j.Bundle, *j.Pack)
 		} else {
-			placed, err = PlaceBranchAt(dst, j.Placed.Project, file, j.Bundle, *j.Pack, j.TargetBranch)
+			placed, err = PlaceBranchAt(dst, j.Placed.Project, file, j.Bundle, *j.Pack, j.TargetBranch, false)
 		}
 		if err != nil {
 			return err

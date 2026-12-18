@@ -9,6 +9,7 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 	"pocketd/internal/ops"
+	"pocketd/internal/worktree"
 )
 
 type Placed struct {
@@ -82,9 +83,9 @@ func Place(h *Host, project, root, name, bundle string, p Pack) (Placed, error) 
 	return Placed{}, errors.New("no free worktree folder")
 }
 func PlaceAt(h *Host, project, file, bundle string, p Pack) (Placed, error) {
-	return PlaceBranchAt(h, project, file, bundle, p, p.Branch)
+	return PlaceBranchAt(h, project, file, bundle, p, p.Branch, false)
 }
-func PlaceBranchAt(h *Host, project, file, bundle string, p Pack, branch string) (Placed, error) {
+func PlaceBranchAt(h *Host, project, file, bundle string, p Pack, branch string, task bool) (Placed, error) {
 	defer lockProject(project)()
 	placed := Placed{Project: project, Branch: branch}
 	if !validBranch(branch) || !validPack(p) {
@@ -161,6 +162,12 @@ func PlaceBranchAt(h *Host, project, file, bundle string, p Pack, branch string)
 		}
 		if err = h.write(dir+"/zoes-move", []byte(p.Carry)); err != nil {
 			return placed, err
+		}
+		// Before the made marker: a project scan between the two would list a task's tree.
+		if task {
+			if err = h.write(dir+"/"+worktree.TaskMarker, nil); err != nil {
+				return placed, err
+			}
 		}
 		if err = h.write(dir+"/anywhere", nil); err != nil {
 			return placed, err

@@ -162,6 +162,7 @@ func stamp(path string) string {
 		b.WriteString(n)
 		at(filepath.Join(linked, n, "HEAD"))
 		at(filepath.Join(linked, n, worktree.Marker))
+		at(filepath.Join(linked, n, worktree.TaskMarker))
 	}
 	return b.String()
 }

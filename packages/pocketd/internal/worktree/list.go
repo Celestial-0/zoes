@@ -20,6 +20,8 @@ type Worktree struct {
 	Main               bool
 	// Made: Zoes made it, whatever folder it is in.
 	Made bool
+	// Task: Zoes placed it for a task another session handed over, so it shows only once tracked.
+	Task bool
 }
 
 // Marker is the file Zoes leaves in the git folder of a Worktree it makes,
@@ -27,8 +29,16 @@ type Worktree struct {
 // It keeps the old name: desktops and hosts' pocketds from before the rename read only this file.
 const Marker = "anywhere"
 
+// TaskMarker is the file next to Marker in the git folder of a Worktree placed for a task (move.PlaceTask).
+const TaskMarker = "zoes-task"
+
 // markerPath is where tree's Marker goes; "" when tree isn't a linked worktree.
 func markerPath(tree string) string {
+	return gitFile(tree, Marker)
+}
+
+// gitFile is the path of name in tree's git folder; "" when tree isn't a linked worktree.
+func gitFile(tree, name string) string {
 	raw, _ := os.ReadFile(filepath.Join(tree, ".git"))
 	dir, linked := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir: ")
 	if !linked {
@@ -37,7 +47,7 @@ func markerPath(tree string) string {
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(tree, dir)
 	}
-	return filepath.Join(dir, Marker)
+	return filepath.Join(dir, name)
 }
 
 // MadeAt is when Zoes made the Worktree at tree, in Unix milliseconds; 0
@@ -70,6 +80,11 @@ func mark(tree string) {
 
 func marked(tree string) bool {
 	_, err := os.Stat(markerPath(tree))
+	return err == nil
+}
+
+func taskMarked(tree string) bool {
+	_, err := os.Stat(gitFile(tree, TaskMarker))
 	return err == nil
 }
 
@@ -117,6 +132,7 @@ func List(project string) ([]Worktree, error) {
 	if len(ws) > 1 {
 		for i := 1; i < len(ws); i++ {
 			ws[i].Made = marked(ws[i].Path)
+			ws[i].Task = taskMarked(ws[i].Path)
 		}
 		slices.SortStableFunc(ws[1:], func(a, b Worktree) int { return cmp.Compare(born(a.Path), born(b.Path)) })
 	}
@@ -164,7 +180,7 @@ func Listed(f registry.File, ws []Worktree) []proto.Worktree {
 	out := []proto.Worktree{}
 	for _, w := range ws {
 		tracked := slices.Contains(f.Tracked, w.Path)
-		if w.Main || w.Made && !slices.Contains(f.AgentWorktrees, w.Path) || tracked {
+		if w.Main || w.Made && !w.Task && !slices.Contains(f.AgentWorktrees, w.Path) || tracked {
 			out = append(out, proto.Worktree{Name: w.Name, Path: w.Path, Branch: w.Branch, IsMain: w.Main, CreatedAt: born(w.Path) / 1e6})
 		}
 	}

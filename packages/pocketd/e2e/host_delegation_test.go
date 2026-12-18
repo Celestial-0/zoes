@@ -19,6 +19,7 @@ import (
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
+	"pocketd/internal/workspace"
 )
 
 func linkedHost(t *testing.T, hostOpts ...func(*Harness)) (mac, host *Harness) {
@@ -157,6 +158,25 @@ func TestCancellingAHostTaskInterruptsTheChildThere(t *testing.T) {
 
 	hostTask(mac, phone, parent, 1, "cancelled")
 	host.WaitScreen(child.TerminalID, "interrupt")
+}
+
+func TestAHostTasksWorktreeStaysOffTheHostsProjectList(t *testing.T) {
+	mac, host := linkedHost(t)
+	phone, parent := phoneChat(t, mac)
+	phone.Prompt(parent, `mcp delegate_task {"task":"hang","target":{"environmentId":"devbox"}}`)
+	task := hostTask(mac, phone, parent, 1, "working")
+	child, ok := hostAgent(t, host, task.ChildID)
+	if !ok {
+		t.Fatalf("the host doesn't list %s", task.ChildID)
+	}
+	if !strings.Contains(gitOut(t, host.Repo, "worktree", "list"), child.Cwd) {
+		t.Fatalf("the task's worktree %s isn't on the host", child.Cwd)
+	}
+	// The host lists worktrees from its periodic scan; wait past one.
+	time.Sleep(workspace.Poll + time.Second)
+	if got := listedTrees(t, host.Owner(proto.CapWorkspace), "pl"); slices.Contains(got, child.Cwd) {
+		t.Fatalf("the host lists the task's worktree %s: %v", child.Cwd, got)
+	}
 }
 
 func TestARestartMidHostDelegationResumesAndSettles(t *testing.T) {

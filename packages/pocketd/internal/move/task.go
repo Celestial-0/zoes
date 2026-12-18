@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"pocketd/internal/gitcmd"
+	"pocketd/internal/worktree"
 	"strings"
 )
 
@@ -123,7 +124,7 @@ func PlaceTask(dst *Host, project, id string, p Pack) (Placed, error) {
 		}
 	}
 	p.Bundle = nil
-	return PlaceBranchAt(dst, project, dst.Shared+"/worktrees/tasks/"+id, file, p, branch)
+	return PlaceBranchAt(dst, project, dst.Shared+"/worktrees/tasks/"+id, file, p, branch, true)
 }
 
 func ReturnTask(src *Host, cwd string, dst *Host, placed Placed, initial Pack, name, id string) (string, error) {
@@ -164,6 +165,10 @@ func ReturnTask(src *Host, cwd string, dst *Host, placed Placed, initial Pack, n
 		_, err = src.git(cwd, nil, "fetch", "-q", file, result.Carry+":refs/heads/"+branch)
 	}
 	if err != nil {
+		// The kept tree holds the task's work: list it again, as the sidebar shows an agent's tree it couldn't reap.
+		if dir, dirErr := dst.git(placed.Path, nil, "rev-parse", "--absolute-git-dir"); dirErr == nil {
+			_ = dst.remove(dir + "/" + worktree.TaskMarker)
+		}
 		return "", fmt.Errorf("Fetch result (remote worktree kept): %w", err)
 	}
 	Undo(dst, placed)
