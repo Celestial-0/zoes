@@ -880,7 +880,7 @@ func TestATurnTheChildStartsOnItsOwnLeavesItsSettledTaskAloneAndAPromptOpensAFol
 
 // followUpsAfter sends a settled child msg, whose turn start answers with start, runs the child's next turn, and
 // returns the child's tasks after the one it settled. sent, if set, runs once the turn start is done.
-func followUpsAfter(t *testing.T, msg SendPayload, start func() (map[string]any, error), sent func(*Store)) []Delegation {
+func followUpsAfter(t *testing.T, want int, msg SendPayload, start func() (map[string]any, error), sent func(*Store)) []Delegation {
 	t.Helper()
 	s := openTest(t)
 	putSession(t, s, Session{ID: "p", Agent: "claude", Access: "auto", Status: "working", Project: "proj", Cwd: "/r"})
@@ -929,6 +929,11 @@ func followUpsAfter(t *testing.T, msg SendPayload, start func() (map[string]any,
 	k.Summary(proto.AgentSummary{ID: "child-1", Provider: "codex", Status: "done"})
 	k.Flush()
 	time.Sleep(150 * time.Millisecond)
+	// The writer opens a follow-up after Flush returns and settles it on a goroutine, both of which a busy runner can hold past the sleep.
+	waitFor(t, func() bool {
+		fs := tasks()[1:]
+		return len(fs) >= want && (len(fs) == 0 || fs[0].Status != TaskWorking)
+	})
 	return tasks()[1:]
 }
 
@@ -938,26 +943,26 @@ func TestAPromptSentBeforeTheSinkRecordedTheTurnBeforeAsEndedStillOpensAFollowUp
 	late := func(s *Store) {
 		s.db.Exec(`UPDATE turns SET ended_at = (SELECT MAX(created_at) + 5 FROM outbox WHERE session_id = 'child-1') WHERE session_id = 'child-1'`)
 	}
-	if fs := followUpsAfter(t, SendPayload{Text: "Add a test"}, started, late); len(fs) != 1 || fs[0].Summary != "Next reply" {
+	if fs := followUpsAfter(t, 1, SendPayload{Text: "Add a test"}, started, late); len(fs) != 1 || fs[0].Summary != "Next reply" {
 		t.Fatalf("follow-ups %+v", fs)
 	}
 }
 
 func TestAWakeToASettledChildOpensAFollowUp(t *testing.T) {
-	if fs := followUpsAfter(t, SendPayload{Text: "Delegated task t9 reached a terminal state.", Origin: OriginWake}, started, nil); len(fs) != 1 || fs[0].Summary != "Next reply" {
+	if fs := followUpsAfter(t, 1, SendPayload{Text: "Delegated task t9 reached a terminal state.", Origin: OriginWake}, started, nil); len(fs) != 1 || fs[0].Summary != "Next reply" {
 		t.Fatalf("follow-ups %+v", fs)
 	}
 }
 
 func TestAQuestionNoticeToASettledChildOpensNoFollowUp(t *testing.T) {
-	if fs := followUpsAfter(t, SendPayload{Text: "Delegated task t9 is blocked on a question.", Origin: OriginQuestion}, started, nil); len(fs) != 0 {
+	if fs := followUpsAfter(t, 0, SendPayload{Text: "Delegated task t9 is blocked on a question.", Origin: OriginQuestion}, started, nil); len(fs) != 0 {
 		t.Fatalf("follow-ups %+v", fs)
 	}
 }
 
 func TestABotsMessageToASettledChildOpensAFollowUpQueuedOrNot(t *testing.T) {
 	for _, mode := range []string{"", "queue"} {
-		fs := followUpsAfter(t, SendPayload{Text: "Add a test", Mode: mode, Origin: OriginContext, Refs: []string{RefFollowUp}}, started, nil)
+		fs := followUpsAfter(t, 1, SendPayload{Text: "Add a test", Mode: mode, Origin: OriginContext, Refs: []string{RefFollowUp}}, started, nil)
 		if len(fs) != 1 || fs[0].Summary != "Next reply" || fs[0].Brief != "Add a test" {
 			t.Errorf("mode %q: follow-ups %+v", mode, fs)
 		}
@@ -965,14 +970,14 @@ func TestABotsMessageToASettledChildOpensAFollowUpQueuedOrNot(t *testing.T) {
 }
 
 func TestContextSentToASettledChildOpensNoFollowUp(t *testing.T) {
-	if fs := followUpsAfter(t, SendPayload{Text: "The branch moved.", Origin: OriginContext}, started, nil); len(fs) != 0 {
+	if fs := followUpsAfter(t, 0, SendPayload{Text: "The branch moved.", Origin: OriginContext}, started, nil); len(fs) != 0 {
 		t.Fatalf("follow-ups %+v", fs)
 	}
 }
 
 func TestAPromptTheChildRefusedOpensNoFollowUp(t *testing.T) {
 	for _, msg := range []SendPayload{{Text: "Add a test"}, {Text: "Add a test", Origin: OriginContext, Refs: []string{RefFollowUp}}} {
-		if fs := followUpsAfter(t, msg, func() (map[string]any, error) { return nil, errors.New("the agent is gone") }, nil); len(fs) != 0 {
+		if fs := followUpsAfter(t, 0, msg, func() (map[string]any, error) { return nil, errors.New("the agent is gone") }, nil); len(fs) != 0 {
 			t.Fatalf("follow-ups %+v", fs)
 		}
 	}
@@ -980,7 +985,7 @@ func TestAPromptTheChildRefusedOpensNoFollowUp(t *testing.T) {
 
 func TestAPromptThatStartsNoTurnOpensNoFollowUp(t *testing.T) {
 	for _, msg := range []SendPayload{{Text: "/goal pause"}, {Text: "/goal pause", Origin: OriginContext, Refs: []string{RefFollowUp}}} {
-		if fs := followUpsAfter(t, msg, func() (map[string]any, error) { return map[string]any{"turnless": true}, nil }, nil); len(fs) != 0 {
+		if fs := followUpsAfter(t, 0, msg, func() (map[string]any, error) { return map[string]any{"turnless": true}, nil }, nil); len(fs) != 0 {
 			t.Fatalf("follow-ups %+v", fs)
 		}
 	}
