@@ -303,6 +303,7 @@ impl Editor {
             return;
         }
         self.action = if found.text.is_some() { Action::Text } else { Action::Larger };
+        self.pending_action = Some(self.action);
         cx.emit(EditorEvent::Pick(chip::element(&pick, found.context)));
         self.selected = Some(Selected { pick, refusal: found.refusal, text: found.text });
         self.notice = None;
