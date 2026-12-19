@@ -1,6 +1,6 @@
 # Zoes, coding agent workspace
 
-> Zoes, formerly named Anywhere (zoes.dev, github.com/mingo023/anywhere) is a coding agent workspace: a free, open source (MIT) desktop app for running and driving many coding agents at once in one app. It runs on macOS 13 or later, with unsigned builds for Linux (x86_64, installed with `curl -fsSL https://zoes.dev/install.sh | sh`) and Windows (x64, a per-user installer). There is no account, no cloud tier and no premium tier.
+> Zoes, formerly named Anywhere (zoes.dev, github.com/mingo023/anywhere) is a coding agent workspace: an open source (MIT) desktop app for running and driving many coding agents at once in one app. It runs on macOS 13 or later, with unsigned builds for Linux (x86_64, installed with `curl -fsSL https://zoes.dev/install.sh | sh`) and Windows (x64, a per-user installer). Free for individuals. Paid for teams. There is no account.
 
 - The desktop app is Rust on GPUI. A Go daemon, pocketd, owns the terminals, so agents keep running after the window closes.
 - It runs fourteen agent CLIs that are already installed and signed in on the machine: Claude Code (`claude`), Codex (`codex`), Cursor CLI (`cursor-agent`), Grok Build (`grok`), OpenCode (`opencode`), Pi (`pi`), omp (`omp`), fx (`fx`), Hermes Agent (`hermes`), Antigravity (`agy`), GitHub Copilot CLI (`copilot`), Kimi Code CLI (`kimi`), Cline (`cline`) and Mistral Vibe (`vibe`). It does not proxy models or resell tokens.
@@ -36,11 +36,11 @@
 - [Vibe Kanban alternative](https://zoes.dev/blog/vibe-kanban-alternative): What Vibe Kanban's shutdown changed, whether you need to switch, how Zoes's Board starts each ticket in its own worktree, and when Vibe Kanban fits better.
 - [How to run multiple Claude Code agents in parallel](https://zoes.dev/blog/run-multiple-claude-code-agents-in-parallel): One git worktree per agent, by hand with git or in Zoes, with status, diffs and sessions that keep running.
 - [Zoes vs Conductor](https://zoes.dev/blog/conductor-alternative): An open-source Conductor alternative: license, price, platforms, agents and local sessions compared, and when Conductor fits better.
-- [Zoes vs T3 Code](https://zoes.dev/blog/t3-code-alternative): A T3 Code alternative: two free MIT apps compared on platforms, agents, phone and web clients and closing the window, and when T3 Code fits better.
+- [Zoes vs T3 Code](https://zoes.dev/blog/t3-code-alternative): A T3 Code alternative: two MIT apps compared on platforms, agents, phone and web clients and closing the window, and when T3 Code fits better. Zoes is free for individuals and paid for teams.
 - [Crystal is now Nimbalyst](https://zoes.dev/blog/crystal-alternative): Crystal was deprecated in February 2026 and replaced by Nimbalyst; options for parallel Claude Code and Codex sessions in git worktrees.
 - [Best tools to run multiple coding agents in parallel](https://zoes.dev/blog/best-tools-run-multiple-coding-agents): Zoes, Conductor, Paradev, Synara, Orca, Zeron, MonoCode and T3 Code compared from their own sites, checked 18 November 2026.
 - [Keep coding agents running after you close the window](https://zoes.dev/blog/coding-agents-keep-running-after-closing-window): How pocketd keeps sessions and automations running when the window closes, and the other ways to keep agents alive.
-- [A free, open-source agent workspace with no paid tier](https://zoes.dev/blog/open-source-agent-workspace-no-paid-tier): What free means across Paradev, Synara, T3 Code and Zoes, and what Zoes includes at $0 with no account.
+- [What free means across open-source agent workspaces](https://zoes.dev/blog/open-source-agent-workspace-no-paid-tier): What free means across Paradev, Synara, T3 Code and Zoes. Zoes is free for individuals and paid for teams.
 - [Native, not Electron](https://zoes.dev/blog/native-mac-app-coding-agents-rust-gpui): Zoes's stack, a Rust window on GPUI and a Go daemon, and other native-minded agent apps.
 - [Run multiple Codex CLI agents in git worktrees](https://zoes.dev/blog/run-multiple-codex-agents-git-worktrees): One worktree per Codex agent, in a terminal or as a chat, next to Claude Code on one repository.
 - [Script coding agents from your shell](https://zoes.dev/blog/script-claude-code-codex-from-cli): Start sessions, send prompts and branch on the exit codes of zoes session wait, with recipes for tickets and cron.

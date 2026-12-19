@@ -25,7 +25,7 @@
 			<link>https://zoes.dev/blog/vibe-kanban-alternative</link>
 			<guid isPermaLink="false">https://getanywhere.dev/blog/vibe-kanban-alternative</guid>
 			<pubDate>Sat, 21 Nov 2026 00:00:00 +0000</pubDate>
-			<description>Vibe Kanban is now community maintained and still runs locally. If you want a free, MIT desktop app whose Board starts each ticket in its own git worktree, compare Zoes.</description>
+			<description>Vibe Kanban is now community maintained and still runs locally. If you want an MIT desktop app whose Board starts each ticket in its own git worktree, compare Zoes. Free for individuals. Paid for teams.</description>
 		</item>
 		<item>
 			<title>How to clean up the git worktrees your coding agents leave behind</title>
@@ -53,14 +53,14 @@
 			<link>https://zoes.dev/blog/t3-code-alternative</link>
 			<guid isPermaLink="false">https://getanywhere.dev/blog/t3-code-alternative</guid>
 			<pubDate>Wed, 18 Nov 2026 00:00:00 +0000</pubDate>
-			<description>Zoes vs T3 Code, two free MIT apps for coding agents: platforms, agents, phone apps, what happens when you close the window, and when T3 Code fits better.</description>
+			<description>Zoes vs T3 Code, two MIT apps for coding agents: platforms, agents, phone apps, what happens when you close the window, and when T3 Code fits better. Zoes is free for individuals and paid for teams.</description>
 		</item>
 		<item>
 			<title>Crystal is now Nimbalyst: options for parallel Claude Code and Codex sessions</title>
 			<link>https://zoes.dev/blog/crystal-alternative</link>
 			<guid isPermaLink="false">https://getanywhere.dev/blog/crystal-alternative</guid>
 			<pubDate>Wed, 18 Nov 2026 00:00:00 +0000</pubDate>
-			<description>Crystal was deprecated in February 2026 and replaced by Nimbalyst. Your options, including Zoes, a free MIT app for parallel agents in git worktrees.</description>
+			<description>Crystal was deprecated in February 2026 and replaced by Nimbalyst. Your options, including Zoes, an MIT app for parallel agents in git worktrees. Free for individuals. Paid for teams.</description>
 		</item>
 		<item>
 			<title>Best tools to run multiple coding agents in parallel on Mac (2026), compared fairly</title>
@@ -77,11 +77,11 @@
 			<description>Why agents stop when a window closes, and how Zoes's daemon, pocketd, keeps Claude Code, Codex and other sessions and automations running.</description>
 		</item>
 		<item>
-			<title>A free, open-source agent workspace with no paid tier</title>
+			<title>What free means across open-source agent workspaces</title>
 			<link>https://zoes.dev/blog/open-source-agent-workspace-no-paid-tier</link>
 			<guid isPermaLink="false">https://getanywhere.dev/blog/open-source-agent-workspace-no-paid-tier</guid>
 			<pubDate>Wed, 18 Nov 2026 00:00:00 +0000</pubDate>
-			<description>What free means across open-source agent workspaces like Paradev, Synara and T3 Code, and what Zoes includes at $0: automations, Board, SSH hosts and the CLI.</description>
+			<description>What free means across open-source agent workspaces like Paradev, Synara and T3 Code. Zoes is free for individuals and paid for teams.</description>
 		</item>
 		<item>
 			<title>Native, not Electron: a Rust/GPUI app for your coding agents</title>

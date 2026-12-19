@@ -140,7 +140,7 @@ const free: Figure = {
 	html: `<div class="b-duo b-duo-3">${panel(`<div class="b-rail">${ui.rail({ active: "board" })}</div>`, "b-rail-panel")}${panel(
 		`<div class="b-menu">${ui.machineMenu({ machines: f.MACHINES, current: "This Mac" })}</div>`,
 	)}${panel(ui.terminal({ tabs: [{ label: "zsh", selected: true }], lines: [[["$ ", "text-3"], "zoes project list"], [["$ ", "text-3"]]] }), "b-term-s")}</div>`,
-	caption: "Automations, Board, other machines over SSH and the zoes command, all at $0.",
+	caption: "Automations, Board, other machines over SSH and the zoes command.",
 };
 
 const native: Figure = {

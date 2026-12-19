@@ -1,7 +1,7 @@
 ---
 import Blog from "../../layouts/Blog.astro";
 ---
-<Blog title="Crystal is now Nimbalyst: your options – Zoes, coding agent workspace" description="Crystal was deprecated in February 2026 and replaced by Nimbalyst. Your options, including Zoes, a free MIT app for parallel agents in git worktrees." path="/blog/crystal-alternative" article={{author: "Minh Ngo", published: "2026-11-18", modified: "2026-11-18"}}>
+<Blog title="Crystal is now Nimbalyst: your options – Zoes, coding agent workspace" description="Crystal was deprecated in February 2026 and replaced by Nimbalyst. Your options, including Zoes, an MIT app for parallel agents in git worktrees. Free for individuals. Paid for teams." path="/blog/crystal-alternative" article={{author: "Minh Ngo", published: "2026-11-18", modified: "2026-12-19"}}>
 	<script is:inline slot="head" type="application/ld+json">
 {
 	"@context": "https://schema.org",
@@ -10,9 +10,9 @@ import Blog from "../../layouts/Blog.astro";
 			"@type": "BlogPosting",
 			"@id": "https://zoes.dev/blog/crystal-alternative#article",
 			"headline": "Crystal is now Nimbalyst: options for parallel Claude Code and Codex sessions",
-			"description": "Crystal was deprecated in February 2026 and replaced by Nimbalyst. Your options, including Zoes, a free MIT app for parallel agents in git worktrees.",
+			"description": "Crystal was deprecated in February 2026 and replaced by Nimbalyst. Your options, including Zoes, an MIT app for parallel agents in git worktrees. Free for individuals. Paid for teams.",
 			"datePublished": "2026-11-18",
-			"dateModified": "2026-11-18",
+			"dateModified": "2026-12-19",
 			"inLanguage": "en",
 			"keywords": "crystal alternative, crystal deprecated, crystal claude code, crystal nimbalyst, parallel claude code codex sessions git worktrees",
 			"author": { "@type": "Person", "name": "Minh Ngo" },
@@ -24,9 +24,9 @@ import Blog from "../../layouts/Blog.astro";
 		{
 			"@type": "FAQPage",
 			"mainEntity": [
-				{ "@type": "Question", "name": "Is Crystal still maintained?", "acceptedAnswer": { "@type": "Answer", "text": "Crystal, the MIT app for running Claude Code and Codex sessions in parallel git worktrees, was deprecated in February 2026 and replaced by Nimbalyst. If you want another open-source option, Zoes is a free MIT Mac app that runs Claude Code, Codex and eight more agents in separate worktrees, with status and diff review." } },
+				{ "@type": "Question", "name": "Is Crystal still maintained?", "acceptedAnswer": { "@type": "Answer", "text": "Crystal, the MIT app for running Claude Code and Codex sessions in parallel git worktrees, was deprecated in February 2026 and replaced by Nimbalyst. If you want another open-source option, Zoes is an MIT Mac app that runs Claude Code, Codex and eight more agents in separate worktrees, with status and diff review. Free for individuals. Paid for teams." } },
 				{ "@type": "Question", "name": "What replaced Crystal?", "acceptedAnswer": { "@type": "Answer", "text": "Nimbalyst. Crystal's README says Crystal is deprecated and replaced by Nimbalyst, and gives February 2026 as the deprecation date." } },
-				{ "@type": "Question", "name": "Is there an open-source Crystal alternative?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Zoes is MIT licensed and free, with no account and no paid tier. Paradev, Synara, Orca, Zeron and MonoCode are also MIT-licensed apps for running coding agents in parallel. Crystal's own repository is still public under MIT." } },
+				{ "@type": "Question", "name": "Is there an open-source Crystal alternative?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Zoes is MIT licensed. Free for individuals. Paid for teams. Paradev, Synara, Orca, Zeron and MonoCode are also MIT-licensed apps for running coding agents in parallel. Crystal's own repository is still public under MIT." } },
 				{ "@type": "Question", "name": "Can I run Claude Code and Codex side by side like in Crystal?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. In Zoes, start each agent in its own worktree of the same project. Claude Code and Codex both run in a real terminal or as a chat, and both report Working, Needs you, Done, Failed or Idle from either." } }
 			]
 		},
@@ -41,7 +41,7 @@ import Blog from "../../layouts/Blog.astro";
 	]
 }
 	</script>
-	<p class="lede">Crystal, the MIT app for running Claude Code and Codex sessions in parallel git worktrees, was deprecated in February 2026 and replaced by Nimbalyst. If you want another open-source option, Zoes is a free MIT Mac app that runs Claude Code, Codex and eight more agents in separate worktrees, with status and diff review.</p>
+	<p class="lede">Crystal, the MIT app for running Claude Code and Codex sessions in parallel git worktrees, was deprecated in February 2026 and replaced by Nimbalyst. If you want another open-source option, Zoes is an MIT Mac app that runs Claude Code, Codex and eight more agents in separate worktrees, with status and diff review. Free for individuals. Paid for teams.</p>
 	<div class="callout">
 		<p><span class="callout-title">Disclosure</span>The Zoes team wrote this. Facts about other tools come from their own sites and repositories, checked on 18 November 2026.</p>
 	</div>
@@ -64,7 +64,7 @@ import Blog from "../../layouts/Blog.astro";
 	<p>Crystal's README names Nimbalyst as its replacement. If you want the path Crystal itself recommends, start from the <a href="https://github.com/stravu/crystal">Crystal repository</a>.</p>
 
 	<h2 id="anywhere">Option 2: Zoes</h2>
-	<p>Zoes is a desktop app for macOS 13 or later, with unsigned Linux and Windows builds. It is MIT licensed and costs nothing, with no account, no cloud tier, and no premium tier. For a Crystal user, the parts that matter:</p>
+	<p>Zoes is a desktop app for macOS 13 or later, with unsigned Linux and Windows builds. It is MIT licensed. Free for individuals. Paid for teams. For a Crystal user, the parts that matter:</p>
 	<ul>
 		<li><strong>Claude Code and Codex, side by side.</strong> Both run in a real terminal or as a chat, and report their status from either. Eight more agents run as a chat: Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent, and Antigravity.</li>
 		<li><strong>A worktree per session.</strong> Create it from a branch or a pull request. Setup commands in <code>.zoes/config.json</code> or <code>.zoes/setup.sh</code> run before the agent starts. See <a href="/docs/worktrees">worktrees</a>.</li>
@@ -93,7 +93,7 @@ import Blog from "../../layouts/Blog.astro";
 	<p>Git worktrees you already made outside Zoes show up in the project's menu as <strong>Import <var>n</var> worktrees</strong>, which adds them to the sidebar. For the full walkthrough, see <a href="/blog/run-multiple-claude-code-agents-in-parallel">How to run multiple Claude Code agents in parallel</a>.</p>
 
 	<div class="cta">
-		<p>Zoes is MIT licensed, with no account and no paid tier.</p>
+		<p>Zoes is MIT licensed. Free for individuals. Paid for teams.</p>
 		<a class="button primary" href="https://github.com/mingo023/anywhere">Star Zoes on GitHub</a>
 		<a class="button" href="/download/mac">Download for Mac</a>
 	</div>
@@ -112,11 +112,11 @@ import Blog from "../../layouts/Blog.astro";
 	<section class="faq" aria-labelledby="faq">
 		<h2 id="faq">FAQ</h2>
 		<h3>Is Crystal still maintained?</h3>
-		<p>Crystal, the MIT app for running Claude Code and Codex sessions in parallel git worktrees, was deprecated in February 2026 and replaced by Nimbalyst. If you want another open-source option, Zoes is a free MIT Mac app that runs Claude Code, Codex and eight more agents in separate worktrees, with status and diff review.</p>
+		<p>Crystal, the MIT app for running Claude Code and Codex sessions in parallel git worktrees, was deprecated in February 2026 and replaced by Nimbalyst. If you want another open-source option, Zoes is an MIT Mac app that runs Claude Code, Codex and eight more agents in separate worktrees, with status and diff review. Free for individuals. Paid for teams.</p>
 		<h3>What replaced Crystal?</h3>
 		<p>Nimbalyst. Crystal's README says Crystal is deprecated and replaced by Nimbalyst, and gives February 2026 as the deprecation date.</p>
 		<h3>Is there an open-source Crystal alternative?</h3>
-		<p>Yes. Zoes is MIT licensed and free, with no account and no paid tier. Paradev, Synara, Orca, Zeron and MonoCode are also MIT-licensed apps for running coding agents in parallel. Crystal's own repository is still public under MIT.</p>
+		<p>Yes. Zoes is MIT licensed. Free for individuals. Paid for teams. Paradev, Synara, Orca, Zeron and MonoCode are also MIT-licensed apps for running coding agents in parallel. Crystal's own repository is still public under MIT.</p>
 		<h3>Can I run Claude Code and Codex side by side like in Crystal?</h3>
 		<p>Yes. In Zoes, start each agent in its own worktree of the same project. Claude Code and Codex both run in a real terminal or as a chat, and both report Working, Needs you, Done, Failed or Idle from either.</p>
 	</section>

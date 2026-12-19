@@ -1,7 +1,7 @@
 ---
 import Blog from "../../layouts/Blog.astro";
 ---
-<Blog title="Vibe Kanban alternative: a local Board – Zoes, coding agent workspace" description="Vibe Kanban is community maintained and runs locally. A free MIT app whose Board starts each ticket in its own git worktree is Zoes." path="/blog/vibe-kanban-alternative" article={{author: "Minh Ngo", published: "2026-11-21", modified: "2026-11-21"}}>
+<Blog title="Vibe Kanban alternative: a local Board – Zoes, coding agent workspace" description="Vibe Kanban is community maintained and runs locally. An MIT app whose Board starts each ticket in its own git worktree is Zoes. Free for individuals. Paid for teams." path="/blog/vibe-kanban-alternative" article={{author: "Minh Ngo", published: "2026-11-21", modified: "2026-12-19"}}>
 	<script is:inline slot="head" type="application/ld+json">
 {
 	"@context": "https://schema.org",
@@ -10,9 +10,9 @@ import Blog from "../../layouts/Blog.astro";
 			"@type": "BlogPosting",
 			"@id": "https://zoes.dev/blog/vibe-kanban-alternative#article",
 			"headline": "Vibe Kanban alternative: a local Board for coding agents",
-			"description": "Vibe Kanban is community maintained and runs locally. A free MIT app whose Board starts each ticket in its own git worktree is Zoes.",
+			"description": "Vibe Kanban is community maintained and runs locally. An MIT app whose Board starts each ticket in its own git worktree is Zoes. Free for individuals. Paid for teams.",
 			"datePublished": "2026-11-21",
-			"dateModified": "2026-11-21",
+			"dateModified": "2026-12-19",
 			"inLanguage": "en",
 			"keywords": "vibe kanban alternative, vibe kanban sunset, vibe kanban replacement, kanban for coding agents, zoes vs vibe kanban",
 			"author": { "@type": "Person", "name": "Minh Ngo" },
@@ -24,11 +24,11 @@ import Blog from "../../layouts/Blog.astro";
 		{
 			"@type": "FAQPage",
 			"mainEntity": [
-				{ "@type": "Question", "name": "What is a good Vibe Kanban alternative?", "acceptedAnswer": { "@type": "Answer", "text": "First check whether you need one: Vibe Kanban is open source, community maintained and still released, and its local workspaces keep working. If you want a native desktop app instead, Zoes is a free, MIT-licensed option with a Board where each started ticket gets its own git worktree and agent session. It has no web UI, inline diff comments or preview browser." } },
+				{ "@type": "Question", "name": "What is a good Vibe Kanban alternative?", "acceptedAnswer": { "@type": "Answer", "text": "First check whether you need one: Vibe Kanban is open source, community maintained and still released, and its local workspaces keep working. If you want a native desktop app instead, Zoes is an MIT-licensed option with a Board where each started ticket gets its own git worktree and agent session. Free for individuals. Paid for teams. It has no web UI, inline diff comments or preview browser." } },
 				{ "@type": "Question", "name": "Is Vibe Kanban still maintained?", "acceptedAnswer": { "@type": "Answer", "text": "Yes, by its community. bloop, the company behind it, shut down on 10 April 2026 and said the project will live on, open source and community maintained. Remote services such as kanban issues, comments, projects and organisations were removed after 30 days, and local workspaces keep working. Version 0.1.46 was published on GitHub on 15 November 2026." } },
 				{ "@type": "Question", "name": "Does Zoes have a kanban board for coding agents?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The Board holds tickets for every project. A ticket has a title, a prompt, an agent, a project and a base branch, and optionally a priority and a label. A started ticket waits in Queued until a slot is free, then gets its own worktree and session. It runs up to 4 tickets at once by default, adjustable from 1 to 8." } },
 				{ "@type": "Question", "name": "Which agents does Zoes support?", "acceptedAnswer": { "@type": "Answer", "text": "Ten agent CLIs that you install and sign in to yourself: Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent and Antigravity. A ticket can use any of them." } },
-				{ "@type": "Question", "name": "Is Zoes free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Zoes is MIT licensed, with no account, no cloud tier and no premium tier. It runs the agent CLIs you already use." } }
+				{ "@type": "Question", "name": "Is Zoes free?", "acceptedAnswer": { "@type": "Answer", "text": "Free for individuals. Paid for teams. Zoes is MIT licensed. It runs the agent CLIs you already use." } }
 			]
 		},
 		{
@@ -42,7 +42,7 @@ import Blog from "../../layouts/Blog.astro";
 	]
 }
 	</script>
-	<p class="lede">You may not need one: Vibe Kanban is open source, community maintained and still released, and its local workspaces keep working after the company behind it shut down. If you want a native desktop app instead, Zoes is one option: free, MIT licensed, no account, with a Board where each started ticket gets its own git worktree and agent session. It lacks some things Vibe Kanban has, such as a web UI, inline diff comments and a preview browser.</p>
+	<p class="lede">You may not need one: Vibe Kanban is open source, community maintained and still released, and its local workspaces keep working after the company behind it shut down. If you want a native desktop app instead, Zoes is one option: MIT licensed, with a Board where each started ticket gets its own git worktree and agent session. Free for individuals. Paid for teams. It lacks some things Vibe Kanban has, such as a web UI, inline diff comments and a preview browser.</p>
 	<div class="callout">
 		<p><span class="callout-title">Disclosure</span>The Zoes team wrote this. Vibe Kanban facts come from its <a href="https://github.com/BloopAI/vibe-kanban">GitHub README</a>, <a href="https://github.com/BloopAI/vibe-kanban/releases">releases</a>, <a href="https://vibekanban.com/docs/getting-started">docs</a> and <a href="https://vibekanban.com/blog/shutdown">shutdown post</a>, checked on 21 November 2026. If something here is out of date, <a href="https://github.com/mingo023/anywhere/issues">open an issue</a>.</p>
 	</div>
@@ -97,7 +97,7 @@ zoes ticket delete &lt;id&gt;</code></pre>
 		<tbody>
 			<tr><td>Install</td><td>Download the macOS app (macOS 13 or later). Linux and Windows builds exist. Install and sign in to each agent CLI yourself</td><td><code>npx vibe-kanban</code>, after signing in to your coding agent</td></tr>
 			<tr><td>Interface</td><td>Native desktop app. No web UI</td><td>Web UI in your browser</td></tr>
-			<tr><td>License and price</td><td>MIT, $0, no account</td><td>Apache-2.0. Community maintained since April 2026</td></tr>
+			<tr><td>License and price</td><td>MIT. Free for individuals; paid for teams</td><td>Apache-2.0. Community maintained since April 2026</td></tr>
 			<tr><td>Board</td><td>Tickets across projects, eight status columns, 1 to 8 running at once</td><td>Kanban issues in the README; the shutdown post lists kanban issues among the removed remote services</td></tr>
 			<tr><td>Isolation</td><td>Own git worktree and session per started ticket</td><td>Git worktree and branch per workspace</td></tr>
 			<tr><td>Several repos in one task</td><td>No. One project per ticket</td><td>Yes, a workspace can hold several repositories</td></tr>
@@ -144,7 +144,7 @@ zoes ticket delete &lt;id&gt;</code></pre>
 	<section class="faq" aria-labelledby="faq">
 		<h2 id="faq">FAQ</h2>
 		<h3>What is a good Vibe Kanban alternative?</h3>
-		<p>First check whether you need one: Vibe Kanban is open source, community maintained and still released, and its local workspaces keep working. If you want a native desktop app instead, Zoes is a free, MIT-licensed option with a Board where each started ticket gets its own git worktree and agent session. It has no web UI, inline diff comments or preview browser.</p>
+		<p>First check whether you need one: Vibe Kanban is open source, community maintained and still released, and its local workspaces keep working. If you want a native desktop app instead, Zoes is an MIT-licensed option with a Board where each started ticket gets its own git worktree and agent session. Free for individuals. Paid for teams. It has no web UI, inline diff comments or preview browser.</p>
 		<h3>Is Vibe Kanban still maintained?</h3>
 		<p>Yes, by its community. bloop, the company behind it, shut down on 10 April 2026 and said the project will live on, open source and community maintained. Remote services such as kanban issues, comments, projects and organisations were removed after 30 days, and local workspaces keep working. Version 0.1.46 was published on GitHub on 15 November 2026.</p>
 		<h3>Does Zoes have a kanban board for coding agents?</h3>
@@ -152,6 +152,6 @@ zoes ticket delete &lt;id&gt;</code></pre>
 		<h3>Which agents does Zoes support?</h3>
 		<p>Ten agent CLIs that you install and sign in to yourself: Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent and Antigravity. A ticket can use any of them.</p>
 		<h3>Is Zoes free?</h3>
-		<p>Yes. Zoes is MIT licensed, with no account, no cloud tier and no premium tier. It runs the agent CLIs you already use.</p>
+		<p>Free for individuals. Paid for teams. Zoes is MIT licensed. It runs the agent CLIs you already use.</p>
 	</section>
 </Blog>

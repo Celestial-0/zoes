@@ -4,6 +4,8 @@
 
 Watch and drive many coding agents (Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, and more) in one app. Runs on macOS, Linux, and Windows, with an iPhone app to answer agents away from your desk.
 
+Free for individuals. Paid for teams.
+
 <p>
   <a href="https://zoes.dev">Website</a> ·
   <a href="https://zoes.dev/download/mac">Download</a> ·

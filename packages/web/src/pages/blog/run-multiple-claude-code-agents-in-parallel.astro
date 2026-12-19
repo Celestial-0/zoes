@@ -1,7 +1,7 @@
 ---
 import Blog from "../../layouts/Blog.astro";
 ---
-<Blog title="Run Claude Code agents in parallel – Zoes, coding agent workspace" description="Run Claude Code agents on one repo without collisions: one git worktree per agent, by hand or in Zoes, with status, diffs and sessions that keep running." path="/blog/run-multiple-claude-code-agents-in-parallel" article={{author: "Minh Ngo", published: "2026-11-18", modified: "2026-11-18"}}>
+<Blog title="Run Claude Code agents in parallel – Zoes, coding agent workspace" description="Run Claude Code agents on one repo without collisions: one git worktree per agent, by hand or in Zoes, with status, diffs and sessions that keep running." path="/blog/run-multiple-claude-code-agents-in-parallel" article={{author: "Minh Ngo", published: "2026-11-18", modified: "2026-12-19"}}>
 	<script is:inline slot="head" type="application/ld+json">
 {
 	"@context": "https://schema.org",
@@ -12,7 +12,7 @@ import Blog from "../../layouts/Blog.astro";
 			"headline": "How to run multiple Claude Code agents in parallel",
 			"description": "Run Claude Code agents on one repo without collisions: one git worktree per agent, by hand or in Zoes, with status, diffs and sessions that keep running.",
 			"datePublished": "2026-11-18",
-			"dateModified": "2026-11-18",
+			"dateModified": "2026-12-19",
 			"inLanguage": "en",
 			"keywords": "run multiple claude code agents in parallel, claude code git worktree, claude code worktrees GUI, claude code notification when done, run multiple coding agents in parallel",
 			"author": { "@type": "Person", "name": "Minh Ngo" },
@@ -34,7 +34,7 @@ import Blog from "../../layouts/Blog.astro";
 		{
 			"@type": "FAQPage",
 			"mainEntity": [
-				{ "@type": "Question", "name": "Can two Claude Code agents work on the same repo at once?", "acceptedAnswer": { "@type": "Answer", "text": "To run multiple Claude Code agents in parallel, give each agent its own git worktree so they edit separate checkouts on separate branches. You can do this by hand with git worktree add, or use Zoes, a free MIT Mac app that creates the worktree, starts the session, and shows which agent needs you." } },
+				{ "@type": "Question", "name": "Can two Claude Code agents work on the same repo at once?", "acceptedAnswer": { "@type": "Answer", "text": "To run multiple Claude Code agents in parallel, give each agent its own git worktree so they edit separate checkouts on separate branches. You can do this by hand with git worktree add, or use Zoes, an MIT Mac app that creates the worktree, starts the session, and shows which agent needs you. Free for individuals. Paid for teams." } },
 				{ "@type": "Question", "name": "Do I need a separate branch for each Claude Code agent?", "acceptedAnswer": { "@type": "Answer", "text": "For agents in separate worktrees, yes: git checks a branch out in one worktree at a time. In Zoes, a new worktree starts on a new branch of the same name. If you want an agent on your current branch instead, pick Local, which shares the project's checkout and branch." } },
 				{ "@type": "Question", "name": "How do I know when a Claude Code agent needs my input?", "acceptedAnswer": { "@type": "Answer", "text": "Zoes sets the session to Needs you when Claude Code waits on a permission, a question or a dialog. The session gets an amber dot in the sidebar, goes into the Inbox, counts on the Dock badge, and shows a macOS banner. In a terminal session, Claude Code reports this through its hooks, so trust the folder in Claude." } },
 				{ "@type": "Question", "name": "Can I start a Claude Code agent from a pull request?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. On Zoes's new session page, click the pull request button next to the branch chip and enter 123, #123 or the pull request URL. The session starts in a new worktree based on that pull request." } },
@@ -52,7 +52,7 @@ import Blog from "../../layouts/Blog.astro";
 	]
 }
 	</script>
-	<p class="lede">To run multiple Claude Code agents in parallel, give each agent its own git worktree so they edit separate checkouts on separate branches. You can do this by hand with <code>git worktree add</code>, or use Zoes, a free MIT Mac app that creates the worktree, starts the session, and shows which agent needs you.</p>
+	<p class="lede">To run multiple Claude Code agents in parallel, give each agent its own git worktree so they edit separate checkouts on separate branches. You can do this by hand with <code>git worktree add</code>, or use Zoes, an MIT Mac app that creates the worktree, starts the session, and shows which agent needs you. Free for individuals. Paid for teams.</p>
 	<p>This guide does it by hand first, so you know what is going on underneath. Then it shows the same method in Zoes, which takes over the bookkeeping.</p>
 
 	<h2 id="why-parallel-agents-collide">Why parallel Claude Code agents collide</h2>
@@ -93,7 +93,7 @@ cd ~/code/app-search-index &amp;&amp; claude</code></pre>
 	</ul>
 
 	<div class="cta">
-		<p>Zoes is free and MIT licensed, with no account and no paid tier.</p>
+		<p>Zoes is MIT licensed. Free for individuals. Paid for teams.</p>
 		<a class="button primary" href="https://github.com/mingo023/anywhere">Star Zoes on GitHub</a>
 		<a class="button" href="/download/mac">Download for Mac</a>
 	</div>
@@ -146,7 +146,7 @@ cd ~/code/app-search-index &amp;&amp; claude</code></pre>
 	<section class="faq" aria-labelledby="faq">
 		<h2 id="faq">FAQ</h2>
 		<h3>Can two Claude Code agents work on the same repo at once?</h3>
-		<p>To run multiple Claude Code agents in parallel, give each agent its own git worktree so they edit separate checkouts on separate branches. You can do this by hand with git worktree add, or use Zoes, a free MIT Mac app that creates the worktree, starts the session, and shows which agent needs you.</p>
+		<p>To run multiple Claude Code agents in parallel, give each agent its own git worktree so they edit separate checkouts on separate branches. You can do this by hand with git worktree add, or use Zoes, an MIT Mac app that creates the worktree, starts the session, and shows which agent needs you. Free for individuals. Paid for teams.</p>
 		<h3>Do I need a separate branch for each Claude Code agent?</h3>
 		<p>For agents in separate worktrees, yes: git checks a branch out in one worktree at a time. In Zoes, a new worktree starts on a new branch of the same name. If you want an agent on your current branch instead, pick Local, which shares the project's checkout and branch.</p>
 		<h3>How do I know when a Claude Code agent needs my input?</h3>
