@@ -11,6 +11,9 @@ impl Render for Editor {
             self.choose(action, window, cx);
         }
         let width: f32 = window.viewport_size().width.into();
+        if self.viewing_source {
+            self.sync_source(window, cx);
+        }
         let stage = if self.viewing_source { self.source_view() } else { self.stage(cx) };
         div()
             .flex_1()

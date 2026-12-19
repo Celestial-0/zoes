@@ -272,6 +272,7 @@ impl Editor {
             Event::Failed => {
                 self.notice = Some("The design couldn't be shown. Its source and Export still work.".into());
                 self.viewing_source = true;
+                self.park();
             }
         }
         cx.notify();
@@ -489,14 +490,22 @@ impl Editor {
 
     pub(super) fn toggle_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.viewing_source = !self.viewing_source || !web::design::SUPPORTED;
-        if self.viewing_source && self.source_rev != Some(self.editing.rev()) {
-            let html = String::from_utf8_lossy(self.editing.doc()).into_owned();
-            let shown = source::abbreviated(&html);
-            self.source_shortened = source::shortened(&html, &shown);
-            self.source.update(cx, |s, cx| s.set_value(shown, window, cx));
-            self.source_rev = Some(self.editing.rev());
+        if self.viewing_source {
+            self.park();
+            self.sync_source(window, cx);
         }
         cx.notify();
+    }
+
+    pub(super) fn sync_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.source_rev == Some(self.editing.rev()) {
+            return;
+        }
+        let html = String::from_utf8_lossy(self.editing.doc()).into_owned();
+        let shown = source::abbreviated(&html);
+        self.source_shortened = source::shortened(&html, &shown);
+        self.source.update(cx, |s, cx| s.set_value(shown, window, cx));
+        self.source_rev = Some(self.editing.rev());
     }
 
     /// Writes the document to a file the user picks: exactly the saved bytes, or the draft's when `draft`.
