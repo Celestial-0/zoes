@@ -938,3 +938,23 @@ func TestRenderedPageUsesOnlyTheResultEvenInOlderTranscripts(t *testing.T) {
 		t.Fatal("accepted a malformed result")
 	}
 }
+
+func TestRenderedCallFindsThePageOfThatCallOnly(t *testing.T) {
+	ok := func(id, out string) proto.Item {
+		return proto.Item{Kind: "tool", Call: &proto.ToolCall{ToolUseID: id, Name: "mcp__zoes__html_render", Status: "ok", Output: str(out)}}
+	}
+	items := []proto.Item{
+		ok("call_1", `{"path":"/tmp/a.html","title":"A"}`),
+		{Kind: "tool", Call: &proto.ToolCall{ToolUseID: "call_2", Name: "mcp__zoes__html_render", Status: "error", Output: str(`{"path":"/tmp/b.html","title":"B"}`)}},
+		{Kind: "tool", Call: &proto.ToolCall{ToolUseID: "call_3", Name: "Bash", Status: "ok", Output: str(`{"path":"/tmp/c.html","title":"C"}`)}},
+		ok("call_4", `{"path":"","title":"D"}`),
+	}
+	if path, title, found := RenderedCall(items, "call_1"); !found || path != "/tmp/a.html" || title != "A" {
+		t.Fatalf("call_1: %q %q %v", path, title, found)
+	}
+	for _, id := range []string{"call_2", "call_3", "call_4", "call_9", ""} {
+		if _, _, found := RenderedCall(items, id); found {
+			t.Fatalf("%s resolved to a page", id)
+		}
+	}
+}

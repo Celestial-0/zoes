@@ -26,6 +26,7 @@ import (
 	"pocketd/internal/browser"
 	"pocketd/internal/cloud"
 	"pocketd/internal/config"
+	"pocketd/internal/design"
 	"pocketd/internal/devices"
 	"pocketd/internal/events"
 	"pocketd/internal/host"
@@ -116,6 +117,8 @@ type Server struct {
 	Scheduler   *automation.Scheduler
 	// Board serves the owner's board verbs and feed; nil serves none.
 	Board *board.Store
+	// Design serves the owner's design verbs and design.changed; nil offers no design.v1.
+	Design *design.Store
 	// Locals serve the locals.v1 verbs and feed; nil serves none. Registry
 	// says which projects a Local may join, and Terminals are closed with it.
 	Locals    *locals.Locals
@@ -276,6 +279,9 @@ type conn struct {
 
 	stopAutomations func()
 	stopBoard       func()
+	stopDesign      func()
+	// designMu keeps a verb's ack ahead of the design.changed it causes.
+	designMu sync.Mutex
 	// boardMu keeps a verb's ack ahead of the snapshot it causes.
 	boardMu         sync.Mutex
 	boardCommentsID string
@@ -357,6 +363,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if c.stopBoard != nil {
 			c.stopBoard()
+		}
+		if c.stopDesign != nil {
+			c.stopDesign()
 		}
 		if c.stopRegistry != nil {
 			c.stopRegistry()
@@ -495,6 +504,9 @@ func (c *conn) handle(raw []byte) {
 		if !local || c.direct != nil || !browserOwner(who, c.ctx) || m.ClientID != proto.ClientDesktop || c.s.Browser == nil {
 			caps = slices.DeleteFunc(caps, func(cap string) bool { return cap == proto.CapBrowser })
 		}
+		if c.s.Design == nil || !who.Has(peer.Own) {
+			caps = slices.DeleteFunc(caps, func(cap string) bool { return cap == proto.CapDesign })
+		}
 		c.caps = caps
 		// Subscribing before the snapshot means no update falls in the gap;
 		// the channel buffers them until hello.ok and agent.list are out.
@@ -533,6 +545,7 @@ func (c *conn) handle(raw []byte) {
 		c.automations(caps)
 		c.botsFeed(caps)
 		c.boardFeed(caps)
+		c.designFeed(caps)
 		c.hostsFeed(caps)
 		// A phone or the desktop saying hello means someone is logged in, so a key they hold may be in ssh-agent now.
 		// Agents and the zoes CLI say hello too, and often, but they don't mean anyone is.
@@ -880,6 +893,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.automation(m)
 	case "board.save", "board.delete", "board.start", "board.move", "board.pick", "board.label", "board.close", "board.reopen", "board.limit", "board.comments", "board.comment", "board.comment.file":
 		return c.boardVerb(m)
+	case "design.list", "design.get", "design.import", "design.save", "design.folder.create", "design.folder.rename", "design.folder.delete", "design.move":
+		return c.designVerb(m)
 	case "local.create", "local.rename", "local.delete":
 		return c.local(m)
 	case "bot.skill.approve", "bot.skill.reject":
