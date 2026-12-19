@@ -262,7 +262,7 @@ fn refusal(code: Code, message: &str, doing: &str) -> String {
         Code::NotFound => format!("Couldn't {doing}: that design or folder is gone."),
         Code::TooLarge => "That page is too large to keep as a design.".to_string(),
         Code::NoProject => "That chat's project isn't in Zoes any more, so its page can't be saved.".to_string(),
-        Code::NoPage => "That page can't be saved: Zoes found no finished page for it.".to_string(),
+        Code::NoPage => "That page can't be saved: Zoes found no page for that call.".to_string(),
         Code::Invalid | Code::Other => format!("Couldn't {doing}: {message}"),
     }
 }

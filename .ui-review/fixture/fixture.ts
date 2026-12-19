@@ -71,7 +71,7 @@
 // FIXTURE_DESIGN=1 speaks design.v1 over the six reference designs in their folders (Editorial, Launch assets, Product UI; Color studies unfiled),
 // owned by the projects zoes, home and research, which the registry lists (with FIXTURE_REGISTRY) as p-zoes, p-home and p-research;
 // FIXTURE_DESIGN=empty leaves the library with no designs or folders. FIXTURE_DESIGN_EXTRA=1 adds a design whose project was removed,
-// a second project named zoes with a design of its own, and the empty folder Summer. design.import takes the agent's call ids starting "html".
+// a second project named zoes with a design of its own, and the empty folder Summer. design.import takes the agent's call ids starting "html", and tu-t2, the page of chat/images-and-pages.json.
 // FIXTURE_THREAD=1 (with FIXTURE_REGISTRY) lists ~/.anywhere/sessions/dainty-skink, a thread's folder another desktop made, so
 // desktop.json doesn't mark it, with a Claude session in it.
 // FIXTURE_THREAD_NAME=<name> names that folder instead.
@@ -593,7 +593,7 @@ const designVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
     send({ type: "design.get", id: f.id, design: d, document: Buffer.from(s.revisions.get(d.id)!.at(-1)!).toString("base64") });
   } else if (f.type === "design.import") {
     const origin = `${f.agentId}/${f.callId}`;
-    if (!summaries.some((a) => a.id === f.agentId) || !String(f.callId ?? "").startsWith("html")) return fail("design_no_page", "That call rendered no page"), true;
+    if (!summaries.some((a) => a.id === f.agentId) || !/^(html|tu-t2$)/.test(String(f.callId ?? ""))) return fail("design_no_page", "That call rendered no page"), true;
     const known = design(s.origins.get(origin));
     if (known) return send({ type: "ack", id: f.id, designId: known.id, contentRev: known.contentRev, catalogVersion: s.version }), true;
     const id = `0194b3a0-0000-7000-8000-${String(s.nextId++).padStart(12, "0")}`;

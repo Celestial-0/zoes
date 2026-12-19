@@ -728,6 +728,11 @@ const STEPS: &[(&str, Step)] = &[
         }
     }),
     ("design", |d, window, cx| d.open_design(None, window, cx)),
+    ("design-save-page", |d, _, cx| {
+        if let Some(agent) = d.session().map(str::to_string) {
+            d.save_design_page(&agent, "tu-t2", cx);
+        }
+    }),
     ("design-projects", |d, window, cx| {
         d.open_design(None, window, cx);
         d.browsers.design.update(cx, |p, cx| {
