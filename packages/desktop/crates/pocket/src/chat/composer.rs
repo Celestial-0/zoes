@@ -553,7 +553,6 @@ impl ComposerState {
         let btw = matches!(mode, Mode::Prompt).then(|| self.btw_card(&agent.id, cx)).flatten();
         let context = (mode == Mode::Prompt).then(|| self.context_card(&agent.id, cx)).flatten();
         let asking = matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
-        let account = chip.map(|chip| self.account_chip(&chip, cx));
         let machine_note = offline.as_ref().map(|n| self.offline_machine(hosts::split(&agent.cwd).0.unwrap_or_default(), n, cx));
         let heading = moving.as_ref().filter(|m| m.waiting() || m.moving()).map(|m| m.machine_name.clone());
         let host = host.map(|h| {
@@ -570,8 +569,9 @@ impl ComposerState {
             }
         });
         let hint = hint(mode, busy, stopping, empty, can_queue).or(ghost.is_some().then_some(GHOST_HINT));
-        let shows_context = project.is_some() || branch.is_some() || host.is_some() || account.is_some();
-        let (body, footer) = if prompting && shows_context {
+        let in_well = prompting && (project.is_some() || branch.is_some() || host.is_some() || chip.is_some());
+        let account = chip.map(|chip| self.account_chip(&chip, in_well, cx));
+        let (body, footer) = if in_well {
             let project = project.map(|name| {
                 div()
                     .min_w_0()
