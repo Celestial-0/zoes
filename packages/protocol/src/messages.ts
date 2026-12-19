@@ -25,6 +25,7 @@ import { RegistryClient, RegistryServer } from "./registry.js";
 import { BotClient, BotServer } from "./bots.js";
 import { BotTasksClient, BotTasksServer } from "./bottasks.js";
 import { CheckpointClient, CheckpointServer } from "./checkpoint.js";
+import { DesignClient, DesignServer } from "./design.js";
 
 export const ProjectListRequest = Schema.Struct({ type: Schema.Literal("project.list"), id: Schema.String });
 export const Worktree = Schema.Struct({ name: Schema.String, path: Schema.String, branch: Schema.String, isMain: Schema.Boolean, createdAt: Schema.optional(Schema.Number) });
@@ -217,6 +218,7 @@ export const ClientMessage = Schema.Union(
   ...BoardClient,
   ...TerminalClient,
   ...PortsClient,
+  ...DesignClient,
   ...SimClient,
   ...WorkspaceClient,
   ...RegistryClient,
@@ -331,7 +333,15 @@ export const ServerMessage = Schema.Union(
   }),
   Schema.Struct({ type: Schema.Literal("permission.request"), request: PermissionRequest }),
   Schema.Struct({ type: Schema.Literal("permission.resolved"), requestId: Schema.String, decision: Decision }),
-  Schema.Struct({ type: Schema.Literal("ack"), id: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("ack"),
+    id: Schema.String,
+    ticketId: Schema.optional(Schema.String),
+    designId: Schema.optional(Schema.String),
+    folderId: Schema.optional(Schema.String),
+    contentRev: Schema.optional(Schema.Int),
+    catalogVersion: Schema.optional(Schema.Int),
+  }),
   Schema.Struct({
     type: Schema.Literal("agent.creating"),
     // Absent when pushed to every conn for a phone's terminal.create.
@@ -383,6 +393,7 @@ export const ServerMessage = Schema.Union(
   ProjectList,
   ...TerminalServer,
   ...PortsServer,
+  ...DesignServer,
   ...SimServer,
   ...WorkspaceServer,
   ...RegistryServer,

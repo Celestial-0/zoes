@@ -225,6 +225,14 @@ type ClientMessage struct {
 	MoveInto     string
 	// MoveCopy sends a project the destination lacks from here instead of cloning it there.
 	MoveCopy bool
+
+	// The design.v1 verbs' fields; they also read AgentID, Name and DesignIDs. MoveFolderID is design.move's
+	// folderId, nil for none; FolderID is the folder rename and delete name.
+	DesignID, CallID, CreateID, FolderID, DesignCursor string
+	DesignIDs                                          []string
+	MoveFolderID                                       *string
+	ExpectedContentRev, ExpectedCatalogVersion         int64
+	Document                                           []byte
 }
 
 // McpActions are what agent.mcp may do to a server before it lists them.
@@ -391,6 +399,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 	case m.Type == "board.limit":
 		ok = f.integer("limit", &m.BoardLimit, MinBoardLimit, MaxBoardLimit)
 	default:
+		if decode := designVerbs[m.Type]; decode != nil {
+			ok = decode(f, &m)
+			break
+		}
 		if decode := hostLinksVerbs[m.Type]; decode != nil {
 			ok = decode(f, &m)
 			break
@@ -727,6 +739,11 @@ type Ack struct {
 	ID   string `json:"id"`
 	// TicketID is the ticket board.save wrote.
 	TicketID string `json:"ticketId,omitempty"`
+	// The design verbs' results: the design or folder written, its content revision and the catalog version after.
+	DesignID       string `json:"designId,omitempty"`
+	FolderID       string `json:"folderId,omitempty"`
+	ContentRev     int64  `json:"contentRev,omitempty"`
+	CatalogVersion int64  `json:"catalogVersion,omitempty"`
 }
 
 func NewAck(id string) Ack { return Ack{Type: "ack", ID: id} }
