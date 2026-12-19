@@ -114,6 +114,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case designList(DesignList)
     case designGet(DesignGet)
     case designChanged(DesignChanged)
+    case designReview(DesignReview)
+    case designReviewCancel(DesignReviewCancel)
+    case designActivity(DesignActivity)
     /// A message this build doesn't know, from a newer pocketd; ignored.
     case unknown(String)
 
@@ -233,6 +236,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "design.list": self = .designList(try DesignList(from: decoder))
         case "design.get": self = .designGet(try DesignGet(from: decoder))
         case "design.changed": self = .designChanged(try DesignChanged(from: decoder))
+        case "design.review": self = .designReview(try DesignReview(from: decoder))
+        case "design.reviewCancel": self = .designReviewCancel(try DesignReviewCancel(from: decoder))
+        case "design.activity": self = .designActivity(try DesignActivity(from: decoder))
         case let type: self = .unknown(type)
         }
     }
@@ -353,6 +359,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .designList(let m): try m.encode(to: encoder)
         case .designGet(let m): try m.encode(to: encoder)
         case .designChanged(let m): try m.encode(to: encoder)
+        case .designReview(let m): try m.encode(to: encoder)
+        case .designReviewCancel(let m): try m.encode(to: encoder)
+        case .designActivity(let m): try m.encode(to: encoder)
         case .unknown: break
         }
     }
@@ -471,6 +480,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .designList: "design.list"
         case .designGet: "design.get"
         case .designChanged: "design.changed"
+        case .designReview: "design.review"
+        case .designReviewCancel: "design.reviewCancel"
+        case .designActivity: "design.activity"
         case .unknown(let type): type
         }
     }

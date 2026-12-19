@@ -196,6 +196,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case designFolderRename(ClientMessage.DesignFolderRename)
     case designFolderDelete(ClientMessage.DesignFolderDelete)
     case designMove(ClientMessage.DesignMove)
+    case designBind(ClientMessage.DesignBind)
+    case designReviewResult(ClientMessage.DesignReviewResult)
 
     public init(from decoder: any Decoder) throws {
         switch try decoder.container(keyedBy: TypeKey.self).decode(String.self, forKey: .type) {
@@ -395,6 +397,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "design.folder.rename": self = .designFolderRename(try ClientMessage.DesignFolderRename(from: decoder))
         case "design.folder.delete": self = .designFolderDelete(try ClientMessage.DesignFolderDelete(from: decoder))
         case "design.move": self = .designMove(try ClientMessage.DesignMove(from: decoder))
+        case "design.bind": self = .designBind(try ClientMessage.DesignBind(from: decoder))
+        case "design.reviewResult": self = .designReviewResult(try ClientMessage.DesignReviewResult(from: decoder))
         case let type: throw malformed(decoder, "unknown message type \(type)")
         }
     }
@@ -579,6 +583,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .designFolderRename(let m): try m.encode(to: encoder)
         case .designFolderDelete(let m): try m.encode(to: encoder)
         case .designMove(let m): try m.encode(to: encoder)
+        case .designBind(let m): try m.encode(to: encoder)
+        case .designReviewResult(let m): try m.encode(to: encoder)
         case .cloudStatus, .cloudCancel, .cloudLogout, .cloudMachines, .cloudDeleteAccount, .cloudDevices: break
         }
     }
@@ -781,6 +787,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .designFolderRename: "design.folder.rename"
         case .designFolderDelete: "design.folder.delete"
         case .designMove: "design.move"
+        case .designBind: "design.bind"
+        case .designReviewResult: "design.reviewResult"
         }
     }
 }
