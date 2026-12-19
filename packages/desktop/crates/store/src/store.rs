@@ -491,6 +491,8 @@ pub struct Store {
     pub agent_skips: BTreeSet<String>,
     /// When another device last signed this Mac out of Zoes Cloud, as already told, so it's told once.
     pub cloud_notice_at: Option<i64>,
+    /// The sign-in screen was answered with "Continue without an account".
+    pub account_skipped: bool,
     /// Settings sections showing their advanced rows, by id.
     #[serde(deserialize_with = "lenient")]
     pub advanced: BTreeSet<String>,
@@ -1005,6 +1007,7 @@ mod tests {
         s.layout = Layout::Focus;
         s.widths = ColumnWidths { projects: Some(260.), sessions: None };
         s.graph_share = Some(0.3);
+        s.account_skipped = true;
         s.track("/t/fix");
         s.hosts.push(serde_json::json!({"id": "devbox", "name": "devbox", "target": {"kind": "alias", "name": "devbox"}}));
         let work = s.sections.add_group("Work");

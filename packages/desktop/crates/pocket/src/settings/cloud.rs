@@ -246,6 +246,7 @@ impl Desktop {
         if then.list {
             self.list_cloud(cx);
         }
+        self.end_skip_once_signed_in(cx);
         self.cloud_machines_changed(cx);
         if let Some(url) = then.open {
             let url = self.sign_in_link(&url, cx);

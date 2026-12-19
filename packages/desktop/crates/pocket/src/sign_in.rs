@@ -19,6 +19,7 @@ pub(crate) struct Facts {
     pub(crate) offered: bool,
     pub(crate) said_hello: bool,
     pub(crate) waited: bool,
+    pub(crate) skipped: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +36,7 @@ impl Gate {
     /// the last answer. No sign-in is possible when pocketd is outdated or unreachable: the app opens, as it did before.
     pub(crate) fn next(self, f: Facts) -> Gate {
         match f.account {
+            _ if f.skipped => Gate::Open,
             Known::SignedIn => Gate::Open,
             Known::SignedOut if f.offered => Gate::SignIn,
             Known::SignedOut => Gate::Open,
@@ -135,6 +137,11 @@ impl Attempt {
     }
 }
 
+/// Signing in ends the choice to go without an account, so a Mac signed out later is asked again.
+pub(crate) fn still_skipped(skipped: bool, account: &Account) -> bool {
+    skipped && !account.signed_in()
+}
+
 pub(crate) struct SignIn {
     pub(crate) gate: Gate,
     pub(crate) attempt: Attempt,
@@ -149,14 +156,14 @@ impl SignIn {
         Self { gate: Gate::default(), attempt: Attempt::default(), texture: None, drive: None, cut_for: (0, 0, 0), since: std::time::Instant::now() }
     }
 
-    pub(crate) fn sync(&mut self, account: &Account, offered: bool, said_hello: bool) -> Gate {
+    pub(crate) fn sync(&mut self, account: &Account, offered: bool, said_hello: bool, skipped: bool) -> Gate {
         let known = match account.stage() {
             Stage::Unknown => Known::Unknown,
             Stage::SignedIn { .. } => Known::SignedIn,
             Stage::SignedOut | Stage::Pending(_) => Known::SignedOut,
         };
         let waited = self.since.elapsed() > HOLD_FOR;
-        self.gate = self.gate.next(Facts { account: known, offered, said_hello, waited });
+        self.gate = self.gate.next(Facts { account: known, offered, said_hello, waited, skipped });
         let seen = Seen {
             account: known,
             pending: matches!(account.stage(), Stage::Pending(_)),
@@ -171,9 +178,10 @@ impl SignIn {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agents::cloud::{Reply, Status};
 
     fn facts(account: Known) -> Facts {
-        Facts { account, offered: true, said_hello: true, waited: false }
+        Facts { account, offered: true, said_hello: true, waited: false, skipped: false }
     }
 
     #[test]
@@ -188,6 +196,37 @@ mod tests {
         assert_eq!(Gate::Hold.next(facts(Known::SignedOut)), Gate::SignIn);
         assert_eq!(Gate::SignIn.next(facts(Known::SignedIn)), Gate::Open);
         assert_eq!(Gate::Open.next(facts(Known::SignedOut)), Gate::SignIn);
+    }
+
+    #[test]
+    fn a_signed_out_mac_that_chose_to_go_without_an_account_opens() {
+        let skipped = Facts { skipped: true, ..facts(Known::SignedOut) };
+        assert_eq!(Gate::Hold.next(skipped), Gate::Open);
+        assert_eq!(Gate::SignIn.next(skipped), Gate::Open);
+        assert_eq!(Gate::Open.next(skipped), Gate::Open);
+    }
+
+    #[test]
+    fn going_without_an_account_opens_the_app_while_pocketd_reconnects() {
+        let reconnecting = Facts { skipped: true, ..facts(Known::Unknown) };
+        assert_eq!(Gate::SignIn.next(reconnecting), Gate::Open);
+        assert_eq!(Gate::Hold.next(reconnecting), Gate::Open);
+    }
+
+    fn said(status: Status) -> Account {
+        let mut account = Account::default();
+        account.apply(Reply::Status { status, answers: None });
+        account
+    }
+
+    #[test]
+    fn going_without_an_account_lasts_until_this_mac_signs_in() {
+        let signed_out = said(Status::default());
+        let signed_in = said(Status { signed_in: true, ..Status::default() });
+        assert!(still_skipped(true, &signed_out));
+        assert!(still_skipped(true, &Account::default()), "a reconnect says nothing yet");
+        assert!(!still_skipped(true, &signed_in));
+        assert!(!still_skipped(false, &signed_out));
     }
 
     #[test]

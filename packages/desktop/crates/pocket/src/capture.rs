@@ -897,6 +897,7 @@ const STEPS: &[(&str, Step)] = &[
     }),
     ("cloud-sign-in", |d, _, cx| d.cloud_ask(agents::cloud::Verb::Login, cx)),
     ("gate-github", |d, _, cx| d.pick_provider(crate::sign_in::Provider::GitHub, cx)),
+    ("gate-skip", |d, _, cx| d.continue_without_account(cx)),
     ("gate-failed", |d, _, cx| {
         d.settings.update(cx, |s, _| s.sign_in.attempt = crate::sign_in::Attempt::Failed { provider: Some(crate::sign_in::Provider::GitHub), reason: None });
         cx.notify();
@@ -2721,6 +2722,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.first_run = crate::welcome::FirstRun::default();
     d.cancel_chat(window, cx);
     d.store.chats.clear();
+    d.store.account_skipped = false;
     d.set_chat_text("", window, cx);
     d.close_overlay(window, cx);
     d.automations.update(cx, |a, _| a.reset());

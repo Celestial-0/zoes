@@ -1,4 +1,4 @@
-use super::{Attempt, Gate, Provider, SignIn, dither};
+use super::{Attempt, Gate, Provider, SignIn, dither, still_skipped};
 use crate::desktop::Desktop;
 use agents::cloud::{Account, Stage};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -34,7 +34,8 @@ fn alpha(hex: u32) -> Hsla {
 impl Desktop {
     pub(crate) fn sync_sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Gate {
         let (offered, said_hello) = (self.agents.cloud_offered(), self.agents.said_hello());
-        let gate = self.with_sign_in(cx, |sign_in, account| sign_in.sync(account, offered, said_hello));
+        let skipped = self.store.account_skipped;
+        let gate = self.with_sign_in(cx, |sign_in, account| sign_in.sync(account, offered, said_hello, skipped));
         if gate == Gate::SignIn {
             self.cut_texture(window, cx);
         } else {
@@ -98,6 +99,21 @@ impl Desktop {
         self.cloud_ask(agents::cloud::Verb::Login, cx);
     }
 
+    pub(crate) fn continue_without_account(&mut self, cx: &mut Context<Self>) {
+        self.with_sign_in(cx, |sign_in, _| sign_in.attempt = Attempt::Idle);
+        self.store.account_skipped = true;
+        self.save_soon(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn end_skip_once_signed_in(&mut self, cx: &mut Context<Self>) {
+        let skipped = still_skipped(self.store.account_skipped, &self.settings.read(cx).cloud);
+        if skipped != self.store.account_skipped {
+            self.store.account_skipped = skipped;
+            self.save_soon(cx);
+        }
+    }
+
     fn cancel_cloud_sign_in(&mut self, cx: &mut Context<Self>) {
         self.with_sign_in(cx, |sign_in, _| sign_in.attempt = Attempt::Cancelling);
         self.cloud_ask(agents::cloud::Verb::Cancel, cx);
@@ -131,7 +147,16 @@ impl Desktop {
         };
         let foot = match &attempt {
             Attempt::Starting(_) | Attempt::Waiting(_) | Attempt::Cancelling => self.waiting_note(&attempt, cx).into_any_element(),
-            _ => note("Signing in creates your account.").into_any_element(),
+            _ => div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .child(note("Signing in creates your account."))
+                .child(
+                    quiet_button("sign-in-skip", "Continue without an account")
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.continue_without_account(cx))),
+                )
+                .into_any_element(),
         };
         let main = div()
             .relative()
@@ -221,17 +246,8 @@ impl Desktop {
                 },
             ),
         };
-        let cancel = matches!(attempt, Attempt::Waiting(_) | Attempt::Starting(_)).then(|| {
-            div()
-                .id("sign-in-cancel")
-                .mt(px(16.))
-                .cursor_pointer()
-                .text_size(px(13.))
-                .text_color(ink(INK_2))
-                .hover(|s| s.text_color(ink(INK)))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_cloud_sign_in(cx)))
-                .child("Cancel")
-        });
+        let cancel = matches!(attempt, Attempt::Waiting(_) | Attempt::Starting(_))
+            .then(|| quiet_button("sign-in-cancel", "Cancel").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_cloud_sign_in(cx))));
         let code = match self.settings.read(cx).cloud.stage() {
             Stage::Pending(p) if matches!(attempt, Attempt::Waiting(_)) => Some(code_boxes(&p.user_code)),
             _ => None,
@@ -277,6 +293,10 @@ const STILL_AT: f64 = 3.;
 
 fn note(text: impl Into<SharedString>) -> Div {
     div().text_size(px(12.)).line_height(px(17.)).text_color(ink(INK_3)).child(text.into())
+}
+
+fn quiet_button(id: &'static str, label: &'static str) -> Stateful<Div> {
+    div().id(id).mt(px(16.)).cursor_pointer().text_size(px(13.)).text_color(ink(INK_2)).hover(|s| s.text_color(ink(INK))).child(label)
 }
 
 /// The sign-in screen stays dark whatever the theme, so these don't use `ui::code_boxes`, and they fit its 340px column.
