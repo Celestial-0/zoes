@@ -6,7 +6,7 @@ use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use agents::design::{Design as Record, Pending};
 use gpui_kit::*;
-use workspace::tree::Edge;
+use workspace::tree::{Edge, PaneId};
 use workspace::{Place, Tab};
 
 /// A window narrower than this shows the chat or the design, not both.
@@ -18,6 +18,24 @@ pub(crate) type Slot = (String, String);
 /// The host a design belongs to, as its tab and cache keys name it.
 pub(super) fn host_of(record: &Record) -> String {
     if record.origin_host_id.is_empty() { "local".into() } else { record.origin_host_id.clone() }
+}
+
+fn design_slots(tabs: impl Iterator<Item = Tab>) -> Vec<Slot> {
+    tabs.filter_map(|t| if let Tab::Design { host_id, design_id } = t { Some((host_id, design_id)) } else { None }).collect()
+}
+
+/// Of the panes `(slot, has unsaved work)`, those no tab holds: `(gone, kept)`, a pane with work being kept.
+fn unheld(panes: impl Iterator<Item = (Slot, bool)>, held: &[Slot]) -> (Vec<Slot>, Vec<Slot>) {
+    let (mut gone, mut kept) = (Vec::new(), Vec::new());
+    for (slot, work) in panes.filter(|(slot, _)| !held.contains(slot)) {
+        if work { kept.push(slot) } else { gone.push(slot) }
+    }
+    (gone, kept)
+}
+
+/// The pane that fills the window when the chat button is pressed: the chat, if the design does now, else the design.
+fn chat_toggle(zoomed: Option<PaneId>, design: PaneId, chat: PaneId) -> PaneId {
+    if zoomed == Some(design) { chat } else { design }
 }
 
 impl Desktop {
@@ -231,23 +249,16 @@ impl Desktop {
             if chat == design {
                 return;
             }
-            match w.tree.zoomed {
-                Some(z) if z == design => (w.tree.zoomed, w.tree.focused) = (Some(chat), chat),
-                Some(_) => (w.tree.zoomed, w.tree.focused) = (Some(design), design),
-                None => (w.tree.zoomed, w.tree.focused) = (Some(design), design),
-            }
+            let shown = chat_toggle(w.tree.zoomed, design, chat);
+            (w.tree.zoomed, w.tree.focused) = (Some(shown), shown);
         });
-    }
-
-    fn design_slots(&self, tabs: impl Iterator<Item = (bool, Tab)>) -> Vec<Slot> {
-        tabs.filter_map(|(_, t)| if let Tab::Design { host_id, design_id } = t { Some((host_id, design_id)) } else { None }).collect()
     }
 
     /// Parks the pages of designs whose tab isn't on screen: a native page draws over everything, so it is taken off the window.
     pub(crate) fn park_design_pages(&self, covered: bool, previewing: bool, cx: &App) {
         let shown = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
             _ if previewing => Vec::new(),
-            Some(w) if !covered => self.design_slots(w.shown().into_iter().map(|(p, t)| (p == 0, t.clone()))),
+            Some(w) if !covered => design_slots(w.shown().into_iter().map(|(_, t)| t.clone())),
             _ => Vec::new(),
         };
         for (slot, editor) in &self.browsers.design.read(cx).editors {
@@ -259,23 +270,24 @@ impl Desktop {
 
     /// The designs some tab holds, shown or not.
     pub(crate) fn held_designs(&self, cx: &App) -> Vec<Slot> {
-        self.design_slots(self.workspaces.read(cx).values().flat_map(|w| w.tops()).flat_map(|t| t.panes()).flat_map(|p| p.tabs.clone()).map(|t| (true, t)))
+        design_slots(self.workspaces.read(cx).values().flat_map(|w| w.tops()).flat_map(|t| t.panes()).flat_map(|p| p.tabs.clone()))
     }
 
     /// Drops the panes of designs no tab holds, once nothing is waiting in them: an unsaved draft outlives its tab.
+    ///
+    /// Runs every frame because tabs close from many places, and a draft's last save also frees its pane.
     pub(crate) fn prune_designs(&mut self, cx: &mut Context<Self>) {
-        let held = self.held_designs(cx);
         let design = self.browsers.design.clone();
-        let (gone, kept): (Vec<Slot>, Vec<Slot>) = design
-            .read(cx)
-            .editors
-            .keys()
-            .filter(|slot| !held.contains(slot))
-            .cloned()
-            .partition(|slot| design.read(cx).editors.get(slot).is_some_and(|e| !e.read(cx).has_work()));
-        let kept: Vec<_> = kept.iter().filter_map(|slot| design.read(cx).editors.get(slot).cloned()).collect();
-        for editor in kept {
-            editor.update(cx, |e, cx| e.follow_clear(cx));
+        if design.read(cx).editors.is_empty() {
+            return;
+        }
+        let held = self.held_designs(cx);
+        let panes: Vec<_> = design.read(cx).editors.iter().map(|(slot, e)| (slot.clone(), e.read(cx).has_work())).collect();
+        let (gone, kept) = unheld(panes.into_iter(), &held);
+        for slot in kept {
+            if let Some(editor) = design.read(cx).editors.get(&slot).cloned() {
+                editor.update(cx, |e, cx| e.follow_clear(cx));
+            }
         }
         if gone.is_empty() {
             return;
@@ -395,5 +407,49 @@ impl Desktop {
     pub(crate) fn design_idle(&self, cx: &App) -> bool {
         let d = self.browsers.design.read(cx);
         d.opening.is_none() && d.thumbs.idle() && d.editors.values().all(|e| !e.read(cx).busy())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Slot, chat_toggle, design_slots, unheld};
+    use workspace::Tab;
+
+    fn slot(id: &str) -> Slot {
+        ("local".into(), id.into())
+    }
+
+    #[test]
+    fn a_pane_a_tab_holds_is_neither_dropped_nor_cleared() {
+        let (gone, kept) = unheld([(slot("a"), false), (slot("b"), true)].into_iter(), &[slot("a"), slot("b")]);
+        assert!(gone.is_empty() && kept.is_empty());
+    }
+
+    #[test]
+    fn a_pane_no_tab_holds_goes_unless_it_has_unsaved_work() {
+        let panes = [(slot("a"), false), (slot("b"), true), (slot("c"), false), (slot("d"), false)];
+        let (gone, kept) = unheld(panes.into_iter(), &[slot("d")]);
+        assert_eq!(gone, [slot("a"), slot("c")]);
+        assert_eq!(kept, [slot("b")]);
+    }
+
+    #[test]
+    fn the_same_design_on_another_host_is_another_pane() {
+        let (gone, _) = unheld([(("h2".to_string(), "a".to_string()), false)].into_iter(), &[slot("a")]);
+        assert_eq!(gone.len(), 1);
+    }
+
+    #[test]
+    fn the_chat_button_swaps_between_the_design_and_the_chat() {
+        assert_eq!(chat_toggle(Some(2), 2, 1), 1);
+        assert_eq!(chat_toggle(Some(1), 2, 1), 2);
+        assert_eq!(chat_toggle(None, 2, 1), 2);
+        assert_eq!(chat_toggle(Some(7), 2, 1), 2);
+    }
+
+    #[test]
+    fn only_design_tabs_name_a_slot() {
+        let tabs = [Tab::Design { host_id: "local".into(), design_id: "a".into() }, Tab::Design { host_id: "h".into(), design_id: "b".into() }];
+        assert_eq!(design_slots(tabs.into_iter()), [slot("a"), ("h".to_string(), "b".to_string())]);
     }
 }
