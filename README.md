@@ -40,6 +40,8 @@ Both builds are unsigned. See the [install docs](https://zoes.dev/docs/install) 
 
 Open a pull request against `main`. It needs exactly one of these labels: `type: feature`, `type: fix`, `type: docs`, `type: internal`.
 
+Before your first pull request is merged, sign the [Contributor License Agreement](CLA.md) by commenting on the pull request when the CLA bot asks.
+
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 Minh Ngo.
