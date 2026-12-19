@@ -188,6 +188,14 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case cloudDeleteAccount
     case cloudDevices
     case cloudRevoke(ClientMessage.CloudRevoke)
+    case designList(ClientMessage.DesignList)
+    case designGet(ClientMessage.DesignRef)
+    case designImport(ClientMessage.DesignImport)
+    case designSave(ClientMessage.DesignSave)
+    case designFolderCreate(ClientMessage.DesignFolderCreate)
+    case designFolderRename(ClientMessage.DesignFolderRename)
+    case designFolderDelete(ClientMessage.DesignFolderDelete)
+    case designMove(ClientMessage.DesignMove)
 
     public init(from decoder: any Decoder) throws {
         switch try decoder.container(keyedBy: TypeKey.self).decode(String.self, forKey: .type) {
@@ -379,6 +387,14 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "cloud.deleteAccount": self = .cloudDeleteAccount
         case "cloud.devices": self = .cloudDevices
         case "cloud.revoke": self = .cloudRevoke(try ClientMessage.CloudRevoke(from: decoder))
+        case "design.list": self = .designList(try ClientMessage.DesignList(from: decoder))
+        case "design.get": self = .designGet(try ClientMessage.DesignRef(from: decoder))
+        case "design.import": self = .designImport(try ClientMessage.DesignImport(from: decoder))
+        case "design.save": self = .designSave(try ClientMessage.DesignSave(from: decoder))
+        case "design.folder.create": self = .designFolderCreate(try ClientMessage.DesignFolderCreate(from: decoder))
+        case "design.folder.rename": self = .designFolderRename(try ClientMessage.DesignFolderRename(from: decoder))
+        case "design.folder.delete": self = .designFolderDelete(try ClientMessage.DesignFolderDelete(from: decoder))
+        case "design.move": self = .designMove(try ClientMessage.DesignMove(from: decoder))
         case let type: throw malformed(decoder, "unknown message type \(type)")
         }
     }
@@ -555,6 +571,14 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .cloudLogin(let m): try m.encode(to: encoder)
         case .cloudRoute(let m): try m.encode(to: encoder)
         case .cloudRevoke(let m): try m.encode(to: encoder)
+        case .designList(let m): try m.encode(to: encoder)
+        case .designGet(let m): try m.encode(to: encoder)
+        case .designImport(let m): try m.encode(to: encoder)
+        case .designSave(let m): try m.encode(to: encoder)
+        case .designFolderCreate(let m): try m.encode(to: encoder)
+        case .designFolderRename(let m): try m.encode(to: encoder)
+        case .designFolderDelete(let m): try m.encode(to: encoder)
+        case .designMove(let m): try m.encode(to: encoder)
         case .cloudStatus, .cloudCancel, .cloudLogout, .cloudMachines, .cloudDeleteAccount, .cloudDevices: break
         }
     }
@@ -749,6 +773,14 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .cloudDeleteAccount: "cloud.deleteAccount"
         case .cloudDevices: "cloud.devices"
         case .cloudRevoke: "cloud.revoke"
+        case .designList: "design.list"
+        case .designGet: "design.get"
+        case .designImport: "design.import"
+        case .designSave: "design.save"
+        case .designFolderCreate: "design.folder.create"
+        case .designFolderRename: "design.folder.rename"
+        case .designFolderDelete: "design.folder.delete"
+        case .designMove: "design.move"
         }
     }
 }

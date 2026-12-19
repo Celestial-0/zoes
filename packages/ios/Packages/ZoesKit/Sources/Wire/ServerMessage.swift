@@ -20,6 +20,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case permissionRequest(PermissionAsk)
     case permissionResolved(PermissionResolved)
     case ack
+    case designAck(DesignAck)
     case agentCreating(AgentCreating)
     case agentProgress(LaunchProgress)
     case agentCreated(AgentCreated)
@@ -110,6 +111,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case cloudLogin(CloudPending)
     case cloudMachines(DaemonCloudMachines)
     case cloudDevices(CloudDevices)
+    case designList(DesignList)
+    case designGet(DesignGet)
+    case designChanged(DesignChanged)
     /// A message this build doesn't know, from a newer pocketd; ignored.
     case unknown(String)
 
@@ -133,7 +137,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "agent.timeline": self = .agentTimeline(try AgentTimeline(from: decoder))
         case "permission.request": self = .permissionRequest(try PermissionAsk(from: decoder))
         case "permission.resolved": self = .permissionResolved(try PermissionResolved(from: decoder))
-        case "ack": self = .ack
+        case "ack":
+            let ack = try DesignAck(from: decoder)
+            self = ack.isEmpty ? .ack : .designAck(ack)
         case "agent.creating": self = .agentCreating(try AgentCreating(from: decoder))
         case "agent.progress": self = .agentProgress(try LaunchProgress(from: decoder))
         case "agent.created": self = .agentCreated(try AgentCreated(from: decoder))
@@ -224,6 +230,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "cloud.login": self = .cloudLogin(try CloudPending(from: decoder))
         case "cloud.machines": self = .cloudMachines(try DaemonCloudMachines(from: decoder))
         case "cloud.devices": self = .cloudDevices(try CloudDevices(from: decoder))
+        case "design.list": self = .designList(try DesignList(from: decoder))
+        case "design.get": self = .designGet(try DesignGet(from: decoder))
+        case "design.changed": self = .designChanged(try DesignChanged(from: decoder))
         case let type: self = .unknown(type)
         }
     }
@@ -251,6 +260,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .permissionRequest(let m): try m.encode(to: encoder)
         case .permissionResolved(let m): try m.encode(to: encoder)
         case .ack: break
+        case .designAck(let m): try m.encode(to: encoder)
         case .agentCreating(let m): try m.encode(to: encoder)
         case .agentProgress(let m): try m.encode(to: encoder)
         case .agentCreated(let m): try m.encode(to: encoder)
@@ -340,6 +350,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .cloudLogin(let m): try m.encode(to: encoder)
         case .cloudMachines(let m): try m.encode(to: encoder)
         case .cloudDevices(let m): try m.encode(to: encoder)
+        case .designList(let m): try m.encode(to: encoder)
+        case .designGet(let m): try m.encode(to: encoder)
+        case .designChanged(let m): try m.encode(to: encoder)
         case .unknown: break
         }
     }
@@ -364,7 +377,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .agentTimeline: "agent.timeline"
         case .permissionRequest: "permission.request"
         case .permissionResolved: "permission.resolved"
-        case .ack: "ack"
+        case .ack, .designAck: "ack"
         case .agentCreating: "agent.creating"
         case .agentProgress: "agent.progress"
         case .agentCreated: "agent.created"
@@ -455,6 +468,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .cloudLogin: "cloud.login"
         case .cloudMachines: "cloud.machines"
         case .cloudDevices: "cloud.devices"
+        case .designList: "design.list"
+        case .designGet: "design.get"
+        case .designChanged: "design.changed"
         case .unknown(let type): type
         }
     }
