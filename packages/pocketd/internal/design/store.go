@@ -16,11 +16,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"pocketd/internal/proto"
 )
 
 const (
-	// MaxDocument is the most bytes of HTML one revision holds, decoded.
-	MaxDocument = 512 << 10
+	MaxDocument = proto.MaxDesignDocument
 	// MaxName is the most characters a folder's name has.
 	MaxName = 60
 	// MaxTitle is the most characters kept of a design's title.
