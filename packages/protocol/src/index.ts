@@ -11,6 +11,7 @@ export * from "./cloud.js";
 export * from "./locals.js";
 export * from "./terminal.js";
 export * from "./ports.js";
+export * from "./design.js";
 export * from "./boat.js";
 export * from "./sim.js";
 export * from "./workspace.js";
