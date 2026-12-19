@@ -72,6 +72,8 @@
 // owned by the projects zoes, home and research, which the registry lists (with FIXTURE_REGISTRY) as p-zoes, p-home and p-research;
 // FIXTURE_DESIGN=empty leaves the library with no designs or folders. FIXTURE_DESIGN_EXTRA=1 adds a design whose project was removed,
 // a second project named zoes with a design of its own, and the empty folder Summer. design.import takes the agent's call ids starting "html", and tu-t2, the page of chat/images-and-pages.json.
+// FIXTURE_DESIGN_CONFLICT=1 makes the first design.save of each design lose to a save "from another window": the design moves to a new revision and the save is refused with design_conflict.
+// Kyoto travel guide (the first design) is a real page: a unique id, repeated "Learn more" links, a button with an icon, and a paragraph of mixed text.
 // FIXTURE_THREAD=1 (with FIXTURE_REGISTRY) lists ~/.anywhere/sessions/dainty-skink, a thread's folder another desktop made, so
 // desktop.json doesn't mark it, with a Claude session in it.
 // FIXTURE_THREAD_NAME=<name> names that folder instead.
@@ -521,15 +523,25 @@ const registryVerb = (f: { type: string; path?: string; repo?: Record<string, un
 // As pocketd's design store (design.v1), in memory: the catalog, each design's revisions, and the origins already imported.
 type DesignRow = { id: string; projectId: string | null; folderId: string | null; title: string; contentRev: number; originHostId: string; createdAt: number; updatedAt: number };
 const designHtml = (title: string, bg: string, fg: string) => `<!doctype html><meta charset="utf-8"><body style="margin:0;display:grid;place-items:center;height:100vh;background:${bg};color:${fg};font:64px Georgia"><h1>${title}</h1>`;
+// Kyoto's page has what the editor has to tell apart: a unique id, repeated labels, an icon inside a button, and mixed text.
+const kyotoHtml = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Kyoto travel guide</title>
+<style>body{margin:0;background:#f4efe6;color:#2a2118;font:18px Georgia,serif}main{max-width:880px;margin:0 auto;padding:72px 40px}h1{font-size:64px;margin:0 0 12px}.lede{font-size:22px;color:#6b5b4a}ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:20px}li{background:#fff;padding:20px;border-radius:12px}a{color:#8a3b1e}button{margin-top:24px;padding:12px 20px;border:0;border-radius:999px;background:#2a2118;color:#fff;font:16px sans-serif}</style></head>
+<body><main><h1 id="headline">Kyoto travel guide</h1>
+<p class="lede">Temples, tea houses and the quiet streets between them.</p>
+<ul><li><h2>Fushimi Inari</h2><a href="#inari">Learn more</a></li><li><h2>Arashiyama</h2><a href="#bamboo">Learn more</a></li><li><h2>Gion</h2><a href="#gion">Learn more</a></li></ul>
+<p class="note">Best in <b>November</b> when the maples turn.</p>
+<button id="plan"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="#fff"/></svg> Plan a trip</button></main></body></html>
+`;
 const designStore = (() => {
   const now = Date.now();
   const folders: { id: string; name: string; createdAt: number }[] = [];
   const designs: DesignRow[] = [];
   const revisions = new Map<string, string[]>();
-  const add = (n: number, projectId: string | null, folderId: string | null, title: string, ageMin: number, bg: string, fg: string) => {
+  const add = (n: number, projectId: string | null, folderId: string | null, title: string, ageMin: number, bg: string, fg: string, html?: string) => {
     const id = `0194b3a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
     designs.push({ id, projectId, folderId, title, contentRev: 1, originHostId: "fixture", createdAt: now - ageMin * 60_000 - 86_400_000, updatedAt: now - ageMin * 60_000 });
-    revisions.set(id, [designHtml(title, bg, fg)]);
+    revisions.set(id, [html ?? designHtml(title, bg, fg)]);
   };
   const folder = (n: number, name: string) => {
     const id = `0194b3a0-0000-7000-8000-0000000000f${n}`;
@@ -538,7 +550,7 @@ const designStore = (() => {
   };
   if (DESIGN && DESIGN !== "empty") {
     const editorial = folder(1, "Editorial"), launch = folder(2, "Launch assets"), product = folder(3, "Product UI");
-    add(1, "p-zoes", editorial, "Kyoto travel guide", 8, "#f4efe6", "#2a2118");
+    add(1, "p-zoes", editorial, "Kyoto travel guide", 8, "#f4efe6", "#2a2118", kyotoHtml);
     add(2, "p-zoes", product, "Orbit · Portfolio overview", 54, "#0f1b2d", "#e6f0ff");
     add(3, "p-research", launch, "Form festival", 180, "#d7f23f", "#111");
     add(4, "p-home", editorial, "Stillwater · Field notes", 1440, "#111e43", "#fff9e2");
@@ -553,6 +565,8 @@ const designStore = (() => {
   return { version: 21, folders, designs, revisions, origins: new Map<string, string>(), nextId: 100 };
 })();
 const DESIGN_PAGE = 100;
+const DESIGN_CONFLICT = !!process.env.FIXTURE_DESIGN_CONFLICT;
+const conflicted = new Set<string>();
 const DESIGN_NAME_MAX = 60;
 const designVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
   if (!DESIGN || !/^design\./.test(f.type)) return false;
@@ -607,6 +621,15 @@ const designVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
     if (!d) return fail("design_not_found", "No such design"), true;
     const bytes = Buffer.from(String(f.document ?? ""), "base64");
     if (bytes.length > 512 * 1024) return fail("design_too_large", "The page is over 512 KiB"), true;
+    if (DESIGN_CONFLICT && !conflicted.has(d.id)) {
+      // Another window saved first: the design moves on and this save, made on the old revision, is refused.
+      conflicted.add(d.id);
+      s.revisions.get(d.id)!.push(s.revisions.get(d.id)!.at(-1)!.replace("Temples, tea houses", "Shrines, tea houses"));
+      d.contentRev++;
+      d.updatedAt = Date.now();
+      s.version++;
+      changed({ designId: d.id, contentRev: d.contentRev });
+    }
     if (f.expectedContentRev !== d.contentRev) return fail("design_conflict", "The design changed elsewhere"), true;
     s.revisions.get(d.id)!.push(bytes.toString());
     d.contentRev++;
