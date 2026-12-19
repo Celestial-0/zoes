@@ -1,0 +1,39 @@
+{"step":"hello grants design.v1 and design-agent.v1 to the desktop","ok":true,"detail":"[\"design-agent.v1\",\"design.v1\",\"launch.v1\",\"orchestrator.v1\",\"registry.v2\",\"summary.v2\",\"worktrees.v1\"]"}
+{"step":"list on an empty store","ok":true,"detail":"{\"type\":\"design.list\",\"id\":\"r2\",\"catalogVersion\":1,\"folders\":[],\"designs\":[]}"}
+{"step":"import with no callId is refused as a malformed message (decoded before any store work)","ok":true,"detail":"{\"type\":\"error\",\"id\":\"r3\",\"message\":\"Malformed message\"}"}
+{"step":"import of an unknown chat is design_no_page","ok":true,"detail":""}
+{"step":"import of a page over 512 KiB is design_too_large","ok":true,"detail":"{\"type\":\"error\",\"id\":\"r7\",\"message\":\"That page is over 512 KB\",\"code\":\"design_too_large\"}"}
+{"step":"import of a call that rendered nothing is design_no_page","ok":true,"detail":""}
+{"step":"import saves the page (ack with designId, contentRev 1, catalogVersion)","ok":true,"detail":"{\"type\":\"ack\",\"id\":\"r9\",\"designId\":\"01a28fdc-3448-7c54-8009-f3dd3e787cc5\",\"contentRev\":1,\"catalogVersion\":2}"}
+{"step":"the same origin twice is the same design","ok":true,"detail":"{\"type\":\"ack\",\"id\":\"r10\",\"designId\":\"01a28fdc-3448-7c54-8009-f3dd3e787cc5\",\"contentRev\":1,\"catalogVersion\":2}"}
+{"step":"list: two designs in the registered project, none in a folder","ok":true,"detail":"{\"type\":\"design.list\",\"id\":\"r12\",\"catalogVersion\":3,\"folders\":[],\"designs\":[{\"id\":\"01a28fdc-3448-7c54-8009-f3dd3e787cc5\",\"projectId\":\"dfc08c083e816ec8\",\"folderId\":null,\"title\":\"Kyoto travel guide\",\"contentRev\":1,\"originHostId\":\"d2bdb13a4eb308bb040099427c1ccaf7\",\"createdAt\":1797709902920,\"updatedAt\":"}
+{"step":"the second owner connection was told (design.changed)","ok":true,"detail":"watcher"}
+{"step":"folder create with a stale catalogVersion is design_conflict","ok":true,"detail":"expected 2, have 3"}
+{"step":"folder name Unfiled (reserved) is design_invalid","ok":true,"detail":""}
+{"step":"folder name empty is design_invalid","ok":true,"detail":""}
+{"step":"folder name blank is design_invalid","ok":true,"detail":""}
+{"step":"folder create with a member: ack folderId and catalogVersion+1","ok":true,"detail":"{\"type\":\"ack\",\"id\":\"r17\",\"folderId\":\"0194b3a0-0000-7000-8000-0000000000f1\",\"catalogVersion\":4}"}
+{"step":"a lost-ack retry of the same createId is one folder","ok":true,"detail":"{\"type\":\"ack\",\"id\":\"r18\",\"folderId\":\"0194b3a0-0000-7000-8000-0000000000f1\",\"catalogVersion\":4}"}
+{"step":"a duplicate name (case) is design_invalid","ok":true,"detail":""}
+{"step":"a batch with a missing id is refused and moves nothing","ok":true,"detail":"{\"type\":\"error\",\"id\":\"r20\",\"message\":\"That design or folder doesn't exist anymore\",\"code\":\"design_not_found\"}"}
+{"step":"move to a missing folder is refused","ok":true,"detail":""}
+{"step":"move d2 into Summer: ack catalogVersion+1","ok":true,"detail":"{\"type\":\"ack\",\"id\":\"r23\",\"catalogVersion\":5}"}
+{"step":"move with a stale catalogVersion is design_conflict","ok":true,"detail":""}
+{"step":"rename keeps identity: ack catalogVersion+1","ok":true,"detail":"{\"type\":\"ack\",\"id\":\"r25\",\"folderId\":\"0194b3a0-0000-7000-8000-0000000000f1\",\"catalogVersion\":6}"}
+{"step":"rename with a stale catalogVersion is design_conflict","ok":true,"detail":""}
+{"step":"get returns the saved page","ok":true,"detail":"<!doctype html><meta charset=\"utf-8\"><h1 id=\"headline\">Kyoto travel guide</h1><p"}
+{"step":"save on contentRev 1 appends rev 2","ok":true,"detail":"{\"type\":\"ack\",\"id\":\"r28\",\"designId\":\"01a28fdc-3448-7c54-8009-f3dd3e787cc5\",\"contentRev\":2,\"catalogVersion\":7}"}
+{"step":"a second save on the same base rev is design_conflict, rev 2 intact","ok":true,"detail":"{\"type\":\"error\",\"id\":\"r29\",\"message\":\"The designs changed; refresh and try again\",\"code\":\"design_conflict\"}"}
+{"step":"a save over 512 KiB is design_too_large","ok":true,"detail":"{\"type\":\"error\",\"id\":\"r31\",\"message\":\"That page is over 512 KB\",\"code\":\"design_too_large\"}"}
+{"step":"delete with a stale catalogVersion is design_conflict","ok":true,"detail":"{\"type\":\"error\",\"id\":\"r32\",\"message\":\"The designs changed; refresh and try again\",\"code\":\"design_conflict\"}"}
+{"step":"delete Summer: both designs back in Unfiled, rev kept, no extra revision","ok":true,"detail":"{\"type\":\"ack\",\"id\":\"r34\",\"catalogVersion\":8}"}
+{"step":"design_review with no desktop presenting is unavailable","ok":true,"detail":"{\"toolUseId\":\"rev0\",\"name\":\"mcp__zoes__design_review\",\"detail\":{\"kind\":\"other\",\"name\":\"mcp__zoes__design_review\",\"input\":{}},\"status\":\"ok\",\"output\":\"{\\\"status\\\":\\\"unavailable\\\",\\\"reason\\\":\\\"not_presenting\\\",\\\"message\\\":\\\"No desktop is showing this chat's design; open it in Zoes Design\\\",\\\"designId\\\""}
+{"step":"design.bind of an unknown design is design_not_found","ok":true,"detail":""}
+{"step":"design.bind of a malformed id is design_invalid","ok":true,"detail":""}
+{"step":"design.bind of an unknown chat is design_no_project","ok":true,"detail":""}
+{"step":"design.bind: ack designId and contentRev, no catalog change","ok":true,"detail":"{\"type\":\"ack\",\"id\":\"r40\",\"designId\":\"01a28fdc-3448-7c54-8009-f3dd3e787cc5\",\"contentRev\":2}"}
+{"step":"a review request reaches the presenting desktop with the exact rev","ok":true,"detail":"{\"type\":\"design.review\",\"id\":\"37V4CJUWGRXIRFB4VVW2KMKJJL\",\"agentId\":\"37b1a16d-0811-4011-97ba-adbac99c0c39\",\"designId\":\"01a28fdc-3448-7c54-8009-f3dd3e787cc5\",\"contentRev\":2,\"viewports\":[{\"name\":\"desktop\",\"width\":1280,\"height\":860}],\"targets\":[\"#headline\"],\"deadline\":1797709933424}"}
+{"step":"design.reviewResult is acked","ok":true,"detail":"37V4CJUWGRXIRFB4VVW2KMKJJL"}
+{"step":"the agent hears unavailable (declined) from that answer","ok":true,"detail":"{\"toolUseId\":\"rev1\",\"name\":\"mcp__zoes__design_review\",\"detail\":{\"kind\":\"other\",\"name\":\"mcp__zoes__design_review\",\"input\":{}},\"status\":\"ok\",\"output\":\"{\\\"status\\\":\\\"unavailable\\\",\\\"reason\\\":\\\"declined\\\",\\\"message\\\":\\\"This design isn't open in a Design pane\\\",\\\"designId\\\":\\\"01a28fdc-3448-7c54-8009-f3dd"}
+{"step":"design_read with a target sends design.activity (inspect) with the selector, no HTML","ok":true,"detail":"{\"type\":\"design.activity\",\"hostId\":\"d2bdb13a4eb308bb040099427c1ccaf7\",\"designId\":\"01a28fdc-3448-7c54-8009-f3dd3e787cc5\",\"contentRev\":2,\"agentId\":\"37b1a16d-0811-4011-97ba-adbac99c0c39\",\"operationId\":\"MOQPENWSJB6Q4YVNEI3LZJDTVN\",\"seq\":1,\"phase\":\"inspect\",\"target\":{\"selector\":\"#headline\"}}"}
+{"step":"then done, once","ok":true,"detail":"{\"type\":\"design.activity\",\"hostId\":\"d2bdb13a4eb308bb040099427c1ccaf7\",\"designId\":\"01a28fdc-3448-7c54-8009-f3dd3e787cc5\",\"contentRev\":2,\"agentId\":\"37b1a16d-0811-4011-97ba-adbac99c0c39\",\"operationId\":\"PDAKR5K2AFS5IBSR7SBYWP6AAY\",\"seq\":2,\"phase\":\"done\"}"}

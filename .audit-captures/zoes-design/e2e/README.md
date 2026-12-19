@@ -1,0 +1,1 @@
+`daemon.sh start|stop <base>`, then `bun walk.ts a <base> <out>`, restart, `bun walk.ts b <base> <out>`. Results are in `out/`. `walk.ts` needs the fake claude's `mcp-call` prompt (`packages/pocketd/e2e/fakeclaude/chat.go`).

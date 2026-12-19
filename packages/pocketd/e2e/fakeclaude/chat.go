@@ -235,6 +235,13 @@ func (c *chatter) turn(text string) {
 		c.reply(model, "wrote "+path)
 	case text == "history":
 		c.reply(model, strings.Join(history, " | "))
+	case strings.HasPrefix(text, "mcp-call "):
+		// "mcp-call <call id> <tool> <json args>": the call as a transcript's tool_use and tool_result, as claude writes it.
+		callID, rest, _ := strings.Cut(strings.TrimPrefix(text, "mcp-call "), " ")
+		tool, _, _ := strings.Cut(rest, " ")
+		c.s.write(assistant(map[string]any{"type": "tool_use", "id": callID, "name": "mcp__zoes__" + tool, "input": map[string]any{}}))
+		c.s.write(toolResult(callID, callMCP(rest), false))
+		c.reply(model, "called "+tool)
 	case strings.HasPrefix(text, "mcp "):
 		c.reply(model, callMCP(strings.TrimPrefix(text, "mcp ")))
 	case strings.Contains(text, "\nmcp "):
