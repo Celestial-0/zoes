@@ -751,7 +751,6 @@ const STEPS: &[(&str, Step)] = &[
     }),
     ("design-edit", |d, window, cx| {
         d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| {
-            e.pick_for_capture("#headline", "h1", "Kyoto travel guide", 64., cx);
             e.type_value("Kyoto, slowly", window, cx);
             e.apply(window, cx);
         });

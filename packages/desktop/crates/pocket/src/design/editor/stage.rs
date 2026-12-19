@@ -100,7 +100,8 @@ impl Editor {
                 let rect = web::Rect { x: rect.origin.x.into(), y: rect.origin.y.into(), width: rect.size.width.into(), height: rect.size.height.into() };
                 this.read(cx).place(rect);
                 if let Some(shot) = shot.clone() {
-                    window.paint_image(fitted(bounds, &shot), bounds, Corners::all(px(4.)), shot, 0, false).ok();
+                    let at = fitted(bounds, &shot);
+                    window.paint_image(at, at, Corners::all(px(4.)), shot, 0, false).ok();
                 }
             },
         )

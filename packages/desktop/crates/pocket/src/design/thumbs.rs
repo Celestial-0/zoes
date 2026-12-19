@@ -12,7 +12,7 @@ const KEPT: usize = 240;
 /// The viewport the previews are taken at.
 pub(crate) const VIEWPORT: (u32, u32) = (1280, 860);
 /// A picture is kept this wide, which is as wide as a card gets on a large display.
-const WIDTH: u32 = 480;
+pub(super) const WIDTH: u32 = 480;
 
 /// A picture's identity: whose it is, of which revision, at which viewport.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -99,12 +99,12 @@ impl<T: Clone> Thumbs<T> {
     }
 }
 
-/// A picture the card draws, made from a capture's PNG at a width a card never outgrows.
-pub(crate) fn image_of(png: &[u8]) -> Option<Arc<RenderImage>> {
+/// A picture made from a capture's PNG, scaled down to `widest` pixels across when it is wider.
+pub(crate) fn image_of(png: &[u8], widest: u32) -> Option<Arc<RenderImage>> {
     use image::imageops::FilterType;
     let mut picture = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?;
-    if picture.width() > WIDTH {
-        picture = picture.resize(WIDTH, u32::MAX, FilterType::Triangle);
+    if picture.width() > widest {
+        picture = picture.resize(widest, u32::MAX, FilterType::Triangle);
     }
     let rgba = picture.into_rgba8();
     let (w, h) = rgba.dimensions();
@@ -189,9 +189,9 @@ mod tests {
         let wide = image::RgbaImage::from_pixel(1280, 860, image::Rgba([10, 20, 30, 255]));
         let mut png = std::io::Cursor::new(Vec::new());
         wide.write_to(&mut png, image::ImageFormat::Png).unwrap();
-        let made = image_of(png.get_ref()).unwrap();
+        let made = image_of(png.get_ref(), WIDTH).unwrap();
         let size = made.size(0);
         assert_eq!((size.width.0, size.height.0), (480, 323));
-        assert!(image_of(b"not a png").is_none());
+        assert!(image_of(b"not a png", WIDTH).is_none());
     }
 }

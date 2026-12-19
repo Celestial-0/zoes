@@ -294,7 +294,7 @@ impl Desktop {
         cx.spawn_in(window, async move |this, cx| {
             let shot = web::design::capture(&parent, binding, &bytes, request).await;
             let image = match shot {
-                Ok(c) => cx.background_spawn(async move { thumbs::image_of(&c.png) }).await,
+                Ok(c) => cx.background_spawn(async move { thumbs::image_of(&c.png, thumbs::WIDTH) }).await,
                 Err(_) => None,
             };
             this.update(cx, |d, cx| {

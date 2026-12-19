@@ -512,7 +512,7 @@ impl Editor {
             this.update(cx, |e, cx| {
                 e.shooting = false;
                 match taken {
-                    Ok(c) => e.shot = super::thumbs::image_of(&c.png),
+                    Ok(c) => e.shot = super::thumbs::image_of(&c.png, u32::MAX),
                     Err(why) => e.notice = Some(why.to_string()),
                 }
                 cx.notify();
