@@ -5,7 +5,7 @@ mod halo;
 mod press;
 mod snapshot;
 
-pub(super) use snapshot::snapshot;
+pub(crate) use snapshot::{snapshot, snapshot_wide};
 
 use super::{Edit, Rect};
 use objc2::rc::Retained;
@@ -19,10 +19,10 @@ use wry::raw_window_handle::{AppKitWindowHandle, HandleError, HasWindowHandle, R
 use wry::{WebView, WebViewExtMacOS};
 
 /// WebKit docks the inspector across the page's whole superview, so the page gets a view of its own rather than GPUI's.
-pub(super) struct Frame(Retained<NSView>);
+pub(crate) struct Frame(Retained<NSView>);
 
 impl Frame {
-    pub(super) fn new(parent: &impl HasWindowHandle, rect: Rect) -> wry::Result<Self> {
+    pub(crate) fn new(parent: &impl HasWindowHandle, rect: Rect) -> wry::Result<Self> {
         let RawWindowHandle::AppKit(handle) = parent.window_handle()?.as_raw() else { return Err(wry::Error::UnsupportedWindowHandle) };
         let mtm = MainThreadMarker::new().expect("the page is built on the main thread");
         // SAFETY: an AppKit handle points at a live NSView, used here on the main thread.
@@ -52,7 +52,7 @@ impl Frame {
         page.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     }
 
-    pub(super) fn place(&self, rect: Rect) {
+    pub(crate) fn place(&self, rect: Rect) {
         // SAFETY: called on the main thread.
         let Some(host) = (unsafe { self.0.superview() }) else { return };
         let (x, y, width, height) = (rect.x.into(), rect.y.into(), rect.width.into(), rect.height.into());
@@ -60,11 +60,19 @@ impl Frame {
         self.0.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(width, height)));
     }
 
-    pub(super) fn set_visible(&self, visible: bool) {
+    pub(crate) fn set_visible(&self, visible: bool) {
         self.0.setHidden(!visible);
     }
 
-    pub(super) fn round_bottom(&self, radius: f64) {
+    /// Hands the keys back to the window's own view if the page, or a view in it, holds them. A page removed or hidden
+    /// while first responder would leave the window with none, and GPUI's view deaf to keys.
+    pub(crate) fn give_keys(&self) {
+        if holds_keys(&self.0) {
+            release(&self.0);
+        }
+    }
+
+    pub(crate) fn round_bottom(&self, radius: f64) {
         // SAFETY: on the main thread; the frame wants a layer, so it has one.
         let layer: Option<Retained<CALayer>> = unsafe { msg_send![&*self.0, layer] };
         if let Some(layer) = layer {

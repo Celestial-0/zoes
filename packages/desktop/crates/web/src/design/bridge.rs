@@ -1,7 +1,7 @@
 //! What a page may tell the app. Everything a page posts is untrusted: it is bound to the page instance that was
 //! loaded, read only in the mode that allows it, and cut to sizes the app expects. A page can report; it can't command.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "only the WKWebView surface runs it; other builds compile it for its tests"))]
+#![cfg_attr(all(not(wkwebview), not(test)), expect(dead_code, reason = "only the WKWebView surface runs it; other builds compile it for its tests"))]
 
 use super::geometry::{Bounds, Viewport};
 use super::policy::Mode;

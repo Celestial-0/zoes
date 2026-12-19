@@ -1,7 +1,7 @@
 //! The agent's pointer is drawn inside the page, over the same scaled content, so it is placed in viewport pixels and
 //! never scaled again. It is inert: no hit box, focus or text for the page, a pick or a snapshot to find.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "only the WKWebView surface runs it; other builds compile it for its tests"))]
+#![cfg_attr(all(not(wkwebview), not(test)), expect(dead_code, reason = "only the WKWebView surface runs it; other builds compile it for its tests"))]
 
 use super::geometry::Bounds;
 

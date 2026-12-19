@@ -12,6 +12,9 @@ mod geometry;
 mod pointer;
 mod policy;
 
+#[cfg(wkwebview)]
+mod macos;
+#[cfg(not(wkwebview))]
 mod unsupported;
 
 pub use bridge::{Binding, Laid, MAX_LABEL, MAX_SELECTOR, Pick, Reject, valid_selector};
@@ -19,10 +22,13 @@ pub use geometry::{Bounds, Device, Layout, MAX_ZOOM, MIN_ZOOM, Placement, Stage,
 pub use pointer::{MOVE_EASING, MOVE_MS, OUTLINE_MS};
 pub use policy::Mode;
 
+#[cfg(wkwebview)]
+pub use macos::{DesignSurface, capture};
+#[cfg(not(wkwebview))]
 pub use unsupported::{DesignSurface, capture};
 
 /// Whether this build can open a design surface.
-pub const SUPPORTED: bool = false;
+pub const SUPPORTED: bool = cfg!(wkwebview);
 
 /// This build has no restricted surface; show the source and offer export.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

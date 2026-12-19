@@ -1,6 +1,6 @@
 //! What a design document may do, in plain data the platform code applies.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "only the WKWebView surface runs it; other builds compile it for its tests"))]
+#![cfg_attr(all(not(wkwebview), not(test)), expect(dead_code, reason = "only the WKWebView surface runs it; other builds compile it for its tests"))]
 
 /// How the page is shown. Scripts never run in `Select`, so a pick can't be faked or dodged by the page.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
