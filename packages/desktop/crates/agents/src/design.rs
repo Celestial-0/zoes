@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod editing;
+pub mod export;
 pub mod follow;
 pub mod patch;
 
