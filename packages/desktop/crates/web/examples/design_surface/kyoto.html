@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kyoto travel guide</title>
+<style>
+  :root { --ink:#1c1b1f; --paper:#f6f1e7; --red:#b4412f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 Georgia, serif; color:var(--ink); background:var(--paper); }
+  header { padding:48px 56px 28px; border-bottom:1px solid #d8cfbd; }
+  header h1 { font-size:56px; line-height:1.05; margin:0 0 8px; letter-spacing:-.02em; }
+  header p { margin:0; max-width:46ch; color:#5a5446; }
+  nav { display:flex; gap:20px; padding:14px 56px; background:#ece5d4; font:600 13px system-ui; }
+  nav a { color:var(--red); text-decoration:none; }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:20px; padding:32px 56px; }
+  .card { background:#fff; border-radius:12px; padding:20px; box-shadow:0 1px 0 #d8cfbd; }
+  .card h2 { font-size:22px; margin:12px 0 4px; }
+  .card img { width:100%; height:120px; object-fit:cover; border-radius:8px; display:block; }
+  .card span { font:12px system-ui; color:#7a7360; }
+  section { padding:8px 56px 56px; }
+  section h2 { font-size:30px; }
+  ul.tips { padding-left:20px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:99px; background:var(--red); color:#fff; font:600 11px system-ui; }
+  @media (max-width: 700px) {
+    header, nav, .cards, section { padding-left:20px; padding-right:20px; }
+    header h1 { font-size:34px; }
+    .cards { grid-template-columns:1fr; }
+    nav { flex-wrap:wrap; }
+  }
+</style>
+</head>
+<body>
+<header id="hero">
+  <h1>Kyoto, slowly</h1>
+  <p>Five days between temples, tea houses and the quiet streets of Gion. <span class="badge">Spring</span></p>
+</header>
+<nav>
+  <a href="#sights">Sights</a><a href="#food">Food</a><a href="#tips">Tips</a><a href="https://example.com/booking">Book</a>
+</nav>
+<div class="cards">
+  <article class="card"><img alt="Fushimi Inari gates" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='120'%3E%3Crect width='300' height='120' fill='%23d9552e'/%3E%3C/svg%3E"><h2>Fushimi Inari</h2><span>Dawn walk · 2h</span></article>
+  <article class="card"><img alt="Arashiyama bamboo" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='120'%3E%3Crect width='300' height='120' fill='%234f8a5b'/%3E%3C/svg%3E"><h2>Arashiyama</h2><span>Bamboo grove · 3h</span></article>
+  <article class="card"><img alt="Gion lanterns" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='120'%3E%3Crect width='300' height='120' fill='%23e0a43a'/%3E%3C/svg%3E"><h2>Gion at dusk</h2><span>Old town · 2h</span></article>
+</div>
+<section id="sights"><h2>Sights</h2><p>Start early. The big gates are empty before eight.</p></section>
+<section id="food"><h2>Food</h2><ul class="tips"><li>Kaiseki lunch</li><li>Matcha in Uji</li><li>Tofu in Nanzen-ji</li></ul></section>
+<section id="tips"><h2>Tips</h2><ul class="tips"><li>Buy a bus day pass</li><li>Carry coins</li><li>Book dinner early</li></ul></section>
+</body>
+</html>

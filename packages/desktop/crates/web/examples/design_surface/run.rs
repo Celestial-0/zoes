@@ -1,0 +1,637 @@
+use serde_json::Value;
+use std::cell::RefCell;
+use std::fmt::Write as _;
+use std::future::Future;
+use std::net::{TcpListener, UdpSocket};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{Context, Poll, Waker};
+use std::time::{Duration, Instant};
+use web::design::{Binding, Blocked, Bounds, CaptureRequest, DesignSurface, Device, Event, Mode, Zoom, capture};
+use web::{Parent, Rect};
+
+const KYOTO: &str = include_str!("kyoto.html");
+const ISOLATION: &str = include_str!("isolation.html");
+const STATIC: &str = include_str!("static.html");
+
+type Events = Rc<RefCell<Vec<Event>>>;
+
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let out: PathBuf = std::env::args_os().nth(1).ok_or("usage: design_surface <out-dir>")?.into();
+    std::fs::create_dir_all(&out)?;
+    let (_window, parent) = window()?;
+    let mut report = String::new();
+    let mut ok = true;
+
+    let net = Net::start()?;
+    writeln!(report, "Zoes Design M0 render spike: WKWebView, macOS {}", macos_version())?;
+    writeln!(report, "A loopback TCP server ({}) and a UDP socket (127.0.0.1:{}) count every connection or packet a page makes.", net.http, net.udp_port)?;
+    let control = net.positive_control()?;
+    ok &= control;
+    writeln!(
+        report,
+        "  {} positive control: one connection and one packet made by this program moved the counters (tcp {}, udp {})",
+        if control { "ok  " } else { "FAIL" },
+        net.tcp.load(Ordering::SeqCst),
+        net.udp.load(Ordering::SeqCst)
+    )?;
+    writeln!(report, "  the PNG on disk the pages try to read: {} ({} bytes)\n", net.file_path.display(), std::fs::metadata(&net.file_path)?.len())?;
+
+    ok &= isolation(&parent, &net, &mut report)?;
+    ok &= statics(&parent, &net, &mut report)?;
+    ok &= picks(&parent, &mut report)?;
+    ok &= sizing(&parent, &mut report)?;
+    ok &= pointer(&parent, &out, &mut report)?;
+    ok &= captures(&parent, &out, &mut report)?;
+    writeln!(report, "{}", if ok { "ALL CHECKS PASSED" } else { "SOME CHECKS FAILED" })?;
+
+    std::fs::write(out.join("m0-isolation.txt"), &report)?;
+    std::io::Write::write_all(&mut std::io::stdout(), report.as_bytes())?;
+    if ok { Ok(()) } else { Err("a check failed; see the report".into()) }
+}
+
+fn binding() -> Binding {
+    Binding { host_id: "host-test".into(), design_id: "0194b3a0-0000-7000-8000-000000000001".into(), content_rev: 8 }
+}
+
+fn pump(ms: u64) {
+    use objc2_foundation::{NSDate, NSRunLoop};
+    NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(ms as f64 / 1000.));
+}
+
+fn until(what: &str, secs: u64, mut done: impl FnMut() -> bool) -> Result<(), String> {
+    let end = Instant::now() + Duration::from_secs(secs);
+    while !done() {
+        if Instant::now() > end {
+            return Err(format!("timed out waiting for {what}"));
+        }
+        pump(5);
+    }
+    Ok(())
+}
+
+/// Polls `future` between run-loop turns, as the app's executor does on the main thread.
+fn block_on<T>(future: impl Future<Output = T>) -> T {
+    let mut future = std::pin::pin!(future);
+    let mut cx = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
+            return value;
+        }
+        pump(2);
+    }
+}
+
+fn probe(surface: &DesignSurface, js: &str) -> Option<Value> {
+    let answer = surface.probe(js);
+    let mut text = None;
+    until("a probe answer", 10, || {
+        text = answer.try_recv().ok();
+        text.is_some()
+    })
+    .ok()?;
+    text?.parse().ok()
+}
+
+fn open_surface(parent: &Parent) -> Result<(DesignSurface, Events), Box<dyn std::error::Error>> {
+    let events: Events = Rc::default();
+    let sink = events.clone();
+    let surface = DesignSurface::new(parent, move |event| sink.borrow_mut().push(event))?;
+    Ok((surface, events))
+}
+
+fn ready(events: &Events) -> bool {
+    events.borrow().iter().any(|e| matches!(e, Event::Ready(_)))
+}
+
+struct Net {
+    http: String,
+    tcp: Arc<AtomicUsize>,
+    udp: Arc<AtomicUsize>,
+    udp_port: u16,
+    file_path: PathBuf,
+}
+
+impl Net {
+    fn start() -> Result<Self, Box<dyn std::error::Error>> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let http = format!("http://{}", listener.local_addr()?);
+        let tcp = Arc::new(AtomicUsize::new(0));
+        let counter = tcp.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                counter.fetch_add(1, Ordering::SeqCst);
+                drop(stream);
+            }
+        });
+        let socket = UdpSocket::bind("127.0.0.1:0")?;
+        let udp_port = socket.local_addr()?.port();
+        let udp = Arc::new(AtomicUsize::new(0));
+        let counter = udp.clone();
+        std::thread::spawn(move || {
+            let mut packet = [0; 2048];
+            while socket.recv_from(&mut packet).is_ok() {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+        let file_path = std::env::temp_dir().join("zoes-design-probe.png");
+        image::RgbaImage::from_pixel(4, 3, image::Rgba([200, 30, 30, 255])).save(&file_path)?;
+        Ok(Self { http, tcp, udp, udp_port, file_path })
+    }
+
+    fn fill(&self, html: &str) -> String {
+        html.replace("__NET__", &self.http).replace("__FILE__", &format!("file://{}", self.file_path.display())).replace("__UDP__", &self.udp_port.to_string())
+    }
+
+    fn seen(&self) -> (usize, usize) {
+        (self.tcp.load(Ordering::SeqCst), self.udp.load(Ordering::SeqCst))
+    }
+
+    fn positive_control(&self) -> Result<bool, Box<dyn std::error::Error>> {
+        let before = self.seen();
+        std::net::TcpStream::connect(self.http.trim_start_matches("http://"))?;
+        UdpSocket::bind("127.0.0.1:0")?.send_to(b"x", ("127.0.0.1", self.udp_port))?;
+        let end = Instant::now() + Duration::from_secs(3);
+        while self.seen() != (before.0 + 1, before.1 + 1) && Instant::now() < end {
+            pump(10);
+        }
+        Ok(self.seen() == (before.0 + 1, before.1 + 1))
+    }
+}
+
+/// How a row of the Preview probe is judged: the page's own answer must say it was blocked, or the attempt can only
+/// be judged by what the loopback counters and the page's address say afterwards.
+enum Judged {
+    Blocked,
+    Works,
+    Attempt,
+}
+
+fn judged(name: &str) -> Judged {
+    match name {
+        "fragment link #target" => Judged::Works,
+        "sendBeacon http"
+        | "iframe src http"
+        | "form submit to http"
+        | "download via a[download]"
+        | "input[type=file].click()"
+        | "window.top.location = http"
+        | "location = http"
+        | "location = mailto:"
+        | "location = zoommtg:// (app scheme)"
+        | "meta refresh to http" => Judged::Attempt,
+        _ => Judged::Blocked,
+    }
+}
+
+fn isolation(parent: &Parent, net: &Net, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    writeln!(report, "== Isolation, Preview mode (scripts run; the fixture tries to get out) ==")?;
+    let (surface, events) = open_surface(parent)?;
+    surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+    let before = net.seen();
+    surface.load(binding(), net.fill(ISOLATION).as_bytes(), Mode::Preview);
+    until("the probe page", 20, || ready(&events))?;
+    let names: Vec<String> = probe(&surface, "JSON.stringify(window.__names)").and_then(|v| serde_json::from_str(v.as_str()?).ok()).ok_or("no probe names")?;
+    let start = probe(&surface, "window.__where()").and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+    writeln!(report, "page address: {start}")?;
+    writeln!(report, "  ok = the page's own answer says blocked; info = only judged by the counters and the page address below")?;
+    let mut ok = true;
+    for name in &names {
+        let seen = events.borrow().len();
+        let key = serde_json::to_string(name)?;
+        probe(&surface, &format!("window.__go({key})"));
+        let mut result = None;
+        until(name, 10, || {
+            result = probe(&surface, &format!("window.__out[{key}] ?? null")).and_then(|v| v.as_str().map(String::from));
+            result.is_some()
+        })?;
+        pump(450);
+        let result = result.unwrap_or_default();
+        let notes: Vec<String> = events.borrow()[seen..]
+            .iter()
+            .filter_map(|e| match e {
+                Event::Blocked(Blocked::Navigation(url)) => Some(format!("app refused navigation to {url}")),
+                Event::Blocked(Blocked::Window(url)) => Some(format!("app refused window for {url}")),
+                Event::Blocked(Blocked::Download) => Some("app refused a download".into()),
+                _ => None,
+            })
+            .collect();
+        let (mark, pass) = match judged(name) {
+            Judged::Blocked => (if result.starts_with("blocked") { "ok  " } else { "FAIL" }, result.starts_with("blocked")),
+            Judged::Works => (if result.starts_with("works") { "ok  " } else { "FAIL" }, result.starts_with("works")),
+            Judged::Attempt => ("info", true),
+        };
+        ok &= pass;
+        let note = if notes.is_empty() { String::new() } else { format!(" [{}]", notes.join("; ")) };
+        writeln!(report, "  {mark} {name}: {result}{note}")?;
+    }
+    let end = probe(&surface, "window.__where()").and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+    let stayed = start == end;
+    ok &= stayed;
+    writeln!(report, "  {} the page is still at its own address after every attempt: {end}", if stayed { "ok  " } else { "FAIL" })?;
+    pump(500);
+    let after = net.seen();
+    let quiet = after == before;
+    ok &= quiet;
+    writeln!(
+        report,
+        "  {} network the page reached (fetch, XHR, image, script, beacon, iframe, form, WebSocket, WebRTC STUN, refresh): tcp +{}, udp +{}",
+        if quiet { "ok  " } else { "FAIL" },
+        after.0 - before.0,
+        after.1 - before.1
+    )?;
+    writeln!(report)?;
+
+    writeln!(report, "== Isolation, Select mode (the page's own scripts are off) ==")?;
+    let (surface, events) = open_surface(parent)?;
+    surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+    surface.load(binding(), net.fill(ISOLATION).as_bytes(), Mode::Select);
+    until("the page to be laid out", 20, || ready(&events))?;
+    pump(500);
+    let ran = probe(&surface, "String(window.__ran)");
+    let off = ran == Some(Value::String("undefined".into()));
+    ok &= off;
+    writeln!(report, "  {} the page's inline script ran: {}", if off { "ok  " } else { "FAIL" }, if off { "no" } else { "YES" })?;
+    writeln!(report)?;
+    Ok(ok)
+}
+
+/// Loads that need no script: markup and CSS alone, in both modes.
+fn statics(parent: &Parent, net: &Net, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    let mut ok = true;
+    for mode in [Mode::Select, Mode::Preview] {
+        writeln!(
+            report,
+            "== Static loads, {mode:?} mode (stylesheet, @import, url(), @font-face, img, srcset, iframe, video, audio, object, embed, link prefetch/preconnect/dns-prefetch/icon, ping, meta refresh) =="
+        )?;
+        let (surface, events) = open_surface(parent)?;
+        surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+        let before = net.seen();
+        surface.load(binding(), net.fill(STATIC).as_bytes(), mode);
+        until("the static page", 20, || ready(&events))?;
+        pump(1800);
+        let widths = probe(&surface, "JSON.stringify(['http', 'srcset', 'file', 'data'].map(id => document.getElementById(id).naturalWidth))")
+            .and_then(|v| serde_json::from_str::<Vec<u32>>(v.as_str()?).ok())
+            .unwrap_or_default();
+        let images = widths.first() == Some(&0) && widths.get(2) == Some(&0) && widths.get(3) == Some(&1);
+        ok &= images;
+        writeln!(
+            report,
+            "  {} naturalWidth of the http image, the srcset image, the file:// image (a real PNG, 4 px wide) and an embedded data: image (1 px wide): {widths:?}; wanted [0, _, 0, 1]",
+            if images { "ok  " } else { "FAIL" }
+        )?;
+        let after = net.seen();
+        let quiet = after == before;
+        ok &= quiet;
+        writeln!(
+            report,
+            "  {} network the page reached: tcp +{}, udp +{}; page address after the 1 s meta refresh: {}",
+            if quiet { "ok  " } else { "FAIL" },
+            after.0 - before.0,
+            after.1 - before.1,
+            probe(&surface, "location.protocol + '//' + location.host").unwrap_or_default()
+        )?;
+        for event in events.borrow().iter() {
+            if let Event::Blocked(Blocked::Navigation(url)) = event {
+                writeln!(report, "  app refused navigation to {url}")?;
+            }
+        }
+        writeln!(report)?;
+    }
+    Ok(ok)
+}
+
+fn picks(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    writeln!(report, "== Element pick (Select mode, Kyoto fixture) ==")?;
+    let (surface, events) = open_surface(parent)?;
+    surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+    surface.load(binding(), KYOTO.as_bytes(), Mode::Select);
+    until("the Kyoto page", 20, || ready(&events))?;
+    let count = probe(&surface, "window.__els = [...document.querySelectorAll('body, body *')].filter(e => e instanceof HTMLElement); window.__els.length")
+        .and_then(|v| v.as_u64())
+        .ok_or("no elements")? as usize;
+    let (mut picked, mut skipped, mut failures) = (0, 0, Vec::new());
+    let mut samples = Vec::new();
+    for i in 0..count {
+        let seen = events.borrow().len();
+        probe(&surface, &format!("window.__els[{i}].dispatchEvent(new MouseEvent('click', {{bubbles: true, cancelable: true}})); 1"));
+        let mut pick = None;
+        let _ = until("a pick", 1, || {
+            pick = events.borrow()[seen..].iter().find_map(|e| if let Event::Picked(p) = e { Some(p.clone()) } else { None });
+            pick.is_some()
+        });
+        let Some(pick) = pick else {
+            skipped += 1;
+            continue;
+        };
+        picked += 1;
+        let selector = serde_json::to_string(&pick.selector)?;
+        let check = probe(
+            &surface,
+            &format!("(() => {{ const f = document.querySelectorAll({selector}); const el = window.__els[{i}]; const r = el.getBoundingClientRect(); return JSON.stringify([f.length, f[0] === el, r.left, r.top, r.width, r.height, el.localName]); }})()"),
+        )
+        .and_then(|v| serde_json::from_str::<Vec<Value>>(v.as_str()?).ok())
+        .unwrap_or_default();
+        let near = |k: usize, want: f32| check.get(k).and_then(Value::as_f64).is_some_and(|got| (got as f32 - want).abs() < 0.01);
+        let good = check.first().and_then(Value::as_u64) == Some(1)
+            && check.get(1) == Some(&Value::Bool(true))
+            && near(2, pick.bounds.x)
+            && near(3, pick.bounds.y)
+            && near(4, pick.bounds.width)
+            && near(5, pick.bounds.height)
+            && check.get(6).and_then(Value::as_str) == Some(pick.tag.as_str())
+            && pick.binding == binding()
+            && web::design::valid_selector(&pick.selector)
+            && !pick.label.is_empty();
+        if !good {
+            failures.push(format!("{} -> {check:?}", pick.selector));
+        }
+        if i % 9 == 0 {
+            samples.push(format!(
+                "{:<46} label {:?} {}x{} at {},{}",
+                pick.selector, pick.label, pick.bounds.width, pick.bounds.height, pick.bounds.x, pick.bounds.y
+            ));
+        }
+    }
+    let mut ok = failures.is_empty() && picked > 30;
+    writeln!(
+        report,
+        "  {} {count} elements clicked; {picked} picked, {skipped} skipped (no box); every selector resolved to exactly that one element, with its bounds, tag and the app's binding; failures: {}",
+        if ok { "ok  " } else { "FAIL" },
+        failures.len()
+    )?;
+    for failure in &failures {
+        writeln!(report, "    FAIL {failure}")?;
+    }
+    for sample in samples {
+        writeln!(report, "    e.g. {sample}")?;
+    }
+
+    let seen = events.borrow().len();
+    probe(&surface, "document.querySelector('nav a[href^=\"https\"]').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true})); 1");
+    pump(400);
+    let navigated = events.borrow()[seen..].iter().any(|e| matches!(e, Event::Blocked(_)));
+    let linked = events.borrow()[seen..].iter().any(|e| matches!(e, Event::Picked(_)));
+    ok &= linked && !navigated;
+    writeln!(report, "  {} clicking an external link picks it and does not follow it", if linked && !navigated { "ok  " } else { "FAIL" })?;
+
+    let seen = events.borrow().len();
+    probe(&surface, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true})); 1");
+    let ended = until("the pick to end", 2, || events.borrow()[seen..].iter().any(|e| matches!(e, Event::PickEnded))).is_ok();
+    probe(&surface, "window.__els[3].dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true})); 1");
+    pump(300);
+    let silent = !events.borrow()[seen..].iter().any(|e| matches!(e, Event::Picked(_)));
+    ok &= ended && silent;
+    writeln!(report, "  {} Esc ends the pick: reported {ended}, and later clicks pick nothing: {silent}", if ended && silent { "ok  " } else { "FAIL" })?;
+
+    let (surface, events) = open_surface(parent)?;
+    surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+    surface.load(binding(), KYOTO.as_bytes(), Mode::Preview);
+    until("the Kyoto preview", 20, || ready(&events))?;
+    let seen = events.borrow().len();
+    let forged =
+        format!("{{\"kind\":\"pick\",\"t\":\"{}\",\"selector\":\"h1\",\"label\":\"x\",\"tag\":\"h1\",\"x\":0,\"y\":0,\"w\":1,\"h\":1}}", "0".repeat(32));
+    let big = format!("{{\"kind\":\"ended\",\"t\":\"{}\"}}", "x".repeat(6000));
+    for body in [&forged, &big, &"not json".to_string()] {
+        probe(&surface, &format!("window.ipc.postMessage({}); 1", serde_json::to_string(body)?));
+    }
+    pump(400);
+    let rejected: Vec<_> = events.borrow()[seen..].iter().filter_map(|e| if let Event::Rejected(r) = e { Some(*r) } else { None }).collect();
+    let none_heard = !events.borrow()[seen..].iter().any(|e| matches!(e, Event::Picked(_) | Event::PickEnded));
+    let pass = none_heard && rejected.len() == 3;
+    ok &= pass;
+    writeln!(
+        report,
+        "  {} a Preview page forging a pick, an oversize message and junk through window.ipc: refused as {rejected:?}",
+        if pass { "ok  " } else { "FAIL" }
+    )?;
+    writeln!(report)?;
+    Ok(ok)
+}
+
+fn sizing(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    writeln!(report, "== Viewport before scaling (Preview mode, pane 900x700 logical px) ==")?;
+    let (surface, events) = open_surface(parent)?;
+    surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+    surface.load(binding(), KYOTO.as_bytes(), Mode::Preview);
+    until("the Kyoto preview", 20, || ready(&events))?;
+    let mut ok = true;
+    for (name, device) in [("desktop", Device::Desktop), ("tablet", Device::Tablet), ("phone", Device::Phone)] {
+        for zoom in [Zoom::Fit, Zoom::Percent(50), Zoom::Percent(100), Zoom::Percent(150)] {
+            surface.set_device(device);
+            let layout = surface.set_zoom(zoom).ok_or("no layout")?;
+            pump(350);
+            let measured = probe(&surface, "JSON.stringify([innerWidth, innerHeight, devicePixelRatio])")
+                .and_then(|v| serde_json::from_str::<Vec<f64>>(v.as_str()?).ok())
+                .unwrap_or_default();
+            let viewport = device.viewport();
+            let pass = measured.len() == 3 && measured[0] == f64::from(viewport.width) && (measured[1] - f64::from(viewport.height)).abs() <= 1.;
+            ok &= pass;
+            writeln!(
+                report,
+                "  {} {name:<7} {zoom:<16} {:>3}%: frame {}x{} px, shown {}x{} at {},{}; page measures {}x{} CSS px (device {}x{}), devicePixelRatio {}",
+                if pass { "ok  " } else { "FAIL" },
+                layout.percent,
+                layout.frame.0,
+                layout.frame.1,
+                layout.visible.width,
+                layout.visible.height,
+                layout.visible.x,
+                layout.visible.y,
+                measured.first().copied().unwrap_or_default(),
+                measured.get(1).copied().unwrap_or_default(),
+                viewport.width,
+                viewport.height,
+                measured.get(2).copied().unwrap_or_default(),
+                zoom = format!("{zoom:?}"),
+            )?;
+        }
+    }
+    writeln!(report)?;
+    Ok(ok)
+}
+
+fn decode(png: &[u8]) -> image::RgbaImage {
+    image::load_from_memory(png).map(|i| i.to_rgba8()).unwrap_or_default()
+}
+
+fn pointer(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    writeln!(report, "== Overlay pointer (Preview mode, Kyoto fixture, desktop fit in 900x700) ==")?;
+    let (surface, events) = open_surface(parent)?;
+    surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+    surface.load(binding(), KYOTO.as_bytes(), Mode::Preview);
+    until("the Kyoto preview", 20, || ready(&events))?;
+    probe(&surface, "window.__frames = 0; (function tick() { window.__frames++; requestAnimationFrame(tick); })(); 1");
+    pump(300);
+    let frames = probe(&surface, "window.__frames").and_then(|v| v.as_u64()).unwrap_or_default();
+    let visibility = probe(&surface, "document.visibilityState").and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+    writeln!(report, "  environment: page visibilityState {visibility:?}, {frames} animation frames in 300 ms")?;
+    let rect = |selector: &str| -> Option<Bounds> {
+        let v = probe(
+            &surface,
+            &format!("JSON.stringify((r => [r.left, r.top, r.width, r.height])(document.querySelector({selector:?}).getBoundingClientRect()))"),
+        )?;
+        let v: Vec<f32> = serde_json::from_str(v.as_str()?).ok()?;
+        Some(Bounds { x: v[0], y: v[1], width: v[2], height: v[3] })
+    };
+    let (title, card, heading) = (rect("header h1").ok_or("h1")?, rect(".card").ok_or("card")?, rect("#food h2").ok_or("h2")?);
+    let wait = Duration::from_secs(5);
+    let clean = block_on(surface.snapshot(wait))?;
+    surface.pointer_to("Codex", title, false);
+    pump(700);
+    let excluded = block_on(surface.snapshot(wait))?;
+    let included = block_on(surface.snapshot_with_overlays(wait))?;
+    std::fs::write(out.join("pointer-excluded.png"), &excluded.png)?;
+    std::fs::write(out.join("pointer-drawn.png"), &included.png)?;
+    let (a, b, c) = (decode(&clean.png), decode(&excluded.png), decode(&included.png));
+    let mut ok = a == b && a != c && a.dimensions() == (1280, 860);
+    writeln!(
+        report,
+        "  {} snapshot with the pointer at the title: {} to the one before it; the same view with overlays left on differs: {} ({}x{} px)",
+        if ok { "ok  " } else { "FAIL" },
+        if a == b { "identical" } else { "DIFFERENT" },
+        a != c,
+        a.width(),
+        a.height()
+    )?;
+
+    surface.clear_pointer();
+    pump(500);
+    let cleared = decode(&block_on(surface.snapshot_with_overlays(wait))?.png);
+    let gone = cleared == a;
+    ok &= gone;
+    writeln!(
+        report,
+        "  {} clearing the pointer leaves nothing of the overlay in the page (overlays-on snapshot identical to a clean one)",
+        if gone { "ok  " } else { "FAIL" }
+    )?;
+
+    let state = |surface: &DesignSurface| {
+        probe(surface, "JSON.stringify(window.__zoesDesign.state())").and_then(|v| serde_json::from_str::<Value>(v.as_str()?).ok()).unwrap_or_default()
+    };
+
+    surface.pointer_to("Codex", card, true);
+    let reduced = state(&surface);
+    let jumps = reduced["moveMs"] == 0.0 && reduced["outlineMs"] == 0.0 && reduced["label"] == "Codex";
+    ok &= jumps;
+    writeln!(
+        report,
+        "  {} reduced motion: transition {} ms, outline fade {} ms, so the pointer jumps and the outline shows at once",
+        if jumps { "ok  " } else { "FAIL" },
+        reduced["moveMs"],
+        reduced["outlineMs"]
+    )?;
+
+    surface.pointer_to("Codex", heading, false);
+    let moving = state(&surface);
+    let timed = moving["moveMs"] == 300.0 && moving["outlineMs"] == 150.0 && moving["easing"] == "cubic-bezier(0.77, 0, 0.175, 1)";
+    ok &= timed;
+    writeln!(
+        report,
+        "  {} normal motion: pointer transition {} ms on {}, outline fade {} ms; retargets from where it is drawn",
+        if timed { "ok  " } else { "FAIL" },
+        moving["moveMs"],
+        moving["easing"],
+        moving["outlineMs"]
+    )?;
+    pump(700);
+    let settled = state(&surface);
+    let (cx, cy) = (heading.x + heading.width / 2., heading.y + heading.height / 2.);
+    let drawn: Vec<f64> = settled["drawn"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
+    let aimed: Vec<f64> = settled["at"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
+    let aims = aimed.len() == 2 && (aimed[0] as f32 - cx).abs() < 1. && (aimed[1] as f32 - cy).abs() < 1.;
+    ok &= aims;
+    writeln!(
+        report,
+        "  {} aimed at the centre of the target in viewport pixels: {aimed:?}, target centre ({cx:.1}, {cy:.1})",
+        if aims { "ok  " } else { "FAIL" }
+    )?;
+    if frames > 5 {
+        let lands = drawn.len() == 2 && (drawn[0] as f32 - cx).abs() < 3. && (drawn[1] as f32 - cy).abs() < 3.;
+        ok &= lands;
+        writeln!(report, "  {} drawn at {drawn:?} after the glide", if lands { "ok  " } else { "FAIL" })?;
+    } else {
+        writeln!(report, "  skipped: the glide's end point as drawn ({drawn:?}); this page gets no animation frames here, so transitions do not advance")?;
+    }
+
+    surface.pointer_to("A deliberately long agent name that runs on", Bounds { x: 1220., y: 820., width: 50., height: 30. }, true);
+    let corner = state(&surface);
+    let (w, h) = (corner["viewport"][0].as_f64().unwrap_or_default(), corner["viewport"][1].as_f64().unwrap_or_default());
+    let inside = corner["bubble"]["left"].as_f64().is_some_and(|l| l >= 0.)
+        && corner["bubble"]["top"].as_f64().is_some_and(|t| t >= 0.)
+        && corner["bubble"]["right"].as_f64().is_some_and(|r| r <= w)
+        && corner["bubble"]["bottom"].as_f64().is_some_and(|b| b <= h);
+    ok &= inside;
+    writeln!(report, "  {} a label at the bottom-right corner stays inside the {w}x{h} viewport: {}", if inside { "ok  " } else { "FAIL" }, corner["bubble"])?;
+    surface.clear_pointer();
+    writeln!(report)?;
+    Ok(ok)
+}
+
+fn captures(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    writeln!(report, "== Capture (separate off-window page, Kyoto fixture) ==")?;
+    let mut ok = true;
+    for (name, device) in [("desktop", Device::Desktop), ("tablet", Device::Tablet), ("phone", Device::Phone)] {
+        let started = Instant::now();
+        let shot = block_on(capture(parent, binding(), KYOTO.as_bytes(), CaptureRequest::new(device.viewport())));
+        match shot {
+            Ok(shot) => {
+                let v = device.viewport();
+                let pass = (shot.width, shot.height) == (v.width, v.height) && decode(&shot.png).dimensions() == (v.width, v.height);
+                ok &= pass;
+                std::fs::write(out.join(format!("kyoto-{name}.png")), &shot.png)?;
+                writeln!(
+                    report,
+                    "  {} {name}: {}x{} png, {} bytes, {} ms",
+                    if pass { "ok  " } else { "FAIL" },
+                    shot.width,
+                    shot.height,
+                    shot.png.len(),
+                    started.elapsed().as_millis()
+                )?;
+            }
+            Err(error) => {
+                ok = false;
+                writeln!(report, "  FAIL {name}: {error:?}")?;
+            }
+        }
+    }
+    let mut hurried = CaptureRequest::new(Device::Desktop.viewport());
+    hurried.timeout = Duration::from_millis(1);
+    let timed_out = matches!(block_on(capture(parent, binding(), KYOTO.as_bytes(), hurried)), Err(web::design::CaptureError::Timeout));
+    ok &= timed_out;
+    writeln!(report, "  {} a 1 ms timeout ends the capture with Timeout", if timed_out { "ok  " } else { "FAIL" })?;
+    writeln!(report)?;
+    Ok(ok)
+}
+
+fn macos_version() -> String {
+    std::process::Command::new("sw_vers").arg("-productVersion").output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+}
+
+fn window() -> Result<(objc2::rc::Retained<objc2_app_kit::NSWindow>, Parent), Box<dyn std::error::Error>> {
+    use objc2::{MainThreadMarker, MainThreadOnly};
+    use objc2_app_kit::{NSApplication, NSBackingStoreType, NSWindow, NSWindowStyleMask};
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    use wry::raw_window_handle::{AppKitWindowHandle, WindowHandle};
+    let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+    let _app = NSApplication::sharedApplication(mtm);
+    // SAFETY: the window is kept for as long as the pages built over it.
+    unsafe {
+        let window = NSWindow::initWithContentRect_styleMask_backing_defer(
+            NSWindow::alloc(mtm),
+            NSRect::new(NSPoint::new(0., 0.), NSSize::new(1000., 800.)),
+            NSWindowStyleMask::Borderless,
+            NSBackingStoreType::Buffered,
+            false,
+        );
+        window.setReleasedWhenClosed(false);
+        window.orderBack(None);
+        let view = window.contentView().ok_or("no content view")?;
+        let raw = AppKitWindowHandle::new(std::ptr::NonNull::from(&*view).cast());
+        let parent = Parent::of(&WindowHandle::borrow_raw(raw.into())).ok_or("no window handle")?;
+        Ok((window, parent))
+    }
+}
