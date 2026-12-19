@@ -170,6 +170,18 @@ func TestReadingPagesALargeDesignOnRuneBoundariesAtOneRevision(t *testing.T) {
 	}
 }
 
+func TestALimitSmallerThanACharacterStillMovesOn(t *testing.T) {
+	w := newWorld(t)
+	w.create("a1", "😀")
+	page, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.HTML != "😀" || page.NextOffset != nil {
+		t.Fatalf("page %+v", page)
+	}
+}
+
 func TestSavingAFileReadsItWithTheSamePolicyAsHTMLRender(t *testing.T) {
 	w := newWorld(t)
 	dir := t.TempDir()

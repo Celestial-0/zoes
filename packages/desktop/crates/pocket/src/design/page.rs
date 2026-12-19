@@ -208,7 +208,7 @@ impl Desktop {
     fn design_done(&mut self, done: Done, window: &mut Window, cx: &mut Context<Self>) {
         let design = self.browsers.design.clone();
         match done {
-            Done::Listed => {}
+            Done::Listed => self.design_catch_up(cx),
             Done::ListFailed(message) => design.update(cx, |d, cx| d.said(message, cx)),
             Done::Document { design: record, bytes } => self.design_document(record, bytes, window, cx),
             Done::DocumentFailed { design_id, code, message } => {

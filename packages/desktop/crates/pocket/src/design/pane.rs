@@ -369,6 +369,17 @@ impl Desktop {
         });
     }
 
+    /// The catalog was read again (after a reconnect): open panes behind it read the newer content.
+    pub(super) fn design_catch_up(&mut self, cx: &mut Context<Self>) {
+        let editors: Vec<_> = self.browsers.design.read(cx).editors.values().cloned().collect();
+        for editor in editors {
+            let id = editor.read(cx).design_id.clone();
+            if let Some(rev) = self.agents.design.design(&id).map(|d| d.content_rev) {
+                editor.update(cx, |e, cx| e.content_changed(rev, cx));
+            }
+        }
+    }
+
     /// The connection came or went: panes with something unsaved say so, and read back what an unknown save did.
     pub(crate) fn design_link(&mut self, online: bool, cx: &mut Context<Self>) {
         if !online {

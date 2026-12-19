@@ -265,7 +265,7 @@ impl Editor {
     fn on_surface(&mut self, event: Event, _: &mut Window, cx: &mut Context<Self>) {
         match event {
             Event::Ready(_) => self.follow_page_ready(cx),
-            Event::PickEnded => {}
+            Event::PickEnded => self.set_mode(Mode::Preview, cx),
             Event::Picked(pick) => self.select(pick, cx),
             Event::Rejected(reject) => self.notice = Some(rejected(reject).into()),
             Event::Blocked(blocked) => self.notice = Some(blocked_notice(&blocked)),
