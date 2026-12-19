@@ -35,6 +35,7 @@ for spec in "$@"; do
     cloud-session-old*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_CLOUD_SESSIONS=1 FIXTURE_REGISTRY=1 FIXTURE_CLOUD_OLD=1" ;;
     cloud-session*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_CLOUD_SESSIONS=1 FIXTURE_REGISTRY=1" ;;
     design-chat*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_REGISTRY=1 FIXTURE_DESIGN=1 FIXTURE_CHAT=images-and-pages" ;;
+    design-empty-folder*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_REGISTRY=1 FIXTURE_DESIGN=1 FIXTURE_DESIGN_EXTRA=1" ;;
     design-empty*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_REGISTRY=1 FIXTURE_DESIGN=empty" ;;
     design-extra*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_REGISTRY=1 FIXTURE_DESIGN=1 FIXTURE_DESIGN_EXTRA=1" ;;
     design*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_REGISTRY=1 FIXTURE_DESIGN=1" ;;

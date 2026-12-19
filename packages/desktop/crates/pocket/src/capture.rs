@@ -728,6 +728,19 @@ const STEPS: &[(&str, Step)] = &[
         }
     }),
     ("design", |d, window, cx| d.open_design(None, window, cx)),
+    ("design-sidebar", |d, window, cx| {
+        let paths: Vec<String> = d.store.projects.iter().filter(|p| !p.starts_with("//")).cloned().collect();
+        for (path, id) in paths.iter().zip(["p-zoes", "p-home", "p-research"]) {
+            d.store.ids.insert(path.clone(), id.to_string());
+        }
+        d.design_pump(window, cx);
+        let ids = d.local_project_ids(&paths[0]);
+        d.open_design(Some(ids), window, cx);
+    }),
+    ("design-open", |d, window, cx| {
+        d.open_design(None, window, cx);
+        d.browsers.design.update(cx, |_, cx| cx.emit(crate::design::DesignEvent::Open(format!("{FIXTURE_DESIGN}{:012}", 1))));
+    }),
     ("design-save-page", |d, _, cx| {
         if let Some(agent) = d.session().map(str::to_string) {
             d.save_design_page(&agent, "tu-t2", cx);

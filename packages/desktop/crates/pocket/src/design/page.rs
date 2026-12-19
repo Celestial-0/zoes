@@ -95,15 +95,21 @@ impl Desktop {
         }
     }
 
-    /// `/` goes to the search field, from anywhere on the page that isn't a text field.
+    /// `/` goes to the search field and `F` opens the project filter, from anywhere on the page that isn't a text field.
     pub(crate) fn design_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.screen != Screen::Design || self.overlay.is_some() || key.modifiers.modified() || key.key != "/" || !self.root.is_focused(window) {
+        if self.screen != Screen::Design
+            || self.overlay.is_some()
+            || key.modifiers.modified()
+            || !matches!(key.key.as_str(), "/" | "f")
+            || !self.root.is_focused(window)
+        {
             return false;
         }
         if self.browsers.design.read(cx).is_modal_open() {
             return false;
         }
-        self.browsers.design.update(cx, |d, cx| d.focus_search(window, cx));
+        let filter = key.key == "f";
+        self.browsers.design.update(cx, |d, cx| if filter { d.open_filter(cx) } else { d.focus_search(window, cx) });
         true
     }
 

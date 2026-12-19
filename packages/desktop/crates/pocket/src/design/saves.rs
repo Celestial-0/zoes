@@ -69,7 +69,9 @@ mod tests {
     fn the_same_call_in_another_chat_is_its_own_page() {
         let mut saves = Saves::default();
         saves.begin("a1", "html_1");
-        assert_eq!(saves.state("a2", "html_1"), None);
+        saves.finish("a1", "html_1", Ok("d1".into()));
         assert!(saves.begin("a2", "html_1"));
+        assert_eq!(saves.state("a1", "html_1"), Some(&Save::Saved("d1".into())));
+        assert_eq!(saves.state("a2", "html_1"), Some(&Save::Saving));
     }
 }

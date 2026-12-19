@@ -319,6 +319,11 @@ impl Design {
         });
     }
 
+    pub(super) fn open_filter(&mut self, cx: &mut Context<Self>) {
+        self.menu = if self.menu == Some(Menu::Filter) { None } else { Some(Menu::Filter) };
+        cx.notify();
+    }
+
     pub(super) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
         self.search.update(cx, |s, cx| s.focus(window, cx));
