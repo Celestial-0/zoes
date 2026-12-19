@@ -5,7 +5,7 @@ mod preparing;
 pub(crate) mod side;
 
 use crate::chat::composer::suggest::{Prompt, Suggest};
-use crate::chat::composer::{MAX_ROWS, MIN_ROWS, PLACEHOLDER};
+use crate::chat::composer::{MAX_ROWS, MIN_ROWS};
 use crate::chat::mention;
 use crate::composer::{Composer, ComposerEvent};
 use crate::creating::Create;
@@ -101,6 +101,7 @@ pub(crate) enum NewFormEvent {
 impl EventEmitter<NewFormEvent> for NewForm {}
 
 pub(crate) const NO_PROJECT: &str = "No project";
+const PLACEHOLDER: &str = "Describe what you’d like to build…";
 
 /// Where a new worktree's branch comes from.
 #[derive(Clone, PartialEq, Debug, Default)]

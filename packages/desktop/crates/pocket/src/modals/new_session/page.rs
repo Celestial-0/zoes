@@ -5,6 +5,7 @@ use crate::chat::composer::suggest::{Press, launch_list};
 use crate::chat::composer::voice;
 use crate::composer::Frame;
 use crate::composer::rich::rich_keys;
+use crate::composer::well::{chevron, context_row, well};
 use crate::field::{self, with_field};
 use chat::Action;
 use gpui_kit::component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, Textarea};
@@ -222,25 +223,17 @@ impl Render for NewForm {
         );
         let composer = self.suggest_keys(composer, cx);
         let composer = rich_keys(&self.prompt, composer, cx).children(list);
-        let image = side.background.is_some();
-        let veiled = |pill: Div| if image { div().rounded(px(8.)).bg(field::veil()).child(pill) } else { pill };
-        let (machine, project, checkout, branch) = (veiled(machine), veiled(project), checkout.map(veiled), branch.map(|b| veiled(b).min_w_0()));
         let error = f.reply.error.clone().map(|(message, detail)| ui::failure(message, detail).w_full().max_w(px(600.)).mt(px(10.)));
-        let footer = div()
-            .w_full()
-            .max_w(px(600.))
-            .mt(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(2.))
-            .text_size(px(13.))
-            .child(machine)
-            .child(div().text_color(TEXT_4).child("·"))
-            .child(project)
-            .when(!scratch, |d| d.child(div().text_color(TEXT_4).child("·")))
-            .children(checkout)
-            .children(branch)
-            .when(!side.idle, |d| d.child(div().ml_auto().text_size(px(12.)).text_color(TEXT_4).whitespace_nowrap().child("esc to cancel")));
+        let composer = if here {
+            composer
+        } else {
+            let left = [Some(project.into_any_element()), branch.is_some().then(chevron), branch.map(IntoElement::into_any_element)];
+            let right = [Some(machine.into_any_element()), checkout.map(IntoElement::into_any_element)];
+            // Over a background image the well's own tint would let the picture through.
+            well(context_row(left.into_iter().flatten(), right.into_iter().flatten()), composer).when(side.background.is_some(), |d| d.bg(field::veil()))
+        };
+        let escape =
+            (!side.idle).then(|| div().w_full().max_w(px(600.)).mt(px(8.)).flex().justify_end().text_size(px(12.)).text_color(TEXT_4).child("esc to cancel"));
         let content = div()
             .flex()
             .flex_col()
@@ -248,7 +241,7 @@ impl Render for NewForm {
             .child(div().text_size(px(21.)).line_height(px(25.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("What should we build next?"))
             .child(div().w_full().max_w(px(600.)).mt(px(20.)).child(composer))
             .children(error)
-            .when(!here, |d| d.child(footer))
+            .children(escape)
             .children(notice);
         let background = side.background.clone();
         let prompt = self.prompt.clone();

@@ -319,7 +319,13 @@ impl Desktop {
             None => div().flex_1().into_any_element(),
         };
         #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
-        let composer = agent.as_deref().and_then(|id| self.private_card(id, window, cx)).unwrap_or_else(|| self.chat_composer(terminal, window, cx));
+        let composer = agent
+            .as_deref()
+            .and_then(|id| {
+                let card = self.private_card(id, window, cx)?;
+                Some(div().flex().flex_col().children(self.move_panel(id, cx)).child(card))
+            })
+            .unwrap_or_else(|| self.chat_composer(terminal, window, cx));
         #[cfg(not(any(feature = "cef", target_os = "windows", target_os = "macos")))]
         let composer = self.chat_composer(terminal, window, cx);
         let composer = match &agent {
@@ -364,8 +370,7 @@ impl Desktop {
             None => (shown, None),
         };
         let stage = div().relative().flex_1().min_h_0().children(left).child(shown).children(find);
-        let moving = self.summary(terminal).map(|a| a.id.clone()).and_then(|id| self.move_panel(&id, cx));
-        let column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().child(stage).children(moving).child(composer);
+        let column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().child(stage).child(composer);
         let column = column.children(files).children(drop);
         div().key_context(CONTEXT).relative().flex_1().min_h_0().flex().border_t(px(0.5)).border_color(SEPARATOR).child(column).children(dock)
     }

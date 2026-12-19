@@ -331,8 +331,8 @@ impl Desktop {
 
 /// A tray resting on the box's top edge.
 /// Trays stop at the edge so themes with a translucent surface do not show the overlap through.
-pub(super) fn surface() -> Div {
-    div().mx(px(10.)).px(px(12.)).py(px(10.)).flex().flex_col().border_1().border_b_0().border_color(SEPARATOR).bg(SURFACE_SUNKEN)
+pub(crate) fn surface() -> Div {
+    div().mx(px(super::RADIUS + 4.)).px(px(12.)).py(px(10.)).flex().flex_col().border_1().border_b_0().border_color(SEPARATOR).bg(SURFACE_SUNKEN)
 }
 
 #[cfg(test)]

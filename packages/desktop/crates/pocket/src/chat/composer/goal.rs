@@ -1,6 +1,5 @@
-use super::{ChatBoxEvent, ComposerState, chip_menu};
+use super::{ChatBoxEvent, ComposerState, hang};
 use crate::chat::shimmer::shimmer;
-use crate::composer::model_menu::row;
 use crate::composer::{self, Menu};
 use crate::terminal_view::context::thousands;
 use agents::{Goal, GoalStatus, Summary};
@@ -12,7 +11,7 @@ fn spent(goal: &Goal) -> Option<String> {
     match (goal.tokens_used, goal.token_budget) {
         (0, 0) => None,
         (used, 0) => Some(format!("{} tokens", thousands(used))),
-        (used, budget) => Some(format!("{} / {} tokens", thousands(used), thousands(budget))),
+        (used, budget) => Some(format!("{} of {}", thousands(used), thousands(budget))),
     }
 }
 
@@ -64,12 +63,9 @@ impl ComposerState {
             }),
         );
         let menu = open.then(|| self.chat_goal_menu(agent, goal, cx));
-        // The model pill's own padding and the bar's gap already sit right of the rule, so all its room goes left.
-        let divider = div().w(px(1.)).h(px(16.)).ml(px(11.)).bg(SEPARATOR);
-        Some(div().flex_none().flex().items_center().child(div().relative().child(chip).children(menu)).child(divider))
+        Some(div().relative().flex_none().child(chip).children(menu))
     }
 
-    /// The goal's objective and tokens, then Pause or Resume where the agent can hold it, and Clear.
     fn chat_goal_menu(&self, agent: &Summary, goal: &Goal, cx: &mut Context<Self>) -> Div {
         // Sent at once rather than queued behind the turn, which a goal can keep going for long.
         let send = |text: &'static str| {
@@ -79,23 +75,64 @@ impl ComposerState {
                 this.close_menu(cx);
             })
         };
-        let objective = div().px(px(10.)).pb(px(6.)).text_size(px(13.)).line_height(px(19.)).text_color(TEXT).child(goal.objective.clone());
-        let tokens = spent(goal).map(|s| div().px(px(10.)).pb(px(6.)).text_size(px(12.)).text_color(TEXT_3).child(s));
+        let active = goal.status == GoalStatus::Active;
+        let head = div()
+            .px(px(16.))
+            .py(px(12.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .border_b_1()
+            .border_color(SEPARATOR)
+            .text_size(px(13.5))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(icon("sparkle", 14., if active { GOAL_TEXT } else { TEXT_3 }))
+            .child(pill_label(goal.status).unwrap_or("Goal"));
+        let objective = div()
+            .id("chat-goal-objective")
+            .max_h(px(200.))
+            .overflow_y_scroll()
+            .px(px(16.))
+            .pt(px(12.))
+            .text_size(px(13.))
+            .line_height(px(19.))
+            .text_color(TEXT)
+            .child(goal.objective.clone());
+        let budget = spent(goal).map(|spent| {
+            let label = div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .text_size(px(12.))
+                .text_color(TEXT_3)
+                .child(if goal.token_budget > 0 { "Token budget" } else { "Tokens used" })
+                .child(spent);
+            let meter = (goal.token_budget > 0).then(|| {
+                let used = (goal.tokens_used as f32 / goal.token_budget as f32).min(1.);
+                div().mt(px(7.)).h(px(5.)).rounded(px(3.)).bg(FILL_3).child(div().h_full().w(relative(used)).rounded(px(3.)).bg(GOAL_TEXT))
+            });
+            div().px(px(16.)).pt(px(14.)).child(label).children(meter)
+        });
         let pause_or_resume = chat::for_provider(&agent.provider).pauses_goal().then_some(goal.status).and_then(|status| match status {
-            GoalStatus::Active => Some(row("chat-goal-pause", false).child(icon("stop", 12., TEXT_2)).child("Pause the goal").on_click(send("/goal pause"))),
-            GoalStatus::Paused => Some(row("chat-goal-resume", false).child(icon("play", 12., TEXT_2)).child("Resume the goal").on_click(send("/goal resume"))),
+            GoalStatus::Active => Some(ui::button("chat-goal-pause", ui::Variant::Primary, Some("stop"), "Pause").h(px(28.)).on_click(send("/goal pause"))),
+            GoalStatus::Paused => Some(ui::button("chat-goal-resume", ui::Variant::Primary, Some("play"), "Resume").h(px(28.)).on_click(send("/goal resume"))),
             _ => None,
         });
-        let clear = row("chat-goal-clear", false).child(icon("x", 13., TEXT_2)).child("Clear the goal").on_click(send("/goal clear"));
-        let rule = div().h(px(1.)).mx(px(4.)).my(px(3.)).bg(SEPARATOR);
-        let rows = [
-            Some(objective.into_any_element()),
-            tokens.map(IntoElement::into_any_element),
-            Some(rule.into_any_element()),
-            pause_or_resume.map(IntoElement::into_any_element),
-            Some(clear.into_any_element()),
-        ];
-        chip_menu("chat-goal-menu", "Goal", 340., rows.into_iter().flatten(), Self::close_menu, cx)
+        let clear = ui::button("chat-goal-clear", ui::Variant::Ghost, None, "Clear goal").h(px(28.)).text_color(TEXT_2).on_click(send("/goal clear"));
+        let foot = div()
+            .mt(px(16.))
+            .pl(px(4.))
+            .pr(px(12.))
+            .py(px(10.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .border_t_1()
+            .border_color(SEPARATOR)
+            .child(clear)
+            .children(pause_or_resume);
+        let pop = ui::pop(div().id("chat-goal-menu")).w(px(340.)).flex().flex_col().text_color(TEXT).child(head).child(objective).children(budget).child(foot);
+        hang("chat-goal-menu", pop, Self::close_menu, cx)
     }
 }
 
@@ -114,7 +151,7 @@ mod tests {
     #[test]
     fn a_goal_shows_its_tokens_against_a_budget_only_when_it_has_one() {
         let goal = |used, budget| Goal { tokens_used: used, token_budget: budget, ..Default::default() };
-        assert_eq!(spent(&goal(16510, 50000)).as_deref(), Some("16,510 / 50,000 tokens"));
+        assert_eq!(spent(&goal(16510, 50000)).as_deref(), Some("16,510 of 50,000"));
         assert_eq!(spent(&goal(16510, 0)).as_deref(), Some("16,510 tokens"));
         assert_eq!(spent(&goal(0, 0)), None);
     }

@@ -19,7 +19,7 @@ mod host;
 mod keybindings;
 pub(crate) mod machines;
 pub(crate) mod models;
-mod monitor;
+pub(crate) mod monitor;
 mod nav;
 mod notifications;
 mod phone;

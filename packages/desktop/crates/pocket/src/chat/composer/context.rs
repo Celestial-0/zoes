@@ -4,6 +4,7 @@ use crate::composer::model_menu::Entry;
 use crate::desktop::Desktop;
 use agents::chat_handoff::Preview;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 use theme::*;
 
@@ -224,6 +225,7 @@ impl ComposerState {
     pub(super) fn context_card(&self, agent: &str, cx: &mut Context<Self>) -> Option<Div> {
         let h = self.transfers.get(agent)?;
         let action = |key: &str, label: &'static str| control(format!("handoff-{agent}-{key}"), label).px(px(6.)).text_color(TEXT_2).child(label);
+        let working = h.sending() || h.loading.is_some();
         let status = if h.sending() {
             TRANSFERRING
         } else if h.loading.is_some() {
@@ -231,13 +233,14 @@ impl ComposerState {
         } else if h.error.is_some() {
             "Review needed"
         } else {
-            "Context handoff pending"
+            "Handoff"
         };
-        let mark = h.sending().then(|| {
+        let mark = working.then(|| {
             if cx.reduce_motion() {
                 gradient_still(13.).into_any_element()
             } else {
-                gradient_spinner(SharedString::from(format!("handoff-progress-{agent}")), 13.).into_any_element()
+                let id = SharedString::from(format!("handoff-progress-{agent}"));
+                ui::own_view(id.clone(), move || gradient_spinner(id.clone(), 13.).into_any_element()).into_any_element()
             }
         });
         let mut head = div()
@@ -247,12 +250,13 @@ impl ComposerState {
             .text_size(px(12.))
             .text_color(TEXT_3)
             .children(mark)
-            .child(div().min_w_0().truncate().text_color(if h.sending() { TEXT } else { TEXT_3 }).child(status))
+            .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(status))
+            .child(div().w(px(4.)))
             .child(provider_icon(&h.source, 14., TEXT_3))
             .child(div().min_w_0().truncate().child(h.from.clone()))
-            .child("→")
+            .child(icon("arrow-right", 12., TEXT_3))
             .child(provider_icon(&h.provider, 14., TEXT_3))
-            .child(div().min_w_0().truncate().text_color(TEXT).child(h.name.clone()))
+            .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(h.name.clone()))
             .child(div().flex_1());
         if h.sending() {
             return Some(surface().child(head));
@@ -260,7 +264,7 @@ impl ComposerState {
         let id = agent.to_string();
         if h.preview.is_some() {
             let a = id.clone();
-            head = head.child(action("view", if h.open { "Hide" } else { "View & edit" }).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            head = head.child(action("view", if h.open { "Hide" } else { "Review & edit" }).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 if let Some(t) = this.transfers.get_mut(&a) {
                     t.open = !t.open;
                     if !t.open {
@@ -270,17 +274,20 @@ impl ComposerState {
                 }
             })));
         }
-        if h.error.is_some() || h.loading.is_some() {
+        if h.error.is_some() {
             let a = id.clone();
             head = head
                 .child(action("refresh", "Refresh").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatBoxEvent::RefreshContext(a.clone())))));
         }
         let a = id.clone();
-        head = head.child(action("undo", "Undo").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-            this.transfers.remove(&a);
-            this.input.update(cx, |s, cx| s.focus(window, cx));
-            cx.notify();
-        })));
+        let cancel = ui::icon_button_sized(SharedString::from(format!("handoff-{agent}-undo")), "x", 24., TEXT_3)
+            .tooltip(|window, cx| Tooltip::new("Cancel handoff").build(window, cx))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.transfers.remove(&a);
+                this.input.update(cx, |s, cx| s.focus(window, cx));
+                cx.notify();
+            }));
+        head = head.child(cancel);
         let mut card = surface().text_size(px(12.)).child(head);
         if let Some(why) = &h.error {
             card = card.child(div().text_color(TEXT_2).child(why.clone()))

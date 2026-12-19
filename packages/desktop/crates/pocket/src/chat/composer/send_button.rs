@@ -5,7 +5,7 @@ use gpui_kit::*;
 use std::time::Duration;
 use theme::*;
 
-const SIZE: f32 = 34.;
+pub(super) const SIZE: f32 = 34.;
 
 pub(super) fn stop_square(color: impl Into<Hsla>) -> Div {
     div().size(px(10.)).rounded(px(2.5)).bg(color.into())

@@ -8,7 +8,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 use theme::*;
 
-pub(crate) fn attach_button(id: impl Into<ElementId>, press: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
+pub(crate) fn attach_button(id: impl Into<ElementId>, glyph: &str, press: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
     div()
         .id(id)
         .size(px(32.))
@@ -20,7 +20,7 @@ pub(crate) fn attach_button(id: impl Into<ElementId>, press: impl Fn(&MouseDownE
         .cursor_pointer()
         .hover(|s| s.bg(FILL_3))
         .active(|s| s.bg(FILL_4))
-        .child(icon("plus", 17., TEXT_2))
+        .child(icon(glyph, 17., TEXT_2))
         .tooltip(|window, cx| Tooltip::new("Attach files").build(window, cx))
         .capture_any_mouse_down(press)
 }

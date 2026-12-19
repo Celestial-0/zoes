@@ -96,6 +96,7 @@ impl ComposerState {
         let attach = (!view_only).then(|| {
             attachments::attach_button(
                 id(format!("chat-attach:{terminal}")),
+                "paperclip",
                 cx.listener(|_, _: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
                     cx.emit(ChatBoxEvent::Attach);
@@ -103,8 +104,16 @@ impl ComposerState {
             )
         });
         let strip = draft.and_then(|d| attachments::strip(d, cx));
+        // A locked box keeps the height of the one it stands in for, so the composer doesn't jump when a move starts or ends.
         let input = if let Some(why) = locked {
-            div().px(px(10.)).py(px(8.)).text_color(TEXT_3).child(why).into_any_element()
+            div()
+                .px(px(10.))
+                .py(px(8.))
+                .min_h(px(MIN_ROWS as f32 * INPUT_LINE_HEIGHT + 16.))
+                .line_height(px(INPUT_LINE_HEIGHT))
+                .text_color(TEXT_3)
+                .child(why)
+                .into_any_element()
         } else if !held {
             // Another chat's draft is in the input; this one's shows until a press here takes the input.
             let shown = if typed.is_empty() { (self.placeholder.borrow().clone(), TEXT_3) } else { (readable(&typed, draft), TEXT) };
@@ -138,13 +147,17 @@ impl ComposerState {
         };
         let accept_right = accept.clone();
         let text = crate::composer::prompt_text().child(input);
+        let divider = attach.is_some().then(crate::composer::well::divider);
+        // The bar's padding around a send button's height, so it stands as tall with no button as with one.
         let bar = crate::composer::prompt_bar()
+            .min_h(px(4. + send_button::SIZE + 11.))
+            .children(attach)
+            .children(divider)
             .children(self.goal_pill(agent, view_only, cx))
             .child(self.model_pill(&pill, cx))
-            .children(access.map(|shown| self.access_pill(&agent.id, shown, cx)))
             .children(map)
             .child(div().flex_1())
-            .children(attach)
+            .children(access.map(|shown| self.access_pill(&agent.id, shown, cx)))
             .children(voice)
             .children(send);
         crate::composer::rich::rich_keys(&self.input, frame_on(self.suggest_keys(listed, div(), cx), typing), cx)

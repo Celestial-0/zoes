@@ -104,11 +104,7 @@ impl Render for HandoffState {
                 ))
                 .child(field(format!("Folder on {}", d.name), &self.into, None)),
         });
-        let agent = match self.provider.as_str() {
-            "claude" => "Claude",
-            "codex" => "Codex",
-            p => p,
-        };
+        let agent = agent_name(&self.provider);
         let close = ui::icon_button("move-close", "x").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(HandoffEvent::Close)));
         let cancel = ui::large(ui::button("move-cancel", ui::Variant::Secondary, None, "Cancel"))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(HandoffEvent::Close)));
@@ -181,70 +177,77 @@ pub(crate) fn moved_line(glyph: &'static str, label: String, actions: impl IntoI
         .children(actions)
         .child(div().flex_1().h(px(0.5)).bg(SEPARATOR))
 }
-pub(super) fn panel(m: &Move, retrying: bool, cx: &mut Context<Desktop>) -> Div {
-    let frame = div().px(px(32.)).pb(px(12.)).flex().justify_center();
-    let body = div().w_full().max_w(px(816.)).text_size(px(12.5)).text_color(TEXT_3);
-    if m.waiting() && !retrying {
-        let note = div()
-            .flex()
-            .items_center()
-            .gap(px(9.))
-            .child(icon("clock", 14., TEXT_3))
-            .child(div().flex_1().child(format!(
-                "Moves to {} when {} finishes",
-                m.machine_name,
-                if m.provider == "claude" {
-                    "Claude"
-                } else if m.provider == "codex" {
-                    "Codex"
-                } else {
-                    &m.provider
-                }
-            )))
-            .child(move_button(m, "cancel", "Cancel", ui::Variant::Ghost, cx))
-            .child(move_button(m, "now", "Move now", ui::Variant::Ghost, cx));
-        let bubbles = m.held.iter().map(|h| {
-            div()
-                .my(px(8.))
-                .p(px(12.))
-                .rounded(px(12.))
-                .bg(FILL_2)
-                .child(div().mb(px(5.)).text_size(px(11.)).text_color(TEXT_3).child(format!("Goes to {}", m.machine_name)))
-                .child(div().text_color(TEXT).child(h.text.clone()))
-        });
-        return frame.child(body.children(bubbles).child(note));
+fn progress(m: &Move) -> String {
+    let plural = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+    match m.step.as_str() {
+        // pocketd counts the commits and files only once packing is done.
+        "packing" => "Packing changes".into(),
+        "sending" => {
+            format!("Sending {} and {}, {}", plural(m.commits, "commit"), plural(m.files, "file"), crate::settings::monitor::size(m.bytes.max(0) as u64))
+        }
+        _ => format!("Opening on {}", m.machine_name),
     }
-    if !m.moving() && !m.waiting() && !m.failed() {
-        return frame;
+}
+
+fn agent_name(provider: &str) -> &str {
+    match provider {
+        "claude" => "Claude",
+        "codex" => "Codex",
+        other => other,
     }
-    let failed = m.failed();
-    let (lead, text) = if failed {
-        let text = div()
-            .flex()
-            .gap(px(8.))
-            .child(div().flex_none().text_color(TEXT).font_weight(FontWeight::MEDIUM).child(format!("Couldn't move to {}.", m.machine_name)))
-            .child(div().min_w_0().truncate().text_color(TEXT_3).child(m.reason.clone()));
-        (icon("circle-x", 15., FAILED).into_any_element(), text)
+}
+
+/// pocketd refuses to cancel a move under way, so that tray offers nothing to press.
+pub(super) fn tray(m: &Move, retrying: bool, cx: &mut Context<Desktop>) -> Option<Div> {
+    let waiting = m.waiting() && !retrying;
+    let (lead, title, detail) = if m.failed() {
+        (icon("circle-x", 14., FAILED).into_any_element(), format!("Couldn't move to {}", m.machine_name), m.reason.clone())
+    } else if waiting {
+        (icon("clock", 14., TEXT_3).into_any_element(), format!("Moves to {}", m.machine_name), format!("when {} finishes", agent_name(&m.provider)))
+    } else if m.moving() || m.waiting() {
+        let mark = if cx.reduce_motion() {
+            icon("spinner", 13., TEXT_3).into_any_element()
+        } else {
+            ui::own_view("move-wait", || spinner("move-wait", 13., TEXT_3).into_any_element()).into_any_element()
+        };
+        (mark, format!("Moving to {}", m.machine_name), progress(m))
     } else {
-        (spinner("move-wait", 13., TEXT_3).into_any_element(), div().child(format!("Moving to {}…", m.machine_name)))
+        return None;
     };
-    let line = div()
-        .w_full()
-        .max_w(px(crate::chat::composer::MAX_WIDTH))
-        .min_h(px(44.))
-        .pl(px(14.))
-        .pr(px(8.))
-        .py(px(7.))
-        .rounded(px(12.))
-        .bg(FILL_1)
+    let head = div()
+        .min_h(px(26.))
         .flex()
         .items_center()
-        .gap(px(9.))
-        .text_size(px(13.))
-        .text_color(TEXT_2)
+        .gap(px(8.))
         .child(lead)
-        .child(div().flex_1().min_w_0().child(text))
-        .child(move_button(m, "cancel", "Cancel", ui::Variant::Ghost, cx))
-        .when(failed, |d| d.child(move_button(m, "retry", "Try again", ui::Variant::Secondary, cx)));
-    frame.child(line)
+        .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title))
+        .child(div().flex_1().min_w_0().truncate().text_color(TEXT_3).child(detail))
+        .when(waiting || m.failed(), |d| d.child(move_button(m, "cancel", "Cancel", ui::Variant::Ghost, cx)))
+        .when(waiting, |d| d.child(move_button(m, "now", "Move now", ui::Variant::Secondary, cx)))
+        .when(m.failed(), |d| d.child(move_button(m, "retry", "Try again", ui::Variant::Secondary, cx)));
+    let held = waiting.then(|| m.held.iter()).into_iter().flatten().map(|h| {
+        div()
+            .min_h(px(26.))
+            .pl(px(22.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(icon("arrow-up", 12., TEXT_4))
+            .child(div().flex_1().min_w_0().truncate().text_color(TEXT_2).child(h.text.clone()))
+    });
+    Some(crate::chat::composer::queue::surface().py(px(6.)).text_size(px(12.5)).text_color(TEXT_2).child(head).children(held))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::progress;
+    use agents::moves::Move;
+
+    #[test]
+    fn a_move_under_way_says_what_it_packs_sends_or_opens() {
+        let m = |step: &str| Move { step: step.into(), commits: 1, files: 4, bytes: 217_088, machine_name: "vps".into(), ..Default::default() };
+        assert_eq!(progress(&m("packing")), "Packing changes");
+        assert_eq!(progress(&m("sending")), "Sending 1 commit and 4 files, 217 KB");
+        assert_eq!(progress(&m("opening")), "Opening on vps");
+    }
 }

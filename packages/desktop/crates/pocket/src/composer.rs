@@ -8,6 +8,7 @@ pub(crate) mod model_menu;
 pub(crate) mod pills;
 pub(crate) mod quotes;
 pub(crate) mod rich;
+pub(crate) mod well;
 
 use crate::chat::composer::ComposerState;
 use crate::chat::composer::attachments::attach_button;
@@ -124,6 +125,7 @@ impl Composer {
         let pick = chips.launch.pick.clone();
         let attach = attach_button(
             "composer-attach",
+            "paperclip",
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
                 this.draft.menu = None;
@@ -132,11 +134,12 @@ impl Composer {
             }),
         );
         let bar = prompt_bar()
-            .child(self.model_pill(&chips.launch, cx))
-            .child(self.access_chip(&pick, project, &chips.access, cx))
-            .child(div().flex_1())
-            .children(trailing)
             .child(attach)
+            .child(well::divider())
+            .child(self.model_pill(&chips.launch, cx))
+            .child(div().flex_1())
+            .child(self.access_chip(&pick, project, &chips.access, cx))
+            .children(trailing)
             .children(voice)
             .child(send);
         // The search or the effort slider takes the keys while the model panel is open; closing it would leave them nowhere.

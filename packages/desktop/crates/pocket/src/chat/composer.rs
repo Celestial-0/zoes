@@ -38,7 +38,7 @@ use workspace::Place;
 /// [DEBUG-focus] Where `log_focus_miss` appends.
 pub(crate) static FOCUS_LOG: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
-pub(crate) const PLACEHOLDER: &str = "Ask, build, / for commands, @ for files";
+pub(crate) const PLACEHOLDER: &str = "Ask a follow-up…";
 const BUSY_PLACEHOLDER: &str = "Send a follow-up into this turn…";
 const STOPPING_PLACEHOLDER: &str = "Queue a follow-up…";
 const GHOST_HINT: &str = "Tab to use the suggestion";
@@ -456,9 +456,11 @@ pub(crate) struct Frame {
     map: Option<AnyElement>,
     chip: Option<account_chip::Chip>,
     said: Option<(&'static str, String)>,
+    project: Option<String>,
     branch: Option<Div>,
     host: Option<host_chip::HostChip>,
     moving: Option<agents::moves::Move>,
+    move_tray: Option<Div>,
     settled: Option<String>,
     offline: Option<crate::machine_notice::Note>,
 }
@@ -481,11 +483,13 @@ impl ComposerState {
             map,
             chip,
             said,
+            project,
             branch,
             host,
             settled,
             offline,
             moving,
+            move_tray,
         } = frame;
         let agent = &agent;
         let busy = busy && !moving.as_ref().is_some_and(|m| m.waiting());
@@ -527,6 +531,7 @@ impl ComposerState {
         if self.placeholder.replace(placeholder.clone()) != placeholder {
             self.input.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
         }
+        let prompting = face.is_some() && !matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
         let body = match (mode, ask, face) {
             (Mode::Permission { answerable }, Some((ask, feedback)), _) => {
                 let card = self.permission_card(&agent.id, &name, &ask, feedback, answerable, cx);
@@ -550,8 +555,46 @@ impl ComposerState {
         let asking = matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
         let account = chip.map(|chip| self.account_chip(&chip, cx));
         let machine_note = offline.as_ref().map(|n| self.offline_machine(hosts::split(&agent.cwd).0.unwrap_or_default(), n, cx));
-        let host = host.map(|h| self.host_chip(&h, cx));
-        let footer = footer(host, branch, account, hint(mode, busy, stopping, empty, can_queue).or(ghost.is_some().then_some(GHOST_HINT)), said, asking);
+        let heading = moving.as_ref().filter(|m| m.waiting() || m.moving()).map(|m| m.machine_name.clone());
+        let host = host.map(|h| {
+            let chip = self.host_chip(&h, cx);
+            match &heading {
+                Some(to) => div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(chip)
+                    .child(icon("arrow-right", 12., TEXT_4))
+                    .child(div().pr(px(6.)).whitespace_nowrap().text_color(TEXT).child(to.clone())),
+                None => chip,
+            }
+        });
+        let hint = hint(mode, busy, stopping, empty, can_queue).or(ghost.is_some().then_some(GHOST_HINT));
+        let shows_context = project.is_some() || branch.is_some() || host.is_some() || account.is_some();
+        let (body, footer) = if prompting && shows_context {
+            let project = project.map(|name| {
+                div()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .px(px(6.))
+                    .child(icon("folder", 13., TEXT_3))
+                    .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(name))
+            });
+            let left = [
+                project.map(IntoElement::into_any_element),
+                branch.is_some().then(crate::composer::well::chevron),
+                branch.map(|b| b.px(px(6.)).into_any_element()),
+            ];
+            let dot = (host.is_some() && account.is_some()).then(|| div().text_color(TEXT_4).child("·").into_any_element());
+            let right = [host.map(IntoElement::into_any_element), dot, account.map(IntoElement::into_any_element)];
+            let context = crate::composer::well::context_row(left.into_iter().flatten(), right.into_iter().flatten());
+            let footer = (hint.is_some() || said.is_some()).then(|| footer(None, None, None, hint, said, asking));
+            (crate::composer::well::well(context, body).into_any_element(), footer)
+        } else {
+            (body, Some(footer(host, branch, account, hint, said, asking)))
+        };
         let mut top_radius = px(RADIUS);
         let mut round_top = |card: Div| card.rounded_t(std::mem::take(&mut top_radius));
         let column = div()
@@ -563,9 +606,10 @@ impl ComposerState {
             .children(btw.map(&mut round_top))
             .children(background.map(|t| fade_in(id(format!("chat-background-in:{terminal}")), round_top(t))))
             .children(tray.map(|t| fade_in(id(format!("chat-queue:{terminal}")), round_top(t))))
-            .children(context.map(round_top))
+            .children(context.map(&mut round_top))
+            .children(move_tray.map(round_top))
             .child(body)
-            .child(footer)
+            .children(footer)
             .children(machine_note)
             .children(handoff);
         dock.child(column)
@@ -1166,8 +1210,9 @@ impl Desktop {
         let said = said_in_chat(notice.as_ref(), &agent.id).map(|(glyph, said)| (glyph, said.to_string())).or_else(|| self.asleep_said(&agent.id));
         let reduce_motion = cx.reduce_motion();
         let side = self.chats.sidechat.is(&agent.id);
+        let project = (!side).then(|| self.agent_project(agent, &agent.cwd, &self.projects(cx)).map(|p| self.repo_name(p))).flatten();
         let branch = self.worktree_of(&agent.cwd).filter(|t| !t.branch.is_empty() && !side).map(|t| {
-            div().min_w_0().flex().items_center().gap(px(6.)).child(icon("worktree", 13., TEXT_3)).child(
+            div().min_w_0().flex().items_center().gap(px(6.)).child(icon("branch", 13., TEXT_3)).child(
                 div().min_w_0().truncate().font_family(code_font()).text_size(px(11.5)).text_color(TEXT_2).child(renames::branch_label(
                     &self.renames,
                     "composer-branch",
@@ -1194,10 +1239,12 @@ impl Desktop {
             map,
             chip,
             said,
+            project,
             branch,
             host: ((mode != Mode::ViewOnly || mark.is_some()) && !side).then(|| self.chat_host_chip(agent, cx)).flatten(),
             offline: self.offline_note(hosts::split(&agent.cwd).0),
             moving: self.move_of(&agent.id).cloned(),
+            move_tray: self.move_panel(&agent.id, cx),
             settled: self
                 .store
                 .agents

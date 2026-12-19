@@ -311,6 +311,7 @@ impl Board {
         let attach = activity.files_offered.then(|| {
             attach_button(
                 "board-comment-attach",
+                "plus",
                 cx.listener(|_, _: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
                     cx.emit(BoardEvent::AttachCommentFiles);

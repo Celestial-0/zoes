@@ -519,7 +519,7 @@ impl Desktop {
     pub(crate) fn move_panel(&self, agent: &str, cx: &mut Context<Self>) -> Option<Div> {
         let m = self.move_of(agent).filter(|m| m.state != "moved")?;
         let retrying = self.handoff.read(cx).marks.panel(m)?;
-        Some(view::panel(m, retrying, cx))
+        view::tray(m, retrying, cx)
     }
 
     /// The line a moved chat's timeline shows where it moved, with what can still be done with the old folder.

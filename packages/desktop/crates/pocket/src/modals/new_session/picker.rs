@@ -2,6 +2,7 @@ use super::machine::Blocker;
 use super::side::{Project, Side};
 use super::{Checkout, NO_PROJECT, NewForm, NewFormEvent, Source, checkout_choice, listed_branches, parse_pr};
 use crate::composer::launch::access_row;
+use crate::composer::well::quiet;
 use crate::spaces::on_host;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -233,10 +234,8 @@ impl NewForm {
 
     pub(super) fn machine_select(&self, side: &Side, cx: &mut Context<Self>) -> Div {
         let (m, f) = (&side.machine, &self.draft);
-        let chip = ui::menu_chip("form-machine", f.picker == Some(Picker::Machine))
-            .child(m.lead(14.))
-            .child(div().font_weight(FontWeight::MEDIUM).child(m.name.clone()))
-            .child(icon("chevron-down", 12., TEXT_4));
+        let chip =
+            quiet(ui::menu_chip("form-machine", f.picker == Some(Picker::Machine)), f.picker == Some(Picker::Machine)).child(m.lead(14.)).child(m.name.clone());
         let chip = ui::popover_trigger(
             chip,
             f.picker == Some(Picker::Machine),
@@ -291,12 +290,21 @@ impl NewForm {
         let name = side.project.as_ref().map_or_else(|| NO_PROJECT.to_string(), |p| p.name.clone());
         let tile = side.project.as_ref().map(|p| tile(p, 16.));
         let missing = (side.blocker == Some(Blocker::Elsewhere)).then(|| format!("Not on {}", side.machine.name));
-        let chip = ui::menu_chip("form-project", f.picker == Some(Picker::Project))
+        let chip = quiet(ui::menu_chip("form-project", f.picker == Some(Picker::Project)), f.picker == Some(Picker::Project))
+            .flex_shrink(1.)
+            .min_w_0()
             .children(tile)
             .when(f.repo.is_none(), |d| d.child(icon("folder", 14., TEXT_3)))
-            .child(div().max_w(px(200.)).truncate().font_weight(FontWeight::MEDIUM).when(missing.is_some(), |d| d.text_color(TEXT_3)).child(name))
-            .when_some(missing, |d, tip| d.child(icon("warning", 13., WAITING_TEXT)).tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)))
-            .child(icon("chevron-down", 12., TEXT_4));
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w(px(200.))
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if missing.is_some() { TEXT_3 } else { TEXT })
+                    .child(name),
+            )
+            .when_some(missing, |d, tip| d.child(icon("warning", 13., WAITING_TEXT)).tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)));
         let chip = ui::popover_trigger(
             chip,
             f.picker == Some(Picker::Project),
@@ -309,10 +317,9 @@ impl NewForm {
     pub(super) fn checkout_select(&self, side: &Side, cx: &mut Context<Self>) -> Div {
         let f = &self.draft;
         let Checkout { glyph, label, .. } = checkout_choice(f.target());
-        let checkout = ui::menu_chip("form-checkout", f.picker == Some(Picker::Checkout))
+        let checkout = quiet(ui::menu_chip("form-checkout", f.picker == Some(Picker::Checkout)), f.picker == Some(Picker::Checkout))
             .child(icon(glyph, 14., TEXT_3))
-            .child(div().font_weight(FontWeight::MEDIUM).child(label))
-            .child(icon("chevron-down", 12., TEXT_4));
+            .child(label);
         let checkout = if f.linked_pr().is_some() || side.blocker.is_some() {
             checkout.opacity(0.5).cursor_default()
         } else {
@@ -333,12 +340,11 @@ impl NewForm {
             Source::Branch(branch) => branch.clone(),
             _ => f.base_branch(),
         };
-        let branch = ui::menu_chip("form-branch", f.picker == Some(Picker::Branch))
+        let branch = quiet(ui::menu_chip("form-branch", f.picker == Some(Picker::Branch)), f.picker == Some(Picker::Branch))
             .flex_shrink(1.)
             .min_w_0()
-            .child(icon("branch", 14., TEXT_3))
-            .child(div().min_w_0().truncate().font_family(MONO).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).child(label))
-            .child(icon("chevron-down", 12., TEXT_4));
+            .child(icon("branch", 13., TEXT_3))
+            .child(div().min_w_0().truncate().font_family(MONO).text_size(px(12.)).child(label));
         let branch = if side.blocker.is_some() {
             branch.opacity(0.5).cursor_default()
         } else {
