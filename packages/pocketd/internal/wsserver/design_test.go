@@ -4,6 +4,9 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -353,5 +356,22 @@ func TestASecondOwnerHearsEveryCommittedChangeAndNothingFromARefusedOne(t *testi
 	}
 	if _, ok := m["document"]; ok {
 		t.Fatal("design.changed carried a document")
+	}
+}
+
+func TestAnUnexpectedDesignErrorSendsAGenericMessageAndLogsTheDetail(t *testing.T) {
+	var logged strings.Builder
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	secret := errors.New("write failed: <html><body>private page</body></html>")
+	got := designError("m1", fmt.Errorf("saving: %w", secret))
+	if got.ID != "m1" || got.Code != "" || strings.Contains(got.Message, "private") || strings.Contains(got.Message, "<html>") || got.Message == "" {
+		t.Fatalf("sent %+v", got)
+	}
+	if !strings.Contains(logged.String(), "write failed") {
+		t.Fatalf("detail not logged: %q", logged.String())
+	}
+	if known := designError("m2", design.ErrConflict); known.Code != proto.CodeDesignConflict || known.Message != design.ErrConflict.Error() {
+		t.Fatalf("a known error lost its code or message: %+v", known)
 	}
 }

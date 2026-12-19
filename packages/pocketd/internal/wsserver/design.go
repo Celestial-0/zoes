@@ -3,6 +3,7 @@ package wsserver
 import (
 	"context"
 	"errors"
+	"log"
 	"slices"
 
 	"pocketd/internal/design"
@@ -223,7 +224,8 @@ func designError(id string, err error) proto.Error {
 	case errors.Is(err, errNoPage):
 		code = proto.CodeDesignNoPage
 	default:
-		return proto.NewError(id, err.Error())
+		log.Printf("design: request %s failed: %.200v", id, err)
+		return proto.NewError(id, "Something went wrong with that design; try again")
 	}
 	return proto.NewErrorCode(id, code, err.Error())
 }
