@@ -26,7 +26,11 @@ pub(crate) fn element(pick: &web::design::Pick, context: String) -> web::Element
         url: url(&b.host_id, &b.design_id, b.content_rev as i64),
         selector: pick.selector.clone(),
         name: pick.tag.clone(),
-        text: if pick.text.is_empty() { pick.label.clone() } else { pick.text.clone() },
+        text: match (pick.text.is_empty(), pick.truncated) {
+            (true, _) => pick.label.clone(),
+            (false, true) => format!("{}…", pick.text),
+            (false, false) => pick.text.clone(),
+        },
         html: context,
         width: pick.bounds.width.round() as u32,
         height: pick.bounds.height.round() as u32,
@@ -69,6 +73,25 @@ mod tests {
 
     fn at(design: &str, rev: i64) -> web::Element {
         web::Element { url: url("h1", design, rev), selector: "h1".into(), name: "h1".into(), text: String::new(), html: String::new(), width: 1, height: 1 }
+    }
+
+    #[test]
+    fn a_chips_text_is_the_picked_sample_with_an_ellipsis_only_when_it_was_cut() {
+        let bridge = web::design::Binding { host_id: "h1".into(), design_id: "d1".into(), content_rev: 1 };
+        let pick = |text: &str, truncated| web::design::Pick {
+            binding: bridge.clone(),
+            selector: "h1".into(),
+            label: "Label".into(),
+            tag: "h1".into(),
+            text: text.into(),
+            truncated,
+            font_px: 16.,
+            bounds: web::design::Bounds { x: 0., y: 0., width: 1., height: 1. },
+        };
+        assert_eq!(element(&pick("Kyoto", false), String::new()).text, "Kyoto");
+        assert_eq!(element(&pick("Kyo", true), String::new()).text, "Kyo…");
+        assert_eq!(element(&pick("Wait…", false), String::new()).text, "Wait…");
+        assert_eq!(element(&pick("", false), String::new()).text, "Label");
     }
 
     #[test]

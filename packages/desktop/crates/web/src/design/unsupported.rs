@@ -11,6 +11,11 @@ impl DesignSurface {
         Err(Unsupported)
     }
 
+    #[doc(hidden)]
+    pub fn with_state_probe(self) -> Self {
+        self
+    }
+
     pub fn load(&self, _: Binding, _: &[u8], _: Mode) {}
 
     pub fn mode(&self) -> Option<Mode> {

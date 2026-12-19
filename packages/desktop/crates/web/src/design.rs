@@ -12,6 +12,8 @@ mod geometry;
 mod measure;
 mod pointer;
 mod policy;
+#[cfg(any(wkwebview, test))]
+mod script;
 
 #[cfg(wkwebview)]
 mod macos;

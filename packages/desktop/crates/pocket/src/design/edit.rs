@@ -23,8 +23,7 @@ impl Action {
 
 /// What the page reported of a picked element, as the source is asked about it.
 pub(crate) fn target(pick: &Pick) -> Target<'_> {
-    // The page marks a sample it cut with an ellipsis, which is not part of the text.
-    Target { selector: &pick.selector, tag: &pick.tag, text: pick.text.strip_suffix('…').unwrap_or(&pick.text) }
+    Target { selector: &pick.selector, tag: &pick.tag, text: &pick.text }
 }
 
 /// The edit `action` asks of `pick`, with `value` what the user typed.
@@ -87,6 +86,7 @@ mod tests {
             label: text.into(),
             tag: tag.into(),
             text: text.into(),
+            truncated: false,
             font_px: px,
             bounds: Bounds { x: 0., y: 0., width: 10., height: 10. },
         }
@@ -137,10 +137,20 @@ mod tests {
     }
 
     #[test]
-    fn a_text_sample_the_page_cut_is_compared_without_its_ellipsis() {
-        let p = pick("#t", "h1", "Kyo…", 32.);
+    fn a_text_sample_the_page_cut_is_the_start_of_the_source() {
+        let p = Pick { truncated: true, ..pick("#t", "h1", "Kyo", 32.) };
         assert_eq!(target(&p).text, "Kyo");
         assert!(applied(PAGE.as_bytes(), &p, Action::Text, "Osaka").is_ok());
+    }
+
+    #[test]
+    fn text_that_ends_in_an_ellipsis_is_the_texts_own_not_a_cut() {
+        let page = "<h1 id=\"t\">Wait…</h1>";
+        let p = pick("#t", "h1", "Wait…", 32.);
+        assert_eq!(target(&p).text, "Wait…");
+        assert_eq!(applied(page.as_bytes(), &p, Action::Text, "Go").unwrap(), b"<h1 id=\"t\">Go</h1>");
+        let cut_mid_word = pick("#t", "h1", "Kyo…", 32.);
+        assert_eq!(applied(PAGE.as_bytes(), &cut_mid_word, Action::Text, "Osaka"), Err(Refusal::Differs.reason().to_string()));
     }
 
     #[test]

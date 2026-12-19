@@ -9,6 +9,7 @@ use super::bridge::{Bridge, Report, new_token};
 use super::geometry::{Layout, Stage};
 use super::measure::{self, Measure, Origin};
 use super::policy::{self, BLOCK_NETWORK_RULES, SCHEME, shown};
+use super::script;
 use super::{Binding, Blocked, Bounds, Capture, CaptureError, CaptureRequest, Device, Event, Mode, Unsupported, Viewport, pointer};
 use crate::page::{Frame, snapshot_view, snapshot_wide};
 use crate::{Parent, Rect};
@@ -37,10 +38,10 @@ struct Live {
 }
 
 impl Live {
-    fn new(parent: &Parent, binding: Binding, html: &[u8], mode: Mode, viewport: Viewport, sink: Rc<dyn Fn(Event)>) -> wry::Result<Self> {
+    fn new(parent: &Parent, binding: Binding, html: &[u8], mode: Mode, viewport: Viewport, probe: bool, sink: Rc<dyn Fn(Event)>) -> wry::Result<Self> {
         let token = new_token();
         let document = policy::document_url(&token);
-        let script = format!("({})({},{})", include_str!("surface.js"), json(&token), json(if mode == Mode::Select { "select" } else { "preview" }));
+        let script = format!("({})({},{})", script::surface(probe), json(&token), json(if mode == Mode::Select { "select" } else { "preview" }));
         let bridge = Bridge::new(token, binding, mode);
         let html: Arc<[u8]> = html.into();
         let [heard, steered, opened, saved] = [(); 4].map(|_| sink.clone());
@@ -150,19 +151,27 @@ pub struct DesignSurface {
     placed: Cell<Option<(Rect, (f32, f32))>>,
     live: RefCell<Option<Live>>,
     sink: Rc<dyn Fn(Event)>,
+    probe: bool,
 }
 
 impl DesignSurface {
     /// `sink` runs on the main thread, from inside WebKit's callbacks.
     pub fn new(parent: &Parent, sink: impl Fn(Event) + 'static) -> Result<Self, Unsupported> {
-        Ok(Self { parent: *parent, stage: Cell::default(), placed: Cell::default(), live: RefCell::default(), sink: Rc::new(sink) })
+        Ok(Self { parent: *parent, stage: Cell::default(), placed: Cell::default(), live: RefCell::default(), sink: Rc::new(sink), probe: false })
+    }
+
+    /// Pages loaded after this carry the harness's probe, for the example to read the pointer back. The app never asks.
+    #[doc(hidden)]
+    pub fn with_state_probe(mut self) -> Self {
+        self.probe = true;
+        self
     }
 
     /// Shows `html` for `binding` in `mode`, in a new page instance in place of any before. Wait for [`Event::Ready`]
     /// before sending the page a pointer.
     pub fn load(&self, binding: Binding, html: &[u8], mode: Mode) {
         let viewport = self.stage.get().viewport();
-        match Live::new(&self.parent, binding, html, mode, viewport, self.sink.clone()) {
+        match Live::new(&self.parent, binding, html, mode, viewport, self.probe, self.sink.clone()) {
             Ok(live) => {
                 *self.live.borrow_mut() = Some(live);
                 self.apply();
@@ -310,7 +319,7 @@ pub async fn capture(parent: &Parent, binding: Binding, html: &[u8], request: Ca
             let _ = ready.send(outcome);
         }
     };
-    let live = Live::new(parent, binding, html, request.mode, request.viewport, Rc::new(sink)).map_err(|e| CaptureError::Failed(e.to_string()))?;
+    let live = Live::new(parent, binding, html, request.mode, request.viewport, false, Rc::new(sink)).map_err(|e| CaptureError::Failed(e.to_string()))?;
     let rect = Rect { x: PARKED, y: PARKED, width: request.viewport.width as f32, height: request.viewport.height as f32 };
     live.show(rect, &Layout::full(request.viewport));
     within(laid, deadline).await??;

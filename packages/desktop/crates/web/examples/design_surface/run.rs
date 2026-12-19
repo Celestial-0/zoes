@@ -99,7 +99,7 @@ fn probe(surface: &DesignSurface, js: &str) -> Option<Value> {
 fn open_surface(parent: &Parent) -> Result<(DesignSurface, Events), Box<dyn std::error::Error>> {
     let events: Events = Rc::default();
     let sink = events.clone();
-    let surface = DesignSurface::new(parent, move |event| sink.borrow_mut().push(event))?;
+    let surface = DesignSurface::new(parent, move |event| sink.borrow_mut().push(event))?.with_state_probe();
     Ok((surface, events))
 }
 

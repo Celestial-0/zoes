@@ -25,6 +25,8 @@ pub struct Pick {
     pub tag: String,
     /// The start of what the element shows, whitespace collapsed; empty when it shows no text.
     pub text: String,
+    /// The element shows more than `text`.
+    pub truncated: bool,
     /// The element's computed font size in CSS pixels.
     pub font_px: f32,
     /// Viewport pixels, from `getBoundingClientRect()`.
@@ -77,7 +79,7 @@ const MAX_FONT_PX: f64 = 1_000.;
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 enum Raw {
     Ready { t: String, width: u32, height: u32 },
-    Pick { t: String, selector: String, n: u32, label: String, tag: String, text: String, px: f64, x: f64, y: f64, w: f64, h: f64 },
+    Pick { t: String, selector: String, n: u32, label: String, tag: String, text: String, truncated: bool, px: f64, x: f64, y: f64, w: f64, h: f64 },
     Ended { t: String },
 }
 
@@ -113,7 +115,7 @@ impl Bridge {
                 Ok(Report::Ready(Laid { viewport: Viewport { width, height } }))
             }
             Raw::Ended { .. } if self.mode == Mode::Select => Ok(Report::Ended),
-            Raw::Pick { selector, n, label, tag, text, px, x, y, w, h, .. } if self.mode == Mode::Select => {
+            Raw::Pick { selector, n, label, tag, text, truncated, px, x, y, w, h, .. } if self.mode == Mode::Select => {
                 if !valid_selector(&selector) {
                     return Err(Reject::BadSelector);
                 }
@@ -133,7 +135,7 @@ impl Bridge {
                     return Err(Reject::BadSize);
                 }
                 let bounds = bounds(x, y, w, h).ok_or(Reject::BadBounds)?;
-                Ok(Report::Picked(Pick { binding: self.binding.clone(), selector, label, tag, text, font_px: px as f32, bounds }))
+                Ok(Report::Picked(Pick { binding: self.binding.clone(), selector, label, tag, text, truncated, font_px: px as f32, bounds }))
             }
             _ => Err(Reject::WrongMode),
         }
@@ -222,7 +224,7 @@ mod tests {
     }
 
     fn pick(overrides: &[(&str, serde_json::Value)]) -> String {
-        let mut message = serde_json::json!({"kind":"pick","t":"tok","selector":"#hero > h1","n":1,"label":"Kyoto, a guide","tag":"h1","text":"Kyoto, a guide","px":48,"x":40.5,"y":120,"w":600,"h":72});
+        let mut message = serde_json::json!({"kind":"pick","t":"tok","selector":"#hero > h1","n":1,"label":"Kyoto, a guide","tag":"h1","text":"Kyoto, a guide","truncated":false,"px":48,"x":40.5,"y":120,"w":600,"h":72});
         for (key, value) in overrides {
             message[*key] = value.clone();
         }
@@ -245,6 +247,10 @@ mod tests {
         assert_eq!((p.text.as_str(), p.font_px), ("Kyoto", 17.5));
         let Ok(Report::Picked(none)) = bridge(Mode::Select).accept(&pick(&[("text", "".into())])) else { panic!("not a pick") };
         assert_eq!(none.text, "");
+        assert!(!p.truncated);
+        let Ok(Report::Picked(cut)) = bridge(Mode::Select).accept(&pick(&[("truncated", true.into())])) else { panic!("not a pick") };
+        assert!(cut.truncated);
+        assert_eq!(bridge(Mode::Select).accept(&pick(&[("truncated", "yes".into())])), Err(Reject::Malformed));
     }
 
     #[test]

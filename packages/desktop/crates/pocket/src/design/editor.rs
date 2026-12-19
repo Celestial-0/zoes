@@ -573,6 +573,7 @@ impl Editor {
             label: text.into(),
             tag: tag.into(),
             text: text.into(),
+            truncated: false,
             font_px,
             bounds: web::design::Bounds { x: 0., y: 0., width: 100., height: 40. },
         };
