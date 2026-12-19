@@ -340,29 +340,33 @@ func (s *Store) Save(designID string, expectedRev int64, doc []byte, by Author) 
 		return Result{}, err
 	}
 	return s.write(func(tx *sql.Tx) (Result, *Event, error) {
-		var cur int64
-		if err := tx.QueryRow(`SELECT content_rev FROM designs WHERE id = ?`, designID).Scan(&cur); errors.Is(err, sql.ErrNoRows) {
-			return Result{}, nil, ErrNotFound
-		} else if err != nil {
-			return Result{}, nil, err
-		}
-		if cur != expectedRev {
-			return Result{}, nil, ErrConflict
-		}
-		now := s.now().UnixMilli()
-		next := cur + 1
-		if err := s.addRevision(tx, designID, next, cur, by, doc, now); err != nil {
-			return Result{}, nil, err
-		}
-		if _, err := tx.Exec(`UPDATE designs SET content_rev = ?, updated_at = ? WHERE id = ?`, next, now, designID); err != nil {
-			return Result{}, nil, err
-		}
-		if err := pruneBodies(tx, designID, next); err != nil {
-			return Result{}, nil, err
-		}
-		v, err := bump(tx)
-		return Result{DesignID: designID, ContentRev: next, CatalogVersion: v, Changed: true}, &Event{v, designID, next}, err
+		return s.saveRevision(tx, designID, expectedRev, doc, by)
 	})
+}
+
+func (s *Store) saveRevision(tx *sql.Tx, designID string, expectedRev int64, doc []byte, by Author) (Result, *Event, error) {
+	var cur int64
+	if err := tx.QueryRow(`SELECT content_rev FROM designs WHERE id = ?`, designID).Scan(&cur); errors.Is(err, sql.ErrNoRows) {
+		return Result{}, nil, ErrNotFound
+	} else if err != nil {
+		return Result{}, nil, err
+	}
+	if cur != expectedRev {
+		return Result{}, nil, ErrConflict
+	}
+	now := s.now().UnixMilli()
+	next := cur + 1
+	if err := s.addRevision(tx, designID, next, cur, by, doc, now); err != nil {
+		return Result{}, nil, err
+	}
+	if _, err := tx.Exec(`UPDATE designs SET content_rev = ?, updated_at = ? WHERE id = ?`, next, now, designID); err != nil {
+		return Result{}, nil, err
+	}
+	if err := pruneBodies(tx, designID, next); err != nil {
+		return Result{}, nil, err
+	}
+	v, err := bump(tx)
+	return Result{DesignID: designID, ContentRev: next, CatalogVersion: v, Changed: true}, &Event{v, designID, next}, err
 }
 
 // pruneBodies drops the HTML of revisions older than the latest keepRevisions, except those an origin points at.
