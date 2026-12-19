@@ -27,6 +27,7 @@ import (
 	"pocketd/internal/cloud"
 	"pocketd/internal/config"
 	"pocketd/internal/design"
+	"pocketd/internal/designagent"
 	"pocketd/internal/devices"
 	"pocketd/internal/events"
 	"pocketd/internal/host"
@@ -119,6 +120,9 @@ type Server struct {
 	Board *board.Store
 	// Design serves the owner's design verbs and design.changed; nil offers no design.v1.
 	Design *design.Store
+	// DesignAgent routes an agent's design review and activity to the desktop presenting the design; nil offers no
+	// design-agent.v1.
+	DesignAgent *designagent.Router
 	// Locals serve the locals.v1 verbs and feed; nil serves none. Registry
 	// says which projects a Local may join, and Terminals are closed with it.
 	Locals    *locals.Locals
@@ -280,6 +284,8 @@ type conn struct {
 	stopAutomations func()
 	stopBoard       func()
 	stopDesign      func()
+	designDesktop   *designagent.Desktop
+	stopDesignAgent func()
 	// designMu keeps a verb's ack ahead of the design.changed it causes.
 	designMu sync.Mutex
 	// boardMu keeps a verb's ack ahead of the snapshot it causes.
@@ -507,6 +513,9 @@ func (c *conn) handle(raw []byte) {
 		if c.s.Design == nil || !who.Has(peer.Own) {
 			caps = slices.DeleteFunc(caps, func(cap string) bool { return cap == proto.CapDesign })
 		}
+		if c.s.DesignAgent == nil || !slices.Contains(caps, proto.CapDesign) || !local || c.direct != nil || !browserOwner(who, c.ctx) || m.ClientID != proto.ClientDesktop {
+			caps = slices.DeleteFunc(caps, func(cap string) bool { return cap == proto.CapDesignAgent })
+		}
 		c.caps = caps
 		// Subscribing before the snapshot means no update falls in the gap;
 		// the channel buffers them until hello.ok and agent.list are out.
@@ -571,6 +580,7 @@ func (c *conn) handle(raw []byte) {
 		c.moveHello()
 		c.helloAreas()
 		c.helloBrowser()
+		c.helloDesignAgent()
 		if msgs != nil {
 			go c.forward(msgs)
 		}
@@ -641,6 +651,9 @@ func (c *conn) helloAreas() {
 func (c *conn) closeAreas() {
 	if c.stopBrowser != nil {
 		c.stopBrowser()
+	}
+	if c.stopDesignAgent != nil {
+		c.stopDesignAgent()
 	}
 	c.closeTerminal()
 	c.closeWorkspace()
@@ -895,6 +908,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.boardVerb(m)
 	case "design.list", "design.get", "design.import", "design.save", "design.folder.create", "design.folder.rename", "design.folder.delete", "design.move":
 		return c.designVerb(m)
+	case "design.bind", "design.reviewResult":
+		return c.designAgentVerb(m)
 	case "local.create", "local.rename", "local.delete":
 		return c.local(m)
 	case "bot.skill.approve", "bot.skill.reject":
