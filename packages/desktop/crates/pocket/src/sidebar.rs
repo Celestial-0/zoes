@@ -357,6 +357,10 @@ impl Desktop {
                 cx.notify();
             }
             SidebarEvent::OpenChanges => self.show_panel(workspace::Panel::Changes, cx),
+            SidebarEvent::OpenDesigns(path) => {
+                let ids = self.local_project_ids(path);
+                self.open_design(Some(ids), window, cx);
+            }
             SidebarEvent::Rename(tree) => self.start_rename(tree.clone(), window, cx),
             SidebarEvent::Renamed { tree, title } => self.save_rename(tree, title, cx),
             SidebarEvent::GroupRenamed { group, name } => {
