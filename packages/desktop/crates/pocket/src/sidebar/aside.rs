@@ -39,6 +39,14 @@ pub(crate) struct ProjectFrame {
     pub(crate) section: Section,
     pub(crate) manual: bool,
     pub(crate) rows: Vec<TreeFrame>,
+    /// The Designs row under its trees, while pocketd keeps a library.
+    pub(crate) designs: Option<DesignsRow>,
+}
+
+#[derive(PartialEq)]
+pub(crate) struct DesignsRow {
+    pub(crate) count: usize,
+    pub(crate) selected: bool,
 }
 
 #[derive(PartialEq)]
@@ -212,21 +220,50 @@ pub(crate) enum SidebarEvent {
     Palette,
     Bell,
     Collapse,
-    SelectTree { project: String, tree: Option<String>, progress: bool },
+    SelectTree {
+        project: String,
+        tree: Option<String>,
+        progress: bool,
+    },
     NewPlace(String),
     ToggleProject(String),
     OpenChanges,
+    /// The library scoped to the project at this path.
+    OpenDesigns(String),
     Rename(String),
-    Renamed { tree: String, title: String },
-    GroupRenamed { group: u32, name: String },
-    DropTree { project: String, from: String, to: String },
-    DropProject { path: String, onto: String, section: Section },
-    DropInto { path: String, section: Section },
+    Renamed {
+        tree: String,
+        title: String,
+    },
+    GroupRenamed {
+        group: u32,
+        name: String,
+    },
+    DropTree {
+        project: String,
+        from: String,
+        to: String,
+    },
+    DropProject {
+        path: String,
+        onto: String,
+        section: Section,
+    },
+    DropInto {
+        path: String,
+        section: Section,
+    },
     TogglePins,
-    ToggleGroup { id: u32, clicks: usize },
+    ToggleGroup {
+        id: u32,
+        clicks: usize,
+    },
     ToggleScratch,
     NewScratch,
-    DropScratch { from: String, to: String },
+    DropScratch {
+        from: String,
+        to: String,
+    },
     Menu(MenuEvent),
     DismissWhatsNew,
     OpenFolder,
@@ -391,6 +428,16 @@ impl Sidebar {
         Self::with_card(row, key, self.card_for(f, rf.reduce_motion), cx).into_any_element()
     }
 
+    /// The row that opens the library scoped to the project at `path`, with the number of its designs.
+    fn designs_row(path: &str, designs: &DesignsRow, cx: &mut Context<Self>) -> AnyElement {
+        let target = path.to_string();
+        let count = div().flex_none().pr(px(8.)).text_size(px(11.5)).text_color(TEXT_4).child(designs.count.to_string());
+        ui::worktree_row(id(format!("aside-designs:{path}")), "pencil", "Designs", designs.selected, None)
+            .child(count)
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::OpenDesigns(target.clone()))))
+            .into_any_element()
+    }
+
     /// `p`'s block, item `at` of its section's. The last block in a box drops its rows' bottom pad, so the box's own padding is all that sits under them.
     fn project_block(&self, p: &ProjectFrame, at: usize, ends_box: bool, rf: &AsideFrame, cx: &mut Context<Self>) -> (AnyElement, f32) {
         let (i, path) = (p.ix, p.path.as_str());
@@ -434,7 +481,10 @@ impl Sidebar {
         let (section, manual) = (p.section, p.manual);
         let row = self.holds(row, List::Projects(section), at, path.to_string(), manual && section != Section::Pinned, cx);
         let trees = List::Trees(path.to_string());
-        let out: Vec<AnyElement> = p.rows.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, Some(ix), path, rf, cx), &trees, ix)).collect();
+        let mut out: Vec<AnyElement> = p.rows.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, Some(ix), path, rf, cx), &trees, ix)).collect();
+        if let Some(designs) = p.designs.as_ref().filter(|_| p.open || !out.is_empty()) {
+            out.push(Self::designs_row(path, designs, cx));
+        }
         let bottom = if ends_box { 0. } else { 6. };
         // The rows are fixed-height, so the open height is known without measuring: top pad, rows, gaps between them, bottom pad.
         let height = if out.is_empty() { 0. } else { 1. + fold::stacked(vec![ui::SIDEBAR_ROW_H; out.len()], 1.) + bottom };

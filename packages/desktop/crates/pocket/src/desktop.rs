@@ -213,6 +213,7 @@ impl Desktop {
         let pair_subs = cx.subscribe_in(&pair, window, Self::on_pair_event);
         let notch = Notch::new(window, cx);
         let browsers = Browsers::new(window, cx);
+        let design_subs = [cx.subscribe_in(&browsers.design, window, Self::on_design_event), cx.observe(&browsers.design, |_, _, cx| cx.notify())];
         // Read before updates and the star record this launch.
         let (welcome, welcome_subs) = match crate::welcome::greets(&store).then(|| Self::greet(window, cx)) {
             Some((welcome, subs)) => (Some(welcome), Some(subs)),
@@ -262,6 +263,7 @@ impl Desktop {
         _subs.extend(welcome_subs);
         _subs.extend(consent_subs);
         _subs.push(palette_subs);
+        _subs.extend(design_subs);
         _subs.push(graph_subs);
         _subs.push(star_subs);
         _subs.push(agent_cli_subs);
@@ -871,7 +873,7 @@ impl Render for Desktop {
                 panes = framed;
                 if framed {
                     page.into_any_element()
-                } else if caption::HAS_CAPTION || matches!(self.screen, Screen::Activity | Screen::Board | Screen::Automations) {
+                } else if caption::HAS_CAPTION || matches!(self.screen, Screen::Activity | Screen::Board | Screen::Automations | Screen::Design) {
                     crate::desktop::chrome::page_frame(page)
                 } else {
                     page.into_any_element()

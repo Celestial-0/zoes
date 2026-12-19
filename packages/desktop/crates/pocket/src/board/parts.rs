@@ -56,12 +56,12 @@ pub(super) fn key_chip(keys: &str, fill: impl Into<Fill>) -> Div {
         .child(ui::os_keys(keys))
 }
 
-pub(super) fn bar_button(id: impl Into<ElementId>, v: Variant, lead: Option<&str>, label: impl IntoElement) -> Stateful<Div> {
+pub(crate) fn bar_button(id: impl Into<ElementId>, v: Variant, lead: Option<&str>, label: impl IntoElement) -> Stateful<Div> {
     ui::button(id, v, lead, label).h(px(24.)).px(px(10.)).rounded(px(7.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::MEDIUM)
 }
 
 /// A single key, as the design's header and menus show it.
-pub(super) fn kbd(key: &str) -> Div {
+pub(crate) fn kbd(key: &str) -> Div {
     div()
         .min_w(px(17.))
         .h(px(17.))
@@ -79,7 +79,7 @@ pub(super) fn kbd(key: &str) -> Div {
 }
 
 /// A header button: its icon, its name and its key.
-pub(super) fn head_button(id: impl Into<ElementId>, glyph: &'static str, label: &'static str, key: Option<&str>, on: bool, compact: bool) -> Stateful<Div> {
+pub(crate) fn head_button(id: impl Into<ElementId>, glyph: &'static str, label: &'static str, key: Option<&str>, on: bool, compact: bool) -> Stateful<Div> {
     div()
         .id(id)
         .h(px(32.))

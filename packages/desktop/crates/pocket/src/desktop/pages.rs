@@ -42,6 +42,7 @@ page_list! {
     OpenBoard => Board, "Board", "blocks", Agents::board_offered;
     OpenAutomations => Automations, "Automations", "bolt", Agents::automations_offered;
     OpenBots => Bots, "Bots", "bot", Agents::bots_v2_offered;
+    OpenDesign => Design, "Design", "pencil", Agents::design_offered;
 }
 
 /// The page an action named `action` goes to.
@@ -62,6 +63,7 @@ impl Desktop {
             Screen::Board => self.open_board(window, cx),
             Screen::Automations => self.open_automations(window, cx),
             Screen::Bots => self.open_bots(window, cx),
+            Screen::Design => self.open_design(None, window, cx),
             Screen::Settings => self.open_settings(&OpenSettings, window, cx),
             Screen::Sessions => {
                 self.screen = Screen::Sessions;
@@ -78,6 +80,7 @@ impl Desktop {
         match screen {
             Screen::Board => self.leave_board(window, cx),
             Screen::Activity => self.leave_activity(cx),
+            Screen::Design => self.toggle_design(window, cx),
             Screen::Sessions | Screen::Automations | Screen::Bots | Screen::Settings => self.go_to_screen(Screen::Sessions, window, cx),
         }
     }
@@ -89,6 +92,7 @@ impl Desktop {
             Screen::Automations => Some(self.automations_page(cx)),
             Screen::Board => Some(self.board_page(window, cx)),
             Screen::Bots => Some(self.bots_page(window, cx)),
+            Screen::Design => Some(self.design_page(window, cx)),
             Screen::Sessions | Screen::Settings => None,
         }
     }
@@ -101,6 +105,7 @@ impl Desktop {
             Screen::Automations => self.escape_automations(cx),
             Screen::Board => self.escape_board(window, cx),
             Screen::Bots => self.escape_bots(cx),
+            Screen::Design => self.escape_design(window, cx),
             Screen::Sessions => return false,
         }
         true
@@ -111,6 +116,7 @@ impl Desktop {
         match self.screen {
             Screen::Board => self.board_key(key, window, cx),
             Screen::Activity => self.activity_key(key, window, cx),
+            Screen::Design => self.design_key(key, window, cx),
             Screen::Sessions | Screen::Automations | Screen::Bots | Screen::Settings => false,
         }
     }

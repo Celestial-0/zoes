@@ -83,6 +83,8 @@ pub(crate) struct Shown {
     agent: String,
     /// Which opening this is, of `PagePreview::openings`.
     opening: u64,
+    /// Whether the page is a design's document, which can be exported.
+    pub(crate) design: bool,
     opened: Instant,
 }
 
@@ -200,7 +202,8 @@ impl Desktop {
         let path = page.path.clone();
         self.browsers.preview.openings += 1;
         let opening = self.browsers.preview.openings;
-        self.browsers.preview.shown = Some(Shown { page, source: !web::IN_APP, unread: None, agent: agent.to_string(), opening, opened: Instant::now() });
+        self.browsers.preview.shown =
+            Some(Shown { page, source: !web::IN_APP, unread: None, agent: agent.to_string(), opening, design: false, opened: Instant::now() });
         self.open(Overlay::Preview, window, cx);
         if self.overlay != Some(Overlay::Preview) {
             self.browsers.preview.shown = None;
@@ -242,6 +245,14 @@ impl Desktop {
         cx.notify();
     }
 
+    /// Opens the preview of a design's document, written to `path` for it, with Export in its bar.
+    pub(crate) fn preview_design(&mut self, title: String, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.preview_page(chat::Preview { title, path: path.to_string_lossy().into_owned() }, "", window, cx);
+        if let Some(shown) = self.browsers.preview.shown.as_mut() {
+            shown.design = true;
+        }
+    }
+
     /// Hands the preview's page to the workspace as a browser tab at `place`, or, where pages don't open in the app, its file
     /// to the system browser.
     fn preview_in_tab(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
@@ -269,7 +280,7 @@ impl Desktop {
         let caption = (covers_corner(frame, self.panels.read(cx).bounds) && !self.side_panel.holds_caption()).then(|| caption::over(false)).flatten();
         let left_pad = past_lights(HAS_LIGHTS, self.store.appearance.zoom_factor(), frame.map_or(0., |r| r.x), 10.);
         let bar = bar(frame.map_or(0., |r| r.w), left_pad);
-        let (title, path, source) = (shown.page.title.clone(), shown.page.path.clone(), shown.source);
+        let (title, path, source, shown_design) = (shown.page.title.clone(), shown.page.path.clone(), shown.source, shown.design);
         let unread = shown.unread.clone();
         // Once the page has gone elsewhere, the bar says where, and the file's source no longer describes it.
         let gone =
@@ -328,6 +339,11 @@ impl Desktop {
                 this.preview_in_tab(Place::Split(pane, Edge::Right), window, cx)
             }))
         });
+        let export = shown_design.then(|| {
+            crate::board::parts::bar_button("page-preview-export", ui::Variant::Ghost, None, "Export")
+                .tooltip(tip("Save the design's HTML"))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.export_previewed_design(cx)))
+        });
         let close = ui::icon_button("page-preview-close", "x")
             .tooltip(tip("Close"))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));
@@ -348,7 +364,7 @@ impl Desktop {
             .children(navs)
             .child(name)
             .children(switch.map(|s| s.flex_none()))
-            .child(div().flex().flex_none().items_center().gap(px(2.)).child(in_tab).children(split).child(close))
+            .child(div().flex().flex_none().items_center().gap(px(2.)).children(export).child(in_tab).children(split).child(close))
             .children(caption.map(|c| c.self_stretch().mr(px(-8.))));
         let page = (!source).then(|| self.browsers.preview.tab.and_then(|id| self.preview_pane_view(id, cx))).flatten();
         let body = match (page, &self.browsers.preview.source, unread) {
@@ -497,7 +513,7 @@ mod tests {
     #[test]
     fn leaving_the_file_brings_back_the_page_from_its_source() {
         let mut preview = PagePreview {
-            shown: Some(Shown { page: page("/r/a.html"), source: true, unread: None, agent: "a".into(), opening: 1, opened: Instant::now() }),
+            shown: Some(Shown { page: page("/r/a.html"), source: true, unread: None, agent: "a".into(), opening: 1, design: false, opened: Instant::now() }),
             ..Default::default()
         };
         preview.followed("file:///r/a.html#top");
@@ -510,7 +526,7 @@ mod tests {
     fn the_card_grows_from_sixty_percent_to_full_size() {
         let opened = Instant::now();
         let preview = PagePreview {
-            shown: Some(Shown { page: page("/r/a.html"), source: false, unread: None, agent: "a".into(), opening: 1, opened }),
+            shown: Some(Shown { page: page("/r/a.html"), source: false, unread: None, agent: "a".into(), opening: 1, design: false, opened }),
             ..Default::default()
         };
         assert!((preview.scale(opened, false) - 0.6).abs() < 1e-4);
@@ -524,7 +540,7 @@ mod tests {
     #[test]
     fn a_read_lands_only_in_the_preview_it_was_for() {
         let mut preview = PagePreview {
-            shown: Some(Shown { page: page("/r/a.html"), source: false, unread: None, agent: "a".into(), opening: 2, opened: Instant::now() }),
+            shown: Some(Shown { page: page("/r/a.html"), source: false, unread: None, agent: "a".into(), opening: 2, design: false, opened: Instant::now() }),
             ..Default::default()
         };
         assert!(preview.shown_for(1).is_none(), "the same file opened before");
