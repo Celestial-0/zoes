@@ -1,5 +1,8 @@
 //! The Design library pocketd keeps: folders and designs as a catalog this client mirrors, and the requests that change it.
 
+pub mod editing;
+pub mod patch;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
