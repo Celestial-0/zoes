@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod editing;
+pub mod follow;
 pub mod patch;
 
 use base64::Engine as _;
