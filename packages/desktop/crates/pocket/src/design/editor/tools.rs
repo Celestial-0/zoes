@@ -194,6 +194,7 @@ impl Editor {
                             .rounded(px(8.))
                             .bg(FILL_2)
                             .text_size(px(12.5))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .child(Input::new(&self.value).appearance(false).p_0().text_size(px(12.5)))
                     }))
                     .children((!takes).then(|| div().flex_1()))
