@@ -109,6 +109,9 @@ type Store struct {
 	now    func() time.Time
 	newID  func() string
 
+	// commit serialises writes from Begin through publish, so events leave in commit order.
+	commit sync.Mutex
+
 	mu   sync.Mutex
 	seen int64
 	subs map[*subscriber]struct{}
@@ -225,6 +228,8 @@ func checkDocument(doc []byte) error {
 
 // write runs change in one transaction and, once it committed, announces the event it returns.
 func (s *Store) write(change func(tx *sql.Tx) (Result, *Event, error)) (Result, error) {
+	s.commit.Lock()
+	defer s.commit.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return Result{}, err

@@ -211,8 +211,20 @@ func TestAChatOutsideEveryProjectCantBeSavedFrom(t *testing.T) {
 	}
 }
 
+func TestAChatWhoseFolderIsInNoProjectCantBeSavedFromEvenWithARealPage(t *testing.T) {
+	e, p, render := designServer(t, peer.OwnerOf(1))
+	helloWith(p, proto.CapDesign)
+	render("a1", "c1", "Page", "<p>x</p>", true)
+	if m := p.design("i", map[string]any{"type": "design.import", "agentId": "a1", "callId": "c1"}); m["type"] != "error" || m["code"] != proto.CodeDesignNoProject {
+		t.Fatalf("%v", m)
+	}
+	if page, _ := e.store.List(""); len(page.Designs) != 0 {
+		t.Fatal("a design was made outside every project")
+	}
+}
+
 func TestADocumentOf512KiBSavesOverTheSocketAndOneByteMoreIsTooLarge(t *testing.T) {
-	_, p, render := designServer(t, peer.OwnerOf(1))
+	e, p, render := designServer(t, peer.OwnerOf(1))
 	helloWith(p, proto.CapDesign)
 	p.ws.SetReadLimit(2 << 20)
 	render("a2", "c1", "Page", "<p>1</p>", true)
@@ -225,6 +237,13 @@ func TestADocumentOf512KiBSavesOverTheSocketAndOneByteMoreIsTooLarge(t *testing.
 	}
 	if m := save(1, design.MaxDocument); m["type"] != "ack" || m["contentRev"] != 2.0 || m["designId"] != id {
 		t.Fatalf("%v", m)
+	}
+	var kind, ref, host string
+	if err := e.db.QueryRow(`SELECT author_kind, author_ref, host_id FROM design_revisions WHERE design_id = ? AND rev = 2`, id).Scan(&kind, &ref, &host); err != nil {
+		t.Fatal(err)
+	}
+	if kind != "user" || ref != "owner:h1" || host != "h1" {
+		t.Fatalf("the revision is by %s %q on %q: its author must not depend on the connection", kind, ref, host)
 	}
 	got := p.design("g", map[string]any{"type": "design.get", "designId": id})
 	if doc, _ := base64.StdEncoding.DecodeString(got["document"].(string)); len(doc) != design.MaxDocument {

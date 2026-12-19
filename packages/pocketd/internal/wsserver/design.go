@@ -106,11 +106,16 @@ func (c *conn) designDo(m proto.ClientMessage) (any, error) {
 	return ack, nil
 }
 
+// designAuthor names who saved a revision by something that outlives the connection: the device, the owner token,
+// or else this computer's owner.
 func (c *conn) designAuthor() string {
-	if c.who.Device != "" {
+	switch {
+	case c.who.Device != "":
 		return c.who.Device
+	case c.who.TokenID != "":
+		return "owner:" + c.who.TokenID
 	}
-	return c.ownerID()
+	return "owner:" + c.s.HostID
 }
 
 // designImport saves the page a successful html_render call of the agent's chat produced. The same call twice is

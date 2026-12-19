@@ -28,6 +28,8 @@ func home048(t *testing.T) string {
 		`INSERT INTO meta (key, value) VALUES ('imported_at', '1'), ('board.limit', '6')`,
 		`INSERT INTO projects (id, path, position) VALUES ('p1', '/p', 0)`,
 		`INSERT INTO locals (id, project_id, name, position) VALUES ('l1', 'p1', 'Local 1', 0)`,
+		`INSERT INTO tickets (id, project_id, title, prompt, provider, state, position) VALUES ('t1', 'p1', 'Fix', 'do', 'claude', 'todo', 0)`,
+		`INSERT INTO bots (id, name, project_id, created_at, position) VALUES ('bot_1', 'Scout', 'p1', 1, 0)`,
 		`INSERT INTO automations (id, project_id, name, prompt, provider, schedule, enabled, position) VALUES ('on', 'p1', 'On', 'x', 'claude', '{}', 1, 0)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
@@ -43,12 +45,14 @@ func TestUpgradingFromMigration048KeepsEverythingAndOpensAnEmptyDesignLibrary(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	var locals, autos, limit int
+	var locals, autos, limit, tickets, bots int
+	db.QueryRow(`SELECT COUNT(*) FROM tickets`).Scan(&tickets)
+	db.QueryRow(`SELECT COUNT(*) FROM bots`).Scan(&bots)
 	db.QueryRow(`SELECT COUNT(*) FROM locals`).Scan(&locals)
 	db.QueryRow(`SELECT COUNT(*) FROM automations`).Scan(&autos)
 	db.QueryRow(`SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'board.limit'`).Scan(&limit)
-	if locals != 1 || autos != 1 || limit != 6 {
-		t.Fatalf("after the upgrade: %d locals, %d automations, board limit %d", locals, autos, limit)
+	if locals != 1 || autos != 1 || limit != 6 || tickets != 1 || bots != 1 {
+		t.Fatalf("after the upgrade: %d locals, %d automations, %d tickets, %d bots, board limit %d", locals, autos, tickets, bots, limit)
 	}
 	s, err := design.Open(db, "h1")
 	if err != nil {
