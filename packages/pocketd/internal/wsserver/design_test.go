@@ -177,8 +177,8 @@ func TestAnImportRefusesWhatIsNotAPageOfThatChatInAProject(t *testing.T) {
 	render("a2", "good", "Good", "<p>ok</p>", true)
 	render("a2", "failed", "Failed", "<p>no</p>", false)
 	render("a3", "other", "Other chat", "<p>x</p>", true)
-	render("a2", "big", "Big", strings.Repeat("a", design.MaxDocument+1), true)
-	render("a2", "exact", "Exact", strings.Repeat("a", design.MaxDocument), true)
+	render("a2", "big", "Big", strings.Repeat("a", proto.MaxDesignDocument+1), true)
+	render("a2", "exact", "Exact", strings.Repeat("a", proto.MaxDesignDocument), true)
 	render("a2", "bin", "Bin", "\xff\xfe\x00", true)
 
 	for id, tc := range map[string]struct{ agent, call, code string }{
@@ -234,10 +234,10 @@ func TestADocumentOf512KiBSavesOverTheSocketAndOneByteMoreIsTooLarge(t *testing.
 	save := func(rev int, n int) map[string]any {
 		return p.design("s", map[string]any{"type": "design.save", "designId": id, "expectedContentRev": rev, "document": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("<", n)))})
 	}
-	if m := save(1, design.MaxDocument+1); m["type"] != "error" || m["code"] != proto.CodeDesignTooLarge {
+	if m := save(1, proto.MaxDesignDocument+1); m["type"] != "error" || m["code"] != proto.CodeDesignTooLarge {
 		t.Fatalf("%v", m)
 	}
-	if m := save(1, design.MaxDocument); m["type"] != "ack" || m["contentRev"] != 2.0 || m["designId"] != id {
+	if m := save(1, proto.MaxDesignDocument); m["type"] != "ack" || m["contentRev"] != 2.0 || m["designId"] != id {
 		t.Fatalf("%v", m)
 	}
 	var kind, ref, host string
@@ -248,7 +248,7 @@ func TestADocumentOf512KiBSavesOverTheSocketAndOneByteMoreIsTooLarge(t *testing.
 		t.Fatalf("the revision is by %s %q on %q: its author must not depend on the connection", kind, ref, host)
 	}
 	got := p.design("g", map[string]any{"type": "design.get", "designId": id})
-	if doc, _ := base64.StdEncoding.DecodeString(got["document"].(string)); len(doc) != design.MaxDocument {
+	if doc, _ := base64.StdEncoding.DecodeString(got["document"].(string)); len(doc) != proto.MaxDesignDocument {
 		t.Fatalf("read back %d bytes (%v)", len(doc), got["type"])
 	}
 }
@@ -358,17 +358,17 @@ func TestASecondOwnerHearsEveryCommittedChangeAndNothingFromARefusedOne(t *testi
 	}
 }
 
-func TestAnUnexpectedDesignErrorSendsAGenericMessageAndLogsTheDetail(t *testing.T) {
+func TestAnUnexpectedDesignErrorSendsAGenericMessageAndLogsABoundedDetail(t *testing.T) {
 	var logged strings.Builder
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	secret := errors.New("write failed: <html><body>private page</body></html>")
-	got := designError("m1", fmt.Errorf("saving: %w", secret))
-	if got.ID != "m1" || got.Code != "" || strings.Contains(got.Message, "private") || strings.Contains(got.Message, "<html>") || got.Message == "" {
+	cause := errors.New("disk I/O error: " + strings.Repeat("x", 500))
+	got := designError("m1", fmt.Errorf("saving: %w", cause))
+	if got.ID != "m1" || got.Code != "" || got.Message == "" || strings.Contains(got.Message, "disk") || strings.Contains(got.Message, "saving") {
 		t.Fatalf("sent %+v", got)
 	}
-	if !strings.Contains(logged.String(), "write failed") {
-		t.Fatalf("detail not logged: %q", logged.String())
+	if !strings.Contains(logged.String(), "disk I/O error") || strings.Count(logged.String(), "x") > 200 {
+		t.Fatalf("detail not logged, or not bounded: %q", logged.String())
 	}
 	if known := designError("m2", design.ErrConflict); known.Code != proto.CodeDesignConflict || known.Message != design.ErrConflict.Error() {
 		t.Fatalf("a known error lost its code or message: %+v", known)

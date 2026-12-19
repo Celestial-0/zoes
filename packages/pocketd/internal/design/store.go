@@ -20,11 +20,10 @@ import (
 )
 
 const (
-	MaxDocument = proto.MaxDesignDocument
-	MaxName     = 60
-	MaxTitle    = 200
-	PageSize    = 100
-	MaxMove     = 500
+	MaxName  = 60
+	MaxTitle = 200
+	PageSize = 100
+	MaxMove  = 500
 	// Reserved is the name of the view of designs in no folder.
 	Reserved = "Unfiled"
 
@@ -212,7 +211,7 @@ func cleanTitle(title string) string {
 
 func checkDocument(doc []byte) error {
 	switch {
-	case len(doc) > MaxDocument:
+	case len(doc) > proto.MaxDesignDocument:
 		return ErrTooLarge
 	case len(doc) == 0 || !utf8.Valid(doc):
 		return ErrInvalid

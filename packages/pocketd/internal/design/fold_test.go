@@ -46,6 +46,7 @@ var folderNameCases = []struct {
 	problem bool
 }{
 	{"Summer", []string{"Editorial", " Launch assets "}, false},
+	{"<b>x</b>", nil, false},
 	{"   ", nil, true},
 	{"bad\x00name", nil, true},
 	{"bad\u007fname", nil, true},

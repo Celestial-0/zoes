@@ -73,7 +73,6 @@ fn until(what: &str, secs: u64, mut done: impl FnMut() -> bool) -> Result<(), St
     Ok(())
 }
 
-/// Polls `future` between run-loop turns, as the app's executor does on the main thread.
 fn block_on<T>(future: impl Future<Output = T>) -> T {
     let mut future = std::pin::pin!(future);
     let mut cx = Context::from_waker(Waker::noop());
@@ -162,8 +161,6 @@ impl Net {
     }
 }
 
-/// How a row of the Preview probe is judged: the page's own answer must say it was blocked, or the attempt can only
-/// be judged by what the loopback counters and the page's address say afterwards.
 enum Judged {
     Blocked,
     Works,
@@ -312,7 +309,7 @@ fn picks(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::erro
     let count = probe(&surface, "window.__els = [...document.querySelectorAll('body, body *')].filter(e => e instanceof HTMLElement); window.__els.length")
         .and_then(|v| v.as_u64())
         .ok_or("no elements")? as usize;
-    let (mut picked, mut skipped, mut failures) = (0, 0, Vec::new());
+    let (mut picked, mut skipped, mut cut, mut failures) = (0, 0, 0, Vec::new());
     let mut samples = Vec::new();
     for i in 0..count {
         let seen = events.borrow().len();
@@ -327,10 +324,11 @@ fn picks(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::erro
             continue;
         };
         picked += 1;
+        cut += usize::from(pick.truncated);
         let selector = serde_json::to_string(&pick.selector)?;
         let check = probe(
             &surface,
-            &format!("(() => {{ const f = document.querySelectorAll({selector}); const el = window.__els[{i}]; const r = el.getBoundingClientRect(); return JSON.stringify([f.length, f[0] === el, r.left, r.top, r.width, r.height, el.localName]); }})()"),
+            &format!("(() => {{ const f = document.querySelectorAll({selector}); const el = window.__els[{i}]; const r = el.getBoundingClientRect(); const t = Array.from(el.innerText.replace(/\\s+/g, ' ').trim()); return JSON.stringify([f.length, f[0] === el, r.left, r.top, r.width, r.height, el.localName, t.length > 40, t.slice(0, 40).join('')]); }})()"),
         )
         .and_then(|v| serde_json::from_str::<Vec<Value>>(v.as_str()?).ok())
         .unwrap_or_default();
@@ -342,6 +340,8 @@ fn picks(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::erro
             && near(4, pick.bounds.width)
             && near(5, pick.bounds.height)
             && check.get(6).and_then(Value::as_str) == Some(pick.tag.as_str())
+            && check.get(7) == Some(&Value::Bool(pick.truncated))
+            && check.get(8).and_then(Value::as_str) == Some(pick.text.as_str())
             && pick.binding == binding()
             && web::design::valid_selector(&pick.selector)
             && !pick.label.is_empty();
@@ -355,10 +355,10 @@ fn picks(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::erro
             ));
         }
     }
-    let mut ok = failures.is_empty() && picked > 30;
+    let mut ok = failures.is_empty() && picked > 30 && cut > 0 && cut < picked;
     writeln!(
         report,
-        "  {} {count} elements clicked; {picked} picked, {skipped} skipped (no box); every selector resolved to exactly that one element, with its bounds, tag and the app's binding; failures: {}",
+        "  {} {count} elements clicked; {picked} picked, {skipped} skipped (no box); every selector resolved to exactly that one element, with its bounds, tag and the app's binding, and its text sample and truncated flag agree with the page ({cut} were cut at 40); failures: {}",
         if ok { "ok  " } else { "FAIL" },
         failures.len()
     )?;

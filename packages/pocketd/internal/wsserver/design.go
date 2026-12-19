@@ -133,12 +133,12 @@ func (c *conn) designImport(m proto.ClientMessage) (design.Result, error) {
 	if !ok {
 		return design.Result{}, errNoPage
 	}
-	read, err := fsview.ReadPage(path, design.MaxDocument+1)
+	read, err := fsview.ReadPage(path, proto.MaxDesignDocument+1)
 	if err != nil {
 		return design.Result{}, errNoPage
 	}
 	switch {
-	case read.Kind == "tooLarge" || read.Truncated || read.Size > design.MaxDocument:
+	case read.Kind == "tooLarge" || read.Truncated || read.Size > proto.MaxDesignDocument:
 		return design.Result{}, design.ErrTooLarge
 	case read.Kind == "binary":
 		return design.Result{}, errNotUTF8

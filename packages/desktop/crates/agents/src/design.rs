@@ -538,7 +538,6 @@ fn fold_target(c: char) -> char {
     table.binary_search_by_key(&c, |&(from, _)| from).map_or(c, |i| table[i].1)
 }
 
-/// The key two folder names share when they differ only by case, as pocketd computes it.
 fn fold(s: &str) -> String {
     s.chars().map(fold_target).collect()
 }
@@ -969,8 +968,9 @@ mod tests {
         let long = "é".repeat(61);
         let ok = "é".repeat(60);
         // Mirrors folderNameCases in pocketd's internal/design/fold_test.go.
-        let cases: [(&str, &[&str], bool); 25] = [
+        let cases: [(&str, &[&str], bool); 26] = [
             ("Summer", &["Editorial", " Launch assets "], false),
+            ("<b>x</b>", &[], false),
             ("   ", &[], true),
             ("bad\0name", &[], true),
             ("bad\u{7f}name", &[], true),

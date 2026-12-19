@@ -187,7 +187,7 @@ func document(a SaveArgs) ([]byte, error) {
 		return nil, invalid("give either html or path")
 	}
 	if a.HTML != "" {
-		if len(a.HTML) > design.MaxDocument {
+		if len(a.HTML) > proto.MaxDesignDocument {
 			return nil, design.ErrTooLarge
 		}
 		return []byte(a.HTML), nil
@@ -195,11 +195,11 @@ func document(a SaveArgs) ([]byte, error) {
 	if !filepath.IsAbs(a.Path) {
 		return nil, invalid("path must be absolute")
 	}
-	read, err := fsview.ReadPage(a.Path, design.MaxDocument+1)
+	read, err := fsview.ReadPage(a.Path, proto.MaxDesignDocument+1)
 	switch {
 	case err != nil:
 		return nil, invalid("path must name an existing .html file")
-	case read.Kind == "tooLarge" || read.Truncated || read.Size > design.MaxDocument:
+	case read.Kind == "tooLarge" || read.Truncated || read.Size > proto.MaxDesignDocument:
 		return nil, design.ErrTooLarge
 	case read.Kind == "binary":
 		return nil, invalid("that page isn't UTF-8 text")

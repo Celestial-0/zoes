@@ -12,10 +12,8 @@ pub const MAX_VIEWPORTS: usize = 4;
 
 pub const MAX_TARGETS: usize = 8;
 
-/// The largest side of a viewport this desktop renders, in CSS pixels.
 pub const MAX_SIDE: u32 = 4096;
 
-/// A reason is at most this many characters.
 const MAX_REASON: usize = 200;
 
 /// How many finished or replaced operations of a chat are remembered, to drop their late events.

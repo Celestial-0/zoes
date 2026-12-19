@@ -1,5 +1,3 @@
-//! The page script, with or without the harness's probe.
-
 const SURFACE: &str = include_str!("surface.js");
 const PROBE: &str = include_str!("surface_probe.js");
 const MARK: &str = "/*PROBE*/";

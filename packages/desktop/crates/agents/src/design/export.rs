@@ -1,8 +1,7 @@
-//! The export bundle for pinned revisions of one or more designs, which is also the shape a team upload would take.
+//! The export bundle for pinned revisions, which is also the shape a team upload would take.
 
 use serde::Serialize;
 
-/// The manifest's `formatVersion`.
 pub const FORMAT_VERSION: u32 = 1;
 
 /// One design at the revision to export, with that revision's exact bytes. Nothing else about a design goes into a bundle.
@@ -21,7 +20,6 @@ pub enum Refused {
     Repeated(String),
 }
 
-/// A manifest and the files it names, by path inside the bundle.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Bundle {
     pub manifest: Vec<u8>,
@@ -44,7 +42,7 @@ struct Entry<'a> {
     entrypoint: String,
 }
 
-/// The bundle of `designs`, in the order given. Each document is its own file at `<id>/index.html`.
+/// Each document is its own file at `<id>/index.html`, and the manifest lists the designs in the order given.
 pub fn bundle(designs: &[Pinned<'_>]) -> Result<Bundle, Refused> {
     if designs.is_empty() {
         return Err(Refused::Empty);
