@@ -55,8 +55,6 @@ func (e *env) reopen() {
 	e.open()
 }
 
-var clock = time.UnixMilli(1_000_000)
-
 func (e *env) import1(agent, call, project, title, html string) Result {
 	e.t.Helper()
 	r, err := e.s.Import(Import{AgentID: agent, CallID: call, ProjectID: project, Title: title, HTML: []byte(html)})
