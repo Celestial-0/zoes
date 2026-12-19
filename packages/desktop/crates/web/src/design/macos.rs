@@ -7,8 +7,8 @@
 use super::Zoom;
 use super::bridge::{Bridge, Report, new_token};
 use super::geometry::{Layout, Stage};
-use super::policy::{self, BLOCK_NETWORK_RULES, SCHEME, shown};
 use super::measure::{self, Measure, Origin};
+use super::policy::{self, BLOCK_NETWORK_RULES, SCHEME, shown};
 use super::{Binding, Blocked, Bounds, Capture, CaptureError, CaptureRequest, Device, Event, Mode, Unsupported, Viewport, pointer};
 use crate::page::{Frame, snapshot_view, snapshot_wide};
 use crate::{Parent, Rect};

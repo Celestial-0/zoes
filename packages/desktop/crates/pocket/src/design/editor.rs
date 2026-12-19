@@ -1,6 +1,7 @@
 //! One open design: its pane beside the chat, the restricted page that shows it, the element the user picked, and the
 //! edits, undo and redo that go to pocketd as saves.
 
+mod follow;
 mod header;
 mod stage;
 mod tools;
@@ -8,6 +9,7 @@ mod tools;
 use super::edit::{self, Action};
 use super::{chip, source};
 use agents::design::editing::{Doc, Editing, Phase, Save};
+use agents::design::follow::Follow;
 use agents::design::patch::Refusal;
 use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
@@ -89,6 +91,14 @@ pub(crate) struct Editor {
     /// The agent whose composer took the last pick.
     pub(crate) picked_into: Option<String>,
     parent: Option<web::Parent>,
+    /// What the chat's agent is doing to this design, as its pointer shows.
+    follow: Follow,
+    follow_name: String,
+    aim: follow::Aim,
+    /// Counts the page instances loaded, so a measure of an earlier one is not drawn into this one.
+    page_gen: u64,
+    /// Whether the page instance now shown has said it is laid out.
+    ready: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -151,6 +161,11 @@ impl Editor {
             focus: cx.focus_handle(),
             picked_into: None,
             parent,
+            follow: Follow::default(),
+            follow_name: String::new(),
+            aim: follow::Aim::None,
+            page_gen: 0,
+            ready: false,
             _subs: subs,
         }
     }
@@ -164,6 +179,8 @@ impl Editor {
     pub(crate) fn link(&mut self, online: bool, cx: &mut Context<Self>) {
         if !online {
             self.editing.disconnected();
+            self.follow.clear();
+            self.follow_sync(cx);
         } else {
             self.editing.reconnected();
             if self.reading.is_some() {
@@ -175,6 +192,11 @@ impl Editor {
 
     pub(crate) fn rev(&self) -> i64 {
         self.editing.rev()
+    }
+
+    /// What a review of this design is taken from: the saved revision's bytes and the page they are shown as.
+    pub(crate) fn review_source(&self) -> Option<(Binding, Arc<Vec<u8>>, web::Parent)> {
+        Some((self.binding(), self.editing.doc().clone(), self.parent?))
     }
 
     pub(crate) fn phase(&self) -> &Phase {
@@ -225,8 +247,9 @@ impl Editor {
         }
         self.loaded = Some((self.editing.rev(), self.mode));
         self.selected = None;
+        self.follow_page_loaded();
         surface.load(self.binding(), self.editing.doc(), self.mode);
-        cx.notify();
+        self.follow_sync(cx);
     }
 
     pub(super) fn park(&self) {
@@ -245,7 +268,8 @@ impl Editor {
 
     fn on_surface(&mut self, event: Event, _: &mut Window, cx: &mut Context<Self>) {
         match event {
-            Event::Ready(_) | Event::PickEnded => {}
+            Event::Ready(_) => self.follow_page_ready(cx),
+            Event::PickEnded => {}
             Event::Picked(pick) => self.select(pick, cx),
             Event::Rejected(reject) => self.notice = Some(rejected(reject).into()),
             Event::Blocked(blocked) => self.notice = Some(blocked_notice(&blocked)),
@@ -282,7 +306,7 @@ impl Editor {
         cx.emit(EditorEvent::Pick(chip::element(&pick, found.context)));
         self.selected = Some(Selected { pick, refusal: found.refusal, text: found.text });
         self.notice = None;
-        cx.notify();
+        self.follow_sync(cx);
     }
 
     pub(super) fn choose(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
@@ -302,7 +326,7 @@ impl Editor {
 
     pub(crate) fn dismiss_pick(&mut self, cx: &mut Context<Self>) {
         self.selected = None;
-        cx.notify();
+        self.follow_sync(cx);
     }
 
     /// Makes the picked edit as one save. A local edit never goes out as a prompt: this is the only path from the value field.
@@ -371,7 +395,7 @@ impl Editor {
         self.selected = None;
         self.shot = None;
         cx.emit(EditorEvent::Saved(self.editing.rev()));
-        cx.notify();
+        self.follow_sync(cx);
     }
 
     pub(crate) fn conflicted(&mut self, cx: &mut Context<Self>) {
@@ -451,6 +475,7 @@ impl Editor {
         if let Some(surface) = &self.surface {
             self.layout.set(surface.set_device(device));
         }
+        self.follow_resized(cx);
         cx.notify();
     }
 

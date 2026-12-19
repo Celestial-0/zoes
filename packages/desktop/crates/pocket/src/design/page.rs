@@ -201,6 +201,7 @@ impl Desktop {
         for done in self.agents.design.take_done() {
             self.design_done(done, window, cx);
         }
+        self.design_agent_pump(window, cx);
         cx.notify();
     }
 
@@ -235,6 +236,9 @@ impl Desktop {
                 self.page_saved(&agent_id, &call_id, Err("The connection dropped while saving. Try again.".to_string()), cx)
             }
             Done::Acked { pending: Pending::Bind { .. }, .. } | Done::Unknown(Pending::Bind { .. }) => {}
+            Done::Refused { pending: pending @ Pending::Bind { .. }, code, message } => {
+                self.design_bound(&pending, Some(refusal(code, &message, verb(&pending))), cx)
+            }
             Done::Acked { pending, .. } => design.update(cx, |d, cx| {
                 d.moved(cx);
                 d.said(acked(&pending), cx)

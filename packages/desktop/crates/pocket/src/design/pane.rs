@@ -91,6 +91,9 @@ impl Desktop {
             Some(pane)
         });
         if opened.is_some() {
+            if let Some(agent) = self.design_chat(cx) {
+                self.design_bind_beside(slot, &agent, cx);
+            }
             let focus = self.browsers.design.read(cx).editors.get(slot).map(|e| e.read(cx).focus.clone());
             if let Some(focus) = focus {
                 window.focus(&focus, cx);
@@ -182,6 +185,7 @@ impl Desktop {
             }
             return;
         };
+        self.design_bind_beside(slot, &agent, cx);
         if self.chat_draft_edit(&agent, cx, |d| d.pick_element(element))
             && let Some(editor) = editor
         {
@@ -349,6 +353,9 @@ impl Desktop {
 
     /// The connection came or went: panes with something unsaved say so, and read back what an unknown save did.
     pub(crate) fn design_link(&mut self, online: bool, cx: &mut Context<Self>) {
+        if !online {
+            self.design_agent_down(cx);
+        }
         let editors: Vec<_> = self.browsers.design.read(cx).editors.values().cloned().collect();
         for editor in editors {
             editor.update(cx, |e, cx| e.link(online, cx));

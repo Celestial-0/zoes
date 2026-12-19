@@ -178,7 +178,7 @@ impl Desktop {
             self.fail(message, cx);
         }
         let connected = matches!(ev, Event::Connected { .. });
-        let design_came = host.is_none() && (connected || matches!(ev, Event::Design(_)));
+        let design_came = host.is_none() && (connected || matches!(ev, Event::Design(_) | Event::DesignAgent(_)));
         let bots_came = host.is_none() && matches!(ev, Event::BotList(_) | Event::GroupList(_));
         let bot_page = if let (Event::BotTimeline { bot, .. }, None) = (&ev, host) { Some(bot.clone()) } else { None };
         let automations = matches!(ev, Event::Automations { .. });

@@ -1,0 +1,422 @@
+//! An agent's Design tools on this desktop: which chat each open design is bound to, the pictures it asks for of a
+//! revision, and the activity its pointer follows. The decisions are in `agents::design::agent` and `follow`.
+
+use super::pane::Slot;
+use crate::desktop::Desktop;
+use agents::design::Pending;
+use agents::design::agent::{Activity, Answer, DEADLINE_MARGIN_MS, Incoming, Measured, Rect, Review, Shot, Shown, Verdict, Viewport, judge};
+use gpui_kit::{App, AppContext as _, Context, Task, Window};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// A picture over this size is refused by pocketd, so none is made.
+const MAX_PICTURE: u64 = 32 << 20;
+
+/// A capture of one viewport gets no longer than this, whatever the review's deadline allows.
+const CAPTURE_WITHIN: Duration = Duration::from_secs(15);
+
+struct Entry {
+    design: String,
+    /// The connection the bind was last sent on, if it was.
+    sent: Option<u64>,
+}
+
+/// Which design each chat is bound to by this desktop, and whether pocketd was told on the connection now up.
+#[derive(Default)]
+pub(crate) struct Binds {
+    by_chat: HashMap<String, Entry>,
+}
+
+impl Binds {
+    /// The owner put `design` beside `chat`: it is told to pocketd again, even if it was before, as another desktop or the agent may have moved the binding.
+    pub(crate) fn want(&mut self, chat: &str, design: &str) {
+        self.by_chat.insert(chat.into(), Entry { design: design.into(), sent: None });
+    }
+
+    /// The binds not yet sent on connection `generation`: all of them again after a reconnect.
+    pub(crate) fn pending(&self, generation: u64) -> Vec<(String, String)> {
+        let mut due: Vec<_> = self.by_chat.iter().filter(|(_, e)| e.sent != Some(generation)).map(|(c, e)| (c.clone(), e.design.clone())).collect();
+        due.sort();
+        due
+    }
+
+    pub(crate) fn sent(&mut self, chat: &str, generation: u64) {
+        if let Some(e) = self.by_chat.get_mut(chat) {
+            e.sent = Some(generation);
+        }
+    }
+
+    /// pocketd refused: the chat isn't bound to it, and isn't asked again.
+    pub(crate) fn refused(&mut self, chat: &str, design: &str) {
+        if self.by_chat.get(chat).is_some_and(|e| e.design == design) {
+            self.by_chat.remove(chat);
+        }
+    }
+
+    pub(crate) fn design_of(&self, chat: &str) -> Option<&str> {
+        self.by_chat.get(chat).map(|e| e.design.as_str())
+    }
+
+    /// Forgets the chats whose design is not open any more.
+    pub(crate) fn keep_open(&mut self, open: impl Fn(&str) -> bool) {
+        self.by_chat.retain(|_, e| open(&e.design));
+    }
+}
+
+enum Job {
+    /// The pane is behind the revision asked for: asked again when it moves, and answered at the deadline.
+    Waiting {
+        review: Review,
+        _due: Task<()>,
+    },
+    Running {
+        _task: Task<()>,
+    },
+}
+
+#[derive(Default)]
+pub(crate) struct State {
+    pub(crate) binds: Binds,
+    reviews: HashMap<String, Job>,
+}
+
+impl State {
+    /// The link dropped: nothing more is answered, as pocketd ended every review with it.
+    pub(crate) fn link_down(&mut self) {
+        self.reviews.clear();
+    }
+}
+
+/// Whether activity from a daemon with host id `host` is about a design opened as `pane`'s host.
+pub(super) fn host_matches(pane: &str, host: &str) -> bool {
+    pane == "local" || host.is_empty() || pane == host
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// What a viewport's capture says of itself: its file, its size in pixels, and what each selector asked for matched, in order.
+pub(super) fn shot_of(viewport: &Viewport, path: &Path, size: (u32, u32), targets: &[String], measures: &[web::design::Measure]) -> Shot {
+    let measured = |(i, selector): (usize, &String)| {
+        let m = measures.get(i);
+        Measured {
+            selector: selector.clone(),
+            matches: m.map_or(0, |m| m.matches),
+            rect: m.and_then(|m| m.extent).map(|e| Rect { x: e.x, y: e.y, width: e.width, height: e.height }),
+        }
+    };
+    Shot {
+        viewport: viewport.clone(),
+        path: path.to_string_lossy().into_owned(),
+        pixel_width: size.0,
+        pixel_height: size.1,
+        targets: targets.iter().enumerate().map(measured).collect(),
+    }
+}
+
+/// A folder of this run's pictures: nothing else of the user's, and private to them.
+fn run_dir(id: &str) -> PathBuf {
+    static RUNS: AtomicU64 = AtomicU64::new(0);
+    let safe: String = id.chars().filter(char::is_ascii_alphanumeric).take(24).collect();
+    std::env::temp_dir().join(format!("zoes-design-review-{}-{}-{safe}", std::process::id(), RUNS.fetch_add(1, Ordering::Relaxed)))
+}
+
+fn make_dir(dir: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)
+}
+
+impl Desktop {
+    /// The chat a design shown beside it belongs to: the one a pick would go to.
+    pub(crate) fn design_chat(&self, cx: &App) -> Option<String> {
+        if self.agents.observe_only() {
+            return None;
+        }
+        let choices = self.chat_choices(cx);
+        self.chat_target(&choices, cx).filter(|t| self.agents.get(t).is_some())
+    }
+
+    /// Records that `slot`'s design is used with `agent`'s chat; the next pump tells pocketd.
+    pub(crate) fn design_bind_beside(&mut self, slot: &Slot, agent: &str, cx: &mut Context<Self>) {
+        self.browsers.design.update(cx, |d, _| d.agent.binds.want(agent, &slot.1));
+    }
+
+    /// Sends the binds pocketd hasn't got on this connection, takes what pocketd asked of this desktop, and settles reviews that were waiting.
+    pub(crate) fn design_agent_pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let design = self.browsers.design.clone();
+        let open: Vec<String> = design.read(cx).editors.keys().map(|(_, id)| id.clone()).collect();
+        design.update(cx, |d, _| d.agent.binds.keep_open(|id| open.iter().any(|o| o == id)));
+        let generation = self.agents.design.generation();
+        if self.agents.design.online() {
+            for (chat, id) in design.read(cx).agent.binds.pending(generation) {
+                let Some(ask) = self.agents.design_bind(&id, &chat) else { break };
+                self.outbox.local.design(&ask);
+                design.update(cx, |d, _| d.agent.binds.sent(&chat, generation));
+            }
+        }
+        for incoming in self.agents.design_agent.take() {
+            match incoming {
+                Incoming::Activity(a) => self.follow_activity(&a, cx),
+                Incoming::Review(review) => self.judge_review(review, false, window, cx),
+                Incoming::Cancel(id) => design.update(cx, |d, _| _ = d.agent.reviews.remove(&id)),
+            }
+        }
+        let waiting: Vec<Review> =
+            design.read(cx).agent.reviews.values().filter_map(|j| if let Job::Waiting { review, .. } = j { Some(review.clone()) } else { None }).collect();
+        for review in waiting {
+            self.judge_review(review, false, window, cx);
+        }
+    }
+
+    /// The link dropped: reviews end unanswered and every pane lets go of its agent.
+    pub(crate) fn design_agent_down(&mut self, cx: &mut Context<Self>) {
+        self.browsers.design.update(cx, |d, _| d.agent.link_down());
+    }
+
+    fn follow_activity(&mut self, a: &Activity, cx: &mut Context<Self>) {
+        let design = self.browsers.design.clone();
+        if design.read(cx).agent.binds.design_of(&a.agent_id) != Some(a.design_id.as_str()) {
+            return;
+        }
+        let Some(slot) = design.read(cx).editor_of(&a.design_id).filter(|(host, _)| host_matches(host, &a.host_id)) else { return };
+        let Some(editor) = design.read(cx).editors.get(&slot).cloned() else { return };
+        let name = self.agents.get(&a.agent_id).map_or("The agent", |s| theme::provider_name(&s.provider));
+        editor.update(cx, |e, cx| e.agent_activity(a, name, cx));
+    }
+
+    fn shown(&self, design_id: &str, cx: &App) -> Option<Shown> {
+        let design = self.browsers.design.read(cx);
+        let editor = design.editor_of(design_id).and_then(|s| design.editors.get(&s))?;
+        Some(Shown { rev: editor.read(cx).rev() })
+    }
+
+    fn judge_review(&mut self, review: Review, last: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.shown(&review.design_id, cx);
+        match judge(&review, shown, web::design::SUPPORTED, last) {
+            Verdict::Reply(answer) => self.answer_review(&review.id, &answer, cx),
+            Verdict::Wait => self.wait_for_review(review, cx),
+            Verdict::Capture => self.capture_review(review, window, cx),
+        }
+    }
+
+    fn wait_for_review(&mut self, review: Review, cx: &mut Context<Self>) {
+        let design = self.browsers.design.clone();
+        if matches!(design.read(cx).agent.reviews.get(&review.id), Some(Job::Waiting { .. })) {
+            return;
+        }
+        let id = review.id.clone();
+        let wait = Duration::from_millis((review.deadline - DEADLINE_MARGIN_MS - now_ms()).max(0) as u64);
+        let due = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            this.update(cx, |d, cx| d.review_due(&id, cx)).ok();
+        });
+        design.update(cx, |d, _| _ = d.agent.reviews.insert(review.id.clone(), Job::Waiting { review, _due: due }));
+    }
+
+    /// The deadline of a waiting review is near: it is answered with what there is.
+    fn review_due(&mut self, id: &str, cx: &mut Context<Self>) {
+        let review = match self.browsers.design.read(cx).agent.reviews.get(id) {
+            Some(Job::Waiting { review, .. }) => review.clone(),
+            _ => return,
+        };
+        let shown = self.shown(&review.design_id, cx);
+        let verdict = judge(&review, shown, web::design::SUPPORTED, true);
+        match verdict {
+            Verdict::Reply(answer) => self.answer_review(id, &answer, cx),
+            Verdict::Wait | Verdict::Capture => {
+                self.answer_review(id, &Answer::unavailable(&review.design_id, review.content_rev, "The design wasn't ready in time"), cx)
+            }
+        }
+    }
+
+    fn answer_review(&mut self, id: &str, answer: &Answer, cx: &mut Context<Self>) {
+        self.browsers.design.update(cx, |d, _| _ = d.agent.reviews.remove(id));
+        if self.agents.design_agent_offered() && self.agents.design.online() {
+            self.outbox.local.design_review_result(id, answer);
+        }
+    }
+
+    fn capture_review(&mut self, review: Review, window: &mut Window, cx: &mut Context<Self>) {
+        let design = self.browsers.design.clone();
+        let source =
+            design.read(cx).editor_of(&review.design_id).and_then(|s| design.read(cx).editors.get(&s).cloned()).and_then(|e| e.read(cx).review_source());
+        let Some((binding, doc, parent)) = source else {
+            return self.answer_review(
+                &review.id,
+                &Answer::unavailable(&review.design_id, review.content_rev, "This design can't be shown in this window"),
+                cx,
+            );
+        };
+        let id = review.id.clone();
+        let task = cx.spawn_in(window, async move |this, cx| {
+            let dir = run_dir(&review.id);
+            let made = {
+                let dir = dir.clone();
+                cx.background_spawn(async move { make_dir(&dir) }).await
+            };
+            let answer = match made {
+                Err(e) => Answer::unavailable(&review.design_id, review.content_rev, &format!("The pictures can't be kept: {e}")),
+                Ok(()) => {
+                    let mut shots = Vec::new();
+                    let mut failure = None;
+                    for (i, viewport) in review.viewports.iter().enumerate() {
+                        let left = review.deadline - now_ms();
+                        if left <= 0 {
+                            failure = Some("The review ran out of time".to_string());
+                            break;
+                        }
+                        let mut request = web::design::CaptureRequest::new(web::design::Viewport { width: viewport.width, height: viewport.height });
+                        request.timeout = Duration::from_millis(left as u64).min(CAPTURE_WITHIN);
+                        request.targets = review.targets.clone();
+                        let capture = match web::design::capture(&parent, binding.clone(), &doc, request).await {
+                            Ok(c) => c,
+                            Err(e) => {
+                                failure = Some(e.to_string());
+                                break;
+                            }
+                        };
+                        let path = dir.join(format!("review-{}.png", i + 1));
+                        let (target, png) = (path.clone(), capture.png);
+                        let written =
+                            cx.background_spawn(async move { std::fs::write(&target, &png).and_then(|()| std::fs::metadata(&target)).map(|m| m.len()) }).await;
+                        match written {
+                            Ok(len) if len <= MAX_PICTURE => {
+                                shots.push(shot_of(viewport, &path, (capture.width, capture.height), &review.targets, &capture.measures))
+                            }
+                            Ok(_) => {
+                                failure = Some("The picture is too large to hand over".to_string());
+                                break;
+                            }
+                            Err(e) => {
+                                failure = Some(format!("The pictures can't be kept: {e}"));
+                                break;
+                            }
+                        }
+                    }
+                    match failure {
+                        Some(why) => Answer::unavailable(&review.design_id, review.content_rev, &why),
+                        None => Answer::Ok { design_id: review.design_id.clone(), content_rev: review.content_rev, shots },
+                    }
+                }
+            };
+            this.update(cx, |d, cx| d.answer_review(&review.id, &answer, cx)).ok();
+        });
+        design.update(cx, |d, _| _ = d.agent.reviews.insert(id, Job::Running { _task: task }));
+    }
+
+    /// pocketd answered a bind: a refusal says on the pane that this chat can't use the design.
+    pub(super) fn design_bound(&mut self, pending: &Pending, refused: Option<String>, cx: &mut Context<Self>) {
+        let (Pending::Bind { design_id, agent_id }, Some(why)) = (pending, refused) else { return };
+        let design = self.browsers.design.clone();
+        design.update(cx, |d, _| d.agent.binds.refused(agent_id, design_id));
+        let editor = design.read(cx).editor_of(design_id).and_then(|s| design.read(cx).editors.get(&s).cloned());
+        if let Some(editor) = editor {
+            editor.update(cx, |e, cx| {
+                e.notice = Some(why);
+                cx.notify();
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use web::design::{Extent, Measure};
+
+    fn viewport(name: &str) -> Viewport {
+        Viewport { name: name.into(), width: 390, height: 844 }
+    }
+
+    #[test]
+    fn a_design_put_beside_a_chat_is_sent_once_per_connection_and_again_after_a_reconnect() {
+        let mut b = Binds::default();
+        b.want("a1", "d1");
+        assert_eq!(b.pending(1), [("a1".to_string(), "d1".to_string())]);
+        b.sent("a1", 1);
+        assert!(b.pending(1).is_empty());
+        assert_eq!(b.pending(3).len(), 1, "a new connection has no binds");
+    }
+
+    #[test]
+    fn putting_the_design_beside_the_chat_again_sends_it_again() {
+        let mut b = Binds::default();
+        b.want("a1", "d1");
+        b.sent("a1", 0);
+        b.want("a1", "d1");
+        assert_eq!(b.pending(0).len(), 1, "the agent may have bound another design since");
+    }
+
+    #[test]
+    fn a_chat_has_one_design_and_the_newest_is_the_one_sent() {
+        let mut b = Binds::default();
+        b.want("a1", "d1");
+        b.want("a1", "d2");
+        assert_eq!(b.pending(1), [("a1".to_string(), "d2".to_string())]);
+        assert_eq!((b.design_of("a1"), b.design_of("a2")), (Some("d2"), None));
+    }
+
+    #[test]
+    fn a_refused_bind_is_dropped_but_a_refusal_of_an_older_one_leaves_the_newer() {
+        let mut b = Binds::default();
+        b.want("a1", "d1");
+        b.refused("a1", "d0");
+        assert_eq!(b.design_of("a1"), Some("d1"));
+        b.refused("a1", "d1");
+        assert_eq!(b.design_of("a1"), None);
+    }
+
+    #[test]
+    fn a_bind_of_a_design_that_is_not_open_any_more_is_forgotten() {
+        let mut b = Binds::default();
+        b.want("a1", "d1");
+        b.want("a2", "d2");
+        b.keep_open(|d| d == "d2");
+        assert_eq!((b.design_of("a1"), b.design_of("a2")), (None, Some("d2")));
+    }
+
+    #[test]
+    fn activity_from_this_mac_matches_a_design_of_its_own_host_or_one_with_no_host_on_record() {
+        assert!(host_matches("local", "h1") && host_matches("h1", "h1") && host_matches("h1", ""));
+        assert!(!host_matches("h2", "h1"));
+    }
+
+    #[test]
+    fn a_capture_says_what_each_selector_asked_for_matched_in_the_order_asked() {
+        let targets = ["#hero".to_string(), ".cta".to_string(), ".row".to_string()];
+        let measures = [
+            Measure { matches: 1, extent: Some(Extent { x: 0., y: 64., width: 390., height: 120. }) },
+            Measure { matches: 0, extent: None },
+            Measure { matches: 4, extent: None },
+        ];
+        let s = shot_of(&viewport("phone"), Path::new("/tmp/r/review-2.png"), (390, 844), &targets, &measures);
+        assert_eq!((s.path.as_str(), s.pixel_width, s.pixel_height, s.viewport.name.as_str()), ("/tmp/r/review-2.png", 390, 844, "phone"));
+        assert_eq!(
+            s.targets.iter().map(|t| (t.selector.as_str(), t.matches, t.rect.is_some())).collect::<Vec<_>>(),
+            [("#hero", 1, true), (".cta", 0, false), (".row", 4, false)]
+        );
+        assert_eq!(s.targets[0].rect, Some(Rect { x: 0., y: 64., width: 390., height: 120. }));
+    }
+
+    #[test]
+    fn a_capture_with_fewer_measures_than_selectors_counts_the_rest_as_misses() {
+        let targets = ["#a".to_string(), "#b".to_string()];
+        let s = shot_of(&viewport("phone"), Path::new("/x.png"), (1, 1), &targets, &[Measure { matches: 1, extent: None }]);
+        assert_eq!(s.targets[1].matches, 0);
+    }
+
+    #[test]
+    fn a_run_gets_a_folder_of_its_own_named_by_nothing_but_letters_and_digits() {
+        let (a, b) = (run_dir("r1/../../etc"), run_dir("r1/../../etc"));
+        assert_ne!(a, b);
+        let name = a.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("zoes-design-review-") && name.ends_with("r1etc") && !name.contains('/'));
+        assert_eq!(a.parent(), Some(std::env::temp_dir().as_path()));
+    }
+}

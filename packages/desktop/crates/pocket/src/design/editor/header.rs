@@ -66,6 +66,7 @@ impl Editor {
             .border_color(SEPARATOR)
             .child(title)
             .child(close)
+            .children(self.follow_chip(cx).map(|chip| chip.ml(px(8.))))
             .child(div().flex_1())
             .when(wide || problem, |d| {
                 d.child(div().id("design-save-state").mr(px(6.)).text_size(px(12.)).text_color(if problem { FAILED } else { TEXT_3 }).child(label))

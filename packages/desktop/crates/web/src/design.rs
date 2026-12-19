@@ -20,8 +20,8 @@ mod unsupported;
 
 pub use bridge::{Binding, Laid, MAX_LABEL, MAX_SELECTOR, Pick, Reject, valid_selector};
 pub use geometry::{Bounds, Device, Layout, MAX_ZOOM, MIN_ZOOM, Placement, Stage, Viewport, ZOOM_STEP, Zoom, device_pixels, fit_percent};
+pub use measure::{Extent, MAX_SELECTORS, Measure, Origin as MeasureOrigin, aim};
 pub use pointer::{MOVE_EASING, MOVE_MS, OUTLINE_MS};
-pub use measure::{Extent, Origin as MeasureOrigin, MAX_SELECTORS, Measure, aim};
 pub use policy::Mode;
 
 #[cfg(wkwebview)]

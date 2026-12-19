@@ -94,16 +94,42 @@ impl Code {
 /// What a request asked, kept until pocketd answers it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pending {
-    List { cursor: Option<String> },
-    Get { design_id: String },
-    Import { agent_id: String, call_id: String },
-    Save { design_id: String, expected_rev: i64, document: Vec<u8> },
-    FolderCreate { create_id: String, name: String, design_ids: Vec<String> },
-    FolderRename { folder_id: String, name: String },
-    FolderDelete { folder_id: String },
-    Move { design_ids: Vec<String>, folder_id: Option<String> },
+    List {
+        cursor: Option<String>,
+    },
+    Get {
+        design_id: String,
+    },
+    Import {
+        agent_id: String,
+        call_id: String,
+    },
+    Save {
+        design_id: String,
+        expected_rev: i64,
+        document: Vec<u8>,
+    },
+    FolderCreate {
+        create_id: String,
+        name: String,
+        design_ids: Vec<String>,
+    },
+    FolderRename {
+        folder_id: String,
+        name: String,
+    },
+    FolderDelete {
+        folder_id: String,
+    },
+    Move {
+        design_ids: Vec<String>,
+        folder_id: Option<String>,
+    },
     /// The owner chose this design for the chat.
-    Bind { design_id: String, agent_id: String },
+    Bind {
+        design_id: String,
+        agent_id: String,
+    },
 }
 
 impl Pending {

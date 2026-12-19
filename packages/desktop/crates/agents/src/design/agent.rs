@@ -194,10 +194,21 @@ pub struct Shot {
 /// What this desktop tells pocketd of a review.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
-    Ok { design_id: String, content_rev: i64, shots: Vec<Shot> },
+    Ok {
+        design_id: String,
+        content_rev: i64,
+        shots: Vec<Shot>,
+    },
     /// The desktop shows another revision, `content_rev`.
-    Stale { design_id: String, content_rev: i64 },
-    Unavailable { design_id: String, content_rev: i64, reason: String },
+    Stale {
+        design_id: String,
+        content_rev: i64,
+    },
+    Unavailable {
+        design_id: String,
+        content_rev: i64,
+        reason: String,
+    },
 }
 
 impl Answer {
@@ -386,16 +397,7 @@ mod tests {
     }
 
     fn activity(op: &str, seq: u64, phase: Phase) -> Activity {
-        Activity {
-            host_id: "h1".into(),
-            design_id: ONE.into(),
-            content_rev: 8,
-            agent_id: "a1".into(),
-            operation_id: op.into(),
-            seq,
-            phase,
-            selector: None,
-        }
+        Activity { host_id: "h1".into(), design_id: ONE.into(), content_rev: 8, agent_id: "a1".into(), operation_id: op.into(), seq, phase, selector: None }
     }
 
     fn review() -> Review {
@@ -431,7 +433,9 @@ mod tests {
 
     #[test]
     fn a_selector_pocketd_would_not_pass_on_names_no_target() {
-        let raw = |selector: &str| format!(r#"{{"type":"design.activity","agentId":"a1","operationId":"o","seq":1,"phase":"inspect","target":{{"selector":{selector}}}}}"#);
+        let raw = |selector: &str| {
+            format!(r#"{{"type":"design.activity","agentId":"a1","operationId":"o","seq":1,"phase":"inspect","target":{{"selector":{selector}}}}}"#)
+        };
         for bad in [r#""""#.to_string(), r#""a\nb""#.to_string(), format!("\"{}\"", "a".repeat(1025))] {
             let Incoming::Activity(a) = incoming("design.activity", &raw(&bad)) else { panic!("no activity") };
             assert_eq!(a.selector, None, "{bad:.20}");

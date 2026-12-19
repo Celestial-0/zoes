@@ -1,5 +1,6 @@
 //! The Design page: the library of designs pocketd keeps, in folders across projects.
 
+pub(crate) mod agent;
 mod bulk_bar;
 mod card;
 pub(crate) mod chip;
@@ -133,6 +134,8 @@ pub(crate) struct Design {
     pub(crate) editors: HashMap<pane::Slot, Entity<editor::Editor>>,
     pub(crate) editor_subs: HashMap<pane::Slot, Subscription>,
     pub(crate) thumbs: thumbs::Thumbs,
+    /// What an agent's Design tools asked of the open designs: their binds and the reviews under way.
+    pub(crate) agent: agent::State,
     /// Whether the connection was up when the open designs were last told.
     pub(crate) link_seen: bool,
     /// The designs the grid drew last, as pictures of them are wanted.
@@ -198,6 +201,7 @@ impl Design {
             editors: HashMap::new(),
             editor_subs: HashMap::new(),
             thumbs: thumbs::Thumbs::default(),
+            agent: agent::State::default(),
             link_seen: false,
             wanted: Vec::new(),
             now_ms: 0,
