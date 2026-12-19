@@ -234,6 +234,7 @@ impl Desktop {
             Done::Unknown(Pending::Import { agent_id, call_id }) => {
                 self.page_saved(&agent_id, &call_id, Err("The connection dropped while saving. Try again.".to_string()), cx)
             }
+            Done::Acked { pending: Pending::Bind { .. }, .. } | Done::Unknown(Pending::Bind { .. }) => {}
             Done::Acked { pending, .. } => design.update(cx, |d, cx| {
                 d.moved(cx);
                 d.said(acked(&pending), cx)
@@ -270,6 +271,7 @@ fn verb(pending: &Pending) -> &'static str {
         Pending::FolderRename { .. } => "rename the folder",
         Pending::FolderDelete { .. } => "delete the folder",
         Pending::Move { .. } => "move",
+        Pending::Bind { .. } => "use the design with the chat",
     }
 }
 
@@ -282,7 +284,7 @@ fn acked(pending: &Pending) -> String {
         Pending::Move { design_ids, .. } => format!("Moved {}", count(design_ids.len())),
         Pending::Save { .. } => "Saved".to_string(),
         Pending::Import { .. } => "Saved to Designs".to_string(),
-        Pending::List { .. } | Pending::Get { .. } => String::new(),
+        Pending::List { .. } | Pending::Get { .. } | Pending::Bind { .. } => String::new(),
     }
 }
 
@@ -298,6 +300,7 @@ fn refusal(code: Code, message: &str, doing: &str) -> String {
         Code::TooLarge => "That page is too large to keep as a design.".to_string(),
         Code::NoProject => "That chat's project isn't in Zoes any more, so its page can't be saved.".to_string(),
         Code::NoPage => "That page can't be saved: Zoes found no page for that call.".to_string(),
+        Code::Forbidden => "That design belongs to another project, so the chat can't use it.".to_string(),
         Code::Invalid | Code::Other => format!("Couldn't {doing}: {message}"),
     }
 }

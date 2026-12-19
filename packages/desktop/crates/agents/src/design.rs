@@ -1,5 +1,6 @@
 //! The Design library pocketd keeps: folders and designs as a catalog this client mirrors, and the requests that change it.
 
+pub mod agent;
 pub mod editing;
 pub mod patch;
 
@@ -68,6 +69,8 @@ pub enum Code {
     TooLarge,
     NoProject,
     NoPage,
+    /// The design is in another project, or from another host, than the chat's.
+    Forbidden,
     /// A code a newer pocketd added, or none.
     Other,
 }
@@ -81,6 +84,7 @@ impl Code {
             "design_too_large" => Self::TooLarge,
             "design_no_project" => Self::NoProject,
             "design_no_page" => Self::NoPage,
+            "design_forbidden" => Self::Forbidden,
             _ => Self::Other,
         }
     }
@@ -97,11 +101,13 @@ pub enum Pending {
     FolderRename { folder_id: String, name: String },
     FolderDelete { folder_id: String },
     Move { design_ids: Vec<String>, folder_id: Option<String> },
+    /// The owner chose this design for the chat.
+    Bind { design_id: String, agent_id: String },
 }
 
 impl Pending {
     fn writes(&self) -> bool {
-        !matches!(self, Self::List { .. } | Self::Get { .. })
+        !matches!(self, Self::List { .. } | Self::Get { .. } | Self::Bind { .. })
     }
 }
 
@@ -344,6 +350,11 @@ impl Catalog {
         self.ask(Pending::Get { design_id: design_id.into() })
     }
 
+    /// Binds the chat to the design, and makes this desktop where its reviews and activity go. Sent again after a reconnect: nothing of it outlives the connection.
+    pub fn bind(&mut self, design_id: &str, agent_id: &str) -> Option<Ask> {
+        self.ask(Pending::Bind { design_id: design_id.into(), agent_id: agent_id.into() })
+    }
+
     pub fn import(&mut self, agent_id: &str, call_id: &str) -> Option<Ask> {
         self.ask(Pending::Import { agent_id: agent_id.into(), call_id: call_id.into() })
     }
@@ -582,6 +593,7 @@ pub(crate) fn frame(ask: &Ask) -> serde_json::Value {
         Pending::Move { design_ids, folder_id } => {
             json!({"type": "design.move", "id": id, "designIds": design_ids, "folderId": folder_id, "expectedCatalogVersion": expected})
         }
+        Pending::Bind { design_id, agent_id } => agent::bind_frame(id, design_id, agent_id),
     }
 }
 
@@ -708,7 +720,8 @@ mod tests {
             ),
             ("client/design_folder_rename.json", ask(Pending::FolderRename { folder_id: folder.clone(), name: "Summer 2027".into() }, 22)),
             ("client/design_folder_delete.json", ask(Pending::FolderDelete { folder_id: folder }, 23)),
-            ("client/design_move.json", ask(Pending::Move { design_ids: vec![one, two], folder_id: None }, 24)),
+            ("client/design_move.json", ask(Pending::Move { design_ids: vec![one.clone(), two], folder_id: None }, 24)),
+            ("client/design_bind.json", ask(Pending::Bind { design_id: one, agent_id: "a1".into() }, 0)),
         ];
         for (name, ask) in cases {
             assert_eq!(strip(frame(&ask)), strip(golden(name)), "{name}");

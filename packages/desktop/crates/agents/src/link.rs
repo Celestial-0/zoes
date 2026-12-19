@@ -80,6 +80,11 @@ fn serving_hello(token: Option<&str>, peer: Peer) -> Value {
     {
         caps.push(json!("browser.v1"));
     }
+    if peer == Peer::ThisMac
+        && let Some(caps) = message["caps"].as_array_mut()
+    {
+        caps.push(json!(crate::design::agent::CAP));
+    }
     message
 }
 
@@ -291,6 +296,7 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| queue::decode(&f.kind, &raw).map(|(agent, entries)| Event::Queue { agent, entries }))
             .or_else(|| crate::checkpoints::decode(&f.kind, &raw))
             .or_else(|| crate::design::decode(&f.kind, &raw))
+            .or_else(|| crate::design::agent::decode(&f.kind, &raw))
         {
             carry.report(tx, vec![ev])?;
             continue;
@@ -562,11 +568,20 @@ mod tests {
         if cfg!(any(feature = "browser", target_os = "windows", target_os = "macos")) {
             local.push("browser.v1");
         }
+        local.push("design-agent.v1");
         assert_eq!(serving_hello(None, Peer::ThisMac)["caps"], json!(local));
         assert!(!hello(None, Peer::ThisMac)["caps"].as_array().unwrap().iter().any(|c| c == "browser.v1"));
         for peer in [Peer::Host, Peer::Cloud] {
             assert!(!serving_hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == "browser.v1"));
         }
+    }
+
+    #[test]
+    fn only_this_macs_pocketd_is_asked_to_route_an_agents_design_tools_here() {
+        let asks = |peer| serving_hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == crate::design::agent::CAP);
+        assert!(asks(Peer::ThisMac));
+        assert!(!asks(Peer::Host) && !asks(Peer::Cloud));
+        assert!(!hello(None, Peer::ThisMac)["caps"].as_array().unwrap().iter().any(|c| c == crate::design::agent::CAP));
     }
 
     #[test]

@@ -375,6 +375,8 @@ pub enum Event {
     },
     /// A frame of the Design library: a page of its catalog, a document, an answer to a request, or a change.
     Design(crate::design::Reply),
+    /// A request or an activity of an agent's Design tools, for the desktop presenting the design.
+    DesignAgent(crate::design::agent::Incoming),
     /// Every session `agent` delegated to, sent whole.
     Delegations {
         agent: String,

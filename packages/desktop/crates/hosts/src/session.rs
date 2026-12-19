@@ -264,6 +264,7 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::Moves(_)
         | Event::Browser(_)
         | Event::Design(_)
+        | Event::DesignAgent(_)
         | Event::Moved(_) => return false,
     }
     true
