@@ -1,0 +1,175 @@
+---
+const orbits = [
+	{ path: "M1054 274 C950 285 903 258 967 202 C1017 161 1092 129 1153 106 Q1355 32 1500 10", duration: "8s", start: "-1.5s" },
+	{ path: "M1620 70 Q1575 109 1499 143 Q1431 169 1363 189", duration: "6s", start: "-3s" },
+	{ path: "M1160 163 Q1174 99 1379 31", duration: "10s", start: "-8s" },
+];
+const glints = [[967, 202], [1153, 106], [1499, 143], [980, 274], [1065, 240], [1306, 98]];
+// Root positions and heights follow the painted banks on either side of the path.
+const grasses = [
+	[1491, 614, 24], [1518, 606, 30], [1546, 591, 31], [1570, 578, 26], [1599, 576, 39], [1634, 563, 32],
+	[1390, 630, 19], [1421, 638, 27], [1450, 644, 23], [1484, 659, 32], [1515, 674, 28],
+	[1522, 631, 30], [1552, 622, 36], [1582, 609, 24], [1614, 606, 40], [1647, 595, 30],
+	[1145, 735, 40], [1173, 733, 30], [1200, 701, 35], [1227, 692, 39], [1262, 678, 30],
+	[1231, 761, 34], [1268, 776, 45], [1303, 733, 33], [1342, 718, 41], [1384, 697, 33], [1410, 686, 25],
+	[1394, 780, 36], [1421, 747, 31], [1467, 737, 42], [1502, 723, 45], [1543, 709, 39], [1592, 707, 53], [1641, 687, 45],
+	[1448, 810, 38], [1491, 821, 51], [1522, 837, 33], [1571, 857, 45], [1612, 840, 57],
+	[1093, 913, 69], [1127, 940, 61], [1196, 954, 74], [1266, 940, 63], [1310, 896, 46], [1352, 873, 64], [1384, 864, 40],
+	[1494, 949, 60], [1533, 939, 87], [1579, 910, 69], [1630, 894, 83], [1648, 964, 92],
+];
+---
+
+<div class="sky" aria-hidden="true">
+	<svg viewBox="0 0 1672 941" preserveAspectRatio="xMidYMin slice">
+		<defs>
+			<radialGradient id="starlight">
+				<stop stop-color="#fffde1" />
+				<stop offset=".26" stop-color="#ffda77" stop-opacity=".8" />
+				<stop offset="1" stop-color="#ffcb6e" stop-opacity="0" />
+			</radialGradient>
+			<linearGradient id="tail">
+				<stop stop-color="#ffc759" stop-opacity="0" />
+				<stop offset="1" stop-color="#fff9d1" />
+			</linearGradient>
+			<radialGradient id="haze">
+				<stop stop-color="#fff6da" stop-opacity=".72" />
+				<stop offset="1" stop-color="#fff4e5" stop-opacity="0" />
+			</radialGradient>
+			<g id="sparkle">
+				<circle r="17" fill="url(#starlight)" />
+				<path d="M0-12Q1-1 10 0Q1 1 0 12Q-1 1-10 0Q-1-1 0-12" fill="white" />
+			</g>
+			<linearGradient id="straw" x2="0" y1="1" y2="0">
+				<stop offset=".12" stop-color="#b6762b" stop-opacity="0" />
+				<stop offset=".58" stop-color="#edb650" stop-opacity=".8" />
+				<stop offset="1" stop-color="#fff0b6" />
+			</linearGradient>
+			<linearGradient id="meadow-shadow" x2="0" y1="1" y2="0">
+				<stop stop-color="#756226" stop-opacity="0" />
+				<stop offset=".48" stop-color="#806125" stop-opacity=".5" />
+				<stop offset="1" stop-color="#cd9041" stop-opacity=".3" />
+			</linearGradient>
+			<g id="blades">
+				<path fill="url(#meadow-shadow)" d="M-9 0Q-7-22 4-33Q-6-20-6 0M0 0Q1-30 20-46Q4-29 3 0M6 0Q12-19 29-25Q16-18 9 0" />
+				<path fill="url(#straw)" d="M-12 0Q-13-24-2-33Q-10-23-9 0M-2 0Q-4-37 14-48Q-2-35 1 0M9 0Q22-32 34-31Q21-29 11 0" />
+			</g>
+			<path id="stalks" fill="url(#straw)" d="M-8 0Q-5-29 15-44Q-4-26-6 0M3 0Q6-31 23-40Q8-30 6 0M1 0Q5-34 2-46Q7-38 3 0M12 0Q21-24 32-25Q22-21 15 0" />
+			<path id="awns" fill="url(#straw)" d="M-8 0Q-3-45 17-54Q-2-42-6 0M9-48Q14-56 22-55Q14-52 9-48M-15 0Q-19-25-12-38Q-17-26-13 0M2 0Q15-27 32-34Q16-25 6 0" />
+		</defs>
+		<g class="light">
+			<g opacity=".82">
+				{grasses.map(([x, y, height], i) => (
+					<g transform={`translate(${x} ${y}) rotate(${x % 26 - 10}) scale(${(height / 48).toFixed(2)})`}>
+						<g class="grass" style={`animation-delay: ${(x - 2000) * 5}ms`}>
+							<use href="#blades" />
+							<g transform={`translate(${i % 2 ? -15 : 13} 0) scale(1 ${.72 + y % 5 / 10})`}>
+								<use class="tips" href={i % 3 ? "#stalks" : "#awns"} style={`animation-delay: -${y % 37 / 10}s`} />
+							</g>
+						</g>
+					</g>
+				))}
+			</g>
+			<g class="mist">
+				<ellipse cx="270" cy="627" rx="380" ry="64" fill="url(#haze)" />
+				<ellipse cx="720" cy="571" rx="242" ry="38" fill="url(#haze)" />
+			</g>
+			{glints.map(([x, y], i) => (
+				<g transform={`translate(${x} ${y})`}>
+					<use class="glint" href="#sparkle" style={`animation-delay: -${i * 1.3}s`} />
+				</g>
+			))}
+			{orbits.map(({ path, duration, start }) => (
+				<g>
+					<animateMotion path={path} rotate="auto" dur={duration} begin={start} repeatCount="indefinite" />
+					<animate attributeName="opacity" dur={duration} begin={start} values="0;1;1;0" keyTimes="0;.09;.86;1" repeatCount="indefinite" />
+					<path d="M-38 0L0-1.5V1.5Z" fill="url(#tail)" />
+					<use href="#sparkle" />
+				</g>
+			))}
+		</g>
+	</svg>
+</div>
+
+<script>
+	const sky = document.querySelector<SVGSVGElement>(".sky svg")!;
+	const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+	let visible = false;
+	function syncSky() {
+		const active = visible && motion.matches && !document.hidden;
+		sky.toggleAttribute("data-live", active);
+		if (active) sky.unpauseAnimations();
+		else sky.pauseAnimations();
+	}
+	new IntersectionObserver(([entry]) => {
+		visible = entry.isIntersecting;
+		syncSky();
+	}).observe(sky);
+	motion.addEventListener("change", syncSky);
+	document.addEventListener("visibilitychange", syncSky);
+</script>
+
+<style>
+	.sky {
+		position: absolute;
+		inset: 0 0 var(--demo-overlap);
+		z-index: -1;
+		pointer-events: none;
+		overflow: clip;
+		background: #ffeeda;
+	}
+	svg {
+		position: absolute;
+		left: 50%;
+		width: auto;
+		height: 100%;
+		min-width: 100%;
+		max-width: none;
+		aspect-ratio: 1672 / 941;
+		/* Center the painting until the dome would drift past 83% of the viewport. */
+		transform: translateX(min(-50%, 33vw - 78%));
+		background: url(/aurora/observatory.webp) center top / cover no-repeat;
+	}
+	.sky::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(90deg, #fff9eb4a, transparent 62%);
+	}
+	@media (max-width: 860px), (orientation: portrait) {
+		.sky { background: #ffecd7; }
+		svg { left: 86%; bottom: 0; transform: translateX(-86%); height: 71%; }
+		.sky::after { background: linear-gradient(#ffecd7 29%, transparent 53%); }
+	}
+	@media (max-width: 570px) {
+		svg { height: 64%; }
+		.sky::after { background: linear-gradient(#ffecd7 36%, transparent 54%); }
+	}
+	.light { display: none; }
+	@media (prefers-reduced-motion: no-preference) {
+		[data-live] .light { display: inline; }
+		.glint { animation: glint 4.8s ease-in-out infinite; }
+		.mist { animation: drift 18s ease-in-out infinite alternate; }
+		.grass { animation: breeze 6.4s ease-in-out infinite; }
+		.tips { animation: flutter 2.8s ease-in-out infinite alternate; }
+	}
+	@keyframes breeze {
+		0%, 100% { transform: rotate(-3deg); }
+		21% { transform: rotate(14deg); }
+		35% { transform: rotate(4deg); }
+		49% { transform: rotate(9deg); }
+		68% { transform: rotate(-5deg); }
+		83% { transform: rotate(2deg); }
+	}
+	@keyframes flutter {
+		from { transform: rotate(-6deg); }
+		to { transform: rotate(6deg); }
+	}
+	@keyframes glint {
+		0%, 58%, 100% { opacity: 0; transform: scale(.92); }
+		78% { opacity: .95; transform: scale(1.25); }
+	}
+	@keyframes drift {
+		from { transform: translate(-145px, 12px); opacity: .45; }
+		to { transform: translate(138px, -12px); opacity: .85; }
+	}
+</style>

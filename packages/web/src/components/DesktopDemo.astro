@@ -1,0 +1,291 @@
+---
+import * as ui from "../lib/ui.js";
+import DemoBrowser from "./DemoBrowser.astro";
+import DemoPullRequest from "./DemoPullRequest.astro";
+
+const prompt = "Add a Save button to the gallery. Open a PR and test it in the browser.";
+const title = "Save artwork to a collection";
+const branch = "feat/save-artwork";
+const prNumber = 214;
+const projects = [
+	{ name: "muse-web", emoji: "🌄", rows: [
+		{ title, state: "working", selected: true, added: 38, removed: 4 },
+		{ title: "Fix gallery spacing", added: 18, removed: 7 },
+		{ title: "Add artist profiles", state: "working" },
+	] },
+	{ name: "zoes", emoji: "🎨", rows: [
+		{ title: "Add health checks", added: 68, removed: 0 },
+		{ title: "Cut a new release" },
+		{ title: "Bot refactor", added: 672, removed: 139 },
+		{ title: "Animate HTML output", state: "working" },
+	] },
+	{ name: "orbit-api", emoji: "🪐", rows: [
+		{ title: "Retry webhook deliveries", state: "needs" },
+		{ title: "Cache search results", added: 43, removed: 11 },
+	] },
+	{ name: "trail-ios", emoji: "🏕️", rows: [
+		{ title: "Fix keyboard inset", added: 23, removed: 6 },
+		{ title: "Sync offline maps", state: "working" },
+	] },
+	{ name: "docs", emoji: "📚", open: false },
+];
+const tools = ["terminal", "browser", "files", "changes", "pr", "simulator"] as const;
+const changes = {
+	branch, message: title,
+	changes: [
+		{ path: "src/Artwork.tsx", status: "M", selected: true },
+		{ path: "src/collection.ts", status: "A" },
+		{ path: "tests/gallery.test.ts", status: "M" },
+	],
+};
+const diff = ui.diffView({
+	path: "src/Artwork.tsx", added: 12, removed: 4,
+	lines: [
+		["hunk", "@@ -16,5 +16,12 @@"],
+		["ctx", "function Artwork({ art }) {", 16, 16],
+		["add", "  const { saved, toggle } =", null, 17],
+		["add", "    ⟦useCollection(art.id)⟧;", null, 18],
+		["ctx", "  return (", 17, 19],
+		["del", "    <Image art={art} />", 18, null],
+		["add", "    <figure>", null, 20],
+		["add", "      <Image art={art} />", null, 21],
+		["add", "      <button onClick={toggle}", null, 22],
+		["add", "        aria-pressed={saved}>", null, 23],
+		["add", "        {saved ? 'Saved' : 'Save'}", null, 24],
+		["add", "      </button>", null, 25],
+		["add", "    </figure>", null, 26],
+		["ctx", "  );", 19, 27],
+		["ctx", "}", 20, 28],
+	],
+});
+---
+
+<div class="demo-space">
+	<button type="button" class="explore" aria-label="Scroll to explore" aria-controls="desktop-demo">
+		<span class="arrow" aria-hidden="true">
+			<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+				<path d="M12 4v16m-7-7 7 7 7-7" />
+			</svg>
+		</span>
+		<span>Scroll to explore</span>
+	</button>
+	<section id="desktop-demo" class="tour" aria-label="Zoes Desktop demo">
+		<button class="play" type="button" aria-label="Pause demo"></button>
+		<div class="z-fit" style={ui.solarizedLight}>
+			<div class="z-window z-ui">
+				<span class="z-lights"><i></i><i></i><i></i></span>
+				<div class="sidebar" inert set:html={ui.rail() + ui.sidebar({ projects, inbox: 1 })} />
+				<div class="z-shell">
+					<div class="z-card">
+						<div class="start" data-until="4.1">
+							<Fragment set:html={ui.newSession({ project: projects[0].name, text: prompt, caret: true })} />
+						</div>
+						<div class="workspace" data-at="4.1" hidden>
+							<div class="conversation">
+								<Fragment set:html={ui.tabStrip({ tabs: [{ title, selected: true }] })} />
+								<div class="log">
+									<Fragment set:html={ui.userBubble(prompt)} />
+									<div data-at="4.7" set:html={ui.agentText("I’ll add a toggle to each artwork and keep your saved picks in the browser.")} />
+									<div data-at="5.5" set:html={ui.toolRow({ verb: "Read", file: "Artwork.tsx" })} />
+									<div data-at="6.1" set:html={ui.toolRow({ verb: "Created", file: "collection.ts", added: 18, removed: 0 })} />
+									<div data-at="6.7" set:html={ui.toolRow({ verb: "Edited", file: "Artwork.tsx", added: 12, removed: 4 })} />
+									<div data-at="7.2" set:html={ui.toolRow({ verb: "Edited", file: "gallery.test.ts", added: 8, removed: 0 })} />
+									<div data-at="7.8" set:html={ui.toolRow({ code: "pnpm test gallery" })} />
+									<div data-at="8.5" set:html={ui.agentText("**12 tests passed.** I’ll open the pull request and verify the Save button.")} />
+									<div data-at="11.8" set:html={ui.toolRow({ verb: "Opened", text: `Pull request #${prNumber}` })} />
+									<div data-at="17" set:html={ui.toolRow({ verb: "Browser", text: "Open localhost:3000" })} />
+									<div data-at="19" set:html={ui.toolRow({ verb: "Clicked", text: "Save → Wildflower Coast" })} />
+									<div data-at="20.8" set:html={ui.toolRow({ verb: "Clicked", text: "Saved (1)" })} />
+									<div data-at="21.6" set:html={ui.agentText("**Verified in the browser.** Wildflower Coast is in your saved collection.")} />
+									<div data-at="21.6" set:html={ui.endRow({ files: 3, added: 38, removed: 4, worked: 18 })} />
+								</div>
+								<div class="dock">
+									<div data-until="21.6" set:html={ui.composer({state: "working"})} />
+									<div data-at="21.6" set:html={ui.composer()} />
+									<Fragment set:html={ui.composerFooter({ branch })} />
+								</div>
+								<div class="tools" data-at="8" data-until="9.3">
+									{tools.map(id => (
+										<span data-tool={id}>
+											<Fragment set:html={ui.icon(ui.PANEL_TABS[id][0], 14)} />
+											{ui.PANEL_TABS[id][1]}
+										</span>
+									))}
+								</div>
+							</div>
+							<div class="split" data-at="9.3">
+								<Fragment set:html={ui.tabStrip({ interactive: true, tabs: [{ panel: "changes" }, { panel: "pr" }, { panel: "browser" }] })} />
+								<div class="changes" data-until="13">
+									<Fragment set:html={ui.changesPanel(changes)} />
+									<div data-at="10.5" class="diff" set:html={diff} />
+								</div>
+								<DemoPullRequest title={title} branch={branch} repo={projects[0].name} number={prNumber} />
+								<DemoBrowser />
+							</div>
+						</div>
+					</div>
+				</div>
+				<svg class="pointer" aria-hidden="true" width="25" height="29" viewBox="0 0 25 29">
+					<path d="M2 2L22 17L13 17L9 26Z" fill="#161617" stroke="white" stroke-width="2" stroke-linejoin="round"/>
+				</svg>
+			</div>
+		</div>
+	</section>
+</div>
+
+<script src="../lib/tour.ts"></script>
+
+<style>
+	.demo-space { --demo-width: min(93%, max(67.5%, 35% + 420px), 1180px); width: var(--demo-width); margin-inline: auto; }
+	.explore {
+		position: absolute;
+		top: max(368px, 100svh - 84px);
+		left: calc((100% - var(--demo-width)) / 4);
+		transform: translateX(-50%);
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: 44px;
+		padding: 0;
+		color: #112c30;
+		background: none;
+		border: 0;
+		font: 600 13px "Plus Jakarta Sans", sans-serif;
+		white-space: nowrap;
+		cursor: pointer;
+		transition: opacity 200ms, visibility 200ms;
+	}
+	.explore.away { opacity: 0; visibility: hidden; }
+	.arrow {
+		display: grid;
+		place-items: center;
+		width: 40px;
+		height: 40px;
+		border-radius: 50%;
+		border: 1px solid #112c303d;
+		background: #fffdf578;
+		backdrop-filter: blur(10px);
+	}
+	@media (hover: hover) {
+		.explore:hover .arrow { background: #fffdf5; }
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.arrow svg { animation: point-down 1.6s cubic-bezier(.77, 0, .175, 1) 3; }
+		@keyframes point-down { 35% { transform: translateY(4px); } 75% { transform: none; } }
+	}
+	.tour { position: relative; container-type: inline-size; }
+	.play { position: absolute; inset: 0; border: 0; border-radius: 16px; background: transparent; cursor: pointer; }
+	.z-fit {
+		--fw: 1140;
+		--fh: 652;
+		--k: 1;
+		--w: calc(var(--fw) * 1px);
+		--h: calc(var(--fh) * 1px);
+		width: 100%;
+		pointer-events: none;
+		border-radius: 1.4cqw;
+		color-scheme: light;
+		background: var(--z-window);
+		box-shadow: 0 0 0 1px var(--z-separator-strong), 0 3px 8px #412c1314, 0 32px 70px -18px #4034264d;
+	}
+	.z-window { box-shadow: inset 0 1px var(--z-highlight); border-radius: 16px; }
+	.z-card { background: var(--z-surface); }
+	.sidebar { display: contents; }
+	.tour :global(.z-search) { background: var(--z-fill-1); }
+	.tour :global(.z-wt.z-on) { background: var(--z-accent-bg); }
+	.tour :global([hidden]) { display: none !important; }
+	.tour :global(.z-proj .z-slot) { font-size: 16px; }
+	.tour :global(.z-side .z-row) { font-size: 13.5px; }
+	.tour:not(.sent) :global(.z-wt.z-on), .tour:not(.edited) :global(.z-wt.z-on .z-diffstat) { display: none; }
+	.tour.finished :global(.z-wt.z-on .z-gspin) { background: var(--z-success); border-radius: 50%; }
+	.tour.finished :global(.z-wt.z-on .z-gspin i) { display: none; }
+	.tour.finished :global(.z-wt.z-on .z-sweep) { color: var(--z-text); }
+	.start {
+		display: grid;
+		place-items: center;
+		height: 100%;
+		padding: 28px;
+		background: radial-gradient(circle, var(--z-separator) .8px, transparent 1px) center / 16px 16px;
+	}
+	.start :global(.z-new-session) { background: var(--z-surface); padding: 18px 0; }
+	.workspace { display: flex; height: 100%; }
+	.conversation, .split { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; }
+	.split { flex: 0 0 54%; border-left: 1px solid var(--z-separator); overflow: hidden; }
+	.tour :global(.z-strip) { padding-inline: 8px; }
+	.tour :global(.z-strip-btn) { flex-shrink: 0; }
+	.tour :global(.z-tab) { min-width: 0; }
+	.split :global(button.z-tab) { font-family: inherit; border: none; pointer-events: auto; cursor: pointer; }
+	.split :global(button.z-tab:not(.z-on)) { background: none; }
+	.split :global(button.z-tab:not(.z-on):hover) { background: var(--z-fill-2); }
+	.workspace:has(.split:not([hidden])) .conversation :global(.z-strip-btn:nth-last-child(-n+2)) { display: none; }
+	.log { flex: 1; min-height: 0; overflow: hidden; padding: 30px 22px 12px; }
+	.log :global(.z-prompt) { margin-bottom: 15px; }
+	.log :global(.z-md) { margin: 10px 0; }
+	.dock { padding: 0 14px 8px; }
+	.dock :global(.z-cpill) { min-width: 0; white-space: nowrap; }
+	.workspace:has(.split:not([hidden])) .dock :global(.z-cpill + .z-cpill) { display: none; }
+	.tools {
+		position: absolute;
+		top: 42px;
+		right: 34px;
+		width: 345px;
+		padding: 8px;
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 4px;
+		background: var(--z-popover);
+		border: 1px solid var(--z-separator);
+		border-radius: 12px;
+		box-shadow: 0 16px 40px var(--z-shadow);
+		transform-origin: right top;
+	}
+	.tools span { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 7px; background: var(--z-fill-1); }
+	.tools span[data-tool="changes"] { background: var(--z-fill-3); }
+	.changes { display: flex; flex-direction: column; min-height: 0; }
+	.changes :global(.z-changes) { width: 100%; flex: none; padding-bottom: 6px; }
+	.diff {
+		--z-text-4: var(--z-text-2);
+		--z-text-5: var(--z-text-3);
+		border-top: 1px solid var(--z-separator);
+		flex: 1;
+	}
+	.diff :global(.z-diff-head) { height: 36px; }
+	.diff :global(.z-line) { min-height: 17px; line-height: 17px; }
+	.diff :global(.z-hunk) { background: var(--z-goal-bg); color: var(--z-goal-text); margin: 0; }
+	.pointer { position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; filter: drop-shadow(0 2px 3px #0004); }
+	.pointer.active { opacity: 1; }
+	.pointer.agent path { fill: var(--z-accent); }
+	.pointer path { transform-origin: 2px 2px; }
+	.pointer.pressed path { transform: scale(.8); }
+	@media (min-width: 861px) and (max-width: 1180px) and (orientation: landscape) { .explore span:last-child { display: none; } }
+	@media (max-width: 860px), (orientation: portrait) {
+		.demo-space { position: relative; }
+		.explore {
+			inset: auto auto calc(100% + 22px) 0;
+			transform: none;
+			padding: 0 16px;
+			border-radius: 24px;
+			background: #fffdf5db;
+			backdrop-filter: blur(10px);
+		}
+		.explore .arrow { width: auto; background: none; border: none; backdrop-filter: none; }
+	}
+	@container (max-width: 670px) {
+		.z-fit { --fw: 540; --fh: 630; border-radius: 3cqw; }
+		.z-window :global(.z-rail), .z-window :global(.z-side), .z-lights, .start :global(.z-esc),
+		.workspace:has(.split:not([hidden])) .conversation { display: none; }
+		.split { flex: 1; border: none; }
+		.start { padding: 16px; }
+	}
+	.tour.paused :global(*) { animation-play-state: paused !important; }
+	@media (prefers-reduced-motion: no-preference) {
+		.pointer { transition: opacity 150ms, transform 550ms cubic-bezier(.77, 0, .175, 1); }
+		.pointer path { transition: transform 100ms; }
+		.workspace, .split, .tools, .log > div, .diff, .tour :global(.pull), .tour :global(.browser) {
+			transition: opacity 200ms, transform 250ms cubic-bezier(.23, 1, .32, 1);
+			@starting-style { opacity: 0; transform: translateY(5px); }
+		}
+		.tour.restarting:not(.paused) .z-window { opacity: 0; }
+		.z-window { transition: opacity 200ms; }
+	}
+</style>

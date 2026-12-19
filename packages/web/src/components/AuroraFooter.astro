@@ -1,0 +1,52 @@
+---
+import Closing from "./landing/Closing.astro";
+import SiteFooter from "./SiteFooter.astro";
+---
+
+<div class="ending">
+	<Closing />
+	<SiteFooter />
+</div>
+
+<style>
+	.ending {
+		--site-ink: #092f36;
+		--site-muted: #43585a;
+		--site-faint: #576567;
+		--site-panel: #fffefa;
+		--site-line: #1234361c;
+		--site-line-strong: #12343626;
+		--site-fill: #fff9;
+		--site-fill-2: white;
+		--site-focus: #136c84;
+		--z-text: #152e32;
+		--site-font: "Plus Jakarta Sans", sans-serif;
+		color-scheme: light;
+		background: #faf9f5;
+		line-height: 1.6;
+	}
+	.ending :global(.closing) {
+		--lavender: #16545a;
+		border-top: 0;
+		background:
+			linear-gradient(#faf9f5, transparent 30%),
+			radial-gradient(ellipse at 10% 80%, #ffe4c1, transparent 58%),
+			radial-gradient(ellipse at 93% 30%, #cfe5fb, transparent 64%),
+			#fff8ed;
+	}
+	.ending :global(.closing-stars) { opacity: .55; }
+	.ending :global(.closing-stars i:nth-child(odd)) { color: #b2772c; }
+	.ending :global(.closing-agent > span) {
+		border-color: #fffc;
+		box-shadow: 0 1px 3px #3f382b14, 0 10px 24px -5px #313a4626, inset 0 -1px 2px #3f382b0f;
+	}
+	.ending :global(.closing h2), .ending :global(.s-brand) {
+		font-family: "Bricolage Grotesque", sans-serif;
+		font-weight: 620;
+		letter-spacing: -.035em;
+	}
+	.ending :global(.s-btn-primary) { background: black; color: white; }
+	.ending :global(.s-btn-primary:hover) { background: #262626; }
+	.ending :global(.s-footer h2) { font-weight: 650; }
+	.ending :global(.s-footer a:hover) { color: black; text-decoration: underline; }
+</style>

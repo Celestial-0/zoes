@@ -1,0 +1,207 @@
+---
+import { icon } from "../lib/ui.js";
+
+const github = "https://github.com/mingo023/zoes";
+const features = [
+	["Parallel agents", "#board", "blocks"],
+	["Code review", "#review", "branch"],
+	["iPhone", "#iphone", "phone"],
+	["Remote machines", "#machines", "server"],
+	["Automations", "#automations", "bolt"],
+];
+const links = [
+	["Docs", "/docs", "book"],
+	["Agents", "/docs/agents", "agent"],
+	["CLI", "/docs/cli", "terminal"],
+	["Blog", "/blog", "file"],
+	["Changelog", `${github}/blob/main/CHANGELOG.md`, "clock"],
+	["GitHub", github, "github-mark"],
+];
+---
+
+<header>
+	<a class="brand" href="#top">
+		<img src="/assets/icon.png" alt="" width="42" height="42" />
+		Zoes
+	</a>
+	<nav id="links" aria-label="Main">
+		<div class="features">
+			<div class="trigger">
+				<a href="#features"><Fragment set:html={icon("layers", 17)} />Features</a>
+				<button type="button" aria-label="Feature links" aria-expanded="false" aria-controls="feature-links">
+					<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
+				</button>
+			</div>
+			<div id="feature-links" hidden>
+				{features.map(([label, href, glyph]) => (
+					<a href={href}><Fragment set:html={icon(glyph, 17)} />{label}</a>
+				))}
+			</div>
+		</div>
+		{links.map(([label, href, glyph]) => (
+			<a href={href} class:list={{ repo: href === github }}>
+				<Fragment set:html={icon(glyph, 17)} />
+				{label}
+				{href.startsWith(github) && (
+					<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M4.5 4H12v7.5" /></svg>
+				)}
+			</a>
+		))}
+	</nav>
+	<div class="actions">
+		<a class="github" href={github} aria-label="Zoes on GitHub" set:html={icon("github-mark", 20)} />
+		<a class="download" href="/docs/install">
+			Download
+			<svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true">
+				<path d="M10 2v10m-4-4 4 4 4-4M3 13v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
+			</svg>
+		</a>
+		<button type="button" popovertarget="links" aria-label="Menu">
+			<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+				<path d="M3 8h16"/><path d="M3 14h16"/>
+			</svg>
+		</button>
+	</div>
+</header>
+
+<script>
+	const links = document.getElementById("links")!;
+	const features = links.querySelector<HTMLElement>(".features")!;
+	const toggle = features.querySelector("button")!;
+	const dropdown = document.getElementById("feature-links")!;
+	const compact = matchMedia("(max-width: 900px)");
+
+	function showFeatures(open: boolean) {
+		toggle.setAttribute("aria-expanded", String(open));
+		dropdown.hidden = !open;
+	}
+	function sync() {
+		showFeatures(false);
+		links.toggleAttribute("popover", compact.matches);
+	}
+	sync();
+	compact.addEventListener("change", sync);
+	features.onpointerenter = event => {
+		if (!compact.matches && event.pointerType === "mouse") showFeatures(true);
+	};
+	features.onpointerleave = event => {
+		if (!compact.matches && event.pointerType === "mouse" && !dropdown.contains(document.activeElement)) showFeatures(false);
+	};
+	toggle.onclick = () => showFeatures(!!dropdown.hidden);
+	features.addEventListener("focusout", event => {
+		if (!features.contains(event.relatedTarget as Node | null)) showFeatures(false);
+	});
+	document.addEventListener("pointerdown", event => {
+		if (!dropdown.hidden && !features.contains(event.target as Node)) showFeatures(false);
+	});
+	document.addEventListener("keydown", event => {
+		if (event.key !== "Escape" || dropdown.hidden) return;
+		event.preventDefault();
+		if (dropdown.contains(document.activeElement)) toggle.focus();
+		showFeatures(false);
+	});
+	links.addEventListener("click", event => {
+		if (!(event.target instanceof Element && event.target.closest("a"))) return;
+		showFeatures(false);
+		if (links.matches(":popover-open")) links.hidePopover();
+	});
+</script>
+
+<style>
+	:global(html:root) { --site-nav-h: 82px; }
+	header, nav:popover-open, #feature-links {
+		position: fixed;
+		color: #131313;
+		background: rgb(255 253 248 / .8);
+		backdrop-filter: blur(22px) saturate(140%);
+		border: 1px solid #ffffffba;
+		box-shadow: 0 0 0 1px #39251610, 0 2px 4px #39251608, 0 10px 32px #3925160d;
+	}
+	header {
+		--inset: clamp(12px, 3vw, 40px);
+		--site-focus: #222;
+		inset: 18px var(--inset) auto;
+		z-index: 10;
+		margin: auto;
+		max-width: 1060px;
+		height: 64px;
+		display: grid;
+		grid-template-columns: 1fr auto 1fr;
+		align-items: center;
+		padding: 0 10px 0 14px;
+		font-size: 14px;
+		font-weight: 580;
+		color-scheme: light;
+	}
+	header, a, button, .trigger { border-radius: 999px; }
+	a, button, .actions, .trigger { display: flex; align-items: center; justify-content: center; }
+	a, button, .trigger { text-decoration: none; transition: background-color .16s, color .16s; }
+	svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.65; }
+	.brand { justify-self: start; gap: 5px; font: 700 25px/1 "Bricolage Grotesque", sans-serif; letter-spacing: -.04em; }
+	nav a { gap: 4px; height: 38px; padding: 0 clamp(9px, 1.05vw, 15px); color: #30302f; }
+	nav a svg { opacity: .65; }
+	.actions { gap: 6px; justify-self: end; }
+	.github, button { width: 42px; height: 42px; }
+	button { display: none; padding: 0; border: none; color: inherit; background: none; cursor: pointer; }
+	.download { gap: 8px; height: 42px; padding: 0 17px; background: #000; color: white; font-weight: 620; }
+	nav > a:hover, #feature-links a:hover, .trigger:hover, .trigger:has([aria-expanded="true"]),
+	.github:hover, .actions button:hover, header:has(:popover-open) .actions button { background: #0000000d; color: #000; }
+	.download:hover { background: #262626; }
+	.features { position: relative; }
+	.trigger a { flex: 1; padding-right: 0; }
+	.trigger button { display: flex; width: 28px; height: 38px; padding-right: 6px; }
+	.trigger button[aria-expanded="true"] svg { transform: rotate(180deg); }
+	#feature-links {
+		position: absolute;
+		top: calc(100% + 20px);
+		left: 0;
+		width: 236px;
+		padding: 7px;
+		border-radius: 20px;
+		background-color: #fffdf8f5;
+	}
+	#feature-links a { justify-content: start; gap: 12px; height: 40px; padding: 0 13px; border-radius: 13px; }
+	@media (min-width: 901px) {
+		nav { display: flex; }
+		nav > a :global(.z-icon), .trigger :global(.z-icon) { display: none; }
+		#feature-links::before { content: ""; position: absolute; inset: -22px 0 100%; }
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.trigger button svg { transition: transform 160ms var(--site-ease); }
+		#feature-links { transition: opacity 160ms var(--site-ease), transform 160ms var(--site-ease); }
+		@starting-style { #feature-links { opacity: 0; transform: translateY(-4px); } }
+	}
+	@media (min-width: 461px) { .repo { display: none; } }
+	@media (max-width: 900px) {
+		:global(html:root) { --site-nav-h: 70px; }
+		header { top: 12px; height: 58px; display: flex; justify-content: space-between; padding: 0 6px 0 10px; }
+		.brand { font-size: 23px; gap: 3px; }
+		.brand img { width: 38px; height: 38px; }
+		.download { height: 38px; padding: 0 14px; gap: 6px; font-size: 13.5px; }
+		button { display: flex; }
+		button path { transform-origin: center; }
+		header:has(:popover-open) .actions button path:first-child { transform: rotate(45deg) translateY(3px); }
+		header:has(:popover-open) .actions button path:last-child { transform: rotate(-45deg) translateY(-3px); }
+		nav:not(:popover-open) { display: none; }
+		nav:popover-open {
+			inset: calc(var(--site-nav-h) + 10px) var(--inset) auto auto;
+			width: min(320px, 100% - 2 * var(--inset));
+			max-height: calc(100dvh - var(--site-nav-h) - 24px);
+			margin: 0;
+			padding: 8px;
+			border-radius: 24px;
+			background-color: #fffdf8f2;
+		}
+		nav a { height: 46px; border-radius: 16px; justify-content: start; padding: 0 14px; gap: 12px; font-size: 15px; }
+		nav a svg { margin-left: auto; }
+		.trigger { border-radius: 16px; }
+		.trigger button { width: 46px; height: 46px; padding: 0; }
+		#feature-links { position: static; width: auto; padding: 4px 0 4px 18px; background: none; border: 0; box-shadow: none; backdrop-filter: none; }
+		#feature-links a { height: 44px; font-size: 14px; }
+	}
+	@media (max-width: 460px) {
+		.github { display: none; }
+		.actions { gap: 2px; }
+		nav:popover-open { left: var(--inset); width: auto; }
+	}
+</style>

@@ -32,8 +32,8 @@ const row = ({ title: t, kind = "worktree", state, added, removed, selected }) =
 	return `<div class="${cls("z-row z-wt", selected && "z-on", state === "done" && "z-done")}"><span class="z-slot">${lead}</span><span class="z-truncate z-grow">${label}</span>${stats}</div>`;
 };
 
-const project = ({ name, open = true, rows = [] }) =>
-	`<div class="z-row z-proj">${repoTile(name)}<span class="z-truncate z-grow">${esc(name)}</span></div>${open ? `<div class="z-rows">${rows.map(row).join("")}</div>` : ""}`;
+const project = ({ name, emoji, open = true, rows = [] }) =>
+	`<div class="z-row z-proj">${emoji ? `<span class="z-slot">${esc(emoji)}</span>` : repoTile(name)}<span class="z-truncate z-grow">${esc(name)}</span></div>${open ? `<div class="z-rows">${rows.map(row).join("")}</div>` : ""}`;
 
 const head = (label, tools) =>
 	`<div class="z-section-head"><span class="z-grow">${label}</span>${tools.map((g) => `<span class="z-head-btn">${icon(g, 14)}</span>`).join("")}</div>`;

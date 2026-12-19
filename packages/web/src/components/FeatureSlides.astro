@@ -1,0 +1,244 @@
+---
+import * as ui from "../lib/ui.js";
+
+const { BOARD, CHANGES, DIFF, PHONE } = ui.fixture;
+const [todo, working, needs] = BOARD;
+const [ticket, ...backlog] = todo.cards;
+const [request, ...pending] = PHONE.upNext;
+const demoWindow = (width: number, height: number, main: string, rail: string | false = false) =>
+	ui.framed(ui.appWindow({ width, height, main, rail, lights: false }), { width, height });
+const phone = (screen: string) => ui.framed(ui.phone({ screen }), { width: 393, height: 852 });
+const slides = [
+	{
+		id: "board",
+		title: "Run agents in parallel",
+		copy: "Give Claude Code and Codex separate tasks. Each works in its own Git worktree, and the board shows who’s working and who needs an answer.",
+		preview: demoWindow(1000, 392, ui.board({ columns: BOARD.slice(0, 3), working: 2 }), "board"),
+		next: ui.board({
+			columns: [
+				{ ...todo, cards: backlog },
+				{ ...working, cards: [{ ...ticket, action: undefined, agent: "codex", added: 12, removed: 2 }, ...working.cards] },
+				needs,
+			],
+			working: 3,
+		}),
+	},
+	{
+		id: "review",
+		title: "Review every change",
+		copy: "Open a file to see exactly what your agent changed. Stage the edits you want, commit them, and open a pull request from Zoes.",
+		preview: demoWindow(826, 454,
+			ui.tabStrip({ tabs: [{ panel: "changes", selected: true }, { panel: "pr" }, { panel: "terminal" }] }) +
+			`<div class="files">${ui.diffView(DIFF)}${ui.changesPanel({ ...CHANGES, width: 270 })}</div>`),
+		next: `<div class="committed">${ui.icon("check-seal", 20, "success-text")}Committed ${CHANGES.changes.length} files</div>`,
+	},
+	{
+		id: "iphone",
+		title: "Reply from your iPhone",
+		copy: "When an agent pauses for permission, check the command and answer from your phone. The session keeps running on your Mac.",
+		preview: phone(ui.phoneSessions(PHONE)) + phone(ui.phoneChat({
+			...request, branch: "fix/restore-handoff", added: 18, removed: 4,
+			prompt: "The terminal shows the old session after I switch projects. Can you fix it?",
+			reply: "The terminal was replaying a saved buffer before the new session loaded. I’ve moved that step and added a regression test.",
+			phase: "Edited reveal.ts", steps: 4,
+		})),
+		next: ui.phoneSessions({
+			...PHONE, projects: ["app-android", "app-ios", "app-hook"], upNext: pending,
+			working: [{ ...request, ask: undefined, status: "working" }, ...PHONE.working],
+		}) + `<div class="z-ipermission">
+			<div class="z-iquestion">${ui.gradientSpinner(20)}<div><b>Running tests</b>Codex resumed on your Mac</div></div>
+			<div class="z-icommand">${ui.esc(request.ask)}</div>
+		</div>`,
+	},
+];
+---
+
+<section aria-labelledby="features">
+	<h2 id="features">From prompt to pull request.</h2>
+	<div class="slides">
+		<nav aria-label="Features">
+			{slides.map(({ id, title, copy }, i) => (
+				<button aria-controls={id} aria-current={i === 0 ? "step" : "false"}>
+					<span class="index">0{i + 1}</span>
+					<span class="title">{title}</span>
+					<span class="description"><span>{copy}</span></span>
+				</button>
+			))}
+		</nav>
+		<div class="previews">
+			{slides.map(({ id, title, copy, preview, next }, i) => (
+				<figure id={id}>
+					<div class="visual" style={id === "board" ? ui.solarizedLight : undefined} inert set:html={preview} />
+					<template set:html={next} />
+					<figcaption>
+						<span class="index">0{i + 1}</span>
+						<h3 class="title">{title}</h3>
+						<p>{copy}</p>
+					</figcaption>
+				</figure>
+			))}
+		</div>
+	</div>
+</section>
+
+<script>
+	import "../lib/previews";
+
+	const controls = [...document.querySelectorAll<HTMLButtonElement>(".slides nav button")];
+	const previews = controls.map(button => document.getElementById(button.getAttribute("aria-controls")!)!);
+	const wide = matchMedia("(min-width: 801px)");
+	const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+	let active = 0;
+	function syncSlide() {
+		if (!wide.matches) return;
+		const distances = previews.map(preview => {
+			const { top, height } = preview.getBoundingClientRect();
+			return Math.abs(top + height / 2 - innerHeight / 2);
+		});
+		const next = distances.indexOf(Math.min(...distances));
+		if (next === active) return;
+		controls[active].ariaCurrent = "false";
+		controls[next].ariaCurrent = "step";
+		active = next;
+	}
+	controls.forEach((button, i) => button.addEventListener("click", () => {
+		previews[i].scrollIntoView({ block: "center", behavior: reduced.matches ? "instant" : "smooth" });
+	}));
+	addEventListener("scroll", syncSlide, { passive: true });
+	addEventListener("resize", syncSlide);
+	syncSlide();
+</script>
+
+<style>
+	section {
+		width: min(87%, 1250px);
+		margin: clamp(72px, 7vw, 120px) auto clamp(110px, 13vw, 230px);
+	}
+	h2, .title { font-family: "Bricolage Grotesque", sans-serif; font-weight: 610; letter-spacing: -.035em; }
+	h2 {
+		font-size: clamp(46px, 5.4vw, 86px);
+		line-height: 1.04;
+		text-align: center;
+		text-wrap: balance;
+		margin: 0 auto clamp(56px, 7vw, 108px);
+	}
+	.slides { display: grid; grid-template-columns: 30% 65%; gap: 5%; align-items: start; }
+	nav { position: sticky; top: 20vh; }
+	button, figcaption {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		gap: 0 14px;
+		align-items: baseline;
+	}
+	button {
+		cursor: pointer;
+		width: 100%;
+		font: inherit;
+		text-align: left;
+		background: transparent;
+		border: none;
+		border-left: 2px solid #1019181a;
+		padding: 19px 0 19px clamp(12px, 1.6vw, 28px);
+		color: #737671;
+		transition: color .24s, border-color .24s;
+	}
+	button:hover, button[aria-current="step"] { color: inherit; }
+	button[aria-current="step"] { border-color: currentColor; }
+	.index { font: 500 14px "Geist Mono", monospace; font-variant-numeric: tabular-nums; }
+	.title { font-size: clamp(21px, 1.95vw, 29px); line-height: 1.1; margin: 0; }
+	.description, p { grid-column: 2; color: #505653; font-size: clamp(15px, 1.15vw, 17px); line-height: 1.55; }
+	.description { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .32s, opacity .25s; }
+	.description span { overflow: hidden; }
+	.description span::before { content: ""; display: block; height: 12px; }
+	[aria-current="step"] .description { grid-template-rows: 1fr; opacity: 1; }
+	.previews { display: grid; gap: 56px; }
+	figure { margin: 0; min-height: 60vh; display: grid; align-content: center; }
+	figcaption { display: none; }
+	.visual {
+		aspect-ratio: 1.35;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		clip-path: inset(0 round 24px);
+		overflow: hidden;
+		isolation: isolate;
+		position: relative;
+		background: #dcece8;
+	}
+	.visual::before {
+		content: "";
+		position: absolute;
+		inset: -8%;
+		background: url(/aurora/dawn.webp) left center / cover;
+		filter: blur(24px);
+		opacity: .7;
+		z-index: -1;
+	}
+	#review .visual { background: #eee3fd; }
+	#review .visual::before { filter: blur(28px) hue-rotate(64deg); background-position: right; }
+	#iphone .visual { background: #f7dabf; gap: 5%; }
+	#iphone .visual::before { background-position: right top; background-size: 175%; filter: blur(14px); }
+	.visual :global(.z-fit) { max-width: 88%; }
+	#board :global(.z-card) { background: var(--z-page); }
+	#board :global(.z-col-cards) { overflow: visible; }
+	#board :global([data-col="working"] .z-ticket:first-child) { position: relative; z-index: 1; }
+	#board :global(.z-window) { box-shadow: 0 0 0 1px var(--z-separator-strong), 0 18px 50px var(--z-shadow); }
+	#review :global(.z-window) {
+		background: #161b22;
+		--z-separator: #30363d;
+		--z-text: #f0f6fc;
+		--z-text-body: #e6edf3;
+		--z-text-4: #adb8c5;
+		--z-text-5: #8b949e;
+		--z-success-text: #56d364;
+		--z-failed-text: #ff7b72;
+		--z-diff-add-bg: #123522;
+		--z-diff-del-bg: #451c22;
+		--z-diff-add-word: #176436;
+	}
+	.visual :global(.files) { display: flex; flex: 1; min-height: 0; }
+	#review :global(.z-diff) { flex: 1; background: #0d1117; border-right: 1px solid var(--z-separator); }
+	#review :global(.z-hunk) { background: #14243a; color: #a5d6ff; }
+	#review :global(.z-l-add .z-ln) { background: #1a512e; color: #aff5b4; }
+	#review :global(.z-l-del .z-ln) { background: #72252e; color: #ffdcd7; }
+	#review :global(.z-commit-field .typing)::after {
+		content: "";
+		border-right: 1.5px solid #a5d6ff;
+		margin-left: 2px;
+	}
+	#review :global(.committed) {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+		margin: 12px 8px;
+		padding: 16px 0;
+		border-radius: 8px;
+		background: var(--z-diff-add-bg);
+		color: var(--z-success-text);
+		font-weight: 600;
+	}
+	#iphone :global(.z-fit) { max-width: 28%; }
+	#iphone :global(.z-fit:first-child) { translate: 0 -4%; }
+	#iphone :global(.z-fit:last-child) { translate: 0 4%; }
+	@media (max-width: 800px) {
+		section { width: 90%; margin-block: 64px 96px; }
+		h2 { font-size: clamp(40px, 8.9vw, 58px); }
+		.slides, .previews { display: block; }
+		nav { display: none; }
+		figure { display: block; min-height: 0; margin-bottom: 56px; }
+		.visual { clip-path: inset(0 round 16px); }
+		figcaption { display: grid; margin: 24px 4px 0; }
+		.title { font-size: 25px; }
+		p { margin: 10px 0 0; }
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		@supports (animation-timeline: view()) {
+			.visual { animation: enter linear both; animation-timeline: view(); animation-range: entry 0% entry 50%; }
+			@keyframes enter { from { opacity: .4; scale: .97; } }
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		button, .description { transition: none; }
+	}
+</style>

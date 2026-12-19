@@ -1,298 +1,53 @@
 ---
 import Head from "../components/Head.astro";
-import SiteNav from "../components/SiteNav.astro";
-import SiteFooter from "../components/SiteFooter.astro";
-import Hero from "../components/Hero.astro";
-import Feature from "../components/landing/Feature.astro";
-import Demo from "../components/landing/Demo.astro";
-import Closing from "../components/landing/Closing.astro";
-import { terminal, icon } from "../lib/ui.js";
-import * as agents from "../../public/landing/agents.js";
-import * as review from "../../public/landing/review.js";
-import * as checkpoints from "../../public/landing/checkpoints.js";
-import * as board from "../../public/landing/board.js";
-import * as delegation from "../../public/landing/delegation.js";
-import * as handoff from "../../public/landing/handoff.js";
-import * as iphone from "../../public/landing/iphone.js";
-import * as automations from "../../public/landing/automations.js";
-import * as cli from "../../public/landing/cli.js";
-import * as pocketd from "../../public/landing/pocketd.js";
-
-const linux = terminal({ tabs: [], strip: false, cursor: false, lines: [[["$ ", "text-3"], "curl -fsSL https://zoes.dev/install.sh | sh"]] });
+import LandingNav from "../components/LandingNav.astro";
+import Aurora from "../components/Aurora.astro";
+import DesktopDemo from "../components/DesktopDemo.astro";
+import FeatureSlides from "../components/FeatureSlides.astro";
+import Workflows from "../components/Workflows.astro";
+import AuroraFooter from "../components/AuroraFooter.astro";
 ---
+
 <!doctype html>
 <html lang="en">
-<head>
-  <Head title="Zoes – orchestrate coding agents across agents and machines (open source)" description="Zoes is a free, open-source coding agent workspace: one chat delegates work to Claude Code, Codex and eight more agents, hands sessions to another agent or machine with their context, and runs automations while you're away." path="/" rss themeColor="#0a0a0a" fonts="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
-    <link slot="icons" rel="apple-touch-icon" href="/assets/icon.png">
-    <link rel="stylesheet" href="/ui/kit.css">
-    <link rel="stylesheet" href="/site.css">
-    <link rel="stylesheet" href="/landing/landing.css">
-  </Head>
-</head>
-<body>
-  <SiteNav current="home" />
-  <main id="main">
-    <Hero />
-
-    <section class="s-section l-features" id="features" aria-labelledby="features-title">
-      <div class="s-container">
-        <header class="l-intro">
-          <h2 class="s-h2" id="features-title">Inside the <span>workspace.</span></h2>
-          <p class="s-lede">Start a session, review the diff or move the work to another machine. Try each step in the demos below.</p>
-        </header>
-        <div class="l-list">
-          <Feature id="agents" label="01 · Agents" title="Ten agents, each on its own worktree." docs={[{ href: "/docs/agents", label: "Supported agents" }, { href: "/docs/worktrees", label: "Work in worktrees" }]}>
-            <p>Pick Claude Code, Codex or one of eight more, press start, and the session lands in the sidebar on a fresh branch with its own copy of the files.</p>
-            <p>Several agents can work on one project without touching your branch or each other's.</p>
-            <Fragment slot="demo"><Demo name="agents" mod={agents} /></Fragment>
-          </Feature>
-
-          <Feature id="review" label="02 · Review" title="Review beside the session." docs={[{ href: "/docs/review", label: "Review and commit changes" }]}>
-            <p>Read what the agent changed, stage files, write the message and commit, without leaving the session that made the change.</p>
-            <p>When nothing is left to commit, the same panel pushes and opens the pull request.</p>
-            <Fragment slot="demo"><Demo name="review" mod={review} /></Fragment>
-          </Feature>
-
-          <Feature id="checkpoints" label="03 · Checkpoints" title="Go back to before any message." docs={[{ href: "/docs/checkpoints", label: "Go back to before a message" }]}>
-            <p>Zoes saves the worktree when you send a message and again when the turn ends. Edit from a sent message and rewind the chat, or the chat and the files it changed.</p>
-            <p>Checkpoints live in chat sessions. Terminal sessions don't have them.</p>
-            <Fragment slot="demo"><Demo name="checkpoints" mod={checkpoints} /></Fragment>
-          </Feature>
-
-          <Feature id="board" label="04 · Board" title="Tickets that agents pick up." docs={[{ href: "/docs/board", label: "Plan work on the Board" }]}>
-            <p>Write a ticket, press Start or drag it to Working. pocketd creates its worktree, starts the session, and moves the card as the session's status changes.</p>
-            <p>When all three slots are busy, the next ticket waits in Queued. Finished work stays in Done until you see it.</p>
-            <Fragment slot="demo"><Demo name="board" mod={board} /></Fragment>
-          </Feature>
-
-          <Feature id="delegation" label="05 · Delegation" title="One chat, many sessions." docs={[{ href: "/docs/delegation", label: "Delegate work from a chat" }]}>
-            <p>Supported chats can use MCP tools to delegate work, wait for sessions and read their results. Each child normally gets its own worktree. It can use another agent and wakes its parent when it finishes.</p>
-            <Fragment slot="demo"><Demo name="delegation" mod={delegation} /></Fragment>
-          </Feature>
-
-          <Feature id="machines" label="06 · Machines" title="Hand a session to another machine." docs={[{ href: "/docs/hosts", label: "Run agents on another machine" }, { href: "/docs/sessions", label: "Fork a session onto another agent" }]}>
-            <p>Add a Mac, Linux or Windows machine over SSH. Hand a session to it and Zoes moves the branch, the uncommitted files and the Claude Code or Codex conversation.</p>
-            <p>A chat can also fork itself onto another agent, with its conversation as context.</p>
-            <Fragment slot="demo"><Demo name="handoff" mod={handoff} /></Fragment>
-          </Feature>
-
-          <Feature id="iphone" label="07 · iPhone" title="Answer from your phone." docs={[{ href: "/docs/iphone", label: "Pair an iPhone" }]}>
-            <p>A push says a session needs you. Approve the request on the iPhone and the desktop session carries on.</p>
-            <p>The app is in public beta on TestFlight and pairs with your Mac over Tailscale.</p>
-            <Fragment slot="demo"><Demo name="iphone" mod={iphone} /></Fragment>
-          </Feature>
-
-          <Feature id="automations" label="08 · Automations" title="Prompts that run while you're away." docs={[{ href: "/docs/automations", label: "Schedule an automation" }]}>
-            <p>Run an agent on chosen weekdays at a time, or every few minutes. Runs keep firing while the desktop app is closed, and a run that needs you waits until you answer.</p>
-            <Fragment slot="demo"><Demo name="automations" mod={automations} /></Fragment>
-          </Feature>
-
-          <Feature id="cli" label="09 · CLI" title="Script it from a shell." docs={[{ href: "/docs/cli", label: "The zoes command" }]}>
-            <p><code class="s-code">zoes</code> starts sessions, sends prompts, reads replies and edits Board tickets. The sessions it starts show in the app like any other.</p>
-            <Fragment slot="demo"><Demo name="cli" mod={cli} /></Fragment>
-          </Feature>
-
-          <Feature id="daemon" label="10 · Always on" title="Close the window. They keep going." docs={[{ href: "/docs/architecture", label: "How Zoes runs on your machines" }]}>
-            <p>pocketd, a small background service, owns the terminals, sessions, Board and automations. The window is a client of it.</p>
-            <p>There is no Zoes account and no Zoes server your sessions pass through.</p>
-            <Fragment slot="demo"><Demo name="pocketd" mod={pocketd} /></Fragment>
-          </Feature>
-        </div>
-      </div>
-    </section>
-
-    <section class="s-section" id="download" aria-labelledby="download-title">
-      <div class="s-container">
-        <h2 class="s-h2" id="download-title">Get Zoes.</h2>
-        <p class="s-lede">Free on every platform. Every build is on the <a href="https://github.com/mingo023/zoes/releases">GitHub releases page</a>.</p>
-        <div class="l-os-grid">
-          <div class="l-os" data-os="mac">
-            <h3 class="l-os-name"><Fragment set:html={icon("apple", 18, "text")} />macOS</h3>
-            <p>macOS 13 or later. One universal build for Apple silicon and Intel, signed and notarized.</p>
-            <a class="s-btn s-btn-primary" href="/download/mac">Download Zoes.dmg</a>
-            <ol><li>Open the file and drag Zoes to Applications.</li><li>Open Zoes. It registers pocketd as a login item.</li></ol>
-          </div>
-          <div class="l-os" data-os="linux">
-            <h3 class="l-os-name"><Fragment set:html={icon("terminal", 18, "text")} />Linux</h3>
-            <p>x86_64, glibc 2.35 or newer. Unsigned. Needs no root.</p>
-            <div class="l-cmd"><Fragment set:html={linux} /><button type="button" class="s-btn s-btn-ghost s-btn-small" data-copy="curl -fsSL https://zoes.dev/install.sh | sh">Copy</button></div>
-            <ol><li>Run it again to update.</li><li>Prefer a download? <a href="/download/linux">Zoes-linux-amd64.tar.gz</a>.</li></ol>
-          </div>
-          <div class="l-os" data-os="windows">
-            <h3 class="l-os-name"><Fragment set:html={icon("layout-grid", 18, "text")} />Windows</h3>
-            <p>x64. Unsigned. Needs no administrator rights.</p>
-            <a class="s-btn s-btn-primary" href="/download/windows">Download the installer</a>
-            <ol><li>If SmartScreen says Windows protected your PC, click More info, then Run anyway.</li><li>Or use the <a href="/download/windows-zip">zip</a> and run pocket-desktop.exe.</li></ol>
-          </div>
-        </div>
-        <p class="s-small l-after">Zoes runs the agents you already installed and signed in to; it includes none. See <a href="/docs/install">Install Zoes</a> for the zoes command and updates. The iPhone app is on <a href="/download/ios">TestFlight</a>.</p>
-      </div>
-    </section>
-
-    <section class="s-section faq" id="faq">
-      <div class="s-container faq-inner">
-        <h2 class="s-h2">Questions</h2>
-        <div class="faq-list">
-          <details open><summary>What is Zoes?</summary><p>A native desktop app for watching and driving many coding agents in one window. The window is Rust on GPUI, and a small Go daemon runs the agents. It runs on macOS 13 or later, with builds for Linux and Windows too.</p></details>
-          <details><summary>Which coding agents does it support?</summary><p>Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent, Antigravity, GitHub Copilot CLI, Kimi Code CLI, Cline and Mistral Vibe. Zoes runs the CLIs you already installed and signed in to.</p></details>
-          <details><summary>Can I run multiple Claude Code or Codex agents at once?</summary><p>Yes. Sessions are grouped by project and git worktree. Each one is Working, Needs you, Done, Failed or Idle, and Needs you, Failed and Done show in the sidebar, the inbox, the Dock badge and notifications. Activity shows every session across projects in columns by status.</p></details>
-          <details><summary>Can one agent hand work to other agents?</summary><p>Yes. Supported chats can use MCP tools to start delegated sessions, wait for them and read their results. Each delegated session normally gets its own worktree, can run on another machine, and wakes its parent when it settles.</p></details>
-          <details><summary>Can I move a session to another machine or another agent?</summary><p>Yes. Hand a session to a connected host and Zoes moves its branch, uncommitted files and Claude Code or Codex conversation there. A chat can also fork itself onto another agent, such as Claude Code onto Codex, with its conversation as context.</p></details>
-          <details><summary>Do sessions keep running if I close the window?</summary><p>Yes. The daemon, pocketd, owns the terminals, so agents keep running. Automations also run while the desktop app is closed.</p></details>
-          <details><summary>Can I answer an agent from my phone?</summary><p>Yes. A native SwiftUI app for iPhone and iPad, in public beta on TestFlight, pairs with your Mac over Tailscale, with push notifications and Live Activities.</p></details>
-          <details id="open-source"><summary>Is Zoes free and open source?</summary><p>Yes. It is MIT licensed, with no account, no cloud tier and no premium tier. The source is at <a href="https://github.com/mingo023/anywhere">github.com/mingo023/anywhere</a>.</p></details>
-        </div>
-      </div>
-    </section>
-    <Closing />
-  </main>
-  <SiteFooter />
-  <script is:inline type="module" src="/landing/main.js"></script>
-  <script is:inline type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "Organization",
-      "@id": "https://zoes.dev/#organization",
-      "name": "Zoes",
-      "alternateName": ["Zoes coding agent workspace", "Anywhere", "Anywhere coding agent workspace"],
-      "url": "https://zoes.dev",
-      "logo": "https://zoes.dev/assets/icon.png",
-      "sameAs": [
-        "https://github.com/mingo023/anywhere",
-        "https://x.com/immint023"
-      ]
-    },
-    {
-      "@type": "WebSite",
-      "@id": "https://zoes.dev/#website",
-      "name": "Zoes, coding agent workspace",
-      "alternateName": ["Zoes", "Anywhere"],
-      "url": "https://zoes.dev",
-      "publisher": {
-        "@id": "https://zoes.dev/#organization"
-      }
-    },
-    {
-      "@type": "SoftwareApplication",
-      "name": "Zoes",
-      "url": "https://zoes.dev",
-      "description": "Free, open-source coding agent workspace: one chat delegates work to Claude Code, Codex, Cursor CLI and more agents, on this Mac or other machines, and hands sessions off between agents and machines.",
-      "operatingSystem": "macOS, Linux, Windows, iOS",
-      "applicationCategory": "DeveloperApplication",
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "USD"
-      },
-      "isAccessibleForFree": true,
-      "license": "https://github.com/mingo023/anywhere/blob/main/LICENSE",
-      "sameAs": [
-        "https://github.com/mingo023/anywhere"
-      ],
-      "downloadUrl": "https://zoes.dev/download/mac",
-      "softwareHelp": "https://zoes.dev/docs/",
-      "author": {
-        "@type": "Person",
-        "name": "Minh Ngo",
-        "sameAs": [
-          "https://github.com/mingo023",
-          "https://x.com/immint023"
-        ]
-      },
-      "featureList": [
-        "Runs Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent, Antigravity, GitHub Copilot CLI, Kimi Code CLI, Cline and Mistral Vibe",
-        "Sessions grouped by project and git worktree",
-        "Session status: Working, Needs you, Done, Failed, Idle",
-        "Diffs, commits and a pull request card beside the session",
-        "Orchestrator: a chat delegates work to other sessions over MCP",
-        "Hand a session to another machine with its branch, uncommitted files and conversation",
-        "Fork a session onto another agent with its conversation as context",
-        "Activity: every session across projects by status",
-        "Automations on a schedule or a local webhook, running while the app is closed",
-        "Board tickets",
-        "Remote SSH hosts on Mac, Linux and Windows",
-        "zoes command line tool"
-      ],
-      "@id": "https://zoes.dev/#app",
-      "alternateName": ["Zoes coding agent workspace", "Anywhere", "Anywhere coding agent workspace"],
-      "publisher": {
-        "@id": "https://zoes.dev/#organization"
-      }
-    },
-    {
-      "@type": "FAQPage",
-      "mainEntity": [
-        {
-          "@type": "Question",
-          "name": "What is Zoes?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "A native desktop app for watching and driving many coding agents in one window. The window is Rust on GPUI, and a small Go daemon runs the agents. It runs on macOS 13 or later, with builds for Linux and Windows too."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Which coding agents does it support?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent, Antigravity, GitHub Copilot CLI, Kimi Code CLI, Cline and Mistral Vibe. Zoes runs the CLIs you already installed and signed in to."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Can I run multiple Claude Code or Codex agents at once?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Yes. Sessions are grouped by project and git worktree. Each one is Working, Needs you, Done, Failed or Idle, and Needs you, Failed and Done show in the sidebar, the inbox, the Dock badge and notifications. Activity shows every session across projects in columns by status."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Can one agent hand work to other agents?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Yes. Zoes's orchestrator gives each chat tools over MCP to start delegated sessions, wait for them and read their results. Each delegated session gets its own worktree, can run on another machine, and wakes its parent when it settles."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Can I move a session to another machine or another agent?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Yes. Hand a session to a connected host and Zoes moves its branch, uncommitted files and Claude Code or Codex conversation there. A chat can also fork itself onto another agent, such as Claude Code onto Codex, with its conversation as context."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Do sessions keep running if I close the window?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Yes. The daemon, pocketd, owns the terminals, so agents keep running. Automations also run while the desktop app is closed."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Can I answer an agent from my phone?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Yes. A native SwiftUI app for iPhone and iPad, in public beta on TestFlight, pairs with your Mac over Tailscale, with push notifications and Live Activities."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Is Zoes free and open source?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Yes. It is MIT licensed, with no account, no cloud tier and no premium tier. The source is at github.com/mingo023/anywhere."
-          }
-        }
-      ]
-    }
-  ]
-}
-  </script>
-</body>
+	<head>
+		<Head
+			title="Zoes · One workspace for your coding agents"
+			description="Run Claude Code, Codex, and more in parallel. Review changes and open pull requests on your Mac, or approve requests from your iPhone."
+			path="/"
+			themeColor="#ffecd7"
+			rss
+		/>
+		<link rel="stylesheet" href="/site.css" />
+		<link rel="preload" href="/aurora/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin />
+		<link rel="preload" href="/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin />
+		<link rel="preload" href="/aurora/observatory.webp" as="image" />
+		<link rel="stylesheet" href="/ui/kit.css" />
+	</head>
+	<body>
+		<LandingNav />
+		<main>
+			<Aurora>
+				<DesktopDemo />
+			</Aurora>
+			<FeatureSlides />
+			<Workflows />
+		</main>
+		<AuroraFooter />
+		<script is:inline type="module">
+			import { fit } from "/ui/fit.js";
+			fit();
+		</script>
+	</body>
 </html>
+
+<style>
+	body {
+		margin: 0;
+		background: #faf9f5;
+		color: #101918;
+		font: 500 16px "Plus Jakarta Sans", system-ui, sans-serif;
+		letter-spacing: -.016em;
+		-webkit-font-smoothing: antialiased;
+	}
+</style>

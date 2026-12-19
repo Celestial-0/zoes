@@ -1,0 +1,85 @@
+---
+import { icon, metaDiff } from "../lib/ui.js";
+
+const { title, branch, repo, number } = Astro.props;
+---
+
+<div class="pull" data-at="13" data-until="17">
+	<div class="views">
+		<span>Overview</span>
+		<span>Conversation <small>0</small></span>
+	</div>
+	<div class="overview">
+		<h3>{title}</h3>
+		<div class="byline">
+			<span class="avatar">M</span><span>mingo</span>
+			<i></i>{repo}#{number}<i></i><span class="z-truncate">opened 1m ago</span>
+			<div class="actions">
+				<Fragment set:html={icon("reload", 14)} />
+				<Fragment set:html={icon("external", 14)} />
+			</div>
+		</div>
+		<div class="merge">
+			<Fragment set:html={icon("merge", 14)} />Squash and merge
+			<i></i><Fragment set:html={icon("chevron-up", 14)} />
+		</div>
+		<dl>
+			<dt><Fragment set:html={icon("activity", 14, "text-3")} />Status</dt>
+			<dd><Fragment set:html={icon("pull-request", 14, "success-text")} />Ready for review</dd>
+			<dt><Fragment set:html={icon("circle-check", 14, "text-3")} />Checks</dt>
+			<dd class="checks">
+				<Fragment set:html={icon("circle-check", 14, "success-text")} />3 passed
+				<span class="z-grow"></span><Fragment set:html={icon("chevron-right", 13, "text-3")} />
+			</dd>
+			<dt><Fragment set:html={icon("pr-branch", 14, "text-3")} />Branch</dt>
+			<dd class="branch">
+				<span class="z-truncate">{branch}</span><Fragment set:html={icon("chevron-right", 12, "text-4")} />main
+				<Fragment set:html={metaDiff(38, 4, 12.5)} />
+			</dd>
+			<dt><Fragment set:html={icon("people", 14, "text-3")} />Reviewers</dt>
+			<dd class="reviewers"><span class="avatar">S</span>sam<span class="avatar">L</span>lina</dd>
+			<dt><Fragment set:html={icon("tag", 14, "text-3")} />Labels</dt>
+			<dd><span class="label">enhancement</span><span class="label">gallery</span></dd>
+		</dl>
+		<div class="description">
+			<h4>Summary</h4>
+			<p>Add a Save button to each artwork. The Saved view keeps your collection in local storage between visits.</p>
+			<h4>Test plan</h4>
+			<div class="task"><span><Fragment set:html={icon("check", 10)} /></span>Run the gallery tests.</div>
+			<div class="task"><span></span>Save an artwork and find it in the Saved view.</div>
+		</div>
+	</div>
+</div>
+
+<style>
+	.pull { font-size: 13px; line-height: 18px; min-height: 0; overflow: hidden; }
+	.views, .views span, .byline, .actions, .merge, dt, dd, .task { display: flex; align-items: center; }
+	.views { height: 40px; padding: 0 15px; gap: 18px; border-bottom: 1px solid var(--z-separator); font-weight: 500; }
+	.views span { height: 40px; gap: 6px; color: var(--z-text-3); }
+	.views span:first-child { color: var(--z-text); box-shadow: inset 0 -2px; }
+	small { padding: 0 5px; border-radius: 9px; background: var(--z-fill-2); color: var(--z-text-2); font-size: 11px; }
+	.overview { padding: 14px 15px 16px; }
+	h3, h4 { margin: 0; font-size: 15px; line-height: 20px; color: var(--z-text); font-weight: 600; }
+	h3 { margin-bottom: 10px; font-size: 15.5px; }
+	.byline { gap: 8px; height: 24px; color: var(--z-text-3); white-space: nowrap; }
+	.byline span:nth-child(2) { color: var(--z-text-body); }
+	.avatar { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; background: hsl(178 45% 42%); color: white; font-size: 10px; font-weight: 600; }
+	i { flex: none; width: 1px; height: 12px; background: var(--z-separator); }
+	.actions { margin-left: auto; padding: 0 5px; gap: 12px; color: var(--z-text-2); }
+	.merge { margin-top: 12px; width: fit-content; gap: 7px; height: 34px; padding: 0 11px 0 14px; background: var(--z-text); color: var(--z-on-text); border-radius: 9px; font-weight: 500; }
+	.merge i { height: 18px; margin: 0 4px 0 7px; background: currentColor; opacity: .25; }
+	dl { display: grid; grid-template-columns: 112px 1fr; column-gap: 8px; margin: 12px 0; }
+	dt { min-height: 38px; gap: 9px; color: var(--z-text-2); }
+	dd { margin: 0; min-width: 0; gap: 7px; }
+	.branch { font: 12.5px var(--z-mono); }
+	.branch :global(.z-diffstat) { margin-left: 4px; }
+	.reviewers { gap: 5px; }
+	.reviewers .avatar:first-child { background: hsl(231 45% 42%); }
+	.reviewers .avatar + .avatar { margin-left: 5px; background: hsl(120 45% 42%); }
+	.label { padding: 0 8px; border-radius: 7px; background: var(--z-fill-2); color: var(--z-text-body); font-size: 12px; line-height: 22px; }
+	.description { padding-top: 14px; border-top: 1px solid var(--z-separator); font-size: 13.5px; line-height: 22px; color: var(--z-text-body); }
+	p { margin: 8px 0 12px; }
+	.task { gap: 9px; min-height: 28px; }
+	.task span { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 4px; background: var(--z-fill-3); }
+	.task span:not(:empty) { color: var(--z-on-text); background: var(--z-text); }
+</style>

@@ -24,7 +24,7 @@
 .z-rail-foot { margin-top: auto; }
 
 /* panels.rs shell: the main card, m 8, border 1 SEPARATOR, radius CARD_RADIUS 12; clear over glass */
-.z-shell { position: relative; flex: 1; min-width: 0; display: flex; padding: 8px; }
+.z-shell { position: relative; flex: 1; min-width: 0; display: flex; padding: 8px; background: var(--z-nav); }
 .z-card { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--z-separator); border-radius: 12px; }
 
 /* panels.rs strip: h STRIP_H 40, px STRIP_PAD 6, gap 2, border-b 1; strip.rs tab h 28, radius 7, 13px medium, max-w 240 */

@@ -1,0 +1,284 @@
+---
+import ObservatorySky from "./ObservatorySky.astro";
+---
+
+<section class="hero" id="top">
+  <ObservatorySky />
+  <div class="intro" id="download">
+    <h1>Your agents. <em>One workspace.</em></h1>
+    <p>Run Claude Code and Codex in parallel. Review changes on your computer and approve requests from your iPhone.</p>
+    <div id="actions">
+      <div class="installer">
+        <button popovertarget="platforms">
+          <span>Download Zoes</span>
+          <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div popover id="platforms">
+          <a href="/download/mac" data-os="mac"><i class="apple"></i>Mac</a>
+          <a href="/download/windows" data-os="windows"><i class="windows"></i>Windows</a>
+          <a href="/download/linux" data-os="linux"><i class="linux"></i>Linux</a>
+        </div>
+      </div>
+      <a class="iphone" href="https://testflight.apple.com/join/tDtJcTJJ">
+        <i class="phone"></i><span>Join the </span>iPhone beta
+      </a>
+    </div>
+    <div class="device-stars">
+      <button type="button" aria-pressed="false">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path class="spark" d="M24 7Q25 23 39 24Q25 25 24 41Q23 25 9 24Q23 23 24 7"/>
+          <g class="device">
+            <rect x="5" y="9" width="38" height="25" rx="3"/>
+            <path d="M24 34v6m-8 0h16"/>
+          </g>
+        </svg>
+        <span>Desktop</span>
+      </button>
+      <button type="button" aria-pressed="false">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path class="spark" d="M24 10Q25 23 36 24Q25 25 24 38Q23 25 12 24Q23 23 24 10"/>
+          <g class="device">
+            <rect x="14" y="5" width="20" height="38" rx="4"/>
+            <path d="M21 38h6"/>
+          </g>
+        </svg>
+        <span>Phone</span>
+      </button>
+    </div>
+  </div>
+  <slot />
+  <script is:inline>
+    {
+      const { userAgentData, userAgent, platform, maxTouchPoints } = navigator
+      const system = userAgentData?.platform || platform || userAgent
+      const usePicker = userAgentData?.mobile || /Android|iPhone|iPad|iPod|CrOS/i.test(userAgent)
+        || (/Mac/i.test(system) && maxTouchPoints > 1)
+      const os = /Mac/i.test(system) ? 'mac' : /Windows|^Win/i.test(system) ? 'windows' : /Linux/i.test(system) ? 'linux' : ''
+      const installer = document.querySelector(`#platforms [data-os="${os}"]`)
+      if (installer && !usePicker) {
+        const toggle = document.querySelector('.installer button')
+        installer.querySelector('i').after('Download for ')
+        toggle.before(installer)
+        toggle.querySelector('span').remove()
+        toggle.setAttribute('aria-label', 'Other platforms')
+      }
+    }
+
+    for (const button of document.querySelectorAll('.device-stars button')) {
+      let hovering = false
+      function reveal(active = hovering || button.matches(':focus-visible, [aria-pressed="true"]')) {
+        button.classList.toggle('visible', active)
+      }
+      button.onpointerenter = event => {
+        hovering = event.pointerType !== 'touch'
+        reveal()
+      }
+      button.onpointerleave = () => { hovering = false; reveal() }
+      button.onfocus = button.onblur = () => reveal()
+      document.addEventListener('click', event => {
+        button.ariaPressed = String(button.contains(event.target) && button.ariaPressed !== 'true')
+        reveal()
+      })
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+          button.ariaPressed = 'false'
+          reveal(false)
+        }
+      })
+    }
+  </script>
+</section>
+
+<style>
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url(/aurora/bricolage-grotesque.woff2);
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url(/aurora/plus-jakarta-sans.woff2);
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+* { box-sizing: border-box; }
+.hero {
+  --edge: clamp(22px, 4.5vw, 104px);
+  --demo-overlap: min(13vw, 216px);
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh + var(--demo-overlap));
+  margin: 0;
+  padding-top: calc(var(--site-nav-h) + clamp(32px, 7svh, 106px));
+  position: relative;
+  isolation: isolate;
+  color: #092f36;
+  --site-focus: #136c84;
+}
+a, button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  text-decoration: none;
+  transition: background .16s, color .16s, transform .16s;
+}
+button {
+  font: inherit;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+svg { width: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; }
+i {
+  width: 22px;
+  height: 22px;
+  mask: var(--icon) center / contain no-repeat;
+  background: currentColor;
+}
+.apple { --icon: url(../../../desktop/crates/theme/assets/icons/apple.svg); }
+.windows { --icon: url(../../../desktop/crates/theme/assets/icons/layout-grid.svg); }
+.linux { --icon: url(../../../desktop/crates/theme/assets/icons/terminal.svg); }
+.phone { --icon: url(../../../desktop/crates/theme/assets/icons/phone.svg); }
+.intro { position: relative; width: fit-content; margin: auto var(--edge); padding-bottom: clamp(32px, min(4.5vw, 7svh), 80px); }
+h1 {
+  margin: 0 0 0 -.035em;
+  font-family: 'Bricolage Grotesque', sans-serif;
+  font-size: clamp(60px, min(6.65vw, 10.6svh), 112px);
+  line-height: .98;
+  letter-spacing: -.04em;
+  font-variation-settings: "opsz" 46;
+  font-weight: 610;
+}
+h1 em {
+  display: block;
+  font: italic 400 1.06em/1 "Instrument Serif", Georgia, serif;
+  letter-spacing: -.02em;
+  word-spacing: .04em;
+  color: #16545a;
+}
+p {
+  font-size: clamp(17px, min(1.35vw, 2.3svh), 21px);
+  line-height: 1.5;
+  font-weight: 500;
+  color: #1b3c40;
+  margin: 1.25em 0 1.5em;
+  max-width: 21em;
+  text-wrap: balance;
+}
+#actions, .installer { display: flex; }
+#actions { gap: 16px; font-size: clamp(16px, min(1.2vw, 2svh), 19px); font-weight: 560; }
+#actions > a, .installer > a, .installer button { height: 3.15em; padding: 0 1.18em; }
+#actions i { margin-right: .5em; }
+.installer, .iphone { border-radius: 15px; box-shadow: 0 4px 20px #05091e22; }
+.installer { background: #000; color: white; font-weight: 600; }
+.installer > a { border-radius: 15px 0 0 15px; }
+.installer button { gap: .65em; border-radius: 15px; }
+.installer a + button { padding: 0 .8em; border-left: 1px solid #fff3; border-radius: 0 15px 15px 0; }
+.installer > a:hover, .installer button:hover, .installer button:has(+ :popover-open) { background: #262626; }
+.iphone { background: #fffef4db; border: 1px solid #12272429; backdrop-filter: blur(16px); }
+.iphone span { white-space: pre; }
+.iphone:hover { background: white; }
+.iphone:active, .download:active, .installer:active { transform: scale(.98); }
+.device-stars {
+  position: absolute;
+  left: min(100% + 1.4vw, 43vw);
+  top: 0;
+  display: flex;
+  gap: 1vw;
+}
+.device-stars button {
+  width: clamp(76px, 7vw, 112px);
+  aspect-ratio: 100 / 78;
+  position: relative;
+  border-radius: 50%;
+  color: #204844;
+}
+.device-stars button + button { translate: 0 115%; }
+.device-stars svg { width: 48px; overflow: visible; }
+.spark {
+  fill: #204844;
+  stroke: none;
+  filter: drop-shadow(0 0 8px white);
+}
+.device-stars svg > * {
+  transform-origin: center;
+  transition: opacity .18s, scale .26s ease-out;
+}
+.device {
+  opacity: 0;
+  scale: .45;
+}
+.device-stars .visible .spark { opacity: 0; scale: .3; }
+.device-stars .visible .device { opacity: 1; scale: 1; }
+.device-stars span {
+  position: absolute;
+  top: 100%;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: #031719bd;
+  color: white;
+  font-size: 13px;
+  opacity: 0;
+  translate: 0 -5px;
+  pointer-events: none;
+  transition: opacity .18s, translate .24s ease-out;
+}
+.device-stars .visible span { opacity: 1; translate: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .device-stars span, .device-stars svg > * { transition: none; }
+}
+[popover]:popover-open {
+  position: absolute;
+  inset: auto;
+  margin: 0;
+  background: #111;
+  border: 1px solid #ffffff30;
+  color: white;
+  border-radius: 15px;
+  padding: 6px;
+  box-shadow: 0 6px 32px #0004;
+  min-width: 180px;
+}
+[popover]:popover-open a { color: white; justify-content: start; height: 42px; padding: 0 14px; border-radius: 10px; font-size: 16px; }
+[popover]:popover-open a:hover { background: #ffffff1a; }
+#platforms { position-area: bottom span-left; margin-top: 8px; }
+@media (max-width: 860px), (orientation: portrait) {
+  .hero { padding-top: calc(var(--site-nav-h) + 5svh); }
+  .intro { --scene: clamp(220px, min(52vw, 32svh), 350px); width: auto; padding-bottom: var(--scene); }
+  .device-stars {
+    inset: auto auto calc(var(--scene) - 90px) 0;
+    gap: 2vw;
+  }
+  .device-stars button + button { translate: 0 36%; }
+  h1 { font-size: clamp(42px, min(14vw, 9svh), 76px); }
+}
+@media (max-width: 720px) {
+  .hero { --demo-overlap: 48vw; }
+}
+@media (max-width: 570px) {
+  .intro { --scene: clamp(196px, 30svh, 246px); }
+  p { font-size: 17px; }
+}
+@media (max-width: 610px) {
+  #actions { gap: 10px; font-size: clamp(13px, 3.6vw, 16px); }
+  #actions:has(.installer > [data-os="windows"]) { gap: 6px; font-size: clamp(12px, 3.2vw, 16px); }
+  #actions a, .installer button { min-height: 44px; }
+  #actions a { padding: 0 .65em; white-space: nowrap; }
+  #actions i { width: 1.24em; }
+  .installer button, .installer a + button { padding: 0 .65em; }
+  .iphone span { display: none; }
+}
+@media (max-width: 374px) {
+  #actions i { display: none; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .hero { padding-top: calc(var(--site-nav-h) + 14px); }
+  h1 { font-size: clamp(38px, 10svh, 50px); }
+  p { font-size: 16px; margin-block: .75em 1em; }
+  #actions { font-size: 14px; }
+}
+</style>

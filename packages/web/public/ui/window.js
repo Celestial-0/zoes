@@ -37,17 +37,19 @@ export const PANEL_TABS = {
 	sidechat: ["sidechat", "Sidechat"],
 };
 
-const tab = ({ panel, title, state, selected, glyph }) => {
+const tab = ({ panel, title, state, selected, glyph }, interactive) => {
 	const [g, name] = panel ? PANEL_TABS[panel] : [glyph ?? "session", title];
-	return `<span class="${cls("z-tab", selected && "z-on")}">${icon(g, 14)}<span class="z-truncate">${esc(title ?? name)}</span>${statusGlyph(state)}</span>`;
+	const classes = cls("z-tab", selected && "z-on");
+	const content = `${icon(g, 14)}<span class="z-truncate">${esc(title ?? name)}</span>${statusGlyph(state)}`;
+	return interactive ? `<button type="button" class="${classes}">${content}</button>` : `<span class="${classes}">${content}</span>`;
 };
 
 /**
  * panels.rs strip: 40 high, tabs 28 high (radius 7, 13px medium), then +, a filler, expand, Tools and the side-panel toggle.
  * @example tabStrip({ tabs: [{ title: "Fix stale terminal reveal", state: "working", selected: true }, { panel: "changes" }] })
  */
-export const tabStrip = ({ tabs = [], tools = true } = {}) =>
-	`<div class="z-strip">${tabs.map(tab).join("")}<span class="z-strip-btn">${icon("plus", 14)}</span><span class="z-grow"></span>${
+export const tabStrip = ({ tabs = [], tools = true, interactive = false } = {}) =>
+	`<div class="z-strip">${tabs.map(t => tab(t, interactive)).join("")}<span class="z-strip-btn">${icon("plus", 14)}</span><span class="z-grow"></span>${
 		tools ? `<span class="z-strip-btn">${icon("expand", 13)}</span><span class="z-strip-btn">${icon("layout-grid", 13)}</span><span class="z-strip-btn">${icon("sidebar-right", 14)}</span>` : ""
 	}</div>`;
 
