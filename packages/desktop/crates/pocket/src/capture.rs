@@ -34,6 +34,9 @@ mod bots;
 
 type Step = fn(&mut Desktop, &mut Window, &mut Context<Desktop>);
 
+/// What the fixture's design and folder ids start with; a 12-digit number follows.
+const FIXTURE_DESIGN: &str = "0194b3a0-0000-7000-8000-";
+
 const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [the notes](https://example.com/notes):\n- [x] read `lexer.rs`\n- [ ] rewrite _tokenize_\n  1. keep ~~the old path~~\n  2. add tests\n> ship behind a flag\n```rust\nfn quiet() {}\n```";
 /// Short enough for its bubble to show whole.
 const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com/notes)\n- [x] read `lexer.rs`\n```rust\nfn quiet() {}\n```";
@@ -723,6 +726,43 @@ const STEPS: &[(&str, Step)] = &[
         for a in d.agents.list.iter_mut() {
             (a.chat_only, a.status) = if a.id == "parser" { (true, "done".into()) } else { (a.chat_only, "idle".into()) };
         }
+    }),
+    ("design", |d, window, cx| d.open_design(None, window, cx)),
+    ("design-projects", |d, window, cx| {
+        d.open_design(None, window, cx);
+        d.browsers.design.update(cx, |p, cx| {
+            p.toggle_project("p-zoes", cx);
+            p.toggle_project("p-home", cx);
+        });
+    }),
+    ("design-empty-folder", |d, window, cx| {
+        d.open_design(None, window, cx);
+        d.browsers.design.update(cx, |p, cx| p.pick_scope(crate::design::library::Scope::Folder(format!("{FIXTURE_DESIGN}0000000000f4")), cx));
+    }),
+    ("design-move", |d, window, cx| {
+        d.open_design(None, window, cx);
+        d.browsers.design.update(cx, |p, cx| {
+            let ids = [1, 5].map(|n| format!("{FIXTURE_DESIGN}{n:012}"));
+            p.selecting = true;
+            ids.iter().for_each(|id| p.picks.toggle(id));
+            p.menu = Some(crate::design::Menu::Move { ids: ids.to_vec(), at: point(px(640.), px(420.)) });
+            cx.notify();
+        });
+    }),
+    ("design-delete-hidden", |d, window, cx| {
+        d.open_design(None, window, cx);
+        d.browsers.design.update(cx, |p, cx| {
+            p.toggle_project("p-zoes", cx);
+            p.open_dialog(crate::design::Dialog::Delete { id: format!("{FIXTURE_DESIGN}0000000000f1") }, window, cx);
+        });
+    }),
+    ("design-selected", |d, window, cx| {
+        d.open_design(None, window, cx);
+        d.browsers.design.update(cx, |p, cx| {
+            p.selecting = true;
+            [1, 2, 4].iter().for_each(|n| p.picks.toggle(&format!("{FIXTURE_DESIGN}{n:012}")));
+            cx.notify();
+        });
     }),
     ("board", |d, window, cx| d.open_board(window, cx)),
     ("board-list", |d, _, cx| {
