@@ -23,6 +23,8 @@ const (
 	CodeDesignNoProject = "design_no_project"
 	// CodeDesignNoPage: the agent's timeline has no successful html_render result for that call.
 	CodeDesignNoPage = "design_no_page"
+	// CodeDesignForbidden: design.bind named a design outside the chat's project, or one whose project or host is gone.
+	CodeDesignForbidden = "design_forbidden"
 )
 
 // MaxDesignDocument is the most bytes of HTML a design's revision holds, decoded.

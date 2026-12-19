@@ -174,6 +174,20 @@ func (c *conn) renderedPage(agentID, callID string) (path, title, cwd string, ok
 	return path, title, cwd, true
 }
 
+// agentCwd is the folder of a chat, running or kept.
+func (c *conn) agentCwd(agentID string) (string, bool) {
+	if a, err := c.s.Agents.Get(agentID); err == nil {
+		return a.Summary().Cwd, true
+	}
+	if c.s.Orch == nil {
+		return "", false
+	}
+	if sess, err := c.s.Orch.Store().Session(agentID); err == nil && sess != nil {
+		return sess.Cwd, true
+	}
+	return "", false
+}
+
 func designSummary(d design.Summary) proto.DesignSummary {
 	return proto.DesignSummary{ID: d.ID, ProjectID: d.ProjectID, FolderID: d.FolderID, Title: d.Title, ContentRev: d.ContentRev,
 		OriginHostID: d.OriginHostID, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt}
@@ -198,6 +212,8 @@ func designError(id string, err error) proto.Error {
 		code = proto.CodeDesignInvalid
 	case errors.Is(err, design.ErrNotFound):
 		code = proto.CodeDesignNotFound
+	case errors.Is(err, design.ErrForbidden):
+		code = proto.CodeDesignForbidden
 	case errors.Is(err, design.ErrConflict):
 		code = proto.CodeDesignConflict
 	case errors.Is(err, design.ErrTooLarge):

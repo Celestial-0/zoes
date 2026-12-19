@@ -147,6 +147,7 @@ type fixture struct {
 	token  string
 	engine *orch.Engine
 	host   *host
+	tools  *Toolkit
 }
 
 func newFixture(t *testing.T) *fixture { return newFixtureAs(t, "working", "full") }
@@ -179,10 +180,11 @@ func newFixtureAs(t *testing.T, status, access string) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{Tokens: tokens, Tools: NewToolkit(h), Version: "test"}
+	tools := NewToolkit(h)
+	s := &Server{Tokens: tokens, Tools: tools, Version: "test"}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
-	return &fixture{srv: srv, tokens: tokens, store: store, eff: eff, token: token, engine: e, host: h}
+	return &fixture{srv: srv, tokens: tokens, store: store, eff: eff, token: token, engine: e, host: h, tools: tools}
 }
 
 func (f *fixture) rpc(t *testing.T, path, token, body string) (*http.Response, map[string]any) {

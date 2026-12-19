@@ -132,6 +132,8 @@ var Needs = map[string]Scope{
 	"ws:design.folder.rename":    Own,
 	"ws:design.folder.delete":    Own,
 	"ws:design.move":             Own,
+	"ws:design.bind":             Own,
+	"ws:design.reviewResult":     Own,
 	"ws:bot.create":              Own,
 	"ws:bot.update":              Own,
 	"ws:bot.delete":              Own,

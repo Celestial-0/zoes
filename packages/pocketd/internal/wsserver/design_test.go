@@ -27,14 +27,14 @@ type designEnv struct {
 }
 
 // designServer serves design.v1 over a database whose registry lists one project, and returns an owner socket.
-func designServer(t *testing.T, who peer.Principal) (*designEnv, *phone, func(id, call, title, html string, ok bool) string) {
+func designServer(t *testing.T, who peer.Principal, opts ...func(*Server)) (*designEnv, *phone, func(id, call, title, html string, ok bool) string) {
 	t.Helper()
 	project, _ := filepath.EvalSymlinks(t.TempDir())
-	return designServerAt(t, who, filepath.Join(t.TempDir(), "pocketd.db"), project)
+	return designServerAt(t, who, filepath.Join(t.TempDir(), "pocketd.db"), project, opts...)
 }
 
 // designServerAt is designServer over the database at path, which may already hold designs.
-func designServerAt(t *testing.T, who peer.Principal, path, project string) (*designEnv, *phone, func(id, call, title, html string, ok bool) string) {
+func designServerAt(t *testing.T, who peer.Principal, path, project string, opts ...func(*Server)) (*designEnv, *phone, func(id, call, title, html string, ok bool) string) {
 	t.Helper()
 	e := &designEnv{path: path, pages: t.TempDir(), project: project}
 	e.db = dbtest.Open(t, e.path)
@@ -48,7 +48,7 @@ func designServerAt(t *testing.T, who peer.Principal, path, project string) (*de
 	if e.store, err = design.Open(e.db, "h1"); err != nil {
 		t.Fatal(err)
 	}
-	agents, d, p := local(t, who, func(s *Server) { s.Design, s.Registry, s.HostID = e.store, reg, "h1" })
+	agents, d, p := local(t, who, append([]func(*Server){func(s *Server) { s.Design, s.Registry, s.HostID = e.store, reg, "h1" }}, opts...)...)
 	// render adds a successful html_render call to a chat running in the project and returns the page's path.
 	render := func(agent, call, title, html string, ok bool) string {
 		a, err := agents.Get(agent)

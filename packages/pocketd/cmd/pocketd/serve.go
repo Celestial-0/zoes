@@ -39,6 +39,7 @@ import (
 	"pocketd/internal/crashreport"
 	"pocketd/internal/daemon"
 	"pocketd/internal/design"
+	"pocketd/internal/designagent"
 	"pocketd/internal/devices"
 	"pocketd/internal/events"
 	"pocketd/internal/fsview"
@@ -488,6 +489,14 @@ func serve(sock, handed string) error {
 	} else {
 		reloadOnRemove(reg, designs)
 	}
+	var designRouter *designagent.Router
+	if designs != nil {
+		designRouter = &designagent.Router{HostID: hostID}
+		o.tools.SetDesigns(&designagent.Service{Store: designs, Router: designRouter, Project: func(cwd string) (string, bool) {
+			project, _, ok := worktree.Belong(reg.Load(), cwd)
+			return project, ok
+		}})
+	}
 	boardScheduler := &board.Scheduler{Store: tickets, Now: time.Now, Watch: board.AgentWatcher(d.Agents),
 		Start: func(requestID string, t proto.Ticket, created func(string)) launch.Result {
 			spec := board.Spec(t, requestID)
@@ -510,7 +519,7 @@ func serve(sock, handed string) error {
 	statePath := state.Path(d.Home)
 	writer := state.NewWriter(statePath, d.Snapshot)
 	writer.Saved = o.saved
-	ws := &wsserver.Server{Browser: o.tools.Browser, Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Design: designs, Locals: localStore, Bots: botStore, WakeBot: func(bot, key, text string) error { _, err := o.host.WakeBot(bot, key, text); return err }, Secrets: secretStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
+	ws := &wsserver.Server{Browser: o.tools.Browser, Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Design: designs, DesignAgent: designRouter, Locals: localStore, Bots: botStore, WakeBot: func(bot, key, text string) error { _, err := o.host.WakeBot(bot, key, text); return err }, Secrets: secretStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
 	ws.Switched = o.host.SwitchHarness
 	ws.StopBot, ws.StopTask, ws.Proof, ws.CloseGoal = o.host.StopBot, o.host.StopTask, o.host.Proof, o.host.CloseGoal
 	tasksChanged := ws.OrchChanged

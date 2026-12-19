@@ -1,0 +1,1 @@
+{"type":"design.review","id":"r1","agentId":"a1","designId":"0194b3a0-0000-7000-8000-000000000001","contentRev":8,"viewports":[{"name":"desktop","width":1280,"height":860},{"name":"phone","width":390,"height":844}],"targets":["#hero",".cta"],"deadline":1797651030000}

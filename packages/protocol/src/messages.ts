@@ -25,7 +25,7 @@ import { RegistryClient, RegistryServer } from "./registry.js";
 import { BotClient, BotServer } from "./bots.js";
 import { BotTasksClient, BotTasksServer } from "./bottasks.js";
 import { CheckpointClient, CheckpointServer } from "./checkpoint.js";
-import { DesignClient, DesignServer } from "./design.js";
+import { DesignAgentClient, DesignAgentServer, DesignClient, DesignServer } from "./design.js";
 
 export const ProjectListRequest = Schema.Struct({ type: Schema.Literal("project.list"), id: Schema.String });
 export const Worktree = Schema.Struct({ name: Schema.String, path: Schema.String, branch: Schema.String, isMain: Schema.Boolean, createdAt: Schema.optional(Schema.Number) });
@@ -219,6 +219,7 @@ export const ClientMessage = Schema.Union(
   ...TerminalClient,
   ...PortsClient,
   ...DesignClient,
+  ...DesignAgentClient,
   ...SimClient,
   ...WorkspaceClient,
   ...RegistryClient,
@@ -394,6 +395,7 @@ export const ServerMessage = Schema.Union(
   ...TerminalServer,
   ...PortsServer,
   ...DesignServer,
+  ...DesignAgentServer,
   ...SimServer,
   ...WorkspaceServer,
   ...RegistryServer,

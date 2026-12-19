@@ -233,6 +233,8 @@ type ClientMessage struct {
 	MoveFolderID                                       *string
 	ExpectedContentRev, ExpectedCatalogVersion         int64
 	Document                                           []byte
+	// ReviewResult is design.reviewResult's answer; its request id is ID.
+	ReviewResult *DesignReviewResult
 }
 
 // McpActions are what agent.mcp may do to a server before it lists them.
@@ -400,6 +402,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 		ok = f.integer("limit", &m.BoardLimit, MinBoardLimit, MaxBoardLimit)
 	default:
 		if decode := designVerbs[m.Type]; decode != nil {
+			ok = decode(f, &m)
+			break
+		}
+		if decode := designAgentVerbs[m.Type]; decode != nil {
 			ok = decode(f, &m)
 			break
 		}

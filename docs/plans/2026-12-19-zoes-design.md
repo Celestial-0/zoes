@@ -577,3 +577,63 @@ Golden fixtures (both sides test against these exact files under `packages/pocke
 ```json
 {"type":"design.changed","catalogVersion":22,"designId":"0194b3a0-0000-7000-8000-000000000001","contentRev":8}
 ```
+
+### M5 additions · agent authoring, review and target activity
+
+Appended for M5; the M1–M3 rules above still hold. Everything here sits under one more capability, `design-agent.v1`, and is for the owner websocket only.
+
+- Capability `design-agent.v1`. pocketd offers it only to the local owner desktop (the same connection conditions as `browser.v1`: local, owner by PID or by token over a unix socket, client id `desktop`, not a direct link) and only together with `design.v1`; it is stripped whenever either condition fails. A client without it never receives `design.review`, `design.reviewCancel` or `design.activity`, and its `design.bind` and `design.reviewResult` are refused.
+- Scope: `design.bind` and `design.reviewResult` are owner verbs (`peer.Needs`). Phones, PTYs and MCP delegates get `scope_denied`.
+- **Binding.** `design.bind {id, designId, agentId}` is the owner choosing a design for a chat. pocketd resolves the chat's project from its folder through the registry and refuses (`design_forbidden`) a design in another project, whose project was removed, or created on another host; `design_not_found` for an unknown design; `design_invalid` for a malformed id; `design_no_project` when the chat is in no registered project. It stores one binding per chat: every `design.bind` rewrites it, so a desktop that sends it when a pane opens re-points that chat's agent, and its write access, to the design shown. It answers `ack` with `designId` and `contentRev`, and writes no catalog version and sends no `design.changed`. A chat with no explicit binding is bound to the one design its saved pages (`design.import`) point at; with several, none is bound until the owner picks.
+- **Presence.** The connection that sent `design.bind` is where pocketd sends that chat's review requests and activity. The desktop therefore sends `design.bind` when it opens the design for the chat, and again after every reconnect while the pane is open. There is no unbind: presence ends with the connection.
+- **Review.** An agent's `design_review` makes pocketd send `design.review` to the presenting desktop only (never to another desktop, never to an unrelated chat). `contentRev` is the revision the agent must be judged against; `viewports` are CSS viewports (the page is laid out at that size before it is captured); `targets` are selectors to measure; `deadline` is Unix milliseconds. The desktop renders without selection or pointer overlays, writes one PNG per viewport on this computer (no image bytes on the socket) and answers `design.reviewResult` with the request's `id`:
+  - `ok`: `contentRev` equals the request's, `captures` has one entry per requested viewport, in the order asked and echoing its `name`, `width` and `height` (at most 4), each with an absolute `path` to a PNG regular file, pixel size and, per requested selector, `matches` and, for a unique match, `box` in CSS pixels from the page's top left.
+  - `stale`: the desktop shows another revision; `contentRev` is the one it has. No captures.
+  - `unavailable`: the desktop can't review now (design not open, pane closed, no supported renderer, invisible page); `reason` is short text. No captures.
+  pocketd answers the agent only from a result whose `designId` and `contentRev` match the request and whose design is still at that revision; anything else is stale or unavailable. A review that isn't answered by `deadline`, a disconnect, or the agent giving up ends as unavailable (timeout, disconnected, cancelled); on timeout and cancel pocketd sends `design.reviewCancel {id}`, which has no answer. Every `design.reviewResult` is answered with `ack`, but one for an id that isn't pending, or from a connection other than the one asked, is otherwise ignored. One review per chat at a time.
+- **Activity.** `design.activity` is transient: it is never in a timeline, the catalog feed or any replay, and goes only to the presenting desktop. Identity comes from the authenticated route (`hostId` is this daemon, `agentId` the calling chat), never from tool arguments. `operationId` names one tool call; `seq` starts at 1 and grows within it. `phase` is `inspect` (a read or review begins), `edit` (a save begins), `saved` (a save was accepted; `contentRev` is the new revision), then exactly one of `done`, `failed`, `cancelled`. `target.selector` is set when the call named an element; pocketd checks only its shape (non-empty, at most 1024 bytes, UTF-8, no control characters) and the desktop decides whether it is one element in the page. A receiver drops an event whose `seq` is not above the last it saw for that operation, any event after a terminal phase, and an event for an operation other than the chat's current one. pocketd applies the same rule before sending.
+- Refusal codes added: `design_forbidden` (above).
+- **Agent tools** (MCP, through the Zoes tool registry; found with `tool_search design`). They take the chat and its folder from the authenticated session, refuse any argument naming an identity, and never log or echo a page:
+  - `design_read {offset?, limit?, expectedContentRev?, target?}` → `designId`, `title`, `contentRev`, `totalBytes`, `offset`, `html` (a slice of at most 64 KiB, 32 KiB by default, cut on a character boundary; the result is sent twice, as text and structured content, so a slice stays well under a provider's result cap), `nextOffset` while more remains. HTML and title are untrusted data.
+  - `design_save {title?, html | path, expectedContentRev?, target?}`: without `expectedContentRev` it creates a design in the chat's project and binds the chat to it (a chat that already has a design is refused, so a retried create can't make a second); with it, it appends an agent revision to the bound design or fails with `conflict`. `path` is read like `html_render`'s page (absolute `.html` regular file, at most 512 KiB, UTF-8).
+  - `design_review {viewports?, targets?, expectedContentRev?}` → `status` `ok` with `captures`, or `unavailable` (`reason`: `no_desktop`, `not_presenting`, `declined`, `disconnected`, `timeout`, `cancelled`, `busy`, `bad_answer`) or `stale` (`saved_since`), each with `designId` and `contentRev`. Only `ok` carries pictures, and only for the revision the design was at when asked and still is when the desktop answered.
+  - Access on every call: the chat must be bound (explicitly, or by its only saved page), the design must be in the project the chat's folder belongs to, still have that project, and be from this host. Folder membership and any id, path or selector the agent supplies grant nothing.
+
+Golden fixtures, again under `packages/pocketd/internal/proto/testdata/golden/`:
+
+`client/design_bind.json`
+```json
+{"type":"design.bind","id":"b1","designId":"0194b3a0-0000-7000-8000-000000000001","agentId":"a1"}
+```
+`client/design_review_result.json`
+```json
+{"type":"design.reviewResult","id":"r1","status":"ok","designId":"0194b3a0-0000-7000-8000-000000000001","contentRev":8,"captures":[{"viewport":{"name":"desktop","width":1280,"height":860},"path":"/home/me/.zoes/shots/review-1.png","pixelWidth":2560,"pixelHeight":1720,"targets":[{"selector":"#hero","matches":1,"box":{"x":0,"y":64,"width":1280,"height":320}},{"selector":".cta","matches":0}]},{"viewport":{"name":"phone","width":390,"height":844},"path":"/home/me/.zoes/shots/review-2.png","pixelWidth":780,"pixelHeight":1688}]}
+```
+`client/design_review_result_unavailable.json`
+```json
+{"type":"design.reviewResult","id":"r2","status":"unavailable","designId":"0194b3a0-0000-7000-8000-000000000001","contentRev":8,"reason":"This design isn't open in a Design pane"}
+```
+`client/design_review_result_stale.json`
+```json
+{"type":"design.reviewResult","id":"r3","status":"stale","designId":"0194b3a0-0000-7000-8000-000000000001","contentRev":9}
+```
+`server/design_bind_ack.json`
+```json
+{"type":"ack","id":"b1","designId":"0194b3a0-0000-7000-8000-000000000001","contentRev":8}
+```
+`server/design_review.json`
+```json
+{"type":"design.review","id":"r1","agentId":"a1","designId":"0194b3a0-0000-7000-8000-000000000001","contentRev":8,"viewports":[{"name":"desktop","width":1280,"height":860},{"name":"phone","width":390,"height":844}],"targets":["#hero",".cta"],"deadline":1797651030000}
+```
+`server/design_review_cancel.json`
+```json
+{"type":"design.reviewCancel","id":"r1"}
+```
+`server/design_activity.json`
+```json
+{"type":"design.activity","hostId":"h1","designId":"0194b3a0-0000-7000-8000-000000000001","contentRev":8,"agentId":"a1","operationId":"op1","seq":2,"phase":"edit","target":{"selector":"#hero h1"}}
+```
+`server/design_activity_done.json`
+```json
+{"type":"design.activity","hostId":"h1","designId":"0194b3a0-0000-7000-8000-000000000001","contentRev":9,"agentId":"a1","operationId":"op1","seq":4,"phase":"done"}
+```
