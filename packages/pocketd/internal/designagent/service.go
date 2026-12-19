@@ -3,7 +3,9 @@ package designagent
 import (
 	"context"
 	"fmt"
+	"html"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -144,13 +146,16 @@ func (s *Service) Save(_ context.Context, c Caller, a SaveArgs) (SaveResult, err
 	if a.Target != "" && !proto.ValidSelector(a.Target) {
 		return SaveResult{}, invalid("bad target")
 	}
-	doc, err := document(c, a)
+	doc, err := document(a)
 	if err != nil {
 		return SaveResult{}, err
 	}
 	if a.ExpectedRev == nil {
 		title := strings.TrimSpace(a.Title)
-		if title == "" || utf8.RuneCountInString(title) > design.MaxTitle {
+		if title == "" {
+			title = pageTitle(doc)
+		}
+		if utf8.RuneCountInString(title) > design.MaxTitle {
 			return SaveResult{}, invalid("give a new design a title of 1 to %d characters", design.MaxTitle)
 		}
 		r, err := s.Store.AgentCreate(access, title, doc)
@@ -179,7 +184,7 @@ func (s *Service) Save(_ context.Context, c Caller, a SaveArgs) (SaveResult, err
 }
 
 // document is the page's bytes from html or from the file path names, read the way html_render's page is.
-func document(c Caller, a SaveArgs) ([]byte, error) {
+func document(a SaveArgs) ([]byte, error) {
 	if (a.HTML == "") == (a.Path == "") {
 		return nil, invalid("give either html or path")
 	}
@@ -189,11 +194,10 @@ func document(c Caller, a SaveArgs) ([]byte, error) {
 		}
 		return []byte(a.HTML), nil
 	}
-	path := a.Path
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(c.Cwd, path)
+	if !filepath.IsAbs(a.Path) {
+		return nil, invalid("path must be absolute")
 	}
-	read, err := fsview.ReadPage(path, design.MaxDocument+1)
+	read, err := fsview.ReadPage(a.Path, design.MaxDocument+1)
 	switch {
 	case err != nil:
 		return nil, invalid("path must name an existing .html file")
@@ -205,6 +209,22 @@ func document(c Caller, a SaveArgs) ([]byte, error) {
 		return nil, invalid("path must name an existing .html file")
 	}
 	return []byte(*read.Text), nil
+}
+
+var titleTag = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+
+// pageTitle is the page's <title> with whitespace folded and cut to MaxTitle, or "Untitled design".
+func pageTitle(doc []byte) string {
+	if m := titleTag.FindSubmatch(doc); m != nil {
+		title := strings.Join(strings.Fields(html.UnescapeString(string(m[1]))), " ")
+		if r := []rune(title); len(r) > design.MaxTitle {
+			title = string(r[:design.MaxTitle])
+		}
+		if title != "" {
+			return title
+		}
+	}
+	return "Untitled design"
 }
 
 type ReviewArgs struct {
