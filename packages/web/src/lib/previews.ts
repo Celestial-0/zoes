@@ -72,6 +72,20 @@ preview("#board .visual", (get, next) => {
 	];
 });
 
+preview("#orchestrator .visual", (get, next) => {
+	const panel = variant(get(".z-delegated"), next(".z-delegated"));
+	const reply = variant(get(".z-md"), next(".z-md"));
+	return [
+		[3200, () => { panel(false); reply(false); }],
+		[4200, () => {
+			panel(true);
+			reply(true);
+			get(".z-delegated").querySelectorAll(".z-drow").forEach((row, i) => enter(row, i * 80));
+			enter(get(".z-md"), 240);
+		}],
+	];
+});
+
 preview("#review .visual", (get, next) => {
 	const message = get(".z-commit-field .z-grow");
 	const placeholder = message.textContent;
@@ -110,6 +124,15 @@ preview("#review .visual", (get, next) => {
 	];
 });
 
+preview("#github-pr .visual", (get, next) => {
+	const sent = variant(get(".actions"), next(".sent"));
+	return [
+		[2800, () => sent(false)],
+		[200, () => press(get(".z-button"))],
+		[3400, () => { sent(true); enter(get(".sent")); }],
+	];
+});
+
 preview("#iphone .visual", (get, next) => {
 	const updates = [".z-iscreen", ".z-itabs", ".z-ipermission"].map(s => variant(get(s), next(s)));
 	function approve(approved: boolean) {
@@ -130,6 +153,20 @@ preview("#iphone .visual", (get, next) => {
 		[550, () => approve(false)],
 	];
 });
+
+for (const [id, delay] of [["switch-agents", 2000], ["checkpoints", 3800]] as const) {
+	preview(`#${id} .preview`, (get, next) => {
+		const result = variant(get(".scene"), next(".scene"));
+		return [
+			[delay, () => result(false)],
+			[200, () => press(get(".z-send, .z-button"))],
+			[7200 - delay, () => {
+				result(true);
+				[...get(".scene").children].forEach((child, i) => enter(child, i * 80));
+			}],
+		];
+	});
+}
 
 preview("#handoff", (get, next) => {
 	const sub = get(".z-dsub2");

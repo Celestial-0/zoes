@@ -1,5 +1,14 @@
 ---
-import { automationCard, fixture, handoffModal, moveStatus } from "../lib/ui.js";
+import { automationCard, button, composer, diffView, fixture, handoffModal, icon, moveStatus, providerIcon } from "../lib/ui.js";
+
+const followUp = "Test that limit.";
+const prompt = "Set retries to 5.";
+const original = "const retries = 3;";
+const restored = diffView({ path: "upload.ts", lines: [["ctx", original, 8, 8]] });
+const edited = diffView({
+	path: "upload.ts", added: 1, removed: 1,
+	lines: [["del", original, 8], ["add", "const retries = 5;", null, 8]],
+});
 
 const handoff = handoffModal({
 	machines: fixture.MACHINES.slice(1).map(machine => ({ ...machine, sub: "Has app-android" })),
@@ -23,17 +32,67 @@ const running = automationCard({
 });
 ---
 
+<section aria-labelledby="context">
+	<h2 id="context">Change your mind.<br /><em>Keep your context.</em></h2>
+	<div class="cards">
+		<a id="switch-agents" href="/docs/sessions#switch-providers">
+			<h3><Fragment set:html={icon("arrow-right", 17)} />Switch agents</h3>
+			<p>Switch from Claude Code to Codex in the same chat. Review and edit the context before you send your next message.</p>
+			<div class="preview chat" inert>
+				<div class="z-ui">
+					<div class="row">
+						<Fragment set:html={providerIcon("claude", 20)} /> Claude Code
+						<Fragment set:html={icon("arrow-right", 16, "text-3") + providerIcon("codex", 19)} /> Codex
+					</div>
+					<div class="note">
+						<b>Context handoff<span> pending</span></b>
+						Retry failed uploads up to 3 times.
+					</div>
+					<div class="scene" set:html={composer({ text: followUp, provider: "codex", model: "GPT-5.5", access: "Edits" })} />
+				</div>
+			</div>
+			<template>
+				<div class="scene">
+					<div class="z-bubble">{followUp}</div>
+					<div class="reply"><Fragment set:html={providerIcon("codex", 18)} /> Test passed. Uploads stop after 3 retries.</div>
+				</div>
+			</template>
+		</a>
+		<a id="checkpoints" href="/docs/checkpoints">
+			<h3><Fragment set:html={icon("undo", 17)} />Checkpoints</h3>
+			<p>Go back to an earlier message. Keep your files as they are, or restore the ones your agent changed since then.</p>
+			<div class="preview chat" inert>
+				<div class="z-ui">
+					<div class="scene">
+						<div class="row"><Fragment set:html={icon("undo", 18)} /> Edit from here?</div>
+						<div class="z-bubble">{prompt}</div>
+						<Fragment set:html={edited} />
+						<Fragment set:html={button("Rewind chat and files", { variant: "primary" })} />
+					</div>
+				</div>
+			</div>
+			<template>
+				<div class="scene">
+					<div class="row"><Fragment set:html={icon("circle-check", 18, "success-text")} /> Chat and files restored</div>
+					<Fragment set:html={restored} />
+					<Fragment set:html={composer({ text: prompt, pills: false, caret: true })} />
+				</div>
+			</template>
+		</a>
+	</div>
+</section>
+
 <section aria-labelledby="workflows">
 	<h2 id="workflows">Your machines.<br /><em>Your schedule.</em></h2>
 	<div class="cards">
 		<a id="machines" href="/docs/hosts">
-			<h3>Remote machines</h3>
+			<h3><Fragment set:html={icon("server", 17)} />Remote machines</h3>
 			<p>Start a session on your laptop and move it to a server over SSH. Your agent picks up the conversation with your code changes in place.</p>
 			<div class="preview" id="handoff" inert set:html={handoff} />
 			<template set:html={moveStatus("devbox") + moveStatus("devbox", true)} />
 		</a>
 		<a id="automations" href="/docs/automations">
-			<h3>Automations</h3>
+			<h3><Fragment set:html={icon("bolt", 17)} />Automations</h3>
 			<p>Schedule a nightly dependency check. Your agent runs it even when Zoes is closed, and the results are ready in the morning.</p>
 			<div class="preview" id="automation" inert set:html={automation} />
 			<template set:html={running} />
@@ -62,16 +121,21 @@ const running = automationCard({
 		text-decoration: none;
 	}
 	h3 {
-		color: #5d6664;
-		background: white;
-		padding: 8px 13px;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 9px 15px;
 		border-radius: 20px;
 		margin: 0 0 20px -4px;
-		font-size: 12px;
-		font-weight: 600;
-		letter-spacing: .065em;
+		font-size: 14px;
+		font-weight: 700;
+		letter-spacing: .045em;
 		text-transform: uppercase;
 	}
+	#switch-agents h3 { background: #e6dfff; color: #432c82; }
+	#checkpoints h3 { background: #dceaff; color: #194982; }
+	#machines h3 { background: #cfede3; color: #104e40; }
+	#automations h3 { background: #ffe3bc; color: #763b0a; }
 	p { margin: 0 0 40px; font-size: clamp(17px, 1.5vw, 21px); line-height: 1.55; color: #424946; }
 	.preview {
 		--z-text: #202623;
@@ -94,7 +158,46 @@ const running = automationCard({
 		background: linear-gradient(#edf8f4, white 48%);
 		box-shadow: 0 0 0 1px #132d240a, 0 8px 48px #132d241c;
 	}
-	a + a .preview { max-width: 346px; height: 212px; }
+	@media (min-width: 801px) {
+		#context + .cards { grid-template-columns: 1fr 1fr; }
+	}
+	.chat {
+		--z-primary: var(--z-text);
+		--z-on-primary: white;
+		--z-composer: white;
+		--z-bubble: var(--z-fill-2);
+		--z-text-body: var(--z-text);
+		--z-text-4: var(--z-text-3);
+		--z-text-5: var(--z-text-3);
+		--z-failed-text: #b12d36;
+		max-width: 460px;
+		container-type: inline-size;
+	}
+	.chat > .z-ui {
+		padding: 18px;
+		min-height: calc(100% + 8px);
+		border-radius: 16px;
+		background: linear-gradient(#eeeaff, white 58%);
+	}
+	#checkpoints .z-ui { background: linear-gradient(#e5f2ff, white 58%); }
+	.chat > .z-ui, .scene { display: flex; flex-direction: column; gap: 12px; }
+	.row, .reply { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; }
+	.row { font-weight: 600; }
+	.note { padding: 10px 12px; background: var(--z-fill-2); border-radius: 10px; line-height: 20px; }
+	.note b { display: block; font-size: 12px; color: var(--z-text-3); }
+	.chat:has(.reply) .note b { color: var(--z-success-text); }
+	.chat:has(.reply) .note span { display: none; }
+	.chat .z-bubble, .chat :global(.z-button) { align-self: flex-end; }
+	.chat :global(.z-diff) { border: 1px solid var(--z-separator); border-radius: 10px; overflow: hidden; }
+	.chat :global(.z-diff-head) { height: 32px; }
+	.chat :global(.z-segmented) { display: none; }
+	@container (max-width: 390px) {
+		.chat :global(.z-cpill:nth-child(2)), .chat :global(.z-effort) { display: none; }
+		.chat > .z-ui { padding-inline: 12px; }
+		.chat :global(.z-ln) { width: 22px; }
+		.note { padding-inline: 8px; }
+	}
+	#automation { max-width: 346px; height: 212px; }
 	.preview :global(.z-auto) { background: linear-gradient(#fff2e1, white 56%); }
 	.preview :global(.z-movestatus) { font-size: 11.5px; gap: 5px; color: var(--z-success-text); }
 	.preview :global(.z-movestatus:has(.z-spin)) { color: var(--z-text-3); }
@@ -122,6 +225,7 @@ const running = automationCard({
 	}
 	@media (max-width: 800px) {
 		.cards { grid-template-columns: 1fr; }
+		#context { font-size: min(10.5vw, 42px); }
 		.preview { width: 100%; }
 		p { margin-bottom: 30px; }
 	}

@@ -5,6 +5,11 @@ const { BOARD, CHANGES, DIFF, PHONE } = ui.fixture;
 const [todo, working, needs] = BOARD;
 const [ticket, ...backlog] = todo.cards;
 const [request, ...pending] = PHONE.upNext;
+const delegated = [
+	{ title: "Split the restore hook", provider: "claude", elapsed: "0:42" },
+	{ title: "Test session replay", provider: "codex", elapsed: "0:39" },
+	{ title: "Update the docs", provider: "claude", elapsed: "0:36" },
+];
 const demoWindow = (width: number, height: number, main: string, rail: string | false = false) =>
 	ui.framed(ui.appWindow({ width, height, main, rail, lights: false }), { width, height });
 const phone = (screen: string) => ui.framed(ui.phone({ screen }), { width: 393, height: 852 });
@@ -24,6 +29,20 @@ const slides = [
 		}),
 	},
 	{
+		id: "orchestrator",
+		title: "Delegate from one chat",
+		copy: "With Orchestrator, Claude Code can split a task across sessions, hand off tests to Codex, and bring the results back in one reply.",
+		preview: demoWindow(660, 302,
+			`<div class="z-grow">${ui.tabStrip({ tabs: [{ title: "Refactor session restore", selected: true }] })}
+			${ui.transcript([
+				{ kind: "user", text: "Split the restore hook. Delegate the code, tests, and docs." },
+				{ kind: "phase", title: "Delegated 3 tasks", glyph: "agent-map" },
+				{ kind: "text", md: "Codex is writing tests while two Claude sessions handle the code and docs." },
+			])}</div>` + ui.delegatedPanel({ rows: delegated })),
+		next: ui.delegatedPanel({ rows: delegated.map(row => ({ ...row, phase: "done" })) }) +
+			ui.agentText("The hook is split and the docs are up to date. **All 3 tests passed.**"),
+	},
+	{
 		id: "review",
 		title: "Review every change",
 		copy: "Open a file to see exactly what your agent changed. Stage the edits you want, commit them, and open a pull request from Zoes.",
@@ -31,6 +50,20 @@ const slides = [
 			ui.tabStrip({ tabs: [{ panel: "changes", selected: true }, { panel: "pr" }, { panel: "terminal" }] }) +
 			`<div class="files">${ui.diffView(DIFF)}${ui.changesPanel({ ...CHANGES, width: 270 })}</div>`),
 		next: `<div class="committed">${ui.icon("check-seal", 20, "success-text")}Committed ${CHANGES.changes.length} files</div>`,
+	},
+	{
+		id: "github-pr",
+		title: "Review GitHub PRs",
+		copy: "Read review comments alongside the code. Reply, resolve a thread, or send it to your agent for a fix.",
+		preview: demoWindow(496, 350,
+			ui.tabStrip({ tabs: [{ panel: "pr", title: "Pull request #215", selected: true }] }) +
+			`<div class="thread">
+				<div class="reviewer"><span>A</span><b>alex</b> requested changes<time>· 2m ago</time></div>
+				${ui.diffView({ path: DIFF.path, lines: DIFF.lines.slice(-5, -1) })}
+				${ui.agentText("Can we test that `replay` writes the buffer before showing the terminal?")}
+				<div class="actions">Reply<span class="resolve">Resolve</span>${ui.button("Send to agent", { icon: "agent" })}</div>
+			</div>`),
+		next: `<div class="actions sent">${ui.icon("check", 15)} Sent to agent ${ui.button("Open session", { icon: "comment" })}</div>`,
 	},
 	{
 		id: "iphone",
@@ -183,6 +216,10 @@ const slides = [
 	#board :global(.z-col-cards) { overflow: visible; }
 	#board :global([data-col="working"] .z-ticket:first-child) { position: relative; z-index: 1; }
 	#board :global(.z-window) { box-shadow: 0 0 0 1px var(--z-separator-strong), 0 18px 50px var(--z-shadow); }
+	#orchestrator .visual { background: #cce5fb; }
+	#orchestrator .visual::before { background-image: url(/aurora/coast.webp); }
+	#orchestrator :global(.z-card) { flex-direction: row; }
+	#orchestrator :global(.z-delegated) { width: 260px; border-left: 1px solid var(--z-separator); }
 	#review :global(.z-window) {
 		background: #161b22;
 		--z-separator: #30363d;
@@ -218,6 +255,35 @@ const slides = [
 		color: var(--z-success-text);
 		font-weight: 600;
 	}
+	#github-pr .visual { background: #d9efe0; }
+	#github-pr .visual::before { background-image: url(/aurora/meadow.webp); }
+	#github-pr :global(.z-window) {
+		background: #fff;
+		box-shadow: 0 16px 48px #102e2740;
+		--z-text: #1f2328;
+		--z-text-body: #25292e;
+		--z-text-2: #424a53;
+		--z-text-4: #59636e;
+		--z-text-5: #59636e;
+		--z-separator: #d1d9e0;
+		--z-fill-3: #eaf0f5;
+		--z-fill-4: #eff2f5;
+		--z-success-text: #116329;
+		--z-failed-text: #b4232b;
+		--z-diff-add-bg: #dafbe1;
+		--z-diff-del-bg: #ffebe9;
+		--z-diff-add-word: #aceebb;
+	}
+	#github-pr :global(.thread) { display: grid; gap: 10px; padding: 16px; }
+	#github-pr :global(.reviewer), #github-pr :global(.actions) { display: flex; align-items: center; gap: 7px; color: var(--z-text-4); }
+	#github-pr :global(.reviewer span) { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #5955ac; color: white; }
+	#github-pr :global(.reviewer b) { color: var(--z-text); }
+	#github-pr :global(.z-diff) { border: 1px solid var(--z-separator); border-radius: 8px; overflow: hidden; }
+	#github-pr :global(.z-diff-head) { height: 32px; background: #f6f8fa; }
+	#github-pr :global(.z-segmented) { display: none; }
+	#github-pr :global(.resolve) { margin-left: 9px; }
+	#github-pr :global(.z-button) { margin-left: auto; }
+	#github-pr :global(.sent) { color: var(--z-success-text); }
 	#iphone :global(.z-fit) { max-width: 28%; }
 	#iphone :global(.z-fit:first-child) { translate: 0 -4%; }
 	#iphone :global(.z-fit:last-child) { translate: 0 4%; }
@@ -231,6 +297,24 @@ const slides = [
 		figcaption { display: grid; margin: 24px 4px 0; }
 		.title { font-size: 25px; }
 		p { margin: 10px 0 0; }
+	}
+	@media (max-width: 540px) {
+		:is(#orchestrator, #github-pr) .visual { aspect-ratio: auto; padding-block: 6%; }
+		:is(#orchestrator, #github-pr) :global(.z-fit) { aspect-ratio: auto; }
+		:is(#orchestrator, #github-pr) :global(.z-window) { position: relative; width: 100%; height: auto; transform: none; }
+		#orchestrator :global(.z-card) { flex-direction: column; }
+		#orchestrator :global(.z-strip) { display: none; }
+		#orchestrator :global(.z-turn-row) { padding-inline: 16px; }
+		#orchestrator :global(.z-md) { min-height: 3lh; }
+		#orchestrator :global(.z-delegated) { width: 100%; border-left: 0; border-top: 1px solid var(--z-separator); }
+		#github-pr :global(.thread) { padding: 10px; }
+		#github-pr :global(.z-ln) { width: 20px; }
+		#github-pr :global(.z-code) { white-space: normal; overflow-wrap: anywhere; padding-right: 4px; }
+		#github-pr :global(.z-strip-btn), #github-pr :global(.resolve) { display: none; }
+	}
+	@media (max-width: 375px) {
+		#github-pr :global(:is(.z-ln, .z-diff-dir, time, .sent .z-button)) { display: none; }
+		#github-pr :global(.sent) { min-height: 32px; }
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		@supports (animation-timeline: view()) {
