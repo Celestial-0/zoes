@@ -184,7 +184,8 @@ impl Desktop {
         if design.read(cx).agent.binds.design_of(&a.agent_id) != Some(a.design_id.as_str()) {
             return;
         }
-        let Some(slot) = design.read(cx).editor_of(&a.design_id).filter(|(host, _)| host_matches(host, &a.host_id)) else { return };
+        let held = self.held_designs(cx);
+        let Some(slot) = design.read(cx).editor_of(&a.design_id).filter(|s| held.contains(s) && host_matches(&s.0, &a.host_id)) else { return };
         let Some(editor) = design.read(cx).editors.get(&slot).cloned() else { return };
         let name = self.agents.get(&a.agent_id).map_or("The agent", |s| theme::provider_name(&s.provider));
         editor.update(cx, |e, cx| e.agent_activity(a, name, cx));
@@ -192,7 +193,8 @@ impl Desktop {
 
     fn shown(&self, design_id: &str, cx: &App) -> Option<Shown> {
         let design = self.browsers.design.read(cx);
-        let editor = design.editor_of(design_id).and_then(|s| design.editors.get(&s))?;
+        let held = self.held_designs(cx);
+        let editor = design.editor_of(design_id).filter(|s| held.contains(s)).and_then(|s| design.editors.get(&s))?;
         Some(Shown { rev: editor.read(cx).rev() })
     }
 

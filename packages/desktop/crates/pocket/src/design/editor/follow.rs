@@ -52,6 +52,14 @@ impl Editor {
         self.follow_sync(cx);
     }
 
+    /// The pane's tab closed with work still in it: the agent's pointer goes, as nothing shows it.
+    pub(crate) fn follow_clear(&mut self, cx: &mut Context<Self>) {
+        if self.follow.working() || self.aim != Aim::None {
+            self.follow.clear();
+            self.follow_sync(cx);
+        }
+    }
+
     pub(super) fn toggle_follow(&mut self, cx: &mut Context<Self>) {
         let paused = !self.follow.paused();
         self.follow.set_paused(paused);

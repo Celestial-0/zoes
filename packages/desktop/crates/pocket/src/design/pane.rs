@@ -257,13 +257,26 @@ impl Desktop {
         }
     }
 
+    /// The designs some tab holds, shown or not.
+    pub(crate) fn held_designs(&self, cx: &App) -> Vec<Slot> {
+        self.design_slots(self.workspaces.read(cx).values().flat_map(|w| w.tops()).flat_map(|t| t.panes()).flat_map(|p| p.tabs.clone()).map(|t| (true, t)))
+    }
+
     /// Drops the panes of designs no tab holds, once nothing is waiting in them: an unsaved draft outlives its tab.
     pub(crate) fn prune_designs(&mut self, cx: &mut Context<Self>) {
-        let held =
-            self.design_slots(self.workspaces.read(cx).values().flat_map(|w| w.tops()).flat_map(|t| t.panes()).flat_map(|p| p.tabs.clone()).map(|t| (true, t)));
+        let held = self.held_designs(cx);
         let design = self.browsers.design.clone();
-        let gone: Vec<Slot> =
-            design.read(cx).editors.iter().filter(|(slot, e)| !held.contains(slot) && !e.read(cx).has_work()).map(|(s, _)| s.clone()).collect();
+        let (gone, kept): (Vec<Slot>, Vec<Slot>) = design
+            .read(cx)
+            .editors
+            .keys()
+            .filter(|slot| !held.contains(slot))
+            .cloned()
+            .partition(|slot| design.read(cx).editors.get(slot).is_some_and(|e| !e.read(cx).has_work()));
+        let kept: Vec<_> = kept.iter().filter_map(|slot| design.read(cx).editors.get(slot).cloned()).collect();
+        for editor in kept {
+            editor.update(cx, |e, cx| e.follow_clear(cx));
+        }
         if gone.is_empty() {
             return;
         }

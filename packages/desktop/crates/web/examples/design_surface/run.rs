@@ -44,6 +44,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     ok &= picks(&parent, &mut report)?;
     ok &= sizing(&parent, &mut report)?;
     ok &= pointer(&parent, &out, &mut report)?;
+    ok &= measuring(&parent, &mut report)?;
     ok &= captures(&parent, &out, &mut report)?;
     writeln!(report, "{}", if ok { "ALL CHECKS PASSED" } else { "SOME CHECKS FAILED" })?;
 
@@ -565,6 +566,77 @@ fn pointer(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, Box
         && corner["bubble"]["bottom"].as_f64().is_some_and(|b| b <= h);
     ok &= inside;
     writeln!(report, "  {} a label at the bottom-right corner stays inside the {w}x{h} viewport: {}", if inside { "ok  " } else { "FAIL" }, corner["bubble"])?;
+    surface.clear_pointer();
+    writeln!(report)?;
+    Ok(ok)
+}
+
+fn measuring(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    writeln!(report, "== Measuring selectors (Preview mode, Kyoto fixture, 900x700) ==")?;
+    let (surface, events) = open_surface(parent)?;
+    surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+    surface.load(binding(), KYOTO.as_bytes(), Mode::Preview);
+    until("the Kyoto preview", 20, || ready(&events))?;
+    let wait = Duration::from_secs(5);
+    let asked: Vec<String> = ["#hero", ".card", "#nope", "[[", "#sights h2"].map(String::from).to_vec();
+    let got = block_on(surface.measure(&asked, wait))?;
+    let rect = |selector: &str| -> Option<Vec<f64>> {
+        let v = probe(
+            &surface,
+            &format!("JSON.stringify((r => [r.left, r.top, r.width, r.height])(document.querySelector({selector:?}).getBoundingClientRect()))"),
+        )?;
+        serde_json::from_str(v.as_str()?).ok()
+    };
+    let hero = rect("#hero").ok_or("hero")?;
+    let near = |a: f64, b: f64| (a - b).abs() < 0.02;
+    let unique =
+        got[0].extent.is_some_and(|e| got[0].matches == 1 && near(e.x, hero[0]) && near(e.y, hero[1]) && near(e.width, hero[2]) && near(e.height, hero[3]));
+    let many = got[1].matches == 3 && got[1].extent.is_none();
+    let none = got[2].matches == 0 && got[3].matches == 0 && got[2].extent.is_none() && got[3].extent.is_none();
+    let hostile = web::design::aim(&got[0], web::design::Device::Desktop.viewport()).is_some();
+    let mut ok = unique && many && none && hostile;
+    writeln!(
+        report,
+        "  {} a unique selector gives the box getBoundingClientRect gives; a repeated one counts {}, a missing or invalid one counts 0",
+        if ok { "ok  " } else { "FAIL" },
+        got[1].matches
+    )?;
+    probe(&surface, "window.scrollTo(0, 300); 1");
+    pump(200);
+    let from_view = block_on(surface.measure(&asked[4..], wait))?;
+    let scrolled = probe(&surface, "window.scrollY").and_then(|v| v.as_f64()).unwrap_or_default();
+    let from_page =
+        probe(&surface, "JSON.stringify(window.__zoesDesign.measure(['#sights h2'], true))").and_then(|v| serde_json::from_str::<Value>(v.as_str()?).ok());
+    let page_y = from_page.as_ref().and_then(|v| v[0]["y"].as_f64()).unwrap_or_default();
+    let (view, pass) = (from_view[0].extent.ok_or("view")?, scrolled > 0. && near(page_y, from_view[0].extent.map_or(0., |e| e.y) + scrolled));
+    ok &= pass;
+    writeln!(
+        report,
+        "  {} after scrolling {scrolled} px the viewport box is at y {} and the same page's box from its top is at y {page_y} (the difference is the scroll)",
+        if pass { "ok  " } else { "FAIL" },
+        view.y
+    )?;
+    let mut shot = CaptureRequest::new(Device::Desktop.viewport());
+    shot.targets = asked.clone();
+    let page = block_on(capture(parent, binding(), KYOTO.as_bytes(), shot))?;
+    let sized = page.measures.len() == 5
+        && page.measures[0].matches == 1
+        && page.measures[1].matches == 3
+        && page.measures[2].matches == 0
+        && page.measures[4].extent.is_some_and(|e| e.width > 0. && e.y > 0.);
+    ok &= sized;
+    writeln!(
+        report,
+        "  {} a capture measures the selectors asked of the page it shot, in order, from the page's top ({:?})",
+        if sized { "ok  " } else { "FAIL" },
+        page.measures.iter().map(|m| m.matches).collect::<Vec<_>>()
+    )?;
+    surface.pointer_to("Codex", Bounds { x: view.x as f32, y: view.y as f32, width: view.width as f32, height: view.height as f32 }, true);
+    pump(100);
+    let unchanged = block_on(surface.measure(&asked[4..], wait))?;
+    let steady = unchanged[0].extent.is_some_and(|e| near(e.y, view.y));
+    ok &= steady;
+    writeln!(report, "  {} drawing the pointer does not move what is measured", if steady { "ok  " } else { "FAIL" })?;
     surface.clear_pointer();
     writeln!(report)?;
     Ok(ok)
