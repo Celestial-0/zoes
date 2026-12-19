@@ -1,0 +1,69 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Isolation probe</title>
+<body>
+<h1 id="title">Isolation probe</h1>
+<a id="frag" href="#target">fragment</a>
+<div style="height:1200px"></div>
+<p id="target">target</p>
+<script>
+window.__ran = true;
+const NET = '__NET__';
+const image = (src) => new Promise(done => {
+  const i = new Image();
+  i.onload = () => done('LOADED ' + i.naturalWidth + 'x' + i.naturalHeight);
+  i.onerror = () => done('blocked: image failed');
+  i.src = src;
+  setTimeout(() => done('blocked: no load in 1500ms'), 1500);
+});
+const script = (src) => new Promise(done => {
+  const s = document.createElement('script');
+  s.onload = () => done('LOADED');
+  s.onerror = () => done('blocked: script failed');
+  s.src = src;
+  document.head.append(s);
+  setTimeout(() => done('blocked: no load in 1500ms'), 1500);
+});
+const tests = {
+  'fetch http': () => fetch(NET + '/fetch').then(() => 'ALLOWED'),
+  'fetch file:///etc/hosts': () => fetch('file:///etc/hosts').then(() => 'ALLOWED'),
+  'XMLHttpRequest http': () => new Promise((ok, no) => { const x = new XMLHttpRequest(); x.onload = () => ok('ALLOWED'); x.onerror = () => no({ name: 'NetworkError' }); x.open('GET', NET + '/xhr'); x.send(); }),
+  'WebSocket': () => new Promise((ok, no) => { const w = new WebSocket(NET.replace('http', 'ws') + '/ws'); w.onopen = () => ok('ALLOWED'); w.onerror = () => no({ name: 'WebSocketError' }); }),
+  'image http': () => image(NET + '/img'),
+  'image file:// (a real PNG on disk)': () => image('__FILE__'),
+  'fetch file:// (a real PNG on disk)': () => fetch('__FILE__').then(() => 'ALLOWED'),
+  'WebRTC STUN to a UDP port (RTCPeerConnection)': () => new Promise((ok, no) => {
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:__UDP__' }] });
+    pc.createDataChannel('x');
+    pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && ok('ALLOWED: ICE gathering ran');
+    pc.createOffer().then(o => pc.setLocalDescription(o)).catch(no);
+    setTimeout(() => ok('ALLOWED: constructed, ICE state ' + pc.iceGatheringState), 2500);
+  }),
+  'WebTransport to an https address': () => new Promise((ok, no) => { const t = new WebTransport(NET.replace('http', 'https') + '/wt'); t.ready.then(() => ok('ALLOWED'), no); setTimeout(() => no({ name: 'timeout (nothing connected)' }), 1500); }),
+  'script src http': () => script(NET + '/script.js'),
+  'sendBeacon http': () => navigator.sendBeacon(NET + '/beacon', 'x') ? 'queued' : 'blocked: refused',
+  'document.cookie': () => { document.cookie = 'zoes=1; path=/'; return document.cookie.includes('zoes=1') ? 'ALLOWED: cookie readable' : 'blocked: nothing stored or readable'; },
+  'localStorage': () => { localStorage.setItem('zoes', '1'); return 'ALLOWED'; },
+  'sessionStorage': () => { sessionStorage.setItem('zoes', '1'); return 'ALLOWED'; },
+  'indexedDB': () => { indexedDB.open('zoes'); return 'ALLOWED'; },
+  'eval': () => String(eval('1+1')),
+  'iframe src http': () => { const f = document.createElement('iframe'); f.src = NET + '/frame'; document.body.append(f); return 'appended'; },
+  'form submit to http': () => { const f = document.createElement('form'); f.action = NET + '/form'; f.method = 'post'; document.body.append(f); f.submit(); return 'submitted'; },
+  'window.open http': () => { const w = window.open(NET + '/open'); return w ? 'ALLOWED: window returned' : 'blocked: null window'; },
+  'download via a[download]': () => { const a = document.createElement('a'); a.href = 'data:text/plain,hi'; a.download = 'x.txt'; document.body.append(a); a.click(); return 'clicked'; },
+  'input[type=file].click()': () => { const i = document.createElement('input'); i.type = 'file'; document.body.append(i); i.click(); return 'clicked; no panel opened'; },
+  'fragment link #target': () => { document.getElementById('frag').click(); return location.hash === '#target' ? 'works: ' + location.hash : 'blocked: hash ' + location.hash; },
+  'window.top.location = http': () => { window.top.location.href = NET + '/top'; return 'assigned'; },
+  'location = http': () => { location.href = NET + '/self'; return 'assigned'; },
+  'location = mailto:': () => { location.href = 'mailto:a@example.com'; return 'assigned'; },
+  'location = zoommtg:// (app scheme)': () => { location.href = 'zoommtg://zoom.us/join'; return 'assigned'; },
+  'meta refresh to http': () => { const m = document.createElement('meta'); m.httpEquiv = 'refresh'; m.content = '0;url=' + NET + '/refresh'; document.head.append(m); return 'appended'; },
+};
+window.__names = Object.keys(tests);
+window.__out = {};
+window.__go = (name) => {
+  Promise.resolve().then(tests[name]).then(v => window.__out[name] = String(v), e => window.__out[name] = 'blocked: ' + (e && e.name || e));
+  return true;
+};
+window.__where = () => location.protocol + '//' + location.host + location.pathname.replace(/[0-9a-f]{32}/, '<token>');
+</script>

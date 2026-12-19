@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Static loads</title>
+<link rel="stylesheet" href="__NET__/style.css">
+<link rel="icon" href="__NET__/favicon.ico">
+<link rel="prefetch" href="__NET__/prefetch">
+<link rel="preconnect" href="__NET__">
+<link rel="dns-prefetch" href="__NET__">
+<meta http-equiv="refresh" content="1;url=__NET__/refresh">
+<style>
+  @import url("__NET__/import.css");
+  body { background: url("__NET__/background.png"); font-family: url("__NET__/font.woff2"); }
+  @font-face { font-family: remote; src: url("__NET__/font.woff2"); }
+  h1 { font-family: remote; }
+</style>
+<body>
+<h1>Static loads</h1>
+<img id="http" src="__NET__/img.png">
+<img id="srcset" srcset="__NET__/a.png 1x, __NET__/b.png 2x" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+<img id="file" src="__FILE__">
+<img id="data" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==">
+<iframe src="__NET__/frame"></iframe>
+<video src="__NET__/video.mp4"></video>
+<audio src="__NET__/audio.mp3"></audio>
+<object data="__NET__/object"></object>
+<embed src="__NET__/embed">
+<a href="__NET__/ping" ping="__NET__/ping-beacon">link</a>
+<form action="__NET__/form"><input name="x"></form>

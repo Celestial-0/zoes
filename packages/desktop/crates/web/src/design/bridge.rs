@@ -1,0 +1,364 @@
+//! What a page may tell the app. Everything a page posts is untrusted: it is bound to the page instance that was
+//! loaded, read only in the mode that allows it, and cut to sizes the app expects. A page can report; it can't command.
+
+#![cfg_attr(all(not(wkwebview), not(test)), expect(dead_code, reason = "only the WKWebView surface runs it; other builds compile it for its tests"))]
+
+use super::geometry::{Bounds, Viewport};
+use super::policy::Mode;
+use serde::Deserialize;
+
+/// What the app knows about the design a page shows; the page never states it, so it can't misstate it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Binding {
+    pub host_id: String,
+    pub design_id: String,
+    pub content_rev: u64,
+}
+
+/// An element the user picked, tied to the design and revision it was picked in.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Pick {
+    pub binding: Binding,
+    /// Matches exactly one element of the document it was read from.
+    pub selector: String,
+    pub label: String,
+    pub tag: String,
+    /// Viewport pixels, from `getBoundingClientRect()`.
+    pub bounds: Bounds,
+}
+
+/// A page instance's report that it is laid out.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Laid {
+    /// What the page measured as its viewport, to compare with the device's.
+    pub viewport: Viewport,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Report {
+    Ready(Laid),
+    Picked(Pick),
+    /// Esc in the page turned the picker off.
+    Ended,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reject {
+    TooLarge,
+    Malformed,
+    /// Not from the page instance now shown.
+    WrongToken,
+    /// A kind of report this mode doesn't take.
+    WrongMode,
+    BadSelector,
+    /// The page counted another number of elements than one for the selector.
+    NotUnique,
+    BadLabel,
+    BadTag,
+    BadBounds,
+    BadViewport,
+}
+
+pub const MAX_MESSAGE: usize = 4096;
+pub const MAX_SELECTOR: usize = 512;
+pub const MAX_SEGMENTS: usize = 24;
+pub const MAX_LABEL: usize = 80;
+pub const MAX_TAG: usize = 32;
+const MAX_COORD: f32 = 100_000.;
+const MAX_VIEWPORT: u32 = 10_000;
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+enum Raw {
+    Ready { t: String, width: u32, height: u32 },
+    Pick { t: String, selector: String, n: u32, label: String, tag: String, x: f64, y: f64, w: f64, h: f64 },
+    Ended { t: String },
+}
+
+/// One page instance's side of the bridge.
+pub struct Bridge {
+    token: String,
+    binding: Binding,
+    mode: Mode,
+}
+
+impl Bridge {
+    pub fn new(token: String, binding: Binding, mode: Mode) -> Self {
+        Self { token, binding, mode }
+    }
+
+    /// What the message `body` reports, if it comes from this page instance and is well formed.
+    pub fn accept(&self, body: &str) -> Result<Report, Reject> {
+        if body.len() > MAX_MESSAGE {
+            return Err(Reject::TooLarge);
+        }
+        let raw: Raw = serde_json::from_str(body).map_err(|_| Reject::Malformed)?;
+        let token = match &raw {
+            Raw::Ready { t, .. } | Raw::Pick { t, .. } | Raw::Ended { t } => t,
+        };
+        if !constant_time_eq(token.as_bytes(), self.token.as_bytes()) {
+            return Err(Reject::WrongToken);
+        }
+        match raw {
+            Raw::Ready { width, height, .. } => {
+                if !(1..=MAX_VIEWPORT).contains(&width) || !(1..=MAX_VIEWPORT).contains(&height) {
+                    return Err(Reject::BadViewport);
+                }
+                Ok(Report::Ready(Laid { viewport: Viewport { width, height } }))
+            }
+            Raw::Ended { .. } if self.mode == Mode::Select => Ok(Report::Ended),
+            Raw::Pick { selector, n, label, tag, x, y, w, h, .. } if self.mode == Mode::Select => {
+                if !valid_selector(&selector) {
+                    return Err(Reject::BadSelector);
+                }
+                if n != 1 {
+                    return Err(Reject::NotUnique);
+                }
+                if !valid_label(&label) {
+                    return Err(Reject::BadLabel);
+                }
+                if !valid_tag(&tag) {
+                    return Err(Reject::BadTag);
+                }
+                let bounds = bounds(x, y, w, h).ok_or(Reject::BadBounds)?;
+                Ok(Report::Picked(Pick { binding: self.binding.clone(), selector, label, tag, bounds }))
+            }
+            _ => Err(Reject::WrongMode),
+        }
+    }
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0, |diff, (a, b)| diff | (a ^ b)) == 0
+}
+
+fn bounds(x: f64, y: f64, w: f64, h: f64) -> Option<Bounds> {
+    let finite = [x, y, w, h].iter().all(|v| v.is_finite());
+    let limit = f64::from(MAX_COORD);
+    if !finite || x.abs() > limit || y.abs() > limit || !(w > 0. && w <= limit) || !(h > 0. && h <= limit) {
+        return None;
+    }
+    Some(Bounds { x: x as f32, y: y as f32, width: w as f32, height: h as f32 })
+}
+
+fn ident(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && s.len() <= 64 && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+pub fn valid_tag(tag: &str) -> bool {
+    tag.len() <= MAX_TAG
+        && tag.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+        && tag.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+pub fn valid_label(label: &str) -> bool {
+    !label.is_empty() && label.chars().count() <= MAX_LABEL && !label.chars().any(char::is_control)
+}
+
+/// Whether `selector` is one the picker writes: segments joined by ` > `, each `#id` or `tag` with at most one
+/// `.class` and one `:nth-of-type(n)`. Nothing else is accepted, so a selector can't carry script or markup when
+/// it is handed on, and it names an element by its place in the document rather than by a name the page chose
+/// freely. That it resolves to exactly one element is the picker's check, made against the page it picks in.
+pub fn valid_selector(selector: &str) -> bool {
+    if selector.is_empty() || selector.len() > MAX_SELECTOR {
+        return false;
+    }
+    let segments: Vec<&str> = selector.split(" > ").collect();
+    segments.len() <= MAX_SEGMENTS && segments.iter().all(|s| segment(s))
+}
+
+fn segment(segment: &str) -> bool {
+    if let Some(id) = segment.strip_prefix('#') {
+        return ident(id);
+    }
+    let rest = match segment.split_once(":nth-of-type(") {
+        Some((rest, tail)) => {
+            let Some(n) = tail.strip_suffix(')') else { return false };
+            if n.is_empty() || n.len() > 4 || !n.chars().all(|c| c.is_ascii_digit()) || n.starts_with('0') {
+                return false;
+            }
+            rest
+        }
+        None => segment,
+    };
+    let (tag, class) = match rest.split_once('.') {
+        Some((tag, class)) => (tag, Some(class)),
+        None => (rest, None),
+    };
+    valid_tag(tag) && class.is_none_or(ident)
+}
+
+/// An unpredictable page token: what a page instance must say to be heard.
+pub fn new_token() -> String {
+    use std::hash::{BuildHasher, Hasher, RandomState};
+    let mut token = String::with_capacity(32);
+    for salt in 0..2u8 {
+        let mut hasher = RandomState::new().build_hasher();
+        hasher.write_u8(salt);
+        token.push_str(&format!("{:016x}", hasher.finish()));
+    }
+    token
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bridge(mode: Mode) -> Bridge {
+        Bridge::new("tok".into(), Binding { host_id: "h1".into(), design_id: "d1".into(), content_rev: 8 }, mode)
+    }
+
+    fn pick(overrides: &[(&str, serde_json::Value)]) -> String {
+        let mut message =
+            serde_json::json!({"kind":"pick","t":"tok","selector":"#hero > h1","n":1,"label":"Kyoto, a guide","tag":"h1","x":40.5,"y":120,"w":600,"h":72});
+        for (key, value) in overrides {
+            message[*key] = value.clone();
+        }
+        message.to_string()
+    }
+
+    #[test]
+    fn a_pick_carries_the_design_and_revision_the_app_loaded_not_ones_the_page_states() {
+        let forged = pick(&[("designId", "other".into()), ("contentRev", 99.into())]);
+        assert_eq!(bridge(Mode::Select).accept(&forged), Err(Reject::Malformed));
+        let Ok(Report::Picked(p)) = bridge(Mode::Select).accept(&pick(&[])) else { panic!("not a pick") };
+        assert_eq!(p.binding, Binding { host_id: "h1".into(), design_id: "d1".into(), content_rev: 8 });
+        assert_eq!((p.selector.as_str(), p.label.as_str(), p.tag.as_str()), ("#hero > h1", "Kyoto, a guide", "h1"));
+        assert_eq!(p.bounds, Bounds { x: 40.5, y: 120., width: 600., height: 72. });
+    }
+
+    #[test]
+    fn a_message_from_another_page_instance_is_refused() {
+        for token in ["", "tok2", "to", "TOK"] {
+            assert_eq!(bridge(Mode::Select).accept(&pick(&[("t", token.into())])), Err(Reject::WrongToken), "{token:?}");
+        }
+        assert_eq!(bridge(Mode::Select).accept(r#"{"kind":"ended","t":"old"}"#), Err(Reject::WrongToken));
+    }
+
+    #[test]
+    fn a_preview_page_can_say_it_is_ready_but_cannot_pick_or_end_a_pick() {
+        let preview = bridge(Mode::Preview);
+        assert_eq!(preview.accept(&pick(&[])), Err(Reject::WrongMode));
+        assert_eq!(preview.accept(r#"{"kind":"ended","t":"tok"}"#), Err(Reject::WrongMode));
+        let ready = preview.accept(r#"{"kind":"ready","t":"tok","width":1280,"height":860}"#);
+        assert_eq!(ready, Ok(Report::Ready(Laid { viewport: Viewport { width: 1280, height: 860 } })));
+    }
+
+    #[test]
+    fn a_select_page_reports_ready_and_the_end_of_a_pick() {
+        let select = bridge(Mode::Select);
+        assert!(matches!(select.accept(r#"{"kind":"ready","t":"tok","width":390,"height":844}"#), Ok(Report::Ready(_))));
+        assert_eq!(select.accept(r#"{"kind":"ended","t":"tok"}"#), Ok(Report::Ended));
+    }
+
+    #[test]
+    fn an_oversize_or_malformed_message_is_refused_before_it_is_read() {
+        let select = bridge(Mode::Select);
+        assert_eq!(select.accept(&pick(&[("label", "x".repeat(MAX_MESSAGE).into())])), Err(Reject::TooLarge));
+        for body in ["", "moved", "{}", "[]", r#"{"kind":"pick"}"#, r#"{"kind":"command","t":"tok"}"#, r#"{"kind":"ended","t":"tok","run":"rm"}"#] {
+            assert_eq!(select.accept(body), Err(Reject::Malformed), "{body}");
+        }
+    }
+
+    #[test]
+    fn bounds_must_be_finite_positive_in_size_and_within_reason() {
+        let select = bridge(Mode::Select);
+        for (key, value) in [("w", 0.), ("w", -4.), ("h", 0.), ("w", 1e9), ("x", 1e9), ("y", -1e9)] {
+            assert_eq!(select.accept(&pick(&[(key, value.into())])), Err(Reject::BadBounds), "{key}={value}");
+        }
+        assert_eq!(select.accept(&pick(&[("x", serde_json::Value::Null)])), Err(Reject::Malformed));
+        assert!(select.accept(&pick(&[("x", (-30).into()), ("y", (-12).into())])).is_ok());
+    }
+
+    #[test]
+    fn a_selector_the_page_counts_other_than_once_is_not_a_pick() {
+        let select = bridge(Mode::Select);
+        for n in [0, 2, 40] {
+            assert_eq!(select.accept(&pick(&[("n", n.into())])), Err(Reject::NotUnique), "{n} matches");
+        }
+        let mut without = serde_json::from_str::<serde_json::Value>(&pick(&[])).unwrap();
+        without.as_object_mut().unwrap().remove("n");
+        assert_eq!(select.accept(&without.to_string()), Err(Reject::Malformed));
+        assert_eq!(select.accept(&pick(&[("n", (-1).into())])), Err(Reject::Malformed));
+    }
+
+    #[test]
+    fn labels_and_tags_have_to_look_like_what_the_picker_writes() {
+        let select = bridge(Mode::Select);
+        assert_eq!(select.accept(&pick(&[("label", "".into())])), Err(Reject::BadLabel));
+        assert_eq!(select.accept(&pick(&[("label", "a\nb".into())])), Err(Reject::BadLabel));
+        assert_eq!(select.accept(&pick(&[("label", "é".repeat(MAX_LABEL + 1).into())])), Err(Reject::BadLabel));
+        assert!(select.accept(&pick(&[("label", "é".repeat(MAX_LABEL).into())])).is_ok());
+        for tag in ["", "H1", "h1>", "img src=x", &"a".repeat(MAX_TAG + 1)] {
+            assert_eq!(select.accept(&pick(&[("tag", tag.into())])), Err(Reject::BadTag), "{tag:?}");
+        }
+        assert!(select.accept(&pick(&[("tag", "my-card".into())])).is_ok());
+    }
+
+    #[test]
+    fn a_ready_report_needs_a_plausible_viewport() {
+        let select = bridge(Mode::Select);
+        for (w, h) in [(0, 800), (800, 0), (10_001, 800)] {
+            let body = format!(r#"{{"kind":"ready","t":"tok","width":{w},"height":{h}}}"#);
+            assert_eq!(select.accept(&body), Err(Reject::BadViewport), "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn selectors_the_picker_writes_are_accepted() {
+        for selector in [
+            "html",
+            "#hero",
+            "#hero > h1",
+            "body > main > section.cards:nth-of-type(2) > article:nth-of-type(3) > h2",
+            "div.Artwork_HkJNWQ",
+            "ul > li:nth-of-type(12)",
+            "#a_b-c9 > my-card.big-one > p",
+            "p > #id",
+        ] {
+            assert!(valid_selector(selector), "{selector}");
+        }
+    }
+
+    #[test]
+    fn a_selector_that_could_carry_anything_but_a_position_is_refused() {
+        for selector in [
+            "",
+            " ",
+            "div,span",
+            "div span",
+            "div>span",
+            "a[href^=javascript]",
+            "#x\"]",
+            "#x{color:red}",
+            "div.a.b",
+            "div:hover",
+            "div:nth-of-type(0)",
+            "div:nth-of-type(-1)",
+            "div:nth-of-type(2n)",
+            "div:nth-of-type(12345)",
+            "div:nth-of-type(2",
+            "#1abc",
+            "#a b",
+            "*",
+            ".card",
+            "DIV",
+            "div.<img>",
+            "div\\31 ",
+            "div > ",
+        ] {
+            assert!(!valid_selector(selector), "{selector:?}");
+        }
+        assert!(!valid_selector(&format!("div{}", " > p".repeat(MAX_SEGMENTS))));
+        assert!(!valid_selector(&"a".repeat(MAX_SELECTOR + 1)));
+    }
+
+    #[test]
+    fn tokens_are_32_hex_digits_and_do_not_repeat() {
+        let (a, b) = (new_token(), new_token());
+        assert_eq!(a.len(), 32);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+}
