@@ -377,8 +377,19 @@ impl Editor {
     }
 
     pub(super) fn retry(&mut self, cx: &mut Context<Self>) {
-        if let Some(save) = self.editing.retry() {
+        if self.editing.reconciling() {
+            self.reading = Some(Reading::Reconcile);
+            cx.emit(EditorEvent::Read);
+        } else if let Some(save) = self.editing.retry() {
             cx.emit(EditorEvent::Save(save));
+        }
+        cx.notify();
+    }
+
+    /// The read asked for failed: the pane says so, and Retry asks again for a save that may have landed.
+    pub(crate) fn read_failed(&mut self, why: String, cx: &mut Context<Self>) {
+        if self.reading.take().is_some() {
+            self.editing.failed(why);
             cx.notify();
         }
     }
