@@ -33,13 +33,11 @@ var defaultViewports = []string{"desktop", "phone"}
 // Service is an agent's Design operations. The chat and its folder come from the authenticated session, never from
 // the arguments: an agent can only reach the design bound to its chat, in the project its folder belongs to.
 type Service struct {
-	Store  *design.Store
-	Router *Router
-	// Project is the registered project holding cwd.
+	Store   *design.Store
+	Router  *Router
 	Project func(cwd string) (string, bool)
 }
 
-// Caller is the session a tool call came from.
 type Caller struct {
 	AgentID string
 	Cwd     string
@@ -213,7 +211,6 @@ func document(a SaveArgs) ([]byte, error) {
 
 var titleTag = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 
-// pageTitle is the page's <title> with whitespace folded and cut to MaxTitle, or "Untitled design".
 func pageTitle(doc []byte) string {
 	if m := titleTag.FindSubmatch(doc); m != nil {
 		title := strings.Join(strings.Fields(html.UnescapeString(string(m[1]))), " ")

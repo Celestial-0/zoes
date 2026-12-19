@@ -175,7 +175,6 @@ func (c *conn) renderedPage(agentID, callID string) (path, title, cwd string, ok
 	return path, title, cwd, true
 }
 
-// agentCwd is the folder of a chat, running or kept.
 func (c *conn) agentCwd(agentID string) (string, bool) {
 	if a, err := c.s.Agents.Get(agentID); err == nil {
 		return a.Summary().Cwd, true

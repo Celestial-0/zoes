@@ -1,6 +1,5 @@
-// Package design keeps Zoes Design's library in pocketd.db: folders, designs, and each design's append-only
-// revisions. It knows nothing of websockets or the registry; the caller resolves a project before it asks for a write
-// and the store checks the project is still there inside the transaction.
+// Package design stores folders, designs and their append-only revisions. The caller resolves a project before a
+// write; the store rechecks it inside the transaction.
 package design
 
 import (
@@ -22,14 +21,10 @@ import (
 
 const (
 	MaxDocument = proto.MaxDesignDocument
-	// MaxName is the most characters a folder's name has.
-	MaxName = 60
-	// MaxTitle is the most characters kept of a design's title.
-	MaxTitle = 200
-	// PageSize is the most designs List returns at once.
-	PageSize = 100
-	// MaxMove is the most designs one move or new folder takes.
-	MaxMove = 500
+	MaxName     = 60
+	MaxTitle    = 200
+	PageSize    = 100
+	MaxMove     = 500
 	// Reserved is the name of the view of designs in no folder.
 	Reserved = "Unfiled"
 
@@ -88,7 +83,6 @@ type Author struct {
 	Ref  string
 }
 
-// Import is a page an agent rendered, saved as a new design.
 type Import struct {
 	AgentID   string
 	CallID    string
@@ -178,7 +172,6 @@ func fold(s string) string {
 	return b.String()
 }
 
-// cleanName is the name trimmed, or ErrInvalid when it can't name a folder.
 func cleanName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	n := utf8.RuneCountInString(name)
@@ -249,7 +242,6 @@ func (s *Store) write(change func(tx *sql.Tx) (Result, *Event, error)) (Result, 
 	return r, nil
 }
 
-// expect fails with ErrConflict unless the catalog is at v.
 func expect(tx *sql.Tx, v int64) (int64, error) {
 	cur, err := version(tx)
 	if err != nil {
@@ -261,7 +253,6 @@ func expect(tx *sql.Tx, v int64) (int64, error) {
 	return cur, nil
 }
 
-// ByOrigin finds the design the call of an agent was saved as.
 func (s *Store) ByOrigin(agentID, callID string) (Result, bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -379,7 +370,6 @@ func pruneBodies(tx *sql.Tx, designID string, latest int64) error {
 	return err
 }
 
-// Get is a design and its current document.
 func (s *Store) Get(designID string) (Summary, []byte, error) {
 	if !validID(designID) {
 		return Summary{}, nil, ErrInvalid
@@ -482,7 +472,6 @@ func parseCursor(c string) (int64, string, error) {
 	return n, after, nil
 }
 
-// requireDesigns fails with ErrNotFound unless every id is a design.
 func requireDesigns(tx *sql.Tx, ids []string) error {
 	var n int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM designs WHERE id IN (`+placeholders(len(ids))+`)`, anys(ids)...).Scan(&n); err != nil {

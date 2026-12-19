@@ -52,7 +52,6 @@ func designServerAt(t *testing.T, who peer.Principal, path, project string, opts
 		t.Fatal(err)
 	}
 	agents, d, p := local(t, who, append([]func(*Server){func(s *Server) { s.Design, s.Registry, s.HostID = e.store, reg, "h1" }}, opts...)...)
-	// render adds a successful html_render call to a chat running in the project and returns the page's path.
 	render := func(agent, call, title, html string, ok bool) string {
 		a, err := agents.Get(agent)
 		if err != nil {

@@ -24,7 +24,6 @@ func desktopHello(p *phone, caps string) map[string]any {
 	return hello
 }
 
-// service is an agent's view of the library, resolving a folder to the one registered project.
 func (e *designEnv) service(router *designagent.Router) *designagent.Service {
 	return &designagent.Service{Store: e.store, Router: router, Project: func(cwd string) (string, bool) {
 		var id string
@@ -80,7 +79,6 @@ func TestDesignAgentVerbsWithoutTheCapAreMalformed(t *testing.T) {
 	}
 }
 
-// savedPage saves a page chat a2 rendered as a design in the server's project and returns its id.
 func savedPage(t *testing.T, p *phone, render func(id, call, title, html string, ok bool) string) string {
 	t.Helper()
 	render("a2", "call_1", "Kyoto", "<h1>Kyoto</h1>", true)

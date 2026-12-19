@@ -76,7 +76,6 @@ func (f fields) designInt(key string, dst *int64) bool {
 	return true
 }
 
-// DesignVerbs are the verbs CapDesign adds.
 func DesignVerbs() []string { return slices.Sorted(maps.Keys(designVerbs)) }
 
 type DesignFolder struct {
