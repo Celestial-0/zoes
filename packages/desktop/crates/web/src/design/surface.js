@@ -155,7 +155,7 @@
       const selector = selectorFor(el);
       const r = el.getBoundingClientRect();
       if (!selector || !(r.width > 0 && r.height > 0)) return;
-      post({ kind: 'pick', selector, n: document.querySelectorAll(selector).length, label: labelFor(el), tag: tagOf(el), x: r.left, y: r.top, w: r.width, h: r.height });
+      post({ kind: 'pick', selector, n: document.querySelectorAll(selector).length, label: labelFor(el), tag: tagOf(el), text: cut(el.innerText || '', 40), px: parseFloat(getComputedStyle(el).fontSize) || 0, x: r.left, y: r.top, w: r.width, h: r.height });
     }, true);
     addEventListener('mousemove', (e) => {
       const el = on ? target(e) : null;
