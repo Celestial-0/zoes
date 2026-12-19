@@ -1,3 +1,12 @@
 {
-   "signedContributors": []
+  "signedContributors": [
+    {
+      "name": "RavenRepo",
+      "id": 200507290,
+      "comment_id": 7870797502,
+      "created_at": "2026-12-19T16:43:46Z",
+      "repoId": 1397294753,
+      "pullRequestNo": 526
+    }
+  ]
 }
