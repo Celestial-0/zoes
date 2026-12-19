@@ -12,5 +12,6 @@
   <key>CFBundleVersion</key><string>@VERSION@</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Zoes listens only while you dictate a prompt.</string>
 </dict>
 </plist>

@@ -1,6 +1,7 @@
 use super::machine::Blocker;
 use super::machine::Machine;
 use crate::composer::Chips;
+use gpui_kit::Entity;
 use std::path::PathBuf;
 
 pub(crate) struct Project {
@@ -26,4 +27,6 @@ pub(crate) struct Side {
     pub(crate) chips: Chips,
     pub(crate) attachments: PathBuf,
     pub(crate) suggest_key: Option<String>,
+    /// Holds the dictation the prompt's mic shows and drives.
+    pub(crate) composer: Entity<crate::chat::composer::ComposerState>,
 }

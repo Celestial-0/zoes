@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zoes · Compact dictation</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light dark;--page:#f7f7f7;--surface:white;--ink:#111113;--secondary:#6f6f78;--muted:#8b8b94;--dot:#11111312;--edge:#1111131f;--fill:#1111130b;--blue:#3882ed;--ease:cubic-bezier(.23,1,.32,1)}
+@media(prefers-color-scheme:dark){
+ :root{--page:#141414;--surface:#1f1f1f;--ink:#ebebeb;--secondary:#b4b4b4;--muted:#979797;--dot:#ffffff12;--edge:#ebebeb24;--fill:#ebebeb14;--blue:#70afff;}
+}
+body{margin:0;background:radial-gradient(var(--dot) .8px,transparent 1px) center/14px 14px var(--page);color:var(--ink);font:13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+main{min-height:100svh;display:grid;place-items:center;padding:100px 16px 130px}
+section{width:min(600px,100%);min-width:0}
+h1{text-align:center;font-size:21px;line-height:25px;letter-spacing:-.45px;margin:0 0 20px;font-weight:600}
+button,select,textarea{font:inherit;color:inherit;border:none;background:none;padding:0}
+button,select{cursor:pointer}
+button{display:grid;place-items:center}
+button:focus-visible,label:has(select:focus-visible){outline:2px solid var(--blue);outline-offset:2px}
+svg{display:block;flex:none;fill:currentColor}
+.box{border-radius:22px;background:var(--surface);box-shadow:0 0 0 1px var(--edge),0 2px 4px #11111305,0 8px 28px #1111130f;position:relative}
+.box:has(textarea:focus){box-shadow:0 0 0 1px var(--muted),0 8px 28px #11111314}
+.input{padding:19px 19px 0}
+textarea{display:block;width:100%;outline:none;resize:none;font-size:14.5px;line-height:22px;min-height:44px;max-height:154px;field-sizing:content}
+textarea::placeholder{color:var(--muted)}
+.bar,.actions,.context,label,.meter,.file{display:flex;align-items:center}
+.bar{gap:4px;padding:4px 8px 6px 11px}
+label,.bar button,.file button{border-radius:10px;transition:transform 140ms var(--ease)}
+label{gap:6px;position:relative;height:30px;padding:0 7px;font-size:12.5px;font-weight:500;white-space:nowrap}
+label svg,.bar button{color:var(--secondary)}
+label .claude{color:#d97757}
+label span{color:var(--muted);font-weight:400}
+label select{position:absolute;inset:0;width:100%;opacity:0}
+label:hover,.bar button:hover,.file button:hover{background:var(--fill)}
+.actions{gap:4px;margin-left:auto}
+.bar button{width:32px;height:32px;flex:none}
+.bar button.mic{color:var(--ink);background:var(--fill);border-radius:50%}
+.bar button.mic:hover{background:var(--edge)}
+.bar .primary,.bar .primary:hover{width:28px;height:28px;margin-left:4px;border-radius:50%;background:#ca5305;color:white}
+.bar .primary:hover{opacity:.86}
+.bar button:active{transform:scale(.93)}
+.context{padding:10px 3px 0;gap:8px;color:var(--secondary);flex-wrap:wrap}
+.context span,.file{display:flex;align-items:center;gap:6px;background:var(--fill);border-radius:8px;padding:7px 9px;font-size:12.5px}
+.context code{font:12px ui-monospace,Menlo,monospace}
+.file{margin:0 16px 0 19px;width:fit-content;max-width:90%;overflow-wrap:anywhere}
+.file button{height:21px;width:21px;flex:none}
+.note{text-align:center;color:var(--secondary);font-size:12px;margin:28px auto 0;line-height:18px}
+#sent{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 18px auto;width:fit-content;max-width:90%;padding:12px 16px;background:var(--fill);border-radius:15px;font-size:14px;line-height:20px}
+[hidden]{display:none!important}
+.bar #keep{display:flex;align-items:center;gap:6px;height:28px;width:auto;padding:0 10px;border-radius:14px;background:#303030;color:#f4f4f4;box-shadow:inset 0 0 0 .5px #ffffff12;transform-origin:right;animation:open .18s var(--ease)}
+#keep:hover{background:#383838}
+#keep:before{content:"";width:10px;height:10px;border-radius:2.5px;background:currentColor}
+time{font-size:15px;font-variant-numeric:tabular-nums;line-height:1}
+.meter{height:16px;gap:2px;opacity:.68}
+.meter i{width:2px;height:3px;background:currentColor;border-radius:2px;animation:voice .74s ease-in-out infinite}
+.meter i:nth-child(2){animation-delay:-.17s;animation-duration:.58s}
+.meter i:nth-child(3){animation-delay:-.32s;animation-duration:.87s}
+.meter i:nth-child(4){animation-delay:-.46s;animation-duration:.68s}
+.meter i:nth-child(5){animation-delay:-.61s}
+.meter.quiet i{animation-name:soft}
+@keyframes open{from{transform:scale(.87);opacity:0}}
+@keyframes voice{0%,100%{transform:scaleY(1)}32%{transform:scaleY(3.8)}68%{transform:scaleY(1.6)}82%{transform:scaleY(2.3)}}
+@keyframes soft{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.32)}}
+@media(prefers-color-scheme:light){.bar #keep{background:#ebebeb;color:#222}.bar #keep:hover{background:#dedede}}
+@media(max-width:495px){.effort,.context span:nth-child(3){display:none}label{padding:0 4px;gap:3px}.actions{gap:1px}.bar .primary{margin-left:5px}}
+@media(max-width:398px){.access svg,.model .chevron-down{display:none}.bar{padding-left:6px;gap:0}.bar label{font-size:12px}}
+@media(max-width:360px){.bar{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){.box *{animation:none!important;transition:none!important}}
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M9 5C9 3.343146 10.343146 2 12 2L12 2C13.656854 2 15 3.343146 15 5L15 11C15 12.656854 13.656854 14 12 14L12 14C10.343146 14 9 12.656854 9 11ZM19 11C19 14.865993 15.865993 18 12 18C8.134007 18 5 14.865993 5 11M12 18V22M8 22H16"/>
+</symbol>
+<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M5 12H19M11.995 19.005V5.005"/>
+</symbol>
+<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M7 7L17 17M17 7L7 17"/>
+</symbol>
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M5 12L9.66667 17L19 7"/>
+</symbol>
+<symbol id="i-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M5 11.8771L11.5875 5.17385C11.8153 4.94205 12.1847 4.94205 12.4125 5.17385L19 11.8771M12 19V5.94129"/>
+</symbol>
+<symbol id="i-laptop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M4 16V6C4 4.8954 4.8954 4 6 4H18C19.1046 4 20 4.8954 20 6V16M2.5 16H21.5C21.7761 16 22 16.2239 22 16.5V18C22 19.1046 21.1046 20 20 20H4C2.8954 20 2 19.1046 2 18V16.5C2 16.2239 2.2239 16 2.5 16Z"/>
+</symbol>
+<symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M3 7C3 5.3431 4.3431 4 6 4L8.6716 4C9.202 4 9.7107 4.2107 10.0858 4.5858L11.4142 5.9142C11.7893 6.2893 12.298 6.5 12.8284 6.5L18 6.5C19.6569 6.5 21 7.8431 21 9.5L21 17C21 18.6569 19.6569 20 18 20L6 20C4.3431 20 3 18.6569 3 17Z"/>
+</symbol>
+<symbol id="i-branch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M6 21V9C6.16667 12 8.2 18 15 18M6 9C7.65685 9 9 7.65685 9 6C9 4.34315 7.65685 3 6 3C4.34315 3 3 4.34315 3 6C3 7.65685 4.34315 9 6 9ZM18 21C19.6569 21 21 19.6569 21 18C21 16.3431 19.6569 15 18 15C16.3431 15 15 16.3431 15 18C15 19.6569 16.3431 21 18 21Z"/>
+</symbol>
+<symbol id="i-worktree" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M6 9V15C6 13.34315 7.34315 12 9 12H15C16.65685 12 18 10.65685 18 9M6 3C7.65685 3 9 4.34315 9 6C9 7.65685 7.65685 9 6 9C4.34315 9 3 7.65685 3 6C3 4.34315 4.34315 3 6 3ZM18 3C19.6569 3 21 4.34315 21 6C21 7.65685 19.6569 9 18 9C16.3431 9 15 7.65685 15 6C15 4.34315 16.3431 3 18 3ZM6 15C7.65685 15 9 16.3431 9 18C9 19.6569 7.65685 21 6 21C4.34315 21 3 19.6569 3 18C3 16.3431 4.34315 15 6 15Z"/>
+</symbol>
+<symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M5.1825 5.168C7.8303 4.854 9.8295 3.532 11.0242 2.373C11.537 1.876 12.463 1.876 12.9758 2.373C14.1705 3.532 16.1697 4.854 18.8175 5.168C19.4672 5.246 20 5.751 20 6.383V12.571C20 14.345 19.7111 16.151 18.612 17.573C17.4097 19.128 15.5033 20.87 12.8298 21.852C12.2945 22.049 11.7055 22.049 11.1702 21.852C8.4967 20.87 6.5903 19.128 5.388 17.573C4.2889 16.151 4 14.345 4 12.571V6.383C4 5.751 4.5328 5.246 5.1825 5.168Z"/>
+</symbol>
+<symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M6 9L12 15L18 9"/>
+</symbol>
+<symbol id="i-claude" viewBox="0 0 24 24"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></symbol>
+</svg>
+<main><section>
+<h1>What should we build next?</h1>
+<div id="sent" hidden></div>
+<div class="box">
+ <div class="input"><textarea rows="2" placeholder="Ask, build, / for commands, @ for files" aria-label="Prompt"></textarea></div>
+ <div class="file" hidden><span></span><button aria-label="Remove attachment">×</button></div>
+ <div id="stage"></div>
+</div>
+<div class="context"></div>
+<div class="note" role="status"></div>
+<input id="file" type="file" hidden>
+</section></main>
+<script>
+{
+const $=s=>document.querySelector(s), box=$('.box'), input=$('textarea'), note=$('.note')
+const icon=(name,n=16)=>`<svg class="${name}" width="${n}" height="${n}" aria-hidden="true"><use href="#i-${name}"/></svg>`
+$('.context').innerHTML=[['laptop','This Mac'],['folder','zoes'],['worktree','Worktree'],['branch','<code>main</code>']].map(([glyph,title])=>`<span>${icon(glyph,14)}${title}</span>`).join('')
+const btn=(id,title,glyph,cls='')=>`<button id="${id}" class="${cls}" aria-label="${title}" title="${title}">${icon(glyph,18)}</button>`
+const options={model:['Opus 5.5','Sonnet 4.6'],access:['Ask','Edits','Auto','Full']}
+const selected={model:0,access:0}
+function menu(key,glyph){
+ const labels=options[key]
+ return `<label class="${key}">${icon(glyph)}${labels[selected[key]]}${key==='model'?'<span class="effort">High</span>':''}${icon('chevron-down',12)}
+ <select aria-label="${key}">${labels.map((label,i)=>`<option ${i===selected[key]?'selected':''}>${label}</option>`).join('')}</select></label>`
+}
+const stage=$('#stage')
+const pill=`<button id="keep" title="Stop and edit" aria-label="Stop and edit"><time>0:00</time><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></button>`
+let listening=false, draft='', start=0, end=0, timer, began
+const speech='Check why the sidebar jumps when I switch branches and add a regression test.'.split(' ')
+function tick(){
+ const elapsed=(performance.now()-began)/1000
+ const seconds=Math.floor(elapsed)
+ if($('time')) $('time').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
+ const words=speech.slice(0,Math.floor(elapsed/.37)+1).join(' ')
+ const before=draft.slice(0,start), after=draft.slice(end)
+ const phrase=(/\S$/.test(before)?' ':'')+words
+ const text=before+phrase+(/^\w/.test(after)?' ':'')+after
+ const quiet=elapsed>5.4||Math.abs(elapsed-3.14)<.21
+ $('.meter').classList.toggle('quiet',quiet)
+ if(text!==input.value){
+  input.value=text
+  input.setSelectionRange(before.length+phrase.length,before.length+phrase.length)
+  fit()
+ }
+}
+function fit(){
+ input.style.height='auto'
+ input.style.height=Math.min(154,input.scrollHeight)+'px'
+ input.scrollTop=input.scrollHeight
+}
+function redraw(){
+ const voice=listening?pill:btn('mic','Start dictation','mic','mic')
+ const send=listening||input.value.trim()?btn('send','Send demo prompt','arrow-up','primary'):''
+ stage.innerHTML=`<div class="bar">${menu('model','claude')}${menu('access','shield')}<div class="actions">
+ ${btn('attach','Attach file','plus')}${voice}${send}</div></div>`
+ note.textContent=listening?'Simulated voice · Stop to edit · Esc to cancel':'Click the mic to preview dictation · No audio recorded'
+ fit()
+ if(listening)tick()
+}
+function begin(){
+ draft=input.value
+ start=input.selectionStart
+ end=input.selectionEnd
+ listening=input.readOnly=true
+ began=performance.now()
+ redraw()
+ input.focus()
+ timer=setInterval(tick,100)
+}
+function stop(keep){
+ clearInterval(timer)
+ listening=input.readOnly=false
+ if(!keep){input.value=draft;input.setSelectionRange(start,end)}
+ redraw()
+ input.focus()
+}
+function attach(file){
+ $('.file').hidden=!file
+ $('.file span').textContent=file?.name||''
+ if(!file)$('#file').value=''
+}
+function send(){
+ if(!input.value.trim())return
+ if(listening)stop(true)
+ $('#sent').hidden=false
+ $('#sent').textContent=input.value
+ input.value=''
+ attach(null)
+ redraw()
+ note.textContent='Preview only · Nothing was sent'
+}
+box.addEventListener('click',e=>{
+ const button=e.target.closest('button')
+ if(!button)return
+ switch(button.id){
+ case 'mic':begin();break
+ case 'keep':stop(true);break
+ case 'send':send();break
+ case 'attach':$('#file').click();break
+ default:attach(null)
+ }
+})
+stage.addEventListener('change',e=>{selected[e.target.getAttribute('aria-label')]=e.target.selectedIndex;redraw()})
+$('#file').onchange=e=>attach(e.target.files[0])
+input.oninput=()=>{fit();if(!listening && !!$('#send')!==!!input.value.trim())redraw()}
+input.onkeydown=e=>{
+ if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(listening)stop(true);else send()}
+}
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&listening)stop(false)
+})
+begin()
+}
+</script>
+</html>

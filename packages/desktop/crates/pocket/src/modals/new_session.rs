@@ -737,7 +737,11 @@ impl Desktop {
 
     fn on_new_form_event(&mut self, _: &Entity<NewForm>, ev: &NewFormEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            NewFormEvent::Start => self.start_session(window, cx),
+            NewFormEvent::Start => {
+                if !self.leave_prompt_dictation(true, window, cx) {
+                    self.start_session(window, cx)
+                }
+            }
             NewFormEvent::Typed => {
                 let (prompt, held) = self.new_form.read_with(cx, |f, cx| (f.prompt.clone(), f.composer.read(cx).draft.quotes.clone()));
                 crate::composer::quotes::retoken(&prompt, &held, cx);
@@ -1287,6 +1291,7 @@ impl Desktop {
             chips: self.composer_chips(&f.composer, &pick, repo, cx),
             attachments: self.store.home().join("attachments"),
             suggest_key: self.suggest_target(Prompt::Launch, cx).map(|t| t.key),
+            composer: self.chats.composer.clone(),
         }
     }
 

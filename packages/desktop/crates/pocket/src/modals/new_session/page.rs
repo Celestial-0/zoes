@@ -2,6 +2,7 @@ use super::{NewForm, NewFormEvent, Target};
 use crate::chat::composer::drop_zone;
 use crate::chat::composer::send_button::send_button;
 use crate::chat::composer::suggest::{Press, launch_list};
+use crate::chat::composer::voice;
 use crate::composer::Frame;
 use crate::composer::rich::rich_keys;
 use crate::field::{self, with_field};
@@ -193,6 +194,8 @@ impl Render for NewForm {
         let textarea = Textarea::new(&self.prompt);
         let trailing = link.map(IntoElement::into_any_element).into_iter().collect();
         let cards = self.ticket_cards(cx);
+        let voice =
+            voice::control(&side.composer, &side.composer.read(cx).voice, voice::Target::Prompt(self.prompt.clone()), "form-mic".into(), cx.reduce_motion());
         let frame = Frame {
             project: f.repo.clone(),
             typing,
@@ -201,6 +204,7 @@ impl Render for NewForm {
             pills: pill.into_iter().collect(),
             cards,
             trailing,
+            voice,
             send,
         };
         let composer = self.composer.update(cx, |c, cx| c.frame(textarea, frame, cx));

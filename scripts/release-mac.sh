@@ -145,7 +145,8 @@ sign_sparkle() {
 sign() {
   sign_sparkle
   codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP/Contents/Library/Helpers/ZoesUpdate.app"
-  codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP/Contents/Library/Helpers/AnywhereDaemon.app"
+  codesign --force --options runtime --timestamp \
+    --entitlements "$DESKTOP/assets/AnywhereDaemon.entitlements" --sign "$SIGN_ID" "$APP/Contents/Library/Helpers/AnywhereDaemon.app"
   codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP/Contents/MacOS/anywhere-notch"
   codesign --force --timestamp --options runtime \
     --entitlements "$DESKTOP/assets/Anywhere.entitlements" --sign "$SIGN_ID" "$APP"

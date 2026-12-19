@@ -90,7 +90,7 @@ impl Composer {
     }
 
     pub(crate) fn frame(&mut self, textarea: Textarea, f: Frame, cx: &mut Context<Self>) -> Div {
-        let Frame { project, typing, chips, attachments, pills, cards, trailing, send } = f;
+        let Frame { project, typing, chips, attachments, pills, cards, trailing, voice, send } = f;
         let (prompt, search, menu, slider) = (self.prompt.clone(), self.search.clone(), self.draft.menu, self.draft.slider.clone());
         let remove = |id: ElementId, take: fn(&mut Draft, usize), i: usize| {
             file_card::remove_button(
@@ -137,6 +137,7 @@ impl Composer {
             .child(div().flex_1())
             .children(trailing)
             .child(attach)
+            .children(voice)
             .child(send);
         // The search or the effort slider takes the keys while the model panel is open; closing it would leave them nowhere.
         let handoff = (menu != Some(Menu::Model)).then(|| {
@@ -181,6 +182,7 @@ pub(crate) struct Frame<'a> {
     /// Cards above the prompt, such as the Board tickets it starts.
     pub(crate) cards: Vec<AnyElement>,
     pub(crate) trailing: Vec<AnyElement>,
+    pub(crate) voice: Option<AnyElement>,
     pub(crate) send: Stateful<Div>,
 }
 

@@ -928,7 +928,8 @@ impl Render for Desktop {
                 if ev.keystroke.key != "escape" || this.screen == Screen::Board && this.board.read(cx).previewing_image() || this.chat_previewing_image(cx) {
                     return;
                 }
-                if this.dismiss_consent(cx)
+                if this.leave_prompt_dictation(false, window, cx)
+                    || this.dismiss_consent(cx)
                     || this.close_host_finder(cx)
                     || this.panels.update(cx, |p, _| p.cancel_drag())
                     || this.explorer.update(cx, |e, cx| {

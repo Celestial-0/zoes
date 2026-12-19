@@ -1,5 +1,6 @@
 use super::access_pill::Shown;
 use super::model_pill::Pill;
+use super::voice;
 use super::{
     ChatBoxEvent, ComposerState, INPUT_LINE_HEIGHT, INPUT_TEXT_SIZE, MIN_ROWS, attachments, frame_on, guess, marks_overlay, pointer_left, send_button,
     shows_button,
@@ -89,6 +90,9 @@ impl ComposerState {
         } else {
             None
         };
+        let voice = (!view_only)
+            .then(|| voice::control(&cx.entity(), &self.voice, voice::Target::Chat(agent.id.clone()), id(format!("chat-mic:{terminal}")), cx.reduce_motion()))
+            .flatten();
         let attach = (!view_only).then(|| {
             attachments::attach_button(
                 id(format!("chat-attach:{terminal}")),
@@ -126,7 +130,7 @@ impl ComposerState {
                 None => field.into_any_element(),
             }
         };
-        let (t, a, g) = (terminal.clone(), agent.id.clone(), agent.id.clone());
+        let (t, a, g, dictating) = (terminal.clone(), agent.id.clone(), agent.id.clone(), voice::Target::Chat(agent.id.clone()));
         let accept = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             if this.take_guess(&g, window, cx) {
                 cx.stop_propagation();
@@ -141,6 +145,7 @@ impl ComposerState {
             .children(map)
             .child(div().flex_1())
             .children(attach)
+            .children(voice)
             .children(send);
         crate::composer::rich::rich_keys(&self.input, frame_on(self.suggest_keys(listed, div(), cx), typing), cx)
             .on_mouse_down(
@@ -150,8 +155,11 @@ impl ComposerState {
                     this.input.update(cx, |s, cx| s.focus(window, cx));
                 }),
             )
-            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" {
+                    if this.cancel_dictation(&dictating, window, cx) {
+                        return cx.stop_propagation();
+                    }
                     if this.draft.escape_account() || this.draft.escape_model() {
                         cx.stop_propagation();
                         return cx.notify();

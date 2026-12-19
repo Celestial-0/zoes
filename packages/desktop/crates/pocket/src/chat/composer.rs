@@ -13,6 +13,7 @@ pub(crate) mod queue;
 pub(crate) mod send_button;
 pub(crate) mod suggest;
 mod switch_agent;
+pub(crate) mod voice;
 
 use super::question::{self, Wizard};
 use crate::composer::model_menu::focus_search;
@@ -175,6 +176,7 @@ pub(crate) struct ComposerState {
     clicked_send: Option<(String, i64)>,
     /// Whether the box's button is held down.
     pressing_send: bool,
+    pub(crate) voice: voice::Voice<voice::Target>,
 }
 
 pub(crate) enum ChatBoxEvent {
@@ -189,6 +191,7 @@ pub(crate) enum ChatBoxEvent {
     Press { terminal: String, action: Action },
     Escape(String),
     Attach,
+    Failed(String),
     Unsaved(&'static str, String),
     Command { agent: String, command: Command },
     Pick(usize),
@@ -263,6 +266,7 @@ impl ComposerState {
     }
 
     pub(crate) fn close_draft(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_dictation(&voice::Target::Chat(agent.to_string()), window, cx);
         self.transfers.remove(agent);
         if self.drafts.close(agent) {
             self.draft.clear();
@@ -318,7 +322,7 @@ impl ComposerState {
     pub(crate) fn new(input: &Entity<TextareaState>, window: &mut Window, cx: &mut Context<Desktop>) -> (Entity<Self>, Vec<Subscription>) {
         let answer = cx.new(|cx| TextareaState::new(window, cx).placeholder(super::question::PLACEHOLDER).auto_grow(1, MAX_ROWS).submit_on_enter(true));
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search models"));
-        let subs = vec![
+        let mut subs = vec![
             cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe_in(input, window, |this, _, ev: &InputEvent, window, cx| match ev {
                 InputEvent::PressEnter { shift: false, secondary } => this.chat_enter(*secondary, window, cx),
@@ -357,7 +361,9 @@ impl ComposerState {
             guesses: Default::default(),
             clicked_send: None,
             pressing_send: false,
+            voice: Default::default(),
         };
+        subs.push(voice::watch(window, cx));
         (cx.new(|_| state), subs)
     }
 }
@@ -736,6 +742,7 @@ impl Desktop {
             ChatBoxEvent::Press { terminal, action } => self.chat_press(terminal, *action, window, cx),
             ChatBoxEvent::Escape(terminal) => self.chat_escape(terminal, cx),
             ChatBoxEvent::Attach => attachments::attach_files(self, Held::Chat, window, cx),
+            ChatBoxEvent::Failed(error) => self.fail(error.clone(), cx),
             ChatBoxEvent::Unsaved(title, detail) => {
                 self.fail(format!("{title}: {detail}"), cx);
                 cx.notify();
@@ -803,6 +810,13 @@ impl Desktop {
 
     fn chat_enter(&mut self, queue: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(t) = self.focused_chat() {
+            let dictating = self
+                .summary(&t)
+                .map(|a| voice::Target::Chat(a.id.clone()))
+                .is_some_and(|target| self.chats.composer.update(cx, |c, cx| c.stop_dictation(&target, window, cx)));
+            if dictating {
+                return;
+            }
             let target = self.chats.composer.read(cx).move_target.clone().filter(|_| self.chats.composer.read(cx).draft.menu == Some(Menu::Host));
             if let Some(machine) = target {
                 if let Some(agent) = self.summary(&t).map(|a| a.id.clone()) {

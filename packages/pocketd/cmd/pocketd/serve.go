@@ -81,6 +81,7 @@ import (
 	"pocketd/internal/statedb"
 	"pocketd/internal/terminal"
 	"pocketd/internal/tidyup"
+	"pocketd/internal/voice"
 	"pocketd/internal/workspace"
 	"pocketd/internal/worktree"
 	"pocketd/internal/wsserver"
@@ -764,7 +765,16 @@ func serve(sock, handed string) error {
 			Config: settings.Values(), Providers: l.Paths(),
 			HostID: hostID, OS: runtime.GOOS, Arch: runtime.GOARCH, UserHome: userHome, Shell: shellenv.LoginShell(), Name: ws.MacName, Caps: ops.HostCaps}
 	}
+	dictation := voice.New(voice.Config{Dir: filepath.Join(home, "state", "voice"), Find: func() (string, []string, error) {
+		env := d.LoginEnv()
+		exe, ok := l.Find(providers.Claude.ID, env)
+		if !ok || !filepath.IsAbs(exe) {
+			return "", nil, voice.ErrNotInstalled
+		}
+		return exe, env, nil
+	}})
 	srv := &ops.Server{
+		Voice: dictation,
 		LinkTask: func(ctx context.Context, id string, data []byte) ([]byte, error) {
 			if len(data) > hostlink.MaxFrame {
 				return nil, errors.New("link request is too large")
@@ -852,6 +862,7 @@ func serve(sock, handed string) error {
 	if ctx.Err() != nil {
 		writer.Freeze()
 		defer o.close()
+		dictation.Close()
 		if d.Terminals.Holder == nil {
 			d.Terminals.CloseAll(terminal.CloseGrace)
 			return nil
