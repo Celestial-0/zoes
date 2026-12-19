@@ -232,6 +232,10 @@ impl Desktop {
         }
         self.agents.apply_from(host, ev);
         #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+        if host.is_none() {
+            self.rest_browsers();
+        }
+        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
         if host.is_none() && listed.is_some() {
             self.release_closed_browsers(cx);
             self.prune_private(cx);

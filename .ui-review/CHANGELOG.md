@@ -1,5 +1,13 @@
 # UI Review Changelog
 
+## 2026-12-19 · b217e533 (+ uncommitted) · new `browser-agent-glow` screen
+
+- passed: browser-agent-glow. Blob size, drift and easing, spark patches, rim, grid and the light/dark switch take the prototype's own values; checked in CEF on Linux on a light and a dark page
+- fixed: the taken-state subtitle was white at 63% (173,174,169), not the prototype's #a1a1a1; now #a1a1a1
+- deliberate: the pill sits in a strip under the page, not over it, because the page can't host buttons the agent could press; CEF keeps the glow still (static rim and band, no blobs or sparks) for the CPU cost of offscreen frames
+- open, low: the taken-state spinner dims with opacity, not a recoloured ring; the glow fades in over 400ms and out over 200ms, not 250ms both ways; the pane's corners are square
+- designs: browser-agent-glow=f80df7e615bb
+
 ## 2026-12-18 · 9e0c4813 · full
 
 - passed: none below 1% pixel mismatch

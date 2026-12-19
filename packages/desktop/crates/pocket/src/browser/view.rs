@@ -20,7 +20,8 @@ pub(crate) struct Slot {
 }
 
 struct Look {
-    control: Option<&'static str>,
+    /// Whether an agent's glow lights the frame around the page.
+    glow: bool,
     url: String,
     /// Whether the system browser would load the same page: not a host's, whose `localhost` it can't reach.
     external: bool,
@@ -70,7 +71,6 @@ fn reload_glyph(loading: bool, reduce_motion: bool) -> AnyElement {
 }
 
 pub(crate) enum BrowserEvent {
-    StopControl,
     Browse(String),
     Pick,
     /// The sheet's OK (true) or Cancel, with what its field holds.
@@ -263,23 +263,6 @@ impl Render for BrowserPane {
                 if look.picking { button("browser-pick", icon("pointer", 15., TEXT)).bg(FILL_3) } else { nav("browser-pick", "pointer", look.can_pick) }
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BrowserEvent::Pick))),
             )
-            .when_some(look.control, |d, label| {
-                d.child(
-                    div()
-                        .id("browser-stop-control")
-                        .flex_none()
-                        .rounded(px(6.))
-                        .px(px(7.))
-                        .py(px(4.))
-                        .text_size(px(11.))
-                        .text_color(TEXT)
-                        .bg(FILL_2)
-                        .hover(|s| s.bg(FILL_3))
-                        .cursor_pointer()
-                        .child(label)
-                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BrowserEvent::StopControl))),
-                )
-            })
             .when(look.external, |d| {
                 d.child(button("browser-external", lit("browser-external", "external")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     if !url.is_empty() {
@@ -288,7 +271,27 @@ impl Render for BrowserPane {
                 })))
             });
         let (page, focus, covers) = (look.page.clone(), look.focus.clone(), look.covers.clone());
-        let (shot, sim) = (look.shot.clone(), look.sim);
+        let (shot, sim, glow) = (look.shot.clone(), look.sim, look.glow);
+        let margin = if glow && !sim && !web::NATIVE_GLOW { super::halo::MARGIN } else { 0. };
+        let tint = theme::accent().unwrap_or(web::GLOW);
+        let halo = page.is_some().then(|| {
+            let (page, covers) = (page.clone(), covers.clone());
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    let Some(page) = page.and_then(|p| p.upgrade()) else { return };
+                    // The halo is drawn over GPUI, so it goes out under a menu or toast anywhere on the pane.
+                    let pane = (glow && !covered(&covers, bounds)).then(|| {
+                        let b = window.unzoomed(bounds);
+                        web::Rect { x: b.origin.x.into(), y: b.origin.y.into(), width: b.size.width.into(), height: b.size.height.into() }
+                    });
+                    page.set_accent(tint);
+                    page.halo(pane);
+                },
+            )
+            .absolute()
+            .size_full()
+        });
         let (ask, page_menu) = (look.ask.clone(), look.page_menu.clone());
         // While the page asks, the sheet holds the keys; a page holding them would take its Enter.
         let focused = look.focus.is_some() && ask.is_none();
@@ -349,6 +352,7 @@ impl Render for BrowserPane {
         div()
             .flex_1()
             .min_h_0()
+            .relative()
             .flex()
             .flex_col()
             .key_context(CONTEXT)
@@ -397,15 +401,22 @@ impl Render for BrowserPane {
             })
             .when(!sim, |d| d.child(bar))
             .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .relative()
-                    .child(place)
-                    .when_some(shot, |d, (shot, opacity)| d.child(img(shot).absolute().inset_0().size_full().opacity(opacity)))
-                    .when_some(page_menu.filter(|_| ask.is_none()), |d, (at, rows)| d.child(self.page_menu(at, &rows, cx)))
-                    .when_some(ask, |d, (_, sheet)| d.child(self.sheet(&sheet, cx))),
+                div().flex_1().min_h_0().relative().when(glow && !web::NATIVE_GLOW, |d| d.child(super::halo::halo(tint))).child(
+                    div()
+                        .absolute()
+                        .top(px(margin))
+                        .left(px(margin))
+                        .right(px(margin))
+                        .bottom(px(margin))
+                        .child(place)
+                        .when_some(shot, |d, (shot, opacity)| {
+                            d.child(img(shot).absolute().inset_0().size_full().rounded(px(web::PAGE_RADIUS)).opacity(opacity))
+                        })
+                        .when_some(page_menu.filter(|_| ask.is_none()), |d, (at, rows)| d.child(self.page_menu(at, &rows, cx)))
+                        .when_some(ask, |d, (_, sheet)| d.child(self.sheet(&sheet, cx))),
+                ),
             )
+            .children(halo)
     }
 }
 
@@ -554,7 +565,7 @@ impl Desktop {
             page.set_downloads(!bare && !b.private);
         }
         Some(Look {
-            control: b.control_label(),
+            glow: !bare && b.glowing(),
             url: b.url.clone(),
             external: b.reach.is_none(),
             sim: b.sim || bare,
@@ -594,12 +605,6 @@ impl Desktop {
 
     fn on_browser_event(&mut self, id: u64, ev: &BrowserEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            BrowserEvent::StopControl => {
-                if let Some(b) = self.browsers.tabs.get_mut(&id) {
-                    b.stop_driver();
-                    cx.notify();
-                }
-            }
             BrowserEvent::Browse(text) => {
                 let url = web::resolve(text, self.store.browser.search_url());
                 if let Some(b) = self.browsers.tabs.get_mut(&id) {

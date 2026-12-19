@@ -13,6 +13,7 @@ use url::Url;
 
 type Response = Result<Value, String>;
 
+pub(super) const TAKEN: &str = "The user took over the browser. Wait until they hand it back, then take a browser_snapshot.";
 const STEPPED_IN: &str = "The user stepped in and used the page, so this didn't run. Take a browser_snapshot and go on from what it shows.";
 
 /// How far the page the agent last asked for has got. Until it commits, the one it replaces is still on screen, and
@@ -115,6 +116,48 @@ pub(super) fn origin(url: &str) -> Option<String> {
     (matches!(u.scheme(), "http" | "https") && u.username().is_empty() && u.password().is_none()).then(|| u.origin().ascii_serialization())
 }
 
+/// The overlay over a page an agent drives: its glow and the pill saying who has the page.
+#[derive(Clone, Copy)]
+pub(super) enum Glow {
+    /// The pill, and the glow as `Steer::glows` says.
+    Show,
+    Off,
+    /// Gone at once, for a screenshot.
+    Hold,
+}
+
+fn glow_script(glow: Glow, steer: &Steer) -> String {
+    let mode = match glow {
+        Glow::Show => "show",
+        Glow::Off => "off",
+        Glow::Hold => "hold",
+    };
+    let state = serde_json::json!({
+        "lit": steer.glows(),
+        "taken": steer.taken(),
+        "acting": steer.acting(),
+        "recording": steer.recording(),
+        "reduced": steer.reduced(),
+        // Offscreen Chromium sends the app a frame for each step of an animation, so the glow holds still there.
+        "offscreen": cfg!(chromium),
+        "radius": crate::PAGE_RADIUS,
+        "native": crate::NATIVE_GLOW,
+        "accent": format!("{},{},{}", steer.accent() >> 16, steer.accent() >> 8 & 0xff, steer.accent() & 0xff),
+    });
+    format!("({})({mode:?},{state})", include_str!("glow.js"))
+}
+
+/// Ends the agent's command, and shows the glow as it now stands, even when the command is dropped partway.
+struct Resync<'a>(&'a Page);
+
+impl Drop for Resync<'_> {
+    fn drop(&mut self) {
+        self.0.steer().act(false);
+        self.0.steer().hold(false);
+        self.0.sync_glow();
+    }
+}
+
 /// How often to check whether the page has opened. The system web views don't report a jump within the page, so there
 /// the pause also gives the jump time to land.
 const OPEN_CHECK: Duration = Duration::from_millis(if cfg!(chromium) { 10 } else { 60 });
@@ -181,15 +224,110 @@ impl Page {
         Err("Page not ready. Check the tab or try browser_snapshot.".into())
     }
 
-    /// A base64-encoded image of the viewport, for a PNG or an MP4 frame.
     #[cfg(not(wkwebview))]
-    pub async fn capture_viewport(&self, video: bool) -> Result<String, String> {
+    pub(in crate::page) async fn viewport_image(&self, video: bool) -> Result<String, String> {
         let params = if video { json!({"format":"jpeg","quality":78}) } else { json!({"format":"png","optimizeForSpeed":true}) };
         let mut result = self.command("Page.captureScreenshot", params).await?;
         match result["data"].take() {
             Value::String(data) => Ok(data),
             _ => Err("No image returned".into()),
         }
+    }
+
+    /// A base64-encoded image of the viewport, for a PNG or an MP4 frame. A still leaves out the glow, so an agent's
+    /// screenshot shows only the page; a recording keeps it, as it keeps the pointer.
+    pub async fn capture_viewport(&self, video: bool) -> Result<String, String> {
+        if video {
+            return self.viewport_image(true).await;
+        }
+        let _restore = Resync(self);
+        self.steer().hold(true);
+        // A page that broke the glow still gets its screenshot.
+        let _ = self.eval_control(&self.glow_script(Glow::Hold)).await;
+        self.viewport_image(false).await
+    }
+
+    /// The user takes the page from the agent.
+    pub fn take_over(&self) {
+        self.steer().take(true);
+        self.sync_glow();
+    }
+
+    /// The pill's Hand back, if the user's own press sent it; see `Steer::hand_back`.
+    pub fn hand_back(&self) -> bool {
+        let handed = self.steer().hand_back();
+        self.sync_glow();
+        handed
+    }
+
+    /// The user pressed the page, as the app saw it.
+    pub fn press(&self) {
+        self.steer().press();
+    }
+
+    /// The agent's turn ended (true), or another began. Between turns the page shows no glow or pill.
+    pub fn rest(&self, on: bool) {
+        if self.steer().resting() != on {
+            self.steer().rest(on);
+            self.sync_glow();
+        }
+    }
+
+    pub fn set_recording(&self, on: bool) {
+        self.steer().record(on);
+        self.sync_glow();
+    }
+
+    pub fn taken_over(&self) -> bool {
+        self.steer().taken()
+    }
+
+    /// The app's own reduced-motion setting, which the page's media query doesn't see.
+    pub fn reduce_motion(&self, on: bool) {
+        self.steer().reduce_motion(on);
+    }
+
+    /// Whether the glow around the page shows, which the app draws outside it.
+    pub fn glowing(&self) -> bool {
+        self.control_active() && self.steer().glows()
+    }
+
+    /// Paints the glow in the app's accent, `0xRRGGBB`.
+    pub fn set_accent(&self, rgb: u32) {
+        if self.steer().set_accent(rgb) {
+            self.sync_glow();
+        }
+    }
+
+    /// Lights the app's own glow over `pane`, the page with its bar, while the agent's glow is on; `None` puts it out.
+    /// Only where [`crate::NATIVE_GLOW`] holds.
+    pub fn halo(&self, pane: Option<crate::Rect>) {
+        #[cfg(wkwebview)]
+        self.glue.halo(pane.filter(|_| !self.parked() && self.glowing()), !self.steer().reduced(), self.steer().accent());
+        #[cfg(not(wkwebview))]
+        let _ = pane;
+    }
+
+    pub(in crate::page) fn sync_glow(&self) {
+        self.emit(crate::Event::Glowing);
+        if self.control_active() {
+            let steer = self.steer();
+            self.glow(if steer.holding() {
+                Glow::Hold
+            } else if steer.shows() {
+                Glow::Show
+            } else {
+                Glow::Off
+            });
+        }
+    }
+
+    pub(in crate::page) fn glow(&self, glow: Glow) {
+        self.run(&self.glow_script(glow));
+    }
+
+    fn glow_script(&self, glow: Glow) -> String {
+        glow_script(glow, self.steer())
     }
 
     pub(in crate::page) fn remove_pointer(&self) {
@@ -245,6 +383,17 @@ impl Page {
     }
 
     pub async fn browser_command_with_motion(&self, tool: &str, args: &Value, reduced: bool) -> Response {
+        self.steer().reduce_motion(reduced);
+        self.steer().act(true);
+        let _done = Resync(self);
+        self.sync_glow();
+        self.run_command(tool, args, reduced).await
+    }
+
+    async fn run_command(&self, tool: &str, args: &Value, reduced: bool) -> Response {
+        if self.steer().taken() {
+            return Err(TAKEN.into());
+        }
         if tool == "browser_open" {
             if !self.control_visible() {
                 return Err("Show the agent's browser tab first".into());

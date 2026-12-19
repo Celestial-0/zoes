@@ -63,7 +63,7 @@ impl Surface {
         }
         if let Some(image) = self.latest() {
             self.drawn.set(Arc::as_ptr(&image) as usize);
-            window.paint_image(bounds, bounds, Corners::default(), image, 0, false).ok();
+            window.paint_image(bounds, bounds, Corners::all(px(web::PAGE_RADIUS)), image, 0, false).ok();
         }
     }
 }

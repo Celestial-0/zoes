@@ -3,6 +3,8 @@
 // The chat scenario's agent starts with the items of chat/$FIXTURE_CHAT.json (default every-tool-kind), or subagent-<rows>;
 // prompting it "/fixture <name>" plays chat/<name>.json, perf-<items> (perf-1200, perf-5000), the "permission"/"question" ask,
 // "exit" (the agent closes), "clear" (a new conversation, as after /clear), "restart" (pocketd restarts mid-turn), "stream-code" (a reply whose code block streams in over 4.5s)
+// "browser" (3s later the agent drives the desktop's browser through a demo page for 40s, as browser_open, _snapshot and _act do;
+// "browser-dark" does the same on a dark version of the page),
 // or "delegate" (the agent hands three sessions to others: they appear under it, one asks "Which test runner?", one finishes, one fails, and pocketd tells the chat of each).
 // FIXTURE_CHILD_ASK=1: the session that asks also asks to run a long Bash command, so its chat shows the permission card.
 // FIXTURE_DELEGATE_WAKE=1: each delivery wakes the agent into a short reply, as pocketd does, and the session that asked finishes last, waking it to sum all three up.
@@ -1952,6 +1954,7 @@ const prompted = (ws: Ws, f: any) => {
   else if (name === "clear") clear(ws, f.agentId);
   else if (name === "restart") restart(ws, f.agentId);
   else if (name === "stream-code") reply(ws, f.agentId, CODE_REPLY, 150);
+  else if (name === "browser" || name === "browser-dark") browserDemo(ws, f.agentId, name === "browser-dark");
   else if (name === "delegate") {
     item(ws, f.agentId, { id: `u-${Date.now()}`, kind: "user", text: f.text });
     reply(ws, f.agentId, "I'll split this three ways: tests on Codex, a review of the diff on Claude, and the docs on OpenCode. Each runs as a session of its own, and what it reports comes back here.", 6);
@@ -2731,9 +2734,77 @@ const botActivityVerb = (ws: { send(s: string): unknown }, f: { type: string; id
 let droppedPrompt = false;
 let downUntil = 0;
 
+let browserWs: Ws | undefined;
+const browserWaits = new Map<string, (result: any) => void>();
+const browse = (agentId: string, tool: string, args: object = {}) => new Promise<any>((done) => {
+  if (!browserWs) return done({ error: "Use browser_open first" });
+  const id = `browser-${browserWaits.size}-${Date.now()}`;
+  const timer = setTimeout(() => browserWaits.get(id)?.({ error: "Use browser_open first" }), 30_000);
+  browserWaits.set(id, (result) => {
+    clearTimeout(timer);
+    browserWaits.delete(id);
+    done(result);
+  });
+  browserWs.send(JSON.stringify({ type: "browser.request", id, agentId, tool, args, deadline: Date.now() + 30_000 }));
+});
+const BROWSER_DEMO = `<!doctype html><title>Release checklist</title><style>
+body{font:16px -apple-system,system-ui;margin:0;background:#f6f7f9;color:#1d2330}main{max-width:560px;margin:48px auto;padding:0 24px}
+h1{font-size:28px}form{display:flex;gap:8px}input{flex:1;padding:10px 12px;border:1px solid #c9ced8;border-radius:8px;font:inherit}
+button{padding:10px 16px;border:0;border-radius:8px;background:#1d2330;color:#fff;font:inherit}li{background:#fff;margin:8px 0;padding:12px 14px;border-radius:8px;list-style:none}
+ul{padding:0}</style><main><h1>Release checklist</h1><p>Steps before 0.1.101 ships.</p>
+<form onsubmit="event.preventDefault();const li=document.createElement('li');li.textContent=title.value;list.append(li);title.value=''">
+<input id="title" placeholder="Add a step"><button id="add">Add</button></form><ul id="list"><li>Changelog written</li><li>Smoke test on macOS</li></ul>
+${Array.from({ length: 12 }, (_, i) => `<p>Note ${i + 1}: keep the release notes short and plain.</p>`).join("")}</main>`;
+const BROWSER_DEMO_DARK = BROWSER_DEMO.replace("</style>", "body{background:#1b1b1d;color:#d6d6d6}input{background:#232326;color:#d6d6d6;border-color:#3a3a3e}button{background:#d6d6d6;color:#1b1b1d}li{background:#232326}</style>");
+const demoPage = (path: string) => {
+  const page = { "/browser-demo": BROWSER_DEMO, "/browser-demo-dark": BROWSER_DEMO_DARK }[path];
+  return page ? new Response(page, { headers: { "content-type": "text/html" } }) : new Response("fixture");
+};
+// The agent works through the demo, then its turn ends: its page keeps the tab but shows no glow or pill.
+const browserDemo = async (ws: Ws, agentId: string, dark = false) => {
+  // Kept in the summary too, so a full list sent meanwhile carries it.
+  const status = (to: string) => {
+    const s = summaries.find((s) => s.id === agentId);
+    if (s) s.status = to;
+    update(ws, agentId, to);
+  };
+  status("working");
+  try {
+    await drive(agentId, dark);
+  } finally {
+    status("idle");
+  }
+};
+
+const drive = async (agentId: string, dark: boolean) => {
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const log = (step: string, result: any) => console.log(`[fixture] browser ${step}: ${JSON.stringify(result).slice(0, 160)}`);
+  await pause(3000);
+  log("open", await browse(agentId, "browser_open", { url: `http://127.0.0.1:${port}/browser-demo${dark ? "-dark" : ""}` }));
+  const steps: [string, object][] = [
+    ["browser_snapshot", {}],
+    ["browser_screenshot", {}],
+    ["browser_act", { action: "fill", selector: "#title", value: "Record the agent glow" }],
+    ["browser_act", { action: "click", selector: "#add" }],
+    ["browser_act", { action: "scroll", delta: 320 }],
+    ["browser_act", { action: "scroll", delta: -320 }],
+    ["browser_act", { action: "fill", selector: "#title", value: "Open the PR" }],
+    ["browser_act", { action: "click", selector: "#add" }],
+  ];
+  const until = Date.now() + 40_000;
+  for (let i = 0; Date.now() < until; i++) {
+    await pause(1400);
+    const [tool, args] = steps[i % steps.length];
+    const result = await browse(agentId, tool, args);
+    log(tool, result);
+    if (result?.error?.includes("stepped in")) log("browser_snapshot", await browse(agentId, "browser_snapshot"));
+    if (result?.error === "Use browser_open first") return;
+  }
+};
+
 Bun.serve({
   port,
-  fetch: (req, server) => (server.upgrade(req) ? undefined : new Response("fixture")),
+  fetch: (req, server) => (server.upgrade(req) ? undefined : demoPage(new URL(req.url).pathname)),
   websocket: {
     message(ws, raw) {
       const f = JSON.parse(raw.toString());
@@ -2741,7 +2812,12 @@ Bun.serve({
       // name only: their values never land in a capture file (task 64).
       const logged = f.secrets ? JSON.stringify({ ...f, secrets: Object.fromEntries(Object.keys(f.secrets).map((k) => [k, "[redacted]"])) }) : raw;
       if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, logged + "\n");
+      if (f.type === "browser.result") {
+        browserWaits.get(f.id)?.(f.result);
+        return;
+      }
       if (f.type === "hello") {
+        if (f.caps?.includes("browser.v1")) browserWs = ws;
         if (f.caps?.includes("session-move.v1") && SCOPES.includes("owner")) moveClients.add(ws);
         const remoteState = f.caps?.includes("remote-control-state.v1") ? ["remote-control-state.v1"] : [];
         if (f.caps?.includes("machine-policy.v1") && SCOPES.includes("owner")) {

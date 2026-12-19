@@ -57,6 +57,8 @@ pub enum Event {
     /// A link to a scheme another app handles.
     External(String),
     Pressed,
+    /// The agent's glow came on or went out; [`Page::glowing`] says which.
+    Glowing,
     /// Esc in a native page holding the keys, which the app's own views never see. The page gets it too.
     Escape,
     /// The picker's click on an element; see [`Page::set_picking`].
@@ -143,7 +145,6 @@ pub struct Page {
     glue: macos::Glue,
     #[cfg(wkwebview)]
     routes: Option<Rc<RefCell<crate::forward::Routes>>>,
-    #[cfg(wkwebview)]
     sink: Rc<dyn Fn(Event)>,
 }
 
@@ -195,7 +196,13 @@ impl Page {
                     move_control.moved();
                     ipc(Event::Moved)
                 }
-                "heard" => move_control.steer.heard(),
+                "heard" => {
+                    let was = move_control.steer.glows();
+                    move_control.steer.heard();
+                    if move_control.steer.glows() != was {
+                        ipc(Event::Glowing);
+                    }
+                }
                 body => ipc(crate::pick::event(body).unwrap_or_else(|| Event::Posted(body.to_string()))),
             })
             .with_on_page_load_handler(move |event, url| {
@@ -281,7 +288,7 @@ impl Page {
             let view = builder.with_url(url).with_bounds(bounds(parked)).with_visible(false).build_as_child(parent)?;
             let view = Rc::new(view);
             control.attach(&view);
-            Ok(Self { control, view, placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default(), downloads })
+            Ok(Self { control, view, sink, placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default(), downloads })
         }
     }
 
@@ -488,6 +495,7 @@ impl Page {
         }
         let marks = marks_json(&self.marks.borrow());
         self.run(&format!("window.__zoesPick?.set({});window.__zoesPick?.marks({marks})", self.picking.get()));
+        self.sync_glow();
     }
 
     fn run(&self, js: &str) {

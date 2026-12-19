@@ -99,6 +99,14 @@ impl Page {
         match self.0 {}
     }
 
+    pub fn halo(&self, _: Option<Rect>) {
+        match self.0 {}
+    }
+
+    pub fn set_accent(&self, _: u32) {
+        match self.0 {}
+    }
+
     pub fn set_marks(&self, _: &[(usize, String)]) {
         match self.0 {}
     }

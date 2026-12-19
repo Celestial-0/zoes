@@ -2,7 +2,7 @@
 //! CEF. WKWebView uses its public script, page zoom and snapshot interfaces.
 use super::{
     Page,
-    control::{InFlight, Navigation, jumps_within, origin},
+    control::{Glow, InFlight, Navigation, jumps_within, origin},
     steer::Steer,
 };
 use futures::{FutureExt, channel::oneshot, select};
@@ -165,6 +165,7 @@ impl Page {
 
     pub fn stop_control(&self) {
         self.remove_pointer();
+        self.glow(Glow::Off);
         self.control.steer.stop();
         #[cfg(wkwebview)]
         if self.control.viewport.take().is_some() {
@@ -182,14 +183,21 @@ impl Page {
     pub(super) fn control_active(&self) -> bool {
         self.control.steer.active()
     }
+
+    pub(super) fn emit(&self, event: crate::Event) {
+        (self.sink)(event)
+    }
     pub(super) fn page_loading(&self) -> bool {
         self.control.loading.get()
     }
     pub fn control_visible(&self) -> bool {
-        self.control_active() && self.placed.get().is_some() && !self.closed()
+        self.control_active() && self.placed.get().is_some() && !self.closed() && !self.steer().taken()
     }
 
     pub(super) fn check_control(&self) -> Result<(), String> {
+        if self.steer().taken() {
+            return Err(super::control::TAKEN.into());
+        }
         if !self.control_visible() {
             return Err("Show the agent's browser tab first".into());
         }
@@ -271,7 +279,7 @@ impl Page {
     }
 
     #[cfg(wkwebview)]
-    pub async fn capture_viewport(&self, video: bool) -> Result<String, String> {
+    pub(in crate::page) async fn viewport_image(&self, video: bool) -> Result<String, String> {
         use base64::{Engine, engine::general_purpose::STANDARD};
         use image::{ImageFormat, imageops::FilterType};
         self.check_control()?;

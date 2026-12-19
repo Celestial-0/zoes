@@ -72,6 +72,11 @@ pub fn set_accent(rgb: Option<u32>, cx: &mut App) {
     sync_kit(cx);
 }
 
+/// The user's accent, else the theme's, as `0xRRGGBB`; `None` where neither has one, as in Graphite.
+pub fn accent() -> Option<u32> {
+    Some(ACCENT_RGB.load(Ordering::Relaxed)).filter(|accent| *accent != 0).map(|accent| accent >> 8).or_else(theme_accent)
+}
+
 /// The active theme's accent as `0xRRGGBB`.
 pub fn theme_accent() -> Option<u32> {
     Some(THEME_ACCENT.load(Ordering::Relaxed)).filter(|accent| *accent != 0).map(|accent| accent >> 8)

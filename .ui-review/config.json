@@ -9,6 +9,10 @@
   "viewport": [1440, 900],
   "blast_radius": ["packages/desktop/crates/theme/**", "packages/desktop/crates/ui/**", "packages/desktop/crates/pocket/src/view.rs", "packages/desktop/crates/pocket/src/overlay.rs", "packages/desktop/crates/pocket/src/forms.rs"],
   "screens": {
+    "browser-agent-glow": {
+      "files": ["packages/desktop/crates/pocket/src/browser.rs", "packages/desktop/crates/pocket/src/browser/**", "packages/desktop/crates/web/src/page.rs", "packages/desktop/crates/web/src/page/**"],
+      "design": ".ui-review/prototypes/browser-agent-glow.html"
+    },
     "bot-create": {
       "files": ["packages/desktop/crates/pocket/src/modals/new_bot*.rs", "packages/desktop/crates/pocket/src/modals/new_bot/**", "packages/desktop/crates/pocket/src/modals/bot_fields.rs", "packages/desktop/crates/ui/src/mascot.rs"],
       "open": ["Open Bots", "Click +", "Choose Crown and Cocoa"]

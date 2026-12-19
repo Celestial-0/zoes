@@ -29,6 +29,17 @@ struct Recording {
     task: Task<(Clip, Option<String>)>,
 }
 
+/// Tells the page its recording ended when dropped.
+struct RecordingFlag(std::rc::Weak<Surface>);
+
+impl Drop for RecordingFlag {
+    fn drop(&mut self) {
+        if let Some(page) = self.0.upgrade() {
+            page.set_recording(false);
+        }
+    }
+}
+
 /// The request under way. Dropping it ends the work and answers the request.
 struct Running {
     request: String,
@@ -38,10 +49,6 @@ struct Running {
 }
 
 impl Driver {
-    pub(super) fn label(&self) -> &'static str {
-        if self.capturing() { "● Recording · Stop agent" } else { "Agent · Stop" }
-    }
-
     pub(super) fn follows(&self, url: &str) -> bool {
         !self.filling && web_page(url).is_some()
     }
@@ -71,6 +78,15 @@ impl Desktop {
             b.stop_driver()
         }
         cx.notify();
+    }
+
+    /// An agent's page shows its glow and pill only while the agent works: between turns it keeps the tab, idle.
+    pub(crate) fn rest_browsers(&self) {
+        for b in self.browsers.tabs.values() {
+            let (Some(driver), Some(page)) = (&b.driver, &b.page) else { continue };
+            // Waiting on the user's permission is still the agent's turn.
+            page.rest(self.agents.get(&driver.agent).is_none_or(|a| !matches!(a.status.as_str(), "working" | "needsYou")));
+        }
     }
 
     pub(crate) fn release_closed_browsers(&mut self, cx: &mut Context<Self>) {
@@ -105,7 +121,13 @@ impl Desktop {
     pub(crate) fn credential_page(&self, agent: &str) -> Option<(u64, Rc<Surface>)> {
         self.browsers.tabs.iter().find_map(|(&id, b)| {
             let driver = b.driver.as_ref()?;
-            if driver.agent != agent || driver.capturing() || driver.filling || !self.browsers.shown.contains(&id) || b.asking.is_some() {
+            if driver.agent != agent
+                || driver.capturing()
+                || driver.filling
+                || !self.browsers.shown.contains(&id)
+                || b.asking.is_some()
+                || b.page.as_ref().is_some_and(|p| p.taken_over())
+            {
                 return None;
             }
             Some((id, b.page.clone()?))
@@ -161,6 +183,7 @@ impl Desktop {
                 self.browsers.tabs.remove(&id);
                 return reply.refuse("The in-app browser isn't available");
             };
+            page.reduce_motion(cx.reduce_motion());
             if let Err(e) = page.start_control(url.as_str()) {
                 self.browsers.tabs.remove(&id);
                 return reply.refuse(&e);
@@ -220,9 +243,14 @@ impl Desktop {
             return reply.refuse("Show the browser tab and dismiss any dialogs first");
         }
         let Some(page) = b.page.clone() else { return reply.refuse("Page closed") };
+        // A request is the agent at work, whatever its status says yet.
+        page.rest(false);
         if req.tool == "browser_record" {
             if driver.recording.is_some() {
                 return reply.refuse("Recording already started");
+            }
+            if page.taken_over() {
+                return reply.refuse("The user took over the browser. Wait until they hand it back, then take a browser_snapshot.");
             }
             let request = req.id.clone();
             let (stop, stopped) = oneshot::channel();
@@ -237,12 +265,16 @@ impl Desktop {
                             || driver.agent != req.agent_id
                             || !driver.page.ptr_eq(&Rc::downgrade(&page))
                             || driver.recording.is_some()
+                            || page.taken_over()
                         {
                             return Err("Recording request expired or superseded".into());
                         }
                         let (stop, mut stopped) = oneshot::channel();
                         let weak = driver.page.clone();
+                        page.set_recording(true);
                         let task = cx.spawn(async move |this, cx| {
+                            // Cleared however the capture ends, a dropped task included.
+                            let _recording = RecordingFlag(weak.clone());
                             let start = Instant::now();
                             let mut cut = None;
                             while start.elapsed() < Duration::from_secs(60) && matches!(stopped.try_recv(), Ok(None)) {

@@ -34,6 +34,12 @@ pub const IN_APP: bool = cfg!(any(not(target_os = "linux"), feature = "cef"));
 /// Whether the app draws pages itself, from [`Page::take_frame`], and sends them their input ([`Page::send`]), rather
 /// than the OS drawing a native view over the window. Such a page needs no parking under menus: GPUI draws over it.
 pub const OFFSCREEN: bool = cfg!(chromium);
+/// How round a page's corners are, as the app frames it and the agent's glow follows.
+pub const PAGE_RADIUS: f32 = 8.;
+/// Whether the app draws the agent's glow over the whole pane itself ([`Page::halo`]), the page keeping only its pill.
+pub const NATIVE_GLOW: bool = cfg!(wkwebview);
+/// The glow's colour as `0xRRGGBB` until the app gives its accent ([`Page::set_accent`]).
+pub const GLOW: u32 = 0x3880f6;
 
 /// Without Chromium there is no engine of the app's own: no subprocess to run, profile to keep, or loop to pump.
 #[cfg(not(chromium))]

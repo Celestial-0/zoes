@@ -385,6 +385,7 @@ impl Page {
     pub fn reapply(&self) {
         let marks = marks_json(&self.shared.marks.borrow());
         self.run(&format!("window.__zoesPick?.set({});window.__zoesPick?.marks({marks})", self.shared.picking.get()));
+        self.sync_glow();
     }
 
     pub(super) fn run(&self, js: &str) {
@@ -481,6 +482,8 @@ impl Page {
             Input::Compose(text) => host.ime_set_composition(Some(&text.as_str().into()), None, Some(&NO_RANGE), None),
             Input::Paste(text) => {
                 self.shared.touch();
+                // The paste below fires no trusted event for the glow to fade on.
+                self.sync_glow();
                 // As the page's own paste would: one undoable edit, newlines kept where the field takes them.
                 let text = serde_json::to_string(&text).unwrap_or_default();
                 if let Some(frame) = self.browser().focused_frame().or_else(|| self.browser().main_frame()) {

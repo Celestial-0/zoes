@@ -1,7 +1,7 @@
 //! Only the session's private page attaches an in-process DevTools observer.
 //! There is no debugging listener and no agent-supplied script or method name.
 use super::super::{
-    control::{InFlight, Navigation, jumps_within, origin},
+    control::{Glow, InFlight, Navigation, jumps_within, origin},
     steer::Steer,
 };
 use super::Page;
@@ -106,6 +106,7 @@ impl Page {
 
     pub fn stop_control(&self) {
         self.remove_pointer();
+        self.glow(Glow::Off);
         let c = &self.shared.control;
         c.steer.stop();
         c.reset_observer();
@@ -114,6 +115,10 @@ impl Page {
 
     pub(in crate::page) fn control_active(&self) -> bool {
         self.steer().active()
+    }
+
+    pub(in crate::page) fn emit(&self, event: crate::Event) {
+        (self.shared.sink)(event)
     }
     pub(in crate::page) fn page_loading(&self) -> bool {
         self.browser().is_loading() != 0
@@ -124,10 +129,13 @@ impl Page {
     }
 
     pub fn control_visible(&self) -> bool {
-        self.control_active() && self.shared.placed.get()
+        self.control_active() && self.shared.placed.get() && !self.steer().taken()
     }
 
     pub(in crate::page) fn check_control(&self) -> Result<(), String> {
+        if self.steer().taken() {
+            return Err(crate::page::control::TAKEN.into());
+        }
         if !self.control_visible() {
             return Err("Show the agent's browser tab first".into());
         }

@@ -1,6 +1,7 @@
 pub(crate) mod ask;
 #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
 mod control;
+mod halo;
 mod pick;
 mod simulator;
 pub(crate) mod surface;
@@ -58,13 +59,40 @@ pub(crate) struct Browser {
 }
 
 impl Browser {
-    fn control_label(&self) -> Option<&'static str> {
+    /// Whether an agent's glow lights the page.
+    fn glowing(&self) -> bool {
         #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
-        if let Some(driver) = &self.driver {
-            return Some(driver.label());
-        }
-        None
+        return self.page.as_ref().is_some_and(|p| p.glowing());
+        #[cfg(not(any(feature = "cef", target_os = "windows", target_os = "macos")))]
+        false
     }
+
+    fn driven(&self) -> bool {
+        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+        return self.driver.is_some();
+        #[cfg(not(any(feature = "cef", target_os = "windows", target_os = "macos")))]
+        false
+    }
+
+    /// What the pill over a page an agent drives posted: Take over, Hand back or Stop. Any page could post one, so
+    /// Hand back counts only after the user's own press, and the other two only take the page from the agent.
+    fn steered(&mut self, body: &str) -> bool {
+        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+        if let Some(page) = self.page.as_ref().filter(|_| self.driver.is_some()) {
+            match body {
+                "zoes:take" => page.take_over(),
+                "zoes:handback" => {
+                    page.hand_back();
+                }
+                "zoes:stop" => self.stop_driver(),
+                _ => return false,
+            }
+            return true;
+        }
+        let _ = body;
+        false
+    }
+
     /// The user typed `url` in the address bar. The agent goes along to any page it could open itself.
     fn user_goes(&mut self, _url: &str) {
         #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
@@ -73,12 +101,10 @@ impl Browser {
         }
     }
 
+    #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
     fn stop_driver(&mut self) {
-        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
-        {
-            self.controlled.set(false);
-            self.driver = None;
-        }
+        self.controlled.set(false);
+        self.driver = None;
     }
 
     pub(crate) fn label(&self) -> &str {
@@ -462,7 +488,7 @@ impl Desktop {
                 }
             }
             // The preview keeps to its one page: a new window's page takes its place.
-            web::Event::Open(_) | web::Event::External(_) if b.control_label().is_some() => {}
+            web::Event::Open(_) | web::Event::External(_) if b.driven() => {}
             web::Event::Open(url) if previewed => {
                 if let Some(page) = &b.page {
                     page.load(&url);
@@ -486,7 +512,11 @@ impl Desktop {
                     self.pick_into_chat(id, element, cx);
                 }
             }
-            web::Event::Posted(body) => self.on_sim_post(id, &body, cx),
+            web::Event::Posted(body) => {
+                if !b.steered(&body) {
+                    self.on_sim_post(id, &body, cx)
+                }
+            }
             web::Event::PickEnded => {
                 b.picking = false;
                 if let Some(page) = &b.page {
@@ -508,7 +538,12 @@ impl Desktop {
                 return;
             }
             web::Event::Escape => {}
+            web::Event::Glowing => {}
             web::Event::Pressed => {
+                #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+                if let Some(page) = &b.page {
+                    page.press();
+                }
                 let focused = self.place(cx).is_some_and(|tree| {
                     self.workspaces.update(cx, |all, _| {
                         let Some(w) = all.get_mut(&tree) else { return false };
