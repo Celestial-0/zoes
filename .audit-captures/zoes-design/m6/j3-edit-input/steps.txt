@@ -1,9 +1,0 @@
-typed=chat,key,type,key,click,pause,pause,design-pick,pause,pause,click,pause,key,type,pause
-applied=chat,key,type,key,click,pause,pause,design-pick,pause,pause,click,pause,key,type,click,pause,pause
-FIXTURE_DESIGN=1
-FIXTURE_REGISTRY=1
-FIXTURE_CHAT=images-and-pages
-FIXTURE_ONE_SIDEBAR=1
-CAPTURE_TYPE=>Design|Kyoto, slowly|>Design|Kyoto, slowly
-CAPTURE_KEYS=cmd-k;enter;cmd-a;cmd-k;enter;cmd-a
-CAPTURE_CLICKS=440,262;1248,785;440,262;1248,785;1382,785
