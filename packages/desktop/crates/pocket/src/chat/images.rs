@@ -31,11 +31,24 @@ pub(crate) struct Opener {
     drawn: Drawn,
     pub(crate) embeds: Embeds,
     pub(crate) files: Files,
+    agent: String,
 }
 
 impl Opener {
-    pub(crate) fn new(cx: &Context<View>, drawn: Drawn, embeds: Embeds, files: Files) -> Self {
-        Self { view: cx.weak_entity(), drawn, embeds, files }
+    pub(crate) fn new(cx: &Context<View>, drawn: Drawn, embeds: Embeds, files: Files, agent: String) -> Self {
+        Self { view: cx.weak_entity(), drawn, embeds, files, agent }
+    }
+
+    pub(crate) fn agent(&self) -> &str {
+        &self.agent
+    }
+
+    pub(crate) fn save_design(&self, call: String, cx: &mut App) {
+        _ = self.view.update(cx, |_, cx| cx.emit(ViewEvent::SaveDesign(call)));
+    }
+
+    pub(crate) fn open_design(&self, design: String, cx: &mut App) {
+        _ = self.view.update(cx, |_, cx| cx.emit(ViewEvent::OpenDesign(design)));
     }
 
     pub(crate) fn view(&self) -> WeakEntity<View> {

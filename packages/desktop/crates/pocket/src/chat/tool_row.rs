@@ -5,7 +5,9 @@ use super::selectable::selectable;
 use super::shimmer::shimmer;
 use super::tool_detail::{self, Details, LINE, Lines, TEXT_SIZE};
 use super::user_bubble::{grow, tween};
+use crate::design::{Save, Saves};
 use chat::{Diff, ToolCall, ToolKind, ToolStatus};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::Path;
@@ -63,10 +65,11 @@ fn edit(call: &ToolCall) -> Option<(&String, &Diff)> {
 }
 
 /// A page to open in the preview: `html_render`'s under its title, or an HTML file the agent wrote, by its name.
-fn page_card(id: &str, page: chat::Preview, opener: &Opener) -> Div {
+fn page_card(id: &str, page: chat::Preview, opener: &Opener, design: Option<Option<Save>>) -> Div {
     let name = page.path.rsplit(['/', '\\']).next().unwrap_or(&page.path).to_string();
     // A file goes by its name already, so under it the card says what it is.
     let (below, mono) = if name == page.title { ("HTML page".to_string(), false) } else { (name, true) };
+    let button = design.map(|state| design_button(id, state, opener));
     let (opener, title) = (opener.clone(), page.title.clone());
     let card =
         div()
@@ -92,7 +95,42 @@ fn page_card(id: &str, page: chat::Preview, opener: &Opener) -> Div {
             )
             .child(icon("chevron-right", 13., TEXT_3))
             .on_click(move |_, _, cx| opener.preview_page(page.clone(), cx));
-    div().flex().child(card)
+    div().flex().items_center().gap(px(8.)).child(card).children(button)
+}
+
+/// What a page card offers for the library: save the page, or open the design it became.
+fn design_button(id: &str, state: Option<Save>, opener: &Opener) -> Stateful<Div> {
+    let button = div()
+        .id(SharedString::from(format!("page-design-{id}")))
+        .flex_none()
+        .h(px(24.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .rounded(px(6.))
+        .text_size(px(12.))
+        .text_color(TEXT_3);
+    let (opener, call) = (opener.clone(), id.to_string());
+    match state {
+        None => button
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_3).text_color(TEXT_2))
+            .child("Save to Designs")
+            .on_click(move |_, _, cx| opener.save_design(call.clone(), cx)),
+        Some(Save::Saving) => button.child("Saving…"),
+        Some(Save::Saved(design)) => button
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_3).text_color(TEXT_2))
+            .child("Open in Design")
+            .on_click(move |_, _, cx| opener.open_design(design.clone(), cx)),
+        Some(Save::Failed(why)) => button
+            .cursor_pointer()
+            .text_color(FAILED)
+            .hover(|s| s.bg(FILL_3))
+            .child("Couldn't save. Try again")
+            .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx))
+            .on_click(move |_, _, cx| opener.save_design(call.clone(), cx)),
+    }
 }
 
 /// Opens the page an edit to an HTML file left, from the edit's row.
@@ -319,7 +357,10 @@ pub(crate) fn row(call: &ToolCall, settled: bool, pictures: Option<&Opener>, too
     let edits = matches!(call.kind, ToolKind::Edit { .. });
     let card = page.clone().filter(|_| !edits).map(|(page, opener)| {
         let inline = matches!(call.kind, ToolKind::Page { .. }).then(|| super::pages::embed(&call.id, &page.title, &page.path, opener)).flatten();
-        inline.unwrap_or_else(|| page_card(&call.id, page, opener))
+        let saves = cx.try_global::<Saves>().filter(|s| s.offered());
+        let design =
+            saves.filter(|_| matches!(call.kind, ToolKind::Page { .. }) && call.status == ToolStatus::Ok).map(|s| s.state(opener.agent(), &call.id).cloned());
+        inline.unwrap_or_else(|| page_card(&call.id, page, opener, design))
     });
     // A write's card shows the page as it is now; its diff, what the call changed, stays under it.
     let card = match card {
