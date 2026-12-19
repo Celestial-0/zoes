@@ -19,7 +19,7 @@ mod launch;
 mod loading;
 pub(crate) mod logic;
 mod page;
-mod parts;
+pub(crate) mod parts;
 mod preview;
 mod row;
 mod selection;

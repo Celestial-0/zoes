@@ -20,6 +20,7 @@ pub enum Screen {
     Automations,
     Board,
     Bots,
+    Design,
     Settings,
 }
 
@@ -27,7 +28,7 @@ pub use store::Layout;
 
 pub(crate) const SEAM: f32 = 20.;
 
-const INSET: f32 = 8.;
+pub(crate) const INSET: f32 = 8.;
 pub(crate) const CARD_RADIUS: f32 = 12.;
 
 /// The page's own colour: dark pages are glass, so the solid window colour stands in.

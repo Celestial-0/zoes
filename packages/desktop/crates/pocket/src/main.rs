@@ -17,6 +17,7 @@ mod chat;
 mod composer;
 mod creating;
 mod delegated;
+mod design;
 mod desktop;
 mod explorer;
 mod field;
