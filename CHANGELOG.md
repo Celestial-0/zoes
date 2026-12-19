@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.101
+
+- The homepage shows how coding agents work in Zoes (#912): (f4f8a7861)
+- HTML pages open as a floating peek that zooms in (#911): (896aea8a2)
+- The composer shows where a prompt runs in a well above the box (#910): (76724e6d1)
+- A blue glow rims the browser page while an agent drives it (#905): (f06d7c037)
+- Dictate a prompt from the composer with Claude Code's voice (#906): (af55fae75)
+- The sign-in screen offers to continue without an account (#908): (0345bb64f)
+
 ## 0.1.100
 
 - Image previews open when a .png file holds JPEG data (#903): (bcb6eff4)
