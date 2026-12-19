@@ -71,6 +71,7 @@ impl Editor {
         self.follow.set_picked(self.selected.is_some());
         let plan = self.follow.plan(Page { rev: self.editing.rev(), ready: self.ready });
         match plan {
+            _ if self.capturing => {}
             Plan::Aim(selector) if !self.aim.serves(&selector, self.page_gen) => self.measure(selector, cx),
             Plan::Aim(_) => {}
             Plan::Idle | Plan::Quiet(_) => self.put_down(),
@@ -143,6 +144,14 @@ impl Editor {
             this.update(cx, |e, cx| e.follow_sync(cx)).ok();
         })
         .detach();
+    }
+
+    /// In a capture of the window, where no native page shows, the element the pointer is on, for the picture of the page to draw it.
+    pub(super) fn pointed(&self) -> Option<web::design::Pointing> {
+        match self.follow.plan(Page { rev: self.editing.rev(), ready: true }) {
+            Plan::Aim(selector) => Some(web::design::Pointing { name: self.follow_name.clone(), selector }),
+            _ => None,
+        }
     }
 
     /// The line the header says while an agent works, and the trouble it has finding what it named.

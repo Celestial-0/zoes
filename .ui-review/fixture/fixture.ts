@@ -73,6 +73,8 @@
 // FIXTURE_DESIGN=empty leaves the library with no designs or folders. FIXTURE_DESIGN_EXTRA=1 adds a design whose project was removed,
 // a second project named zoes with a design of its own, and the empty folder Summer. design.import takes the agent's call ids starting "html", and tu-t2, the page of chat/images-and-pages.json.
 // FIXTURE_DESIGN_CONFLICT=1 makes the first design.save of each design lose to a save "from another window": the design moves to a new revision and the save is refused with design_conflict.
+// FIXTURE_DESIGN_AGENT=pointer (or review) also speaks design-agent.v1: design.bind is acked, and then the agent (the chat that bound) is shown inspecting
+// #headline of the Kyoto page (a design.activity that never ends), or asked to review the page at desktop and phone (a design.review); what the desktop answers is in FIXTURE_LOG.
 // Kyoto travel guide (the first design) is a real page: a unique id, repeated "Learn more" links, a button with an icon, and a paragraph of mixed text.
 // FIXTURE_THREAD=1 (with FIXTURE_REGISTRY) lists ~/.anywhere/sessions/dainty-skink, a thread's folder another desktop made, so
 // desktop.json doesn't mark it, with a Claude session in it.
@@ -568,6 +570,7 @@ const DESIGN_PAGE = 100;
 const DESIGN_CONFLICT = !!process.env.FIXTURE_DESIGN_CONFLICT;
 const conflicted = new Set<string>();
 const DESIGN_NAME_MAX = 60;
+const DESIGN_AGENT = DESIGN && DESIGN !== "empty" ? (process.env.FIXTURE_DESIGN_AGENT ?? "") : "";
 const designVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
   if (!DESIGN || !/^design\./.test(f.type)) return false;
   const s = designStore;
@@ -590,7 +593,19 @@ const designVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
     if (s.folders.some((x) => x.id !== except && x.name.toLowerCase() === low)) return fail("design_invalid", "A folder with that name exists"), undefined;
     return n;
   };
-  if (f.type === "design.list") {
+  if (f.type === "design.bind") {
+    const d = design(f.designId);
+    if (!d) return fail("design_not_found", "No such design"), true;
+    if (!summaries.some((a) => a.id === f.agentId)) return fail("design_no_project", "That chat isn't in a project"), true;
+    send({ type: "ack", id: f.id, designId: d.id, contentRev: d.contentRev });
+    if (DESIGN_AGENT === "pointer") send({ type: "design.activity", hostId: "fixture", designId: d.id, contentRev: d.contentRev, agentId: f.agentId, operationId: "op1", seq: 1, phase: "inspect", target: { selector: "#headline" } });
+    if (DESIGN_AGENT === "review") {
+      const viewports = [{ name: "desktop", width: 1280, height: 860 }, { name: "phone", width: 390, height: 844 }];
+      send({ type: "design.review", id: "r1", agentId: f.agentId, designId: d.id, contentRev: d.contentRev, viewports, targets: ["#headline", ".nothing", "a"], deadline: Date.now() + 20_000 });
+    }
+  } else if (f.type === "design.reviewResult") {
+    send({ type: "ack", id: f.id });
+  } else if (f.type === "design.list") {
     let offset = 0;
     if (f.cursor) {
       const [version, at] = Buffer.from(String(f.cursor), "base64url").toString().split(":").map(Number);
@@ -3002,7 +3017,7 @@ Bun.serve({
         if (moveClients.has(ws)) remoteState.push("session-move.v1");
         if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
         if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(DESIGN ? ["design.v1"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(BOTS_V2 ? ["bots.v2"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(DESIGN ? ["design.v1"] : []), ...(DESIGN_AGENT && f.caps?.includes("design-agent.v1") ? ["design-agent.v1"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(BOTS_V2 ? ["bots.v2"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: [...summaries.map(withRemote), ...(ONE_SIDEBAR ? [{ ...summaries[0], id: "10-0-4-12/holder", terminalId: "10-0-4-12/holder", title: "Holder survives a pocketd crash", cwd: "//10-0-4-12/home/dev/code/app-android-holder", status: "idle", chatOnly: true, attached: true }] : [])] }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());

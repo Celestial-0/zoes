@@ -315,7 +315,15 @@ pub async fn capture(parent: &Parent, binding: Binding, html: &[u8], request: Ca
     live.show(rect, &Layout::full(request.viewport));
     within(laid, deadline).await??;
     let measures = if request.targets.is_empty() { Vec::new() } else { measured(&live.view, &request.targets, Origin::Page, deadline).await? };
-    live.run(pointer::SUSPEND);
+    match &request.pointer {
+        Some(at) => {
+            let found = measured(&live.view, std::slice::from_ref(&at.selector), Origin::Viewport, deadline).await?;
+            if let Some(js) = found.first().and_then(|m| measure::aim(m, request.viewport)).and_then(|b| pointer::move_to(&at.name, b, true)) {
+                live.run(&js);
+            }
+        }
+        None => live.run(pointer::SUSPEND),
+    }
     let (shot, taken) = oneshot::channel();
     snapshot_view(&live.view, move |tiff| {
         let _ = shot.send(tiff);

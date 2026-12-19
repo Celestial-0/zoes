@@ -110,11 +110,21 @@ pub struct CaptureRequest {
     pub timeout: std::time::Duration,
     /// Selectors to measure in the same page instance the picture is taken of.
     pub targets: Vec<String>,
+    /// Draw the agent's pointer on an element first, for a picture of the app to show it. A review never sets it.
+    #[doc(hidden)]
+    pub pointer: Option<Pointing>,
+}
+
+/// An agent's pointer to draw in a picture: whose, and the element it is on.
+#[derive(Clone, Debug)]
+pub struct Pointing {
+    pub name: String,
+    pub selector: String,
 }
 
 impl CaptureRequest {
     /// A page as the user previews it, within five seconds.
     pub fn new(viewport: Viewport) -> Self {
-        Self { viewport, mode: Mode::Preview, timeout: std::time::Duration::from_secs(5), targets: Vec::new() }
+        Self { viewport, mode: Mode::Preview, timeout: std::time::Duration::from_secs(5), targets: Vec::new(), pointer: None }
     }
 }

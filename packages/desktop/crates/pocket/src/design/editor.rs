@@ -84,7 +84,7 @@ pub(crate) struct Editor {
     /// Edits and pick lookups under way off the UI thread.
     working: usize,
     /// What the picture in `shot` is of, and whether one is being taken.
-    shot_of: Option<(i64, Device, Mode)>,
+    shot_of: Option<(i64, Device, Mode, Option<String>)>,
     shooting: bool,
     pub(crate) zoomed: bool,
     pub(crate) focus: FocusHandle,
@@ -531,7 +531,8 @@ impl Editor {
     pub(crate) fn snapshot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(parent) = self.parent else { return };
         let (binding, doc, viewport) = (self.binding(), self.editing.doc().clone(), self.device.viewport());
-        let request = web::design::CaptureRequest::new(viewport);
+        let mut request = web::design::CaptureRequest::new(viewport);
+        request.pointer = self.pointed();
         cx.spawn_in(window, async move |this, cx| {
             let taken = web::design::capture(&parent, binding, &doc, request).await;
             this.update(cx, |e, cx| {
@@ -554,8 +555,8 @@ impl Editor {
 
     /// In a capture, where native pages don't show in the window's picture, takes the page's picture once per revision, device and mode.
     pub(crate) fn ensure_shot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let wanted = (self.editing.rev(), self.device, self.mode);
-        if !self.capturing || self.viewing_source || self.shot_of == Some(wanted) || self.shooting {
+        let wanted = (self.editing.rev(), self.device, self.mode, self.pointed().map(|p| p.selector));
+        if !self.capturing || self.viewing_source || self.shot_of.as_ref() == Some(&wanted) || self.shooting {
             return;
         }
         self.shot_of = Some(wanted);
