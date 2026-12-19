@@ -279,7 +279,7 @@ impl Editing {
         if rev <= self.rev {
             return false;
         }
-        if self.flight.as_ref().is_some_and(|f| rev == f.expected_rev + 1) {
+        if self.reconciling || self.flight.as_ref().is_some_and(|f| rev == f.expected_rev + 1) {
             return false;
         }
         self.history.clear();
@@ -479,6 +479,16 @@ mod tests {
         moved.reconcile(9, doc("theirs"));
         assert_eq!(moved.phase(), &Phase::Conflict);
         assert_eq!(moved.draft().map(|d| d.as_slice()), Some(b"b".as_slice()));
+    }
+
+    #[test]
+    fn a_change_seen_while_a_save_is_unaccounted_for_waits_for_the_read_back() {
+        let mut e = editing();
+        e.edit(doc("b"));
+        e.disconnected();
+        assert!(!e.changed(8));
+        e.reconcile(8, doc("b"));
+        assert_eq!((e.phase(), e.rev(), e.draft()), (&Phase::Saved, 8, None));
     }
 
     #[test]
