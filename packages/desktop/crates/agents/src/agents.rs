@@ -13,6 +13,7 @@ pub mod checkpoints;
 pub mod cloud;
 pub mod credential;
 pub mod delegations;
+pub mod design;
 pub mod direct;
 pub mod goals;
 pub mod host_links;
@@ -117,6 +118,8 @@ pub struct Agents {
     pub queues: Queues,
     /// Each chat's turns, from its pocketd's `checkpoint.list` and `checkpoint.update`.
     pub checkpoints: checkpoints::Checkpoints,
+    /// This Mac's Design library, from its pocketd.
+    pub design: design::Catalog,
     /// Chats asked to go back to before the prompt at this item seq: the reset the rewind brings cuts their items there
     /// rather than dropping them all, so the transcript doesn't blank and refill.
     pub rewinding: HashMap<String, i64>,
@@ -309,6 +312,7 @@ impl Agents {
             }
             Event::Resolved(id) => self.pending.retain(|p| p.request_id != id),
             Event::Connected { scopes, caps, version } => {
+                self.design.connected(&caps);
                 self.host_links = None;
                 self.pending.retain(|p| !mine(&p.request_id));
                 self.host = None;
@@ -380,6 +384,8 @@ impl Agents {
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
             Event::Queue { agent, entries } => self.queues.replace(&agent, entries),
             Event::Ports(ports) => _ = self.ports.insert(source.unwrap_or_default().to_string(), ports),
+            Event::Design(reply) if source.is_none() => self.design.apply(reply),
+            Event::Design(_) => {}
             Event::Checkpoints { agent, turns } => self.checkpoints.replace(&agent, turns),
             Event::Checkpoint { agent, turn } => self.checkpoints.update(&agent, turn),
             Event::Rewound { agent, rewound: Ok(r) } => {
@@ -428,6 +434,7 @@ impl Agents {
             | Event::SimOpened(_)
             | Event::Setup(_) => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
+            Event::Down if source.is_none() => self.design.link_down(),
             Event::Workspace(_) | Event::Cloud(_) | Event::Reach(_) | Event::Boat(_) | Event::AgentLogin(_) | Event::Down => {}
         }
         if lineage {

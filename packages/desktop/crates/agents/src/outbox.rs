@@ -172,6 +172,11 @@ impl Outbox {
         self.send(json!({"type": "queue.send_now", "id": queue_id(), "agentId": agent_id, "entryId": entry}));
     }
 
+    /// Sends a request of the Design library, as `Catalog` made it.
+    pub fn design(&self, ask: &crate::design::Ask) {
+        self.send(crate::design::frame(ask));
+    }
+
     /// Asks for the chat's turns and their checkpoints.
     pub fn checkpoints(&self, agent_id: &str) {
         self.send(json!({"type": "checkpoint.list", "id": format!("{}{agent_id}", checkpoints::LIST), "agentId": agent_id}));

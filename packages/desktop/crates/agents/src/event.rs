@@ -373,6 +373,8 @@ pub enum Event {
         agent: String,
         rewound: Result<crate::checkpoints::Rewound, String>,
     },
+    /// A frame of the Design library: a page of its catalog, a document, an answer to a request, or a change.
+    Design(crate::design::Reply),
     /// Every session `agent` delegated to, sent whole.
     Delegations {
         agent: String,
