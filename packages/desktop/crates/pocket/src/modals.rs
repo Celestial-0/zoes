@@ -66,9 +66,9 @@ pub(crate) fn dims(o: Overlay) -> bool {
         | Overlay::PairPhone
         | Overlay::Handoff
         | Overlay::Boat
-        | Overlay::AddTo => true,
-        // It covers the chat alone: the rest stays as it was, and a press there closes it.
-        Overlay::Preview => false,
+        | Overlay::AddTo
+        // It dims the panes around it, and a press there closes it.
+        | Overlay::Preview => true,
     }
 }
 
@@ -99,8 +99,8 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         | Overlay::Handoff
         | Overlay::Boat
         | Overlay::AddTo => (200, 8.),
-        // It covers the window, so it fades in where it stands.
-        Overlay::Preview => (150, 0.),
+        // It grows into place itself.
+        Overlay::Preview => (200, 0.),
     };
     Some((ms, if reduce_motion { 0. } else { rise }))
 }

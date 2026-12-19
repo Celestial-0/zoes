@@ -836,6 +836,7 @@ impl Render for Desktop {
             | self.panels.update(cx, |p, _| p.tick(now, reduce_motion))
             | self.star.update(cx, |s, _| s.tick(now, capturing))
             | self.chats.dock.update(cx, |d, _| d.tick(now, reduce_motion))
+            | (self.browsers.preview.scale(now, reduce_motion) < 1.)
         {
             window.request_animation_frame();
         }

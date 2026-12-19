@@ -397,6 +397,12 @@ impl Page {
         self.routes.as_ref().and_then(|r| r.borrow().retry())
     }
 
+    /// Rounds the page's bottom corners by `radius` points; [`PAGE_RADIUS`](crate::PAGE_RADIUS) unless it sits in a card of another radius.
+    #[cfg(wkwebview)]
+    pub fn round_bottom(&self, radius: f32) {
+        self.glue.frame.round_bottom(radius.into());
+    }
+
     pub fn reload(&self) {
         self.control.steer.touch();
         let _ = self.view.reload();

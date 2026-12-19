@@ -272,11 +272,13 @@ impl Desktop {
         }
         let covered = self.covers_pages_but_more(cx);
         let previewing = self.overlay == Some(Overlay::Preview);
+        // A native page can't scale with the card, so it stays parked until the card is full size.
+        let growing = self.browsers.preview.scale(std::time::Instant::now(), cx.reduce_motion() || self.capturing) < 1.;
         let preview = crate::page_preview::placed(
             self.browsers.preview.tab,
             previewing,
             self.browsers.preview.source(),
-            !web::OFFSCREEN && self.covers_under_overlay(cx),
+            growing || (!web::OFFSCREEN && self.covers_under_overlay(cx)),
         );
         let shown: Vec<u64> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
             _ if previewing => preview.into_iter().collect(),

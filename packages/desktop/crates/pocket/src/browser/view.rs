@@ -39,6 +39,9 @@ struct Look {
     focus: Option<FocusHandle>,
     /// An open menu or toasts, which a page under one must make room for.
     covers: Vec<Bounds<Pixels>>,
+    /// The radius of the page's bottom corners inside the page preview's rounded card, which differs from a pane's.
+    #[cfg(all(target_os = "macos", not(feature = "cef")))]
+    corner: Option<f32>,
     /// The page's question, numbered by its tab and its asks there, for the sheet over it.
     ask: Option<((u64, u64), Sheet)>,
     /// The page's right-click menu: where, in the page, and its rows.
@@ -68,6 +71,13 @@ fn reload_glyph(loading: bool, reduce_motion: bool) -> AnyElement {
             i.with_transformation(Transformation::rotate(percentage(t)))
         })
         .into_any_element()
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Nav {
+    Back,
+    Forward,
+    Reload,
 }
 
 pub(crate) enum BrowserEvent {
@@ -271,6 +281,8 @@ impl Render for BrowserPane {
                 })))
             });
         let (page, focus, covers) = (look.page.clone(), look.focus.clone(), look.covers.clone());
+        #[cfg(all(target_os = "macos", not(feature = "cef")))]
+        let corner = look.corner;
         let (shot, sim, glow) = (look.shot.clone(), look.sim, look.glow);
         let margin = if glow && !sim && !web::NATIVE_GLOW { super::halo::MARGIN } else { 0. };
         let tint = theme::accent().unwrap_or(web::GLOW);
@@ -339,8 +351,11 @@ impl Render for BrowserPane {
                         web::Rect { x: bounds.origin.x.into(), y: bounds.origin.y.into(), width: bounds.size.width.into(), height: bounds.size.height.into() };
                     let Some(page) = page.and_then(|p| p.upgrade()) else { return };
                     if under {
-                        page.park();
-                    } else if page.place(rect) && focused && focus.as_ref().is_some_and(|f| f.is_focused(window)) {
+                        return page.park();
+                    }
+                    #[cfg(all(target_os = "macos", not(feature = "cef")))]
+                    page.round_bottom(corner.map_or(web::PAGE_RADIUS, |c| c * window.zoom()));
+                    if page.place(rect) && focused && focus.as_ref().is_some_and(|f| f.is_focused(window)) {
                         page.take_keys();
                     }
                 },
@@ -542,6 +557,16 @@ impl Desktop {
         Some(div().flex_1().min_h_0().flex().flex_col().child(view))
     }
 
+    /// Steps the preview's page as a browser bar would.
+    pub(crate) fn preview_nav(&mut self, nav: Nav, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.browsers.preview.pane.as_ref().map(|s| s.view.clone()) else { return };
+        view.update(cx, |p, cx| match nav {
+            Nav::Back => p.back(&Back, window, cx),
+            Nav::Forward => p.forward(&Forward, window, cx),
+            Nav::Reload => p.reload(&Reload, window, cx),
+        });
+    }
+
     /// Builds the page preview's view once, its events going to the preview's tab.
     pub(crate) fn preview_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.browsers.preview.pane.is_some() {
@@ -579,6 +604,8 @@ impl Desktop {
             shot: b.shot.clone().map(|s| (s, if self.panels.read(cx).holding() { 0.6 } else { 1. })),
             focus,
             covers,
+            #[cfg(all(target_os = "macos", not(feature = "cef")))]
+            corner: bare.then_some(crate::page_preview::CORNER),
             ask: b.asking.as_ref().map(|a| ((id, b.asked), a.sheet(&b.url))),
             page_menu: b.menu.as_ref().map(|m| {
                 let rows = menu_items(m, b.page.as_ref().is_some_and(|p| p.can_go_back()), b.page.as_ref().is_some_and(|p| p.can_go_forward()));

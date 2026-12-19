@@ -63,6 +63,14 @@ impl Frame {
     pub(super) fn set_visible(&self, visible: bool) {
         self.0.setHidden(!visible);
     }
+
+    pub(super) fn round_bottom(&self, radius: f64) {
+        // SAFETY: on the main thread; the frame wants a layer, so it has one.
+        let layer: Option<Retained<CALayer>> = unsafe { msg_send![&*self.0, layer] };
+        if let Some(layer) = layer {
+            layer.setCornerRadius(radius);
+        }
+    }
 }
 
 impl HasWindowHandle for Frame {
