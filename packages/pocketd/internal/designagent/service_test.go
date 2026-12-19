@@ -225,6 +225,29 @@ func TestAReviewOfARevisionThatWasSavedOverIsStale(t *testing.T) {
 	}
 }
 
+func TestAReviewOfADesignTheChatWasReboundIsStaleEvenAtTheSameRevisionNumber(t *testing.T) {
+	w := newWorld(t)
+	w.create("a1", "<h1>Kyoto</h1>")
+	other, err := w.store.AgentCreate(design.Access{AgentID: "a9", ProjectID: "p1"}, "Other", []byte("<h1>Other</h1>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := newDesktop()
+	t.Cleanup(w.router.Connect(d.Desktop))
+	w.router.Present(d.Desktop, "a1")
+	go func() {
+		req := d.nextReview(t)
+		if _, err := w.store.Bind(design.Access{AgentID: "a1", ProjectID: "p1"}, other.DesignID); err != nil {
+			t.Error(err)
+		}
+		w.router.Answer(d.Desktop, req.ID, okResult(t, req))
+	}()
+	got, _ := w.svc.ReviewDesign(t.Context(), w.caller("a1"), ReviewArgs{})
+	if got.Status != "stale" || got.Reason != ReasonSavedSince || len(got.Captures) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 func TestReviewNamingARevisionThatIsNotCurrentIsStaleWithoutAskingTheDesktop(t *testing.T) {
 	w := newWorld(t)
 	w.create("a1", "<h1>Kyoto</h1>")

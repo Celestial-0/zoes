@@ -203,7 +203,7 @@ func TestReadingALargeDesignComesInSlicesTheCallerPages(t *testing.T) {
 	html := "<p>" + strings.Repeat("x", 200<<10) + "</p>"
 	f.ok(t, "design_save", `{"title":"Big","html":`+jsonString(html)+`}`)
 	first := f.ok(t, "design_read", `{}`)
-	if len(first["html"].(string)) > 64<<10 || first["nextOffset"] == nil || first["totalBytes"] != float64(len(html)) {
+	if len(first["html"].(string)) > 32<<10 || first["nextOffset"] == nil || first["totalBytes"] != float64(len(html)) {
 		t.Fatalf("first slice %d bytes, next %v", len(first["html"].(string)), first["nextOffset"])
 	}
 	if _, isErr := f.call(t, "design_read", `{"limit":9999999}`); !isErr {

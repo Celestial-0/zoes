@@ -14,8 +14,8 @@ import (
 
 const (
 	// DefaultReadBytes and MaxReadBytes bound how much of a document one design_read returns, in bytes of HTML.
-	DefaultReadBytes = 64 << 10
-	MaxReadBytes     = 128 << 10
+	DefaultReadBytes = 32 << 10
+	MaxReadBytes     = 64 << 10
 	maxTargets       = 8
 )
 
@@ -261,11 +261,12 @@ func (s *Service) ReviewDesign(ctx context.Context, c Caller, a ReviewArgs) (Rev
 	got := s.Router.Review(ctx, ReviewRequest{AgentID: c.AgentID, DesignID: d.ID, ContentRev: d.ContentRev, Viewports: asked, Targets: a.Targets})
 	out.Status, out.Reason, out.Message, out.Captures = got.Status, got.Reason, got.Message, got.Captures
 	if got.Status == proto.DesignReviewOK {
-		// A save while the desktop captured makes the pictures show a revision that is no longer the design.
-		if now, err := s.Store.AgentDesign(access); err != nil || now.ContentRev != d.ContentRev {
-			out.Status, out.Reason, out.Message, out.Captures = proto.DesignReviewStale, ReasonSavedSince, "The design was saved while it was captured", nil
+		// A save, or a new binding, while the desktop captured makes the pictures show something that is no longer
+		// the chat's design.
+		if now, err := s.Store.AgentDesign(access); err != nil || now.ID != d.ID || now.ContentRev != d.ContentRev {
+			out.Status, out.Reason, out.Message, out.Captures = proto.DesignReviewStale, ReasonSavedSince, "The design changed while it was captured", nil
 			if err == nil {
-				out.ContentRev = now.ContentRev
+				out.DesignID, out.ContentRev = now.ID, now.ContentRev
 			}
 		}
 	} else if got.Status == proto.DesignReviewStale {
