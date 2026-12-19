@@ -5,7 +5,6 @@ use crate::desktop::{Desktop, caption};
 use agents::design::{Code, Done, Pending};
 use gpui_kit::*;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use theme::*;
 
 impl Render for Design {
@@ -26,11 +25,6 @@ impl Render for Design {
     }
 }
 
-/// Where a design's document is written for the page preview, which reads files: a folder of this run's own, never under a checkout.
-pub(crate) fn scratch_file(id: &str, rev: i64) -> PathBuf {
-    std::env::temp_dir().join(format!("zoes-design-{}", std::process::id())).join(id).join(format!("r{rev}.html"))
-}
-
 impl Desktop {
     /// Opens the library; `projects` scopes it to those, `None` shows every design. Coming back from the preview keeps what was open.
     pub(crate) fn open_design(&mut self, projects: Option<Vec<String>>, window: &mut Window, cx: &mut Context<Self>) {
@@ -43,6 +37,22 @@ impl Desktop {
         }
         self.screen = Screen::Design;
         self.browsers.design.update(cx, |d, cx| d.scope_to(projects, window, cx));
+        self.agents.design.refresh();
+        self.design_pump(window, cx);
+        window.focus(&self.root, cx);
+        cx.notify();
+    }
+
+    /// Back to the library as it was left: its folder, filters and search kept.
+    pub(crate) fn resume_design(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.agents.design_offered() {
+            return;
+        }
+        self.close_menus(cx);
+        if self.overlay.is_some() {
+            self.close_overlay(window, cx);
+        }
+        self.screen = Screen::Design;
         self.agents.design.refresh();
         self.design_pump(window, cx);
         window.focus(&self.root, cx);
@@ -64,11 +74,12 @@ impl Desktop {
     }
 
     /// The registry's name for each project of this Mac, by the id the library's designs name it by.
-    fn design_names(&self) -> HashMap<String, String> {
+    pub(super) fn design_names(&self) -> HashMap<String, String> {
         self.store.ids.iter().filter(|(path, _)| hosts::split(path).0.is_none()).map(|(path, id)| (id.clone(), self.repo_name(path))).collect()
     }
 
     pub(crate) fn design_page(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
+        self.drive_thumbs(cx);
         let names = self.design_names();
         let width = window.viewport_size().width.as_f32() - self.lead_width(cx) - 2. * crate::desktop::chrome::INSET;
         let design = self.browsers.design.clone();
@@ -119,11 +130,8 @@ impl Desktop {
             DesignEvent::Leave => return self.go_to_screen(Screen::Sessions, window, cx),
             DesignEvent::FocusRoot => return window.focus(&self.root, cx),
             DesignEvent::Refresh => return self.refresh_design(window, cx),
-            DesignEvent::Open(id) => {
-                let ask = catalog.get(id);
-                self.browsers.design.update(cx, |d, _| d.opening = ask.as_ref().map(|_| id.clone()));
-                ask
-            }
+            DesignEvent::Pictures => return self.drive_thumbs(cx),
+            DesignEvent::Open(id) => return self.open_design_tab(id, window, cx),
             DesignEvent::CreateFolder { name, designs } => catalog.create_folder(&agents::design::new_id(), name, designs.clone()),
             DesignEvent::RenameFolder { id, name } => catalog.rename_folder(id, name),
             DesignEvent::DeleteFolder(id) => catalog.delete_folder(id),
@@ -152,7 +160,7 @@ impl Desktop {
         self.chats.views.values().for_each(|v| v.update(cx, |_, cx| cx.notify()));
     }
 
-    /// Opens a saved design's current document in the preview, whatever page is up.
+    /// Opens a saved design beside the chat once its document is read, whatever page is up.
     pub(crate) fn open_saved_design(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(ask) = self.agents.design.get(id) else {
             return self.browsers.design.update(cx, |d, cx| d.said("Offline. The design can't be opened.", cx));
@@ -177,8 +185,13 @@ impl Desktop {
             cx.default_global::<Saves>().offer(offered);
             self.chats.views.values().for_each(|v| v.update(cx, |_, cx| cx.notify()));
         }
-        let names = self.design_names();
+        let online = self.agents.design.online();
         let design = self.browsers.design.clone();
+        if design.read(cx).link_seen != online {
+            design.update(cx, |d, _| d.link_seen = online);
+            self.design_link(online, cx);
+        }
+        let names = self.design_names();
         let catalog = &self.agents.design;
         design.update(cx, |d, cx| {
             if d.sync(catalog, &names) {
@@ -205,6 +218,13 @@ impl Desktop {
                     d.said(refusal(code, &message, "open"), cx)
                 });
             }
+            Done::Acked { pending: pending @ Pending::Save { .. }, acked } => {
+                self.design_saved(&pending, Ok(acked.content_rev.unwrap_or(0)), cx);
+            }
+            Done::Refused { pending: pending @ Pending::Save { .. }, code, message } => {
+                self.design_saved(&pending, Err((code, refusal_text(code, &message))), cx);
+            }
+            Done::Unknown(pending @ Pending::Save { .. }) => self.design_save_lost(&pending, cx),
             Done::Acked { pending: Pending::Import { agent_id, call_id }, acked } => {
                 self.page_saved(&agent_id, &call_id, acked.design_id.ok_or_else(|| "Zoes sent no design for it.".to_string()), cx)
             }
@@ -224,11 +244,20 @@ impl Desktop {
                 }
                 d.said(refusal(code, &message, verb(&pending)), cx)
             }),
-            Done::Changed { .. } => {}
+            Done::Changed { design_id, content_rev } => self.design_content_changed(&design_id, content_rev, cx),
             Done::Unknown(pending) => {
                 design.update(cx, |d, cx| d.said(format!("The connection dropped while {}. Check the library before trying again.", verb(&pending)), cx))
             }
         }
+    }
+}
+
+/// What a refused save says on the pane, which keeps the draft.
+fn refusal_text(code: Code, message: &str) -> String {
+    match code {
+        Code::NotFound => "This design is gone from the library.".to_string(),
+        Code::NoProject => "This design's project isn't in Zoes any more, so it can't be changed.".to_string(),
+        _ => message.to_string(),
     }
 }
 

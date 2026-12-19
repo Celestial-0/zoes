@@ -21,6 +21,9 @@ rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tungstenite.workspace = true
+# Their spans let a design's source be patched in place, byte for byte.
+tree-sitter = "0.27"
+tree-sitter-html = "0.23"
 webpki.workspace = true
 
 [dev-dependencies]

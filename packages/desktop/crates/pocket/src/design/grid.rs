@@ -1,6 +1,6 @@
 use super::card::CAPTION_H;
 use super::library::{Empty, Grid, Scope, grid};
-use super::{Design, Menu};
+use super::{Design, DesignEvent, Menu};
 use crate::board::parts::bar_button;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::*;
@@ -107,13 +107,33 @@ impl Design {
         let list = uniform_list(
             "design-grid",
             rows,
-            cx.processor(move |this, range: Range<usize>, _, cx| range.map(|r| this.grid_row(r, &g, row_h, cx)).collect::<Vec<_>>()),
+            cx.processor(move |this, range: Range<usize>, _, cx| {
+                this.want_pictures(&range, g.columns, cx);
+                range.map(|r| this.grid_row(r, &g, row_h, cx)).collect::<Vec<_>>()
+            }),
         )
         .track_scroll(&self.scroll)
         .size_full()
         .pt(px(8.))
         .pb(px(BAR_ROOM));
         div().id("design-cards").relative().flex_1().min_h_0().child(list).vertical_scrollbar(&self.scroll).into_any_element()
+    }
+
+    /// Notes which designs the rows on screen hold, so their pictures are made; the desktop is told only when that changed.
+    fn want_pictures(&mut self, rows: &Range<usize>, columns: usize, cx: &mut Context<Self>) {
+        let wanted: Vec<super::thumbs::Key> = self
+            .view
+            .cards
+            .iter()
+            .skip(rows.start * columns)
+            .take(rows.len() * columns)
+            .filter_map(|c| self.record(&c.id))
+            .map(|r| super::thumbs::Key::new(&super::pane::host_of(r), &r.id, r.content_rev))
+            .collect();
+        if wanted != self.wanted {
+            self.wanted = wanted;
+            cx.emit(DesignEvent::Pictures);
+        }
     }
 
     fn grid_row(&self, row: usize, g: &Grid, row_h: f32, cx: &mut Context<Self>) -> Div {

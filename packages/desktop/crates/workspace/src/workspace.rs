@@ -19,12 +19,13 @@ pub enum Doc {
     CompareFile { against: String, path: String },
 }
 
-/// A tab of one worktree: a pocketd terminal by its id, a doc, a browser page by the app's id for it, or a panel (one of the four `Panel::is_tab`).
+/// A tab of one worktree: a pocketd terminal by its id, a doc, a browser page by the app's id for it, a design by the host that keeps it and its id, or a panel (one of the four `Panel::is_tab`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Tab {
     Term(String),
     Doc(Doc),
     Web(u64),
+    Design { host_id: String, design_id: String },
     Panel(Panel),
 }
 
@@ -178,6 +179,18 @@ impl Workspace {
         self.show_at(Tab::Web(id), place, self.tree.focused);
     }
 
+    /// Selects the tab of design `design_id` of `host_id`, or opens one at `place`.
+    pub fn open_design(&mut self, host_id: &str, design_id: &str, place: Place) {
+        if let Some((pane, i)) = self.design_tab(host_id, design_id) {
+            return self.tree.select(pane, i);
+        }
+        self.show_at(Tab::Design { host_id: host_id.into(), design_id: design_id.into() }, place, self.tree.focused);
+    }
+
+    pub fn design_tab(&self, host_id: &str, design_id: &str) -> Option<(PaneId, usize)> {
+        self.tree.find(|t| matches!(t, Tab::Design { host_id: h, design_id: d } if h == host_id && d == design_id))
+    }
+
     pub fn doc_tab(&self, doc: &Doc) -> Option<(PaneId, usize)> {
         self.tree.find(|t| matches!(t, Tab::Doc(d) if d == doc))
     }
@@ -256,10 +269,10 @@ impl Workspace {
         self.tops().iter().all(|t| empty(t))
     }
 
-    /// What outlives the app: browser pages die with it and the unpinned preview is only a glance, so neither is kept.
+    /// What outlives the app: browser pages and designs, which are read again from their host, die with it and the unpinned preview is only a glance, so none is kept.
     pub fn saved(&self) -> Self {
         let keep = |t: &Tab| match t {
-            Tab::Web(_) => false,
+            Tab::Web(_) | Tab::Design { .. } => false,
             Tab::Doc(d) => self.preview.as_ref() != Some(d),
             Tab::Term(_) | Tab::Panel(_) => true,
         };
@@ -272,7 +285,7 @@ impl Workspace {
     pub fn restored(mut self, live: &[String]) -> Self {
         self.retain_all(|t| match t {
             Tab::Term(id) => live.contains(id),
-            Tab::Web(_) => false,
+            Tab::Web(_) | Tab::Design { .. } => false,
             Tab::Doc(_) | Tab::Panel(_) => true,
         });
         self
@@ -416,6 +429,31 @@ mod tests {
 
     fn shown(w: &Workspace) -> Option<&Tab> {
         w.tree.focused().active()
+    }
+
+    fn design(id: &str) -> Tab {
+        Tab::Design { host_id: "h1".into(), design_id: id.into() }
+    }
+
+    #[test]
+    fn a_design_opens_beside_the_chat_and_is_selected_again_rather_than_opened_twice() {
+        let mut w = with(&["chat"]);
+        w.open_design("h1", "d1", Place::Split(0, Edge::Right));
+        assert_eq!(tabs(&w), vec![vec![term("chat")], vec![design("d1")]]);
+        w.tree.focused = 0;
+        w.open_design("h1", "d1", Place::Split(0, Edge::Right));
+        assert_eq!(tabs(&w).len(), 2);
+        assert_eq!(shown(&w), Some(&design("d1")));
+        w.open_design("h2", "d1", Place::Pane(None));
+        assert_eq!(tabs(&w).concat().iter().filter(|t| matches!(t, Tab::Design { .. })).count(), 2, "another host's design of the same id is its own tab");
+    }
+
+    #[test]
+    fn a_design_tab_is_not_kept_across_a_restart() {
+        let mut w = with(&["chat"]);
+        w.open_design("h1", "d1", Place::Split(0, Edge::Right));
+        assert_eq!(tabs(&w.saved()), vec![vec![term("chat")]]);
+        assert_eq!(tabs(&w.clone().restored(&ids(&["chat"]))), vec![vec![term("chat")]]);
     }
 
     #[test]

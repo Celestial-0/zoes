@@ -465,6 +465,7 @@ impl Desktop {
             }
             Some(Tab::Doc(doc)) => self.show_doc(pane, doc, cx),
             Some(Tab::Web(_)) => window.focus(&self.browsers.focus, cx),
+            Some(Tab::Design { host_id, design_id }) => self.focus_design(&host_id, &design_id, window, cx),
             Some(Tab::Panel(_)) => window.focus(&self.root, cx),
             None => {}
         }
@@ -490,7 +491,7 @@ impl Desktop {
     pub fn active_doc(&self, cx: &App) -> Option<Doc> {
         match self.pane_tab(self.focused_pane(cx), cx)? {
             Tab::Doc(doc) => Some(doc),
-            Tab::Term(_) | Tab::Web(_) | Tab::Panel(_) => None,
+            Tab::Term(_) | Tab::Web(_) | Tab::Design { .. } | Tab::Panel(_) => None,
         }
     }
 
@@ -845,6 +846,7 @@ impl Render for Desktop {
         let gate = self.sync_sign_in(window, cx);
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
+        self.prune_designs(cx);
         self.sync_videos(window, cx);
         self.sync_chat_pages(cx);
         let welcome = self.welcome_view(now, reduce_motion, window, cx);

@@ -4,7 +4,11 @@ use theme::*;
 
 /// An element picked on a page, as tall as a file card beside it: its number and host over what it says.
 pub(crate) fn element_card(id: impl Into<ElementId>, number: &str, host: &str, title: &str, tip: Option<web::Element>) -> Stateful<Div> {
-    let glyph = div().size(px(34.)).flex_none().flex().items_center().justify_center().rounded(px(8.)).bg(FILL_2).child(icon("globe", 16., TEXT_2));
+    let glyph = div().size(px(34.)).flex_none().flex().items_center().justify_center().rounded(px(8.)).bg(FILL_2).child(icon(
+        if host == crate::design::chip::HOST { "pencil" } else { "globe" },
+        16.,
+        TEXT_2,
+    ));
     let top = div()
         .flex()
         .gap(px(5.))

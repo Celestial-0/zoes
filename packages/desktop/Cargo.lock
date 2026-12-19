@@ -202,6 +202,8 @@ dependencies = [
  "rustls-webpki",
  "serde",
  "serde_json",
+ "tree-sitter",
+ "tree-sitter-html",
  "tungstenite",
  "uds_windows",
  "wait-timeout",

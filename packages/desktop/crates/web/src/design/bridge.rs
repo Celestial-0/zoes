@@ -23,6 +23,10 @@ pub struct Pick {
     pub selector: String,
     pub label: String,
     pub tag: String,
+    /// The start of what the element shows, whitespace collapsed; empty when it shows no text.
+    pub text: String,
+    /// The element's computed font size in CSS pixels.
+    pub font_px: f32,
     /// Viewport pixels, from `getBoundingClientRect()`.
     pub bounds: Bounds,
 }
@@ -57,6 +61,7 @@ pub enum Reject {
     BadTag,
     BadBounds,
     BadViewport,
+    BadSize,
 }
 
 pub const MAX_MESSAGE: usize = 4096;
@@ -66,12 +71,13 @@ pub const MAX_LABEL: usize = 80;
 pub const MAX_TAG: usize = 32;
 const MAX_COORD: f32 = 100_000.;
 const MAX_VIEWPORT: u32 = 10_000;
+const MAX_FONT_PX: f64 = 1_000.;
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 enum Raw {
     Ready { t: String, width: u32, height: u32 },
-    Pick { t: String, selector: String, n: u32, label: String, tag: String, x: f64, y: f64, w: f64, h: f64 },
+    Pick { t: String, selector: String, n: u32, label: String, tag: String, text: String, px: f64, x: f64, y: f64, w: f64, h: f64 },
     Ended { t: String },
 }
 
@@ -107,7 +113,7 @@ impl Bridge {
                 Ok(Report::Ready(Laid { viewport: Viewport { width, height } }))
             }
             Raw::Ended { .. } if self.mode == Mode::Select => Ok(Report::Ended),
-            Raw::Pick { selector, n, label, tag, x, y, w, h, .. } if self.mode == Mode::Select => {
+            Raw::Pick { selector, n, label, tag, text, px, x, y, w, h, .. } if self.mode == Mode::Select => {
                 if !valid_selector(&selector) {
                     return Err(Reject::BadSelector);
                 }
@@ -120,8 +126,14 @@ impl Bridge {
                 if !valid_tag(&tag) {
                     return Err(Reject::BadTag);
                 }
+                if text.chars().count() > MAX_LABEL || text.chars().any(char::is_control) {
+                    return Err(Reject::BadLabel);
+                }
+                if !(px.is_finite() && px > 0. && px <= MAX_FONT_PX) {
+                    return Err(Reject::BadSize);
+                }
                 let bounds = bounds(x, y, w, h).ok_or(Reject::BadBounds)?;
-                Ok(Report::Picked(Pick { binding: self.binding.clone(), selector, label, tag, bounds }))
+                Ok(Report::Picked(Pick { binding: self.binding.clone(), selector, label, tag, text, font_px: px as f32, bounds }))
             }
             _ => Err(Reject::WrongMode),
         }
@@ -210,8 +222,7 @@ mod tests {
     }
 
     fn pick(overrides: &[(&str, serde_json::Value)]) -> String {
-        let mut message =
-            serde_json::json!({"kind":"pick","t":"tok","selector":"#hero > h1","n":1,"label":"Kyoto, a guide","tag":"h1","x":40.5,"y":120,"w":600,"h":72});
+        let mut message = serde_json::json!({"kind":"pick","t":"tok","selector":"#hero > h1","n":1,"label":"Kyoto, a guide","tag":"h1","text":"Kyoto, a guide","px":48,"x":40.5,"y":120,"w":600,"h":72});
         for (key, value) in overrides {
             message[*key] = value.clone();
         }
@@ -226,6 +237,26 @@ mod tests {
         assert_eq!(p.binding, Binding { host_id: "h1".into(), design_id: "d1".into(), content_rev: 8 });
         assert_eq!((p.selector.as_str(), p.label.as_str(), p.tag.as_str()), ("#hero > h1", "Kyoto, a guide", "h1"));
         assert_eq!(p.bounds, Bounds { x: 40.5, y: 120., width: 600., height: 72. });
+    }
+
+    #[test]
+    fn a_pick_carries_the_text_the_page_shows_and_its_font_size_for_the_source_to_be_checked_against() {
+        let Ok(Report::Picked(p)) = bridge(Mode::Select).accept(&pick(&[("text", "Kyoto".into()), ("px", 17.5.into())])) else { panic!("not a pick") };
+        assert_eq!((p.text.as_str(), p.font_px), ("Kyoto", 17.5));
+        let Ok(Report::Picked(none)) = bridge(Mode::Select).accept(&pick(&[("text", "".into())])) else { panic!("not a pick") };
+        assert_eq!(none.text, "");
+    }
+
+    #[test]
+    fn a_text_sample_or_font_size_the_page_could_not_have_measured_is_refused() {
+        let select = bridge(Mode::Select);
+        for text in ["a\nb".to_string(), "é".repeat(MAX_LABEL + 1)] {
+            assert_eq!(select.accept(&pick(&[("text", text.clone().into())])), Err(Reject::BadLabel), "{text:?}");
+        }
+        for px in [0., -3., 1e6] {
+            assert_eq!(select.accept(&pick(&[("px", px.into())])), Err(Reject::BadSize), "{px}");
+        }
+        assert_eq!(select.accept(&pick(&[("px", serde_json::Value::Null)])), Err(Reject::Malformed));
     }
 
     #[test]

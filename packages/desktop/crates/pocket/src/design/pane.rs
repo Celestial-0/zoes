@@ -1,0 +1,379 @@
+//! Designs open as tabs beside the chat: the desktop's side of them, which owns the connection to pocketd and the composers.
+
+use super::editor::{Editor, EditorEvent};
+use super::thumbs::{self, Key};
+use crate::desktop::Desktop;
+use crate::desktop::chrome::Screen;
+use agents::design::{Design as Record, Pending};
+use gpui_kit::*;
+use workspace::tree::Edge;
+use workspace::{Place, Tab};
+
+/// A window narrower than this shows the chat or the design, not both.
+const NARROW: f32 = 760.;
+
+/// The tab a design opens in: by its host and id.
+pub(crate) type Slot = (String, String);
+
+/// The host a design belongs to, as its tab and cache keys name it.
+pub(super) fn host_of(record: &Record) -> String {
+    if record.origin_host_id.is_empty() { "local".into() } else { record.origin_host_id.clone() }
+}
+
+impl Desktop {
+    /// Opens design `id` beside the chat: at once if it is already read, else once pocketd sends its document.
+    pub(crate) fn open_design_tab(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let held = self.browsers.design.read(cx).editor_of(id);
+        if let Some(slot) = held {
+            return self.show_design_tab(&slot, window, cx);
+        }
+        match self.agents.design.get(id) {
+            Some(ask) => {
+                self.browsers.design.update(cx, |d, _| d.opening = Some(id.to_string()));
+                self.outbox.local.design(&ask);
+            }
+            None => self.browsers.design.update(cx, |d, cx| d.said("Offline. The design can't be opened.", cx)),
+        }
+    }
+
+    /// The design's document came: for a pane waiting on it, a read of one held, or a picture of it.
+    pub(super) fn design_document(&mut self, record: Record, bytes: Vec<u8>, window: &mut Window, cx: &mut Context<Self>) {
+        let slot = (host_of(&record), record.id.clone());
+        let design = self.browsers.design.clone();
+        let held = design.read(cx).editors.get(&slot).cloned();
+        let opening = design.read(cx).opening.as_deref() == Some(record.id.as_str());
+        if let Some(editor) = &held {
+            editor.update(cx, |e, cx| e.document(record.content_rev, bytes.clone(), cx));
+        }
+        if opening {
+            design.update(cx, |d, _| d.opening = None);
+            match held {
+                Some(_) => self.show_design_tab(&slot, window, cx),
+                None => self.adopt_design(&slot, &record, bytes.clone(), window, cx),
+            }
+        }
+        let key = Key::new(&slot.0, &slot.1, record.content_rev);
+        if design.read(cx).thumbs.expects(&key) {
+            self.picture(key, bytes, window, cx);
+        }
+    }
+
+    fn adopt_design(&mut self, slot: &Slot, record: &Record, bytes: Vec<u8>, window: &mut Window, cx: &mut Context<Self>) {
+        let project = record.project_id.as_ref().and_then(|p| self.design_names().get(p).cloned());
+        let editor = cx.new(|cx| Editor::new(slot.0.clone(), record, bytes, project, window, cx));
+        let key = slot.clone();
+        let sub = cx.subscribe_in(&editor, window, move |this, _, ev: &EditorEvent, window, cx| this.on_editor_event(&key, ev, window, cx));
+        self.browsers.design.update(cx, |d, _| {
+            d.editors.insert(slot.clone(), editor);
+            d.editor_subs.insert(slot.clone(), sub);
+        });
+        self.show_design_tab(slot, window, cx);
+    }
+
+    /// Selects the design's tab, or opens it right of the chat, leaving the other panes as they are.
+    fn show_design_tab(&mut self, slot: &Slot, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tree) = self.place(cx) else {
+            return self.browsers.design.update(cx, |d, cx| d.said("Open a project first: a design opens beside its chat.", cx));
+        };
+        if self.screen != Screen::Sessions {
+            self.go_to_screen(Screen::Sessions, window, cx);
+        }
+        let narrow = f32::from(window.viewport_size().width) < NARROW;
+        let (host, id) = slot.clone();
+        let opened = self.workspace(&tree, cx, |w| {
+            let at = w.term_pane();
+            w.open_design(&host, &id, Place::Split(at, Edge::Right));
+            let (pane, _) = w.design_tab(&host, &id)?;
+            if narrow && w.tree.panes().len() > 1 {
+                w.tree.zoomed = Some(pane);
+            }
+            w.tree.focus(pane);
+            Some(pane)
+        });
+        if opened.is_some() {
+            let focus = self.browsers.design.read(cx).editors.get(slot).map(|e| e.read(cx).focus.clone());
+            if let Some(focus) = focus {
+                window.focus(&focus, cx);
+            }
+            self.save_soon(cx);
+        }
+        cx.notify();
+    }
+
+    /// Gives the keys to the design's pane.
+    pub(crate) fn focus_design(&mut self, host: &str, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let editor = self.browsers.design.read(cx).editors.get(&(host.to_string(), id.to_string())).cloned();
+        match editor.map(|e| e.read(cx).focus.clone()) {
+            Some(focus) => window.focus(&focus, cx),
+            None => window.focus(&self.root, cx),
+        }
+    }
+
+    /// A design tab's name: its title.
+    pub(crate) fn design_label(&self, host: &str, id: &str, cx: &App) -> String {
+        let design = self.browsers.design.read(cx);
+        design.editors.get(&(host.to_string(), id.to_string())).map_or_else(|| "Design".to_string(), |e| e.read(cx).title.clone())
+    }
+
+    /// The body of a design's tab.
+    pub(crate) fn design_pane(&mut self, host: &str, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let slot = (host.to_string(), id.to_string());
+        let Some(editor) = self.browsers.design.read(cx).editors.get(&slot).cloned() else {
+            return div().flex_1().flex().items_center().justify_center().text_color(theme::TEXT_3).child("This design isn't open. Open it from Designs.");
+        };
+        let covered = self.covers_pages(cx) || !self.toasts.read(cx).covering().is_empty();
+        let (capturing, zoomed) = (self.capturing, self.place(cx).and_then(|t| self.workspaces.read(cx).get(&t)).is_some_and(|w| w.tree.zoomed.is_some()));
+        editor.update(cx, |e, cx| {
+            (e.covered, e.capturing, e.zoomed) = (covered, capturing, zoomed);
+            e.ensure_shot(window, cx);
+        });
+        div().flex_1().min_h_0().min_w_0().flex().flex_col().child(editor)
+    }
+
+    fn on_editor_event(&mut self, slot: &Slot, ev: &EditorEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let design = self.browsers.design.clone();
+        match ev {
+            EditorEvent::Save(save) => {
+                let editor = design.read(cx).editors.get(slot).cloned();
+                match self.agents.design.save(&slot.1, save.expected_rev, save.document.to_vec()) {
+                    Some(ask) => self.outbox.local.design(&ask),
+                    None => {
+                        if let Some(editor) = editor {
+                            editor.update(cx, |e, cx| e.disconnected(cx));
+                        }
+                    }
+                }
+            }
+            EditorEvent::Read => {
+                if let Some(ask) = self.agents.design.get(&slot.1) {
+                    self.outbox.local.design(&ask);
+                }
+            }
+            EditorEvent::Pick(element) => self.pick_design_into_chat(slot, element.clone(), cx),
+            EditorEvent::Saved(rev) => {
+                design.update(cx, |d, cx| {
+                    d.thumbs.forget(&slot.0, &slot.1);
+                    cx.notify();
+                });
+                self.retire_chips(slot, *rev, cx);
+            }
+            EditorEvent::Library => self.resume_design(window, cx),
+            EditorEvent::Close => self.close_design_tab(slot, cx),
+            EditorEvent::Focus => self.toggle_design_focus(slot, cx),
+            EditorEvent::Chat => self.toggle_design_chat(slot, cx),
+        }
+        cx.notify();
+    }
+
+    /// The picked element goes to the chat a quote would go to, bound to the host, design and revision.
+    fn pick_design_into_chat(&mut self, slot: &Slot, element: web::Element, cx: &mut Context<Self>) {
+        if self.agents.observe_only() {
+            return;
+        }
+        let choices = self.chat_choices(cx);
+        let target = self.chat_target(&choices, cx);
+        let editor = self.browsers.design.read(cx).editors.get(slot).cloned();
+        let Some(agent) = target.filter(|t| self.agents.get(t).is_some()) else {
+            if let Some(editor) = editor {
+                editor.update(cx, |e, cx| {
+                    e.notice = Some("No chat here to send the element to. You can still edit it.".into());
+                    cx.notify();
+                });
+            }
+            return;
+        };
+        if self.chat_draft_edit(&agent, cx, |d| d.pick_element(element))
+            && let Some(editor) = editor
+        {
+            editor.update(cx, |e, _| e.picked_into = Some(agent));
+        }
+    }
+
+    /// A revision landed: chips picked in older ones of this design name a document that is gone.
+    fn retire_chips(&mut self, slot: &Slot, rev: i64, cx: &mut Context<Self>) {
+        let Some(agent) = self.browsers.design.read(cx).editors.get(slot).and_then(|e| e.read(cx).picked_into.clone()) else { return };
+        self.chat_draft_edit(&agent, cx, |d| super::chip::retire(&mut d.elements, &slot.0, &slot.1, rev));
+    }
+
+    fn close_design_tab(&mut self, slot: &Slot, cx: &mut Context<Self>) {
+        let Some(tree) = self.place(cx) else { return };
+        let (host, id) = slot.clone();
+        self.workspace(&tree, cx, |w| {
+            if let Some((pane, i)) = w.design_tab(&host, &id) {
+                w.close(pane, i);
+            }
+        });
+        self.save_soon(cx);
+    }
+
+    fn toggle_design_focus(&mut self, slot: &Slot, cx: &mut Context<Self>) {
+        let Some(tree) = self.place(cx) else { return };
+        let (host, id) = slot.clone();
+        self.workspace(&tree, cx, |w| {
+            if let Some((pane, _)) = w.design_tab(&host, &id) {
+                w.tree.focus(pane);
+                w.tree.toggle_zoom();
+            }
+        });
+    }
+
+    /// Hides the chat beside the design, or brings it back: the design alone fills the window, or the chat does.
+    fn toggle_design_chat(&mut self, slot: &Slot, cx: &mut Context<Self>) {
+        let Some(tree) = self.place(cx) else { return };
+        let (host, id) = slot.clone();
+        self.workspace(&tree, cx, |w| {
+            let Some((design, _)) = w.design_tab(&host, &id) else { return };
+            let chat = w.term_pane();
+            if chat == design {
+                return;
+            }
+            match w.tree.zoomed {
+                Some(z) if z == design => (w.tree.zoomed, w.tree.focused) = (Some(chat), chat),
+                Some(_) => (w.tree.zoomed, w.tree.focused) = (Some(design), design),
+                None => (w.tree.zoomed, w.tree.focused) = (Some(design), design),
+            }
+        });
+    }
+
+    fn design_slots(&self, tabs: impl Iterator<Item = (bool, Tab)>) -> Vec<Slot> {
+        tabs.filter_map(|(_, t)| if let Tab::Design { host_id, design_id } = t { Some((host_id, design_id)) } else { None }).collect()
+    }
+
+    /// Parks the pages of designs whose tab isn't on screen: a native page draws over everything, so it is taken off the window.
+    pub(crate) fn park_design_pages(&self, covered: bool, previewing: bool, cx: &App) {
+        let shown = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
+            _ if previewing => Vec::new(),
+            Some(w) if !covered => self.design_slots(w.shown().into_iter().map(|(p, t)| (p == 0, t.clone()))),
+            _ => Vec::new(),
+        };
+        for (slot, editor) in &self.browsers.design.read(cx).editors {
+            if !shown.contains(slot) {
+                editor.read(cx).park();
+            }
+        }
+    }
+
+    /// Drops the panes of designs no tab holds, once nothing is waiting in them: an unsaved draft outlives its tab.
+    pub(crate) fn prune_designs(&mut self, cx: &mut Context<Self>) {
+        let held =
+            self.design_slots(self.workspaces.read(cx).values().flat_map(|w| w.tops()).flat_map(|t| t.panes()).flat_map(|p| p.tabs.clone()).map(|t| (true, t)));
+        let design = self.browsers.design.clone();
+        let gone: Vec<Slot> =
+            design.read(cx).editors.iter().filter(|(slot, e)| !held.contains(slot) && !e.read(cx).has_work()).map(|(s, _)| s.clone()).collect();
+        if gone.is_empty() {
+            return;
+        }
+        design.update(cx, |d, _| {
+            for slot in &gone {
+                d.editors.remove(slot);
+                d.editor_subs.remove(slot);
+            }
+        });
+    }
+
+    /// Sends what the library shows now for a picture, a couple at a time.
+    pub(crate) fn drive_thumbs(&mut self, cx: &mut Context<Self>) {
+        if !self.agents.design.online() || !web::design::SUPPORTED {
+            return;
+        }
+        let design = self.browsers.design.clone();
+        let wanted = design.read(cx).wanted.clone();
+        let start = design.update(cx, |d, _| d.thumbs.want(wanted));
+        for key in start {
+            match self.agents.design.get(&key.design) {
+                Some(ask) => self.outbox.local.design(&ask),
+                None => design.update(cx, |d, _| d.thumbs.cancel(&key)),
+            }
+        }
+    }
+
+    fn picture(&mut self, key: Key, bytes: Vec<u8>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(parent) = web::Parent::of(&*window) else { return self.browsers.design.update(cx, |d, _| d.thumbs.done(&key, None)) };
+        let binding = web::design::Binding { host_id: key.host.clone(), design_id: key.design.clone(), content_rev: key.rev.max(0) as u64 };
+        let request = web::design::CaptureRequest::new(web::design::Viewport { width: thumbs::VIEWPORT.0, height: thumbs::VIEWPORT.1 });
+        cx.spawn_in(window, async move |this, cx| {
+            let shot = web::design::capture(&parent, binding, &bytes, request).await;
+            let image = match shot {
+                Ok(c) => cx.background_spawn(async move { thumbs::image_of(&c.png, thumbs::WIDTH) }).await,
+                Err(_) => None,
+            };
+            this.update(cx, |d, cx| {
+                d.browsers.design.update(cx, |p, cx| {
+                    p.thumbs.done(&key, image);
+                    cx.notify();
+                });
+                d.drive_thumbs(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// A save's answer, for the pane that sent it.
+    pub(super) fn design_saved(&mut self, pending: &Pending, outcome: Result<i64, (agents::design::Code, String)>, cx: &mut Context<Self>) {
+        let Pending::Save { design_id, expected_rev, .. } = pending else { return };
+        let Some(editor) = self.browsers.design.read(cx).editor_of(design_id).and_then(|s| self.browsers.design.read(cx).editors.get(&s).cloned()) else {
+            return;
+        };
+        editor.update(cx, |e, cx| match outcome {
+            Ok(rev) => e.saved(rev.max(expected_rev + 1), cx),
+            Err((agents::design::Code::Conflict, _)) => e.conflicted(cx),
+            Err((agents::design::Code::TooLarge, _)) => e.failed("The design would be over 512 KiB.".into(), cx),
+            Err((_, why)) => e.failed(why, cx),
+        });
+    }
+
+    /// A save's outcome is unknown: the connection dropped, so the pane reads the design back.
+    pub(super) fn design_save_lost(&mut self, pending: &Pending, cx: &mut Context<Self>) {
+        let Pending::Save { design_id, .. } = pending else { return };
+        if let Some(editor) = self.browsers.design.read(cx).editor_of(design_id).and_then(|s| self.browsers.design.read(cx).editors.get(&s).cloned()) {
+            editor.update(cx, |e, cx| e.lost(cx));
+        }
+    }
+
+    /// A design's content moved on pocketd: the pane reads it again unless it has a draft, and pictures of it are stale.
+    pub(super) fn design_content_changed(&mut self, id: &str, rev: i64, cx: &mut Context<Self>) {
+        let design = self.browsers.design.clone();
+        if let Some(slot) = design.read(cx).editor_of(id)
+            && let Some(editor) = design.read(cx).editors.get(&slot).cloned()
+        {
+            editor.update(cx, |e, cx| e.content_changed(rev, cx));
+        }
+        design.update(cx, |d, cx| {
+            if let Some(slot) = d.slot_of(id) {
+                d.thumbs.forget(&slot.0, &slot.1);
+            }
+            cx.notify();
+        });
+    }
+
+    /// The connection came or went: panes with something unsaved say so, and read back what an unknown save did.
+    pub(crate) fn design_link(&mut self, online: bool, cx: &mut Context<Self>) {
+        let editors: Vec<_> = self.browsers.design.read(cx).editors.values().cloned().collect();
+        for editor in editors {
+            editor.update(cx, |e, cx| e.link(online, cx));
+        }
+    }
+}
+
+impl Desktop {
+    /// Runs `f` on the open pane of design `id`, for a capture to stage a state the way a hand would.
+    pub(crate) fn capture_editor(&mut self, id: &str, cx: &mut Context<Self>, f: impl FnOnce(&mut Editor, &mut Context<Editor>)) {
+        let editor = self.browsers.design.read(cx).editor_of(id).and_then(|s| self.browsers.design.read(cx).editors.get(&s).cloned());
+        if let Some(editor) = editor {
+            editor.update(cx, f);
+        }
+    }
+
+    pub(crate) fn capture_design_focus(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(slot) = self.browsers.design.read(cx).editor_of(id) {
+            self.toggle_design_focus(&slot, cx);
+        }
+    }
+
+    /// Whether the designs have nothing under way: no document asked for, no save, read or picture in flight.
+    pub(crate) fn design_idle(&self, cx: &App) -> bool {
+        let d = self.browsers.design.read(cx);
+        d.opening.is_none() && d.thumbs.idle() && d.editors.values().all(|e| !e.read(cx).busy())
+    }
+}

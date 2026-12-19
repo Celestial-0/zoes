@@ -205,11 +205,11 @@ impl Desktop {
             .map(|(i, tab)| {
                 let doc = match tab {
                     Tab::Doc(d) => Some(d),
-                    Tab::Term(_) | Tab::Web(_) | Tab::Panel(_) => None,
+                    Tab::Term(_) | Tab::Web(_) | Tab::Design { .. } | Tab::Panel(_) => None,
                 };
                 let closable = match tab {
                     Tab::Term(id) => self.terminals.read(cx).may_close(id, observe),
-                    Tab::Doc(_) | Tab::Web(_) | Tab::Panel(_) => true,
+                    Tab::Doc(_) | Tab::Web(_) | Tab::Design { .. } | Tab::Panel(_) => true,
                 };
                 TabFace { lead: self.tab_lead(tab, doc.is_some() && doc == preview.as_ref(), i == pane.active, cx), closable }
             })
@@ -228,6 +228,7 @@ impl Desktop {
             }
             Some(Tab::Doc(doc @ Doc::Commit(_))) if self.loaded(p, &doc, cx) => self.commit_view(p, cx).into_any_element(),
             Some(Tab::Web(id)) => self.browser_view(p, id, window, cx).into_any_element(),
+            Some(Tab::Design { host_id, design_id }) => self.design_pane(&host_id, &design_id, window, cx).into_any_element(),
             Some(Tab::Panel(panel)) => self.panel_body(panel, cx),
             Some(Tab::Doc(_)) => div().flex_1().into_any_element(),
             None => return Body::Empty,
@@ -380,6 +381,7 @@ impl Desktop {
         match active {
             Some(Tab::Term(id)) => self.focus_chat_or_terminal(id, window, cx),
             Some(Tab::Web(_)) => window.focus(&self.browsers.focus, cx),
+            Some(Tab::Design { host_id, design_id }) => self.focus_design(&host_id, &design_id, window, cx),
             Some(Tab::Doc(_) | Tab::Panel(_)) | None => window.focus(&self.root, cx),
         }
         self.save_soon(cx);

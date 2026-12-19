@@ -1,0 +1,151 @@
+//! What the user asks of a picked element and the edit it comes to in the document's source.
+
+use agents::design::patch::{self, Edit, Refusal, Target};
+use web::design::Pick;
+
+/// A way to change a picked element.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Action {
+    Text,
+    Larger,
+    Smaller,
+    Color,
+}
+
+impl Action {
+    pub(crate) const ALL: [(Self, &'static str); 4] = [(Self::Text, "Text"), (Self::Larger, "Larger"), (Self::Smaller, "Smaller"), (Self::Color, "Color")];
+
+    /// Whether the action takes a value the user types.
+    pub(crate) fn takes_value(self) -> bool {
+        matches!(self, Self::Text | Self::Color)
+    }
+}
+
+/// What the page reported of a picked element, as the source is asked about it.
+pub(crate) fn target(pick: &Pick) -> Target<'_> {
+    // The page marks a sample it cut with an ellipsis, which is not part of the text.
+    Target { selector: &pick.selector, tag: &pick.tag, text: pick.text.strip_suffix('…').unwrap_or(&pick.text) }
+}
+
+/// The edit `action` asks of `pick`, with `value` what the user typed.
+pub(crate) fn edit(action: Action, value: &str, pick: &Pick) -> Result<Edit, &'static str> {
+    match action {
+        Action::Text if value.trim().is_empty() => Err("Type the new text."),
+        Action::Text => Ok(Edit::Text(value.trim().to_string())),
+        Action::Color if value.trim().is_empty() => Err("Type a colour such as #ffcc88."),
+        Action::Color => Ok(Edit::Color(value.trim().to_string())),
+        Action::Larger | Action::Smaller => Ok(Edit::FontSize(patch::stepped_font(pick.font_px, action == Action::Larger))),
+    }
+}
+
+/// What the source says about a picked element.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Inspection {
+    /// Why the source can't be patched for the element, if so.
+    pub(crate) refusal: Option<Refusal>,
+    /// The text a text edit replaces, when there is one to replace.
+    pub(crate) text: Option<String>,
+    /// A bounded piece of the element's source, for the agent beside the chip.
+    pub(crate) context: String,
+}
+
+/// Looks `pick` up in the source `html`.
+pub(crate) fn inspect(html: &[u8], pick: &Pick) -> Inspection {
+    let Ok(source) = std::str::from_utf8(html) else {
+        return Inspection { refusal: Some(Refusal::NotFound), text: None, context: String::new() };
+    };
+    let (refusal, text) = match patch::inspect(source, &target(pick)) {
+        Ok(found) => (found.text.clone().err(), found.text.ok()),
+        Err(why) => (Some(why), None),
+    };
+    let context = patch::context(source, &target(pick), CONTEXT_CHARS).unwrap_or_default();
+    Inspection { refusal, text, context }
+}
+
+/// How much of an element's source goes to the agent with its chip.
+const CONTEXT_CHARS: usize = 600;
+
+/// `html` with the edit made, or why it can't be.
+pub(crate) fn applied(html: &[u8], pick: &Pick, action: Action, value: &str) -> Result<Vec<u8>, String> {
+    let text = std::str::from_utf8(html).map_err(|_| "The design isn't text the editor can change.".to_string())?;
+    let change = edit(action, value, pick).map_err(str::to_string)?;
+    match patch::apply(text, &target(pick), &change) {
+        Ok(patched) => Ok(patched.into_bytes()),
+        Err(why) => Err(why.reason().to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use web::design::{Binding, Bounds};
+
+    fn pick(selector: &str, tag: &str, text: &str, px: f32) -> Pick {
+        Pick {
+            binding: Binding { host_id: "h1".into(), design_id: "d1".into(), content_rev: 1 },
+            selector: selector.into(),
+            label: text.into(),
+            tag: tag.into(),
+            text: text.into(),
+            font_px: px,
+            bounds: Bounds { x: 0., y: 0., width: 10., height: 10. },
+        }
+    }
+
+    const PAGE: &str = "<!doctype html><body><h1 id=\"t\">Kyoto</h1><p style=\"margin:0\">Hello <b>x</b> world</p></body>";
+
+    #[test]
+    fn a_text_edit_changes_only_that_text() {
+        let out = applied(PAGE.as_bytes(), &pick("#t", "h1", "Kyoto", 32.), Action::Text, "Osaka & more").unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), PAGE.replace("Kyoto", "Osaka &amp; more"));
+    }
+
+    #[test]
+    fn larger_and_smaller_step_the_size_the_page_measured_and_write_it_inline() {
+        let up = applied(PAGE.as_bytes(), &pick("#t", "h1", "Kyoto", 32.), Action::Larger, "").unwrap();
+        assert!(String::from_utf8(up).unwrap().contains("style=\"font-size: 36px\""));
+        let down = applied(PAGE.as_bytes(), &pick("#t", "h1", "Kyoto", 32.), Action::Smaller, "").unwrap();
+        assert!(String::from_utf8(down).unwrap().contains("font-size: 29px"));
+    }
+
+    #[test]
+    fn a_colour_edit_keeps_the_other_declarations() {
+        let out = applied(PAGE.as_bytes(), &pick("p", "p", "Hello x world", 16.), Action::Color, "#ffcc88").unwrap();
+        assert!(String::from_utf8(out).unwrap().contains("style=\"margin:0; color: #ffcc88\""));
+    }
+
+    #[test]
+    fn what_the_source_says_of_an_element_is_its_text_and_its_own_html_for_the_agent() {
+        let found = inspect(PAGE.as_bytes(), &pick("#t", "h1", "Kyoto", 32.));
+        assert_eq!(found, Inspection { refusal: None, text: Some("Kyoto".into()), context: "<h1 id=\"t\">Kyoto</h1>".into() });
+        assert_eq!(inspect(&[0xff, 0xfe], &pick("#t", "h1", "", 32.)).refusal, Some(Refusal::NotFound));
+    }
+
+    #[test]
+    fn mixed_text_is_refused_with_a_reason_and_the_document_is_left_alone() {
+        let p = pick("p", "p", "Hello x world", 16.);
+        assert_eq!(inspect(PAGE.as_bytes(), &p).refusal, Some(Refusal::Mixed));
+        assert_eq!(applied(PAGE.as_bytes(), &p, Action::Text, "Hi"), Err(Refusal::Mixed.reason().to_string()));
+    }
+
+    #[test]
+    fn an_empty_text_or_colour_asks_for_a_value_instead_of_editing() {
+        let p = pick("#t", "h1", "Kyoto", 32.);
+        assert!(applied(PAGE.as_bytes(), &p, Action::Text, "  ").is_err());
+        assert!(applied(PAGE.as_bytes(), &p, Action::Color, "").is_err());
+        assert!(Action::Text.takes_value() && !Action::Larger.takes_value());
+    }
+
+    #[test]
+    fn a_text_sample_the_page_cut_is_compared_without_its_ellipsis() {
+        let p = pick("#t", "h1", "Kyo…", 32.);
+        assert_eq!(target(&p).text, "Kyo");
+        assert!(applied(PAGE.as_bytes(), &p, Action::Text, "Osaka").is_ok());
+    }
+
+    #[test]
+    fn a_page_that_shows_other_text_than_the_source_is_not_edited() {
+        let p = pick("#t", "h1", "Tokyo", 32.);
+        assert_eq!(applied(PAGE.as_bytes(), &p, Action::Text, "Osaka"), Err(Refusal::Differs.reason().to_string()));
+    }
+}
