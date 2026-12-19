@@ -1,0 +1,9 @@
+pointer=chat,key,type,key,click,pause,pause,pause
+FIXTURE_DESIGN=1
+FIXTURE_REGISTRY=1
+FIXTURE_CHAT=images-and-pages
+FIXTURE_ONE_SIDEBAR=1
+FIXTURE_DESIGN_AGENT=pointer
+CAPTURE_TYPE=>Design
+CAPTURE_KEYS=cmd-k;enter
+CAPTURE_CLICKS=440,262

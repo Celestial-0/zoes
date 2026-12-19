@@ -1,0 +1,8 @@
+card-before=chat,pause
+card-saved=chat,click,pause,pause
+card-open=chat,click,pause,pause
+FIXTURE_DESIGN=1
+FIXTURE_REGISTRY=1
+FIXTURE_CHAT=images-and-pages
+FIXTURE_ONE_SIDEBAR=1
+CAPTURE_CLICKS=697,552;697,552

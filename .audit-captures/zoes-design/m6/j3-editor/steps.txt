@@ -1,0 +1,11 @@
+opened=chat,key,type,key,click,pause,pause
+device-768=chat,key,type,key,click,pause,pause,click,pause
+device-390=chat,key,type,key,click,pause,pause,click,pause
+source=chat,key,type,key,click,pause,pause,click,pause
+FIXTURE_DESIGN=1
+FIXTURE_REGISTRY=1
+FIXTURE_CHAT=images-and-pages
+FIXTURE_ONE_SIDEBAR=1
+CAPTURE_TYPE=>Design|>Design|>Design|>Design
+CAPTURE_KEYS=cmd-k;enter;cmd-k;enter;cmd-k;enter;cmd-k;enter
+CAPTURE_CLICKS=440,262;440,262;1191,838;440,262;1239,838;440,262;1332,68
