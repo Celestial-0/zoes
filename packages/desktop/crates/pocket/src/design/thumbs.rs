@@ -5,11 +5,8 @@ use gpui_kit::RenderImage;
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
-/// How many designs are fetched and pictured at once.
 const IN_FLIGHT: usize = 2;
-/// How many pictures are kept.
 const KEPT: usize = 240;
-/// The viewport the previews are taken at.
 pub(crate) const VIEWPORT: (u32, u32) = (1280, 860);
 /// A picture is kept this wide, which is as wide as a card gets on a large display.
 pub(super) const WIDTH: u32 = 480;

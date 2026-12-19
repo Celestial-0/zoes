@@ -47,7 +47,6 @@ pub enum Zoom {
     Percent(u16),
 }
 
-/// What the stage shows, and so how large its frame is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Stage {
     pub device: Device,

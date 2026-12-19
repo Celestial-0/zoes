@@ -133,7 +133,6 @@ pub struct Browsers {
     toasted: bool,
     /// The page preview, whose page a tab no workspace holds draws.
     pub(crate) preview: crate::page_preview::PagePreview,
-    /// The Design page's state, held here so `Desktop` keeps its fields.
     pub(crate) design: Entity<crate::design::Design>,
 }
 

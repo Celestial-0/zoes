@@ -8,10 +8,8 @@ use std::collections::{HashMap, VecDeque};
 /// The capability of a pocketd that routes an agent's Design tools to a desktop. It is offered, and asked for, only on top of `design.v1`.
 pub const CAP: &str = "design-agent.v1";
 
-/// A review asks for at most this many viewports.
 pub const MAX_VIEWPORTS: usize = 4;
 
-/// A review measures at most this many selectors.
 pub const MAX_TARGETS: usize = 8;
 
 /// The largest side of a viewport this desktop renders, in CSS pixels.
@@ -91,7 +89,6 @@ pub struct Activity {
     pub selector: Option<String>,
 }
 
-/// A frame pocketd sent for this capability.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Incoming {
     Review(Review),
@@ -191,7 +188,6 @@ pub struct Shot {
     pub targets: Vec<Measured>,
 }
 
-/// What this desktop tells pocketd of a review.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
     Ok {
@@ -265,7 +261,6 @@ pub struct Shown {
     pub rev: i64,
 }
 
-/// What a review comes to given what is shown.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Verdict {
     /// The exact revision is held: take the pictures.

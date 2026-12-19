@@ -22,7 +22,6 @@ fn status_text(e: &Editor) -> String {
 }
 
 impl Editor {
-    /// Select or Preview, the three devices and zoom, in one quiet row under the stage.
     pub(super) fn tools(&self, cx: &mut Context<Self>) -> Div {
         let live = self.surface_ready();
         let mode = div().id("design-mode").child(ui::segmented(
@@ -78,7 +77,6 @@ impl Editor {
         })
     }
 
-    /// The strip under the stage: where the design stands, and what to do about trouble.
     pub(super) fn status(&self, cx: &mut Context<Self>) -> Div {
         let text = status_text(self);
         let hint =
@@ -127,7 +125,6 @@ impl Editor {
             .children(hint.map(|h| div().text_color(TEXT_4).child(h)))
     }
 
-    /// The picked element: what it is, how to change it, and why not when the source can't be patched for it.
     pub(super) fn edit_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         let selected = self.selected.as_ref()?;
         let name = format!("<{}> {}", selected.pick.tag, selected.pick.label);

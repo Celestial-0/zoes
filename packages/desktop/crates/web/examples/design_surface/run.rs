@@ -259,7 +259,6 @@ fn isolation(parent: &Parent, net: &Net, report: &mut String) -> Result<bool, Bo
     Ok(ok)
 }
 
-/// Loads that need no script: markup and CSS alone, in both modes.
 fn statics(parent: &Parent, net: &Net, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
     let mut ok = true;
     for mode in [Mode::Select, Mode::Preview] {

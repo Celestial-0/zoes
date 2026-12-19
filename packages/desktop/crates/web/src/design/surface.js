@@ -1,5 +1,5 @@
-// Runs before the document, in the page. Reports a pick, draws the agent's pointer, and nothing else: it takes no command
-// the page could give. `token` ties each report to this page instance; `mode` is 'select' or 'preview'.
+// Runs before the document, in the page. It takes no command the page could give. `token` ties each report to this
+// page instance; `mode` is 'select' or 'preview'.
 (token, mode) => {
   if (window.__zoesDesign) return;
   // wry defines `window.ipc` (frozen) after this script is added, so it is read when a message is sent.
@@ -186,7 +186,6 @@
     const move = (value) => (cursor.style.transform = 'translate3d(' + value[0] + 'px,' + value[1] + 'px,0)');
     bubble.textContent = cut(spec.name, 40) || 'Agent';
     cursor.style.opacity = '1';
-    // Retarget from where the pointer is drawn now, so an interrupted move doesn't jump.
     const from = at ? (() => { const m = new DOMMatrix(getComputedStyle(cursor).transform); return [m.m41, m.m42]; })() : [px, py];
     cursor.style.transition = 'none';
     move(from);
@@ -209,7 +208,6 @@
     if (!root) return;
     cursor.style.opacity = '0';
     outline.style.opacity = '0';
-    // Once faded, nothing of the overlay stays in the page unless the picker still shows its box.
     clearTimeout(fade);
     fade = setTimeout(() => {
       if (!hovered) host.remove();

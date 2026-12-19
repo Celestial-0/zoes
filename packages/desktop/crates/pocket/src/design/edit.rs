@@ -3,7 +3,6 @@
 use agents::design::patch::{self, Edit, Refusal, Target};
 use web::design::Pick;
 
-/// A way to change a picked element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Text,
@@ -15,7 +14,6 @@ pub(crate) enum Action {
 impl Action {
     pub(crate) const ALL: [(Self, &'static str); 4] = [(Self::Text, "Text"), (Self::Larger, "Larger"), (Self::Smaller, "Smaller"), (Self::Color, "Color")];
 
-    /// Whether the action takes a value the user types.
     pub(crate) fn takes_value(self) -> bool {
         matches!(self, Self::Text | Self::Color)
     }
@@ -37,7 +35,6 @@ pub(crate) fn edit(action: Action, value: &str, pick: &Pick) -> Result<Edit, &'s
     }
 }
 
-/// What the source says about a picked element.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Inspection {
     /// Why the source can't be patched for the element, if so.
@@ -48,7 +45,6 @@ pub(crate) struct Inspection {
     pub(crate) context: String,
 }
 
-/// Looks `pick` up in the source `html`.
 pub(crate) fn inspect(html: &[u8], pick: &Pick) -> Inspection {
     let Ok(source) = std::str::from_utf8(html) else {
         return Inspection { refusal: Some(Refusal::NotFound), text: None, context: String::new() };

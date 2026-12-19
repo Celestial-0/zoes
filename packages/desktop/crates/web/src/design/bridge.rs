@@ -33,7 +33,6 @@ pub struct Pick {
     pub bounds: Bounds,
 }
 
-/// A page instance's report that it is laid out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Laid {
     /// What the page measured as its viewport, to compare with the device's.
@@ -83,7 +82,6 @@ enum Raw {
     Ended { t: String },
 }
 
-/// One page instance's side of the bridge.
 pub struct Bridge {
     token: String,
     binding: Binding,

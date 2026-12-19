@@ -6,7 +6,6 @@ const SCHEME: &str = "zoes-design://";
 /// What a chip's heading calls the page: the place `web::host` reads out of the address.
 pub(crate) const HOST: &str = "Design";
 
-/// The address of revision `rev` of design `design_id` on `host_id`.
 pub(crate) fn url(host_id: &str, design_id: &str, rev: i64) -> String {
     format!("{SCHEME}{HOST}/{}/{}@{rev}", escape(host_id), escape(design_id))
 }

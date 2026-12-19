@@ -1,7 +1,6 @@
 use gpui_kit::Global;
 use std::collections::HashMap;
 
-/// Where a chat's page stands on its way into the library.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Save {
     Saving,

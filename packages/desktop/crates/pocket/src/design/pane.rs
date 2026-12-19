@@ -12,7 +12,6 @@ use workspace::{Place, Tab};
 /// A window narrower than this shows the chat or the design, not both.
 const NARROW: f32 = 760.;
 
-/// The tab a design opens in: by its host and id.
 pub(crate) type Slot = (String, String);
 
 /// The host a design belongs to, as its tab and cache keys name it.
@@ -88,7 +87,6 @@ impl Desktop {
         self.show_design_tab(slot, window, cx);
     }
 
-    /// Selects the design's tab, or opens it right of the chat, leaving the other panes as they are.
     fn show_design_tab(&mut self, slot: &Slot, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tree) = self.place(cx) else {
             return self.browsers.design.update(cx, |d, cx| d.said("Open a project first: a design opens beside its chat.", cx));
@@ -121,7 +119,6 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Gives the keys to the design's pane.
     pub(crate) fn focus_design(&mut self, host: &str, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let editor = self.browsers.design.read(cx).editors.get(&(host.to_string(), id.to_string())).cloned();
         match editor.map(|e| e.read(cx).focus.clone()) {
@@ -130,13 +127,11 @@ impl Desktop {
         }
     }
 
-    /// A design tab's name: its title.
     pub(crate) fn design_label(&self, host: &str, id: &str, cx: &App) -> String {
         let design = self.browsers.design.read(cx);
         design.editors.get(&(host.to_string(), id.to_string())).map_or_else(|| "Design".to_string(), |e| e.read(cx).title.clone())
     }
 
-    /// The body of a design's tab.
     pub(crate) fn design_pane(&mut self, host: &str, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let slot = (host.to_string(), id.to_string());
         let Some(editor) = self.browsers.design.read(cx).editors.get(&slot).cloned() else {
@@ -239,7 +234,6 @@ impl Desktop {
         });
     }
 
-    /// Hides the chat beside the design, or brings it back: the design alone fills the window, or the chat does.
     fn toggle_design_chat(&mut self, slot: &Slot, cx: &mut Context<Self>) {
         let Some(tree) = self.place(cx) else { return };
         let (host, id) = slot.clone();
@@ -338,7 +332,6 @@ impl Desktop {
         .detach();
     }
 
-    /// A save's answer, for the pane that sent it.
     pub(super) fn design_saved(&mut self, pending: &Pending, outcome: Result<i64, (agents::design::Code, String)>, cx: &mut Context<Self>) {
         let Pending::Save { design_id, expected_rev, .. } = pending else { return };
         let Some(editor) = self.browsers.design.read(cx).editor_of(design_id).and_then(|s| self.browsers.design.read(cx).editors.get(&s).cloned()) else {

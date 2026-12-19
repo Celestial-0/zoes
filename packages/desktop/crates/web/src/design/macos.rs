@@ -1,5 +1,3 @@
-//! The design surface on WKWebView.
-//!
 //! One page instance is one WKWebView in a non-persistent data store, built for one document, mode and token. Changing
 //! the document or the mode builds a new one, so nothing of the old page (its scripts, scroll or token) carries over.
 //! The page is sized to the device's viewport and scaled by the page zoom, so its CSS viewport is the device's.
@@ -30,7 +28,6 @@ use wry::{NewWindowResponse, PermissionResponse, WebView, WebViewBuilder, WebVie
 /// Where a page nobody looks at waits, off the window.
 const PARKED: f32 = -20_000.;
 
-/// The page instance: a WKWebView in a clipping frame, and what it was built for.
 struct Live {
     view: Rc<WebView>,
     frame: Frame,

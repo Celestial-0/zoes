@@ -106,7 +106,6 @@ pub(crate) enum ViewEvent {
     PreviewPage(chat::Preview),
     /// Keeps the page the call with this id rendered in Designs.
     SaveDesign(String),
-    /// Opens the saved design with this id.
     OpenDesign(String),
 }
 

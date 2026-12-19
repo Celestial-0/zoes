@@ -15,7 +15,6 @@ use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The capability of a pocketd that keeps a Design library.
 pub const DESIGN_CAP: &str = "design.v1";
 
 /// Starts every request id this module sends, so its acks and refusals are told from every other feature's.
@@ -62,7 +61,6 @@ pub struct Design {
     pub updated_at: i64,
 }
 
-/// Why pocketd refused a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Code {
     /// The catalog or the design moved since the request was built.
@@ -149,7 +147,6 @@ pub struct Ask {
     pub expected_version: i64,
 }
 
-/// What an ack of a write says.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Acked {
     pub design_id: Option<String>,
@@ -158,7 +155,6 @@ pub struct Acked {
     pub catalog_version: Option<i64>,
 }
 
-/// A frame of pocketd's, as `decode` reads it.
 #[derive(Debug)]
 pub enum Reply {
     Page { request: String, version: i64, folders: Vec<Folder>, designs: Vec<Design>, next: Option<String> },
@@ -204,10 +200,8 @@ pub enum Done {
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum Load {
-    /// Nothing asked for yet.
     #[default]
     Idle,
-    /// The first read of the catalog is under way.
     Loading,
     Ready,
     /// The first read failed; with the last good catalog kept, a failed refresh is `stale` instead.
@@ -305,7 +299,6 @@ impl Catalog {
         self.stale
     }
 
-    /// Whether a refresh of the catalog is under way.
     pub fn refreshing(&self) -> bool {
         self.paging.is_some()
     }
@@ -334,7 +327,6 @@ impl Catalog {
         self.asks.drain(..).collect()
     }
 
-    /// What replies came to since last taken.
     pub fn take_done(&mut self) -> Vec<Done> {
         self.done.drain(..).collect()
     }
@@ -518,7 +510,6 @@ impl Catalog {
     }
 }
 
-/// A fresh request id.
 pub fn request_id() -> String {
     format!("{REQUEST}{}", crate::ids::NEXT.fetch_add(1, Ordering::Relaxed))
 }
@@ -615,7 +606,6 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<crate::Event> {
     Some(crate::Event::Design(reply))
 }
 
-/// The frame that sends `ask`.
 pub(crate) fn frame(ask: &Ask) -> serde_json::Value {
     use serde_json::json;
     let id = &ask.request;

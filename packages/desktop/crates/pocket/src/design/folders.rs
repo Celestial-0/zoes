@@ -19,7 +19,6 @@ fn count_line(tile: &Tile) -> String {
 }
 
 impl Design {
-    /// The Folders row: a fold, what the last action said, and one tile per folder with Unfiled last.
     pub(super) fn folder_strip(&self, cx: &mut Context<Self>) -> Div {
         let open = self.folders_open;
         let head = div()

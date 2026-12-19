@@ -9,7 +9,6 @@ use theme::*;
 const COMPACT_BELOW: f32 = 560.;
 
 impl Design {
-    /// The header's two halves: Back, the title and the search field, then Filter and New folder.
     pub(crate) fn bar(&self, cx: &mut Context<Self>) -> (Div, Div) {
         let compact = self.width > 0. && self.width < COMPACT_BELOW;
         let has = !self.filters.query.is_empty();

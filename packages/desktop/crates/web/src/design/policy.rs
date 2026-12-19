@@ -53,7 +53,6 @@ pub fn shown(url: &str) -> String {
     url.chars().filter(|c| !c.is_control()).take(MAX_URL).collect()
 }
 
-/// What the scheme answers for one request.
 #[derive(Debug, PartialEq)]
 pub struct Served {
     pub status: u16,
@@ -61,7 +60,6 @@ pub struct Served {
     pub body: Vec<u8>,
 }
 
-/// The answer for a request to `uri`, given the page instance's `document` address and bytes.
 pub fn serve(uri: &str, document: &str, html: &[u8], mode: Mode) -> Served {
     let found = uri == document;
     let mut headers = vec![

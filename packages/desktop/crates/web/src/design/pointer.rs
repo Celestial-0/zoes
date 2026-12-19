@@ -5,10 +5,8 @@
 
 use super::geometry::Bounds;
 
-/// The pointer's glide to a new target.
 pub const MOVE_MS: u32 = 300;
 pub const MOVE_EASING: &str = "cubic-bezier(.77,0,.175,1)";
-/// The target outline's fade.
 pub const OUTLINE_MS: u32 = 150;
 pub const MAX_NAME: usize = 40;
 

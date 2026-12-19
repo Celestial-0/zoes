@@ -85,7 +85,6 @@ pub(super) enum Dialog {
     },
 }
 
-/// What a drag of designs carries.
 #[derive(Clone)]
 pub(super) struct DragDesigns {
     pub(super) ids: Vec<String>,
@@ -286,7 +285,6 @@ impl Design {
         cx.notify();
     }
 
-    /// Closes what floats over the page.
     pub(crate) fn close_all(&mut self) {
         self.menu = None;
         self.dialog = None;

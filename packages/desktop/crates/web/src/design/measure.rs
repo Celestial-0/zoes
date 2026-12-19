@@ -11,7 +11,6 @@ pub const MAX_SELECTORS: usize = 8;
 /// A selector matching more than this is said to match this many.
 const MAX_MATCHES: u32 = 100_000;
 
-/// What one selector matched.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Measure {
     pub matches: u32,

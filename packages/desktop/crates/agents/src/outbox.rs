@@ -177,7 +177,6 @@ impl Outbox {
         self.send(crate::design::frame(ask));
     }
 
-    /// Answers the review `id` of an agent's Design tool.
     pub fn design_review_result(&self, id: &str, answer: &crate::design::agent::Answer) {
         self.send(answer.frame(id));
     }
