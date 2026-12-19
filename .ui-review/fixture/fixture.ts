@@ -68,6 +68,10 @@
 // FIXTURE_IGNORED=n speaks project-ignored.v1: project.ignored.list answers .env and n ignored logs, for the ignored-files list of Add to and Move.
 // FIXTURE_REGISTRY=1 speaks registry.v2: pocketd sends registry.list with the scenario's repos plus app-extra, a clone desktop.json doesn't
 // list, and answers project.*, worktree.track and settings.shared; devbox (with FIXTURE_HOST_AGENTS) sends an empty list.
+// FIXTURE_DESIGN=1 speaks design.v1 over the six reference designs in their folders (Editorial, Launch assets, Product UI; Color studies unfiled),
+// owned by the projects zoes, home and research, which the registry lists (with FIXTURE_REGISTRY) as p-zoes, p-home and p-research;
+// FIXTURE_DESIGN=empty leaves the library with no designs or folders. FIXTURE_DESIGN_EXTRA=1 adds a design whose project was removed,
+// a second project named zoes with a design of its own, and the empty folder Summer. design.import takes the agent's call ids starting "html".
 // FIXTURE_THREAD=1 (with FIXTURE_REGISTRY) lists ~/.anywhere/sessions/dainty-skink, a thread's folder another desktop made, so
 // desktop.json doesn't mark it, with a Claude session in it.
 // FIXTURE_THREAD_NAME=<name> names that folder instead.
@@ -222,6 +226,11 @@ const lines = (tag: string, n: number) => Array.from({ length: n }, (_, i) => `e
 const repoPath = (r: string) => join(home, "code", r);
 const treePath = (r: string, b: string) => join(home, "code", `${r}.worktrees`, b.replace("/", "-"));
 
+const DESIGN = process.env.FIXTURE_DESIGN ?? "";
+const DESIGN_EXTRA = DESIGN !== "" && DESIGN !== "empty" && !!process.env.FIXTURE_DESIGN_EXTRA;
+const DESIGN_PROJECTS = DESIGN
+  ? [["p-zoes", "code", "zoes"], ["p-home", "code", "home"], ["p-research", "code", "research"], ...(DESIGN_EXTRA ? [["p-zoes-2", "work", "zoes"]] : [])].map(([id, parent, name]) => ({ id, path: join(home, parent, name) }))
+  : [];
 for (const r of [...scenario.repos, ...(process.env.FIXTURE_REGISTRY ? ["app-extra"] : [])]) {
   const p = repoPath(r);
   mkdirSync(p, { recursive: true });
@@ -239,6 +248,15 @@ for (const r of [...scenario.repos, ...(process.env.FIXTURE_REGISTRY ? ["app-ext
   if (CHANGED && r === scenario.repos[0]) for (let i = 0; i < CHANGED; i++) write(join(p, changedFile(i)), lines("base", 6));
   git(p, "add", "-A");
   git(p, "commit", "-q", "-m", "Initial commit");
+}
+for (const { path } of DESIGN_PROJECTS) {
+  mkdirSync(path, { recursive: true });
+  git(path, "init", "-q", "-b", "main");
+  git(path, "config", "user.name", "Dev User");
+  git(path, "config", "user.email", "dev@example.com");
+  write(join(path, "README.md"), "# design project\n");
+  git(path, "add", "-A");
+  git(path, "commit", "-q", "-m", "Initial commit");
 }
 const trees = new Map<string, Agent[]>();
 for (const a of scenario.agents.filter((a) => a.branch)) trees.set(`${a.repo}\t${a.branch}`, [...(trees.get(`${a.repo}\t${a.branch}`) ?? []), a]);
@@ -487,6 +505,7 @@ write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE
 const registered = new Map<string, { id: string; repo: Record<string, unknown> }>(
   [...scenario.repos.map(repoPath), join(home, "code", "app-extra"), ...(process.env.FIXTURE_THREAD ? [threadPath] : [])].map((path, i) => [path, { id: `p${i + 1}`, repo: {} }]),
 );
+for (const { id, path } of DESIGN_PROJECTS) registered.set(path, { id, repo: {} });
 const registrySettings = { git: { remote: "", commit_all: null, force_with_lease: false }, access: "", worktree_root: "" };
 const registryList = () => JSON.stringify({ type: "registry.list", projects: [...registered].map(([path, p]) => ({ id: p.id, path, repo: p.repo, ...(ONE_SIDEBAR ? { origin: `git@github.com:mingo023/${path.split("/").at(-1)}.git` } : {}) })), tracked, settings: registrySettings });
 const registryVerb = (f: { type: string; path?: string; repo?: Record<string, unknown>; settings?: typeof registrySettings; tracked?: boolean }) => {
@@ -497,6 +516,137 @@ const registryVerb = (f: { type: string; path?: string; repo?: Record<string, un
   else if (f.type === "worktree.track" && f.path && f.tracked && !tracked.includes(f.path)) tracked.push(f.path);
   else if (f.type === "worktree.track" && f.path && !f.tracked && tracked.includes(f.path)) tracked.splice(tracked.indexOf(f.path), 1);
   return ["project.add", "project.remove", "project.set", "worktree.track", "settings.shared"].includes(f.type);
+};
+
+// As pocketd's design store (design.v1), in memory: the catalog, each design's revisions, and the origins already imported.
+type DesignRow = { id: string; projectId: string | null; folderId: string | null; title: string; contentRev: number; originHostId: string; createdAt: number; updatedAt: number };
+const designHtml = (title: string, bg: string, fg: string) => `<!doctype html><meta charset="utf-8"><body style="margin:0;display:grid;place-items:center;height:100vh;background:${bg};color:${fg};font:64px Georgia"><h1>${title}</h1>`;
+const designStore = (() => {
+  const now = Date.now();
+  const folders: { id: string; name: string; createdAt: number }[] = [];
+  const designs: DesignRow[] = [];
+  const revisions = new Map<string, string[]>();
+  const add = (n: number, projectId: string | null, folderId: string | null, title: string, ageMin: number, bg: string, fg: string) => {
+    const id = `0194b3a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
+    designs.push({ id, projectId, folderId, title, contentRev: 1, originHostId: "fixture", createdAt: now - ageMin * 60_000 - 86_400_000, updatedAt: now - ageMin * 60_000 });
+    revisions.set(id, [designHtml(title, bg, fg)]);
+  };
+  const folder = (n: number, name: string) => {
+    const id = `0194b3a0-0000-7000-8000-0000000000f${n}`;
+    folders.push({ id, name, createdAt: now - 7 * 86_400_000 });
+    return id;
+  };
+  if (DESIGN && DESIGN !== "empty") {
+    const editorial = folder(1, "Editorial"), launch = folder(2, "Launch assets"), product = folder(3, "Product UI");
+    add(1, "p-zoes", editorial, "Kyoto travel guide", 8, "#f4efe6", "#2a2118");
+    add(2, "p-zoes", product, "Orbit · Portfolio overview", 54, "#0f1b2d", "#e6f0ff");
+    add(3, "p-research", launch, "Form festival", 180, "#d7f23f", "#111");
+    add(4, "p-home", editorial, "Stillwater · Field notes", 1440, "#111e43", "#fff9e2");
+    add(5, "p-research", null, "Color studies", 2880, "#f6f1e7", "#20201a");
+    add(6, "p-home", launch, "Wave Radio", 4320, "#ff693d", "#1c1412");
+    if (DESIGN_EXTRA) {
+      folder(4, "Summer");
+      add(7, null, product, "Archived brand sheet", 5760, "#ece8ff", "#241a4d");
+      add(8, "p-zoes-2", null, "Release notes", 30, "#e8f6ee", "#12351f");
+    }
+  }
+  return { version: 21, folders, designs, revisions, origins: new Map<string, string>(), nextId: 100 };
+})();
+const DESIGN_PAGE = 100;
+const DESIGN_NAME_MAX = 60;
+const designVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
+  if (!DESIGN || !/^design\./.test(f.type)) return false;
+  const s = designStore;
+  const send = (m: object) => ws.send(JSON.stringify(m));
+  const fail = (code: string, message: string) => send({ type: "error", id: f.id, message, code });
+  const changed = (extra: object = {}) => send({ type: "design.changed", catalogVersion: s.version, ...extra });
+  const done = (ack: object = {}, push: object = {}) => {
+    s.version++;
+    send({ type: "ack", id: f.id, ...ack, catalogVersion: s.version });
+    changed(push);
+  };
+  const stale = () => f.expectedCatalogVersion !== s.version && (fail("design_conflict", "The library changed; reload it"), true);
+  const design = (id: unknown) => s.designs.find((d) => d.id === id);
+  const checkName = (name: unknown, except?: string) => {
+    const n = typeof name === "string" ? name.trim() : "";
+    const low = n.toLowerCase();
+    if (!n) return fail("design_invalid", "Name the folder"), undefined;
+    if ([...n].length > DESIGN_NAME_MAX) return fail("design_invalid", `Folder names run to ${DESIGN_NAME_MAX} characters`), undefined;
+    if (low === "unfiled") return fail("design_invalid", "Unfiled is reserved"), undefined;
+    if (s.folders.some((x) => x.id !== except && x.name.toLowerCase() === low)) return fail("design_invalid", "A folder with that name exists"), undefined;
+    return n;
+  };
+  if (f.type === "design.list") {
+    let offset = 0;
+    if (f.cursor) {
+      const [version, at] = Buffer.from(String(f.cursor), "base64url").toString().split(":").map(Number);
+      if (version !== s.version) return fail("design_conflict", "The library changed while loading"), true;
+      offset = at;
+    }
+    const sorted = [...s.designs].sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+    const page = sorted.slice(offset, offset + DESIGN_PAGE);
+    const more = offset + DESIGN_PAGE < sorted.length;
+    send({ type: "design.list", id: f.id, catalogVersion: s.version, folders: s.folders, designs: page, ...(more ? { nextCursor: Buffer.from(`${s.version}:${offset + DESIGN_PAGE}`).toString("base64url") } : {}) });
+  } else if (f.type === "design.get") {
+    const d = design(f.designId);
+    if (!d) return fail("design_not_found", "No such design"), true;
+    send({ type: "design.get", id: f.id, design: d, document: Buffer.from(s.revisions.get(d.id)!.at(-1)!).toString("base64") });
+  } else if (f.type === "design.import") {
+    const origin = `${f.agentId}/${f.callId}`;
+    if (!summaries.some((a) => a.id === f.agentId) || !String(f.callId ?? "").startsWith("html")) return fail("design_no_page", "That call rendered no page"), true;
+    const known = design(s.origins.get(origin));
+    if (known) return send({ type: "ack", id: f.id, designId: known.id, contentRev: known.contentRev, catalogVersion: s.version }), true;
+    const id = `0194b3a0-0000-7000-8000-${String(s.nextId++).padStart(12, "0")}`;
+    const at = Date.now();
+    s.designs.push({ id, projectId: "p-zoes", folderId: null, title: "Imported page", contentRev: 1, originHostId: "fixture", createdAt: at, updatedAt: at });
+    s.revisions.set(id, [designHtml("Imported page", "#fff", "#111")]);
+    s.origins.set(origin, id);
+    done({ designId: id, contentRev: 1 }, { designId: id, contentRev: 1 });
+  } else if (f.type === "design.save") {
+    const d = design(f.designId);
+    if (!d) return fail("design_not_found", "No such design"), true;
+    const bytes = Buffer.from(String(f.document ?? ""), "base64");
+    if (bytes.length > 512 * 1024) return fail("design_too_large", "The page is over 512 KiB"), true;
+    if (f.expectedContentRev !== d.contentRev) return fail("design_conflict", "The design changed elsewhere"), true;
+    s.revisions.get(d.id)!.push(bytes.toString());
+    d.contentRev++;
+    d.updatedAt = Date.now();
+    done({ designId: d.id, contentRev: d.contentRev }, { designId: d.id, contentRev: d.contentRev });
+  } else if (f.type === "design.folder.create") {
+    const name = checkName(f.name);
+    if (name === undefined) return true;
+    if (!f.createId) return fail("design_invalid", "Missing createId"), true;
+    const members = (f.designIds ?? []).map(design);
+    if (members.includes(undefined)) return fail("design_not_found", "No such design"), true;
+    if (stale()) return true;
+    s.folders.push({ id: f.createId, name, createdAt: Date.now() });
+    for (const d of members) d!.folderId = f.createId;
+    done({ folderId: f.createId });
+  } else if (f.type === "design.folder.rename") {
+    const folder = s.folders.find((x) => x.id === f.folderId);
+    if (!folder) return fail("design_not_found", "No such folder"), true;
+    const name = checkName(f.name, folder.id);
+    if (name === undefined || stale()) return true;
+    folder.name = name;
+    done({ folderId: folder.id });
+  } else if (f.type === "design.folder.delete") {
+    const folder = s.folders.find((x) => x.id === f.folderId);
+    if (!folder) return fail("design_not_found", "No such folder"), true;
+    if (stale()) return true;
+    s.folders.splice(s.folders.indexOf(folder), 1);
+    for (const d of s.designs) if (d.folderId === folder.id) d.folderId = null;
+    done({ folderId: folder.id });
+  } else if (f.type === "design.move") {
+    const ids: string[] = f.designIds ?? [];
+    if (!ids.length) return fail("design_invalid", "Pick at least one design"), true;
+    if (ids.some((id) => !design(id))) return fail("design_not_found", "No such design"), true;
+    const target = f.folderId ?? null;
+    if (target !== null && !s.folders.some((x) => x.id === target)) return fail("design_invalid", "No such folder"), true;
+    if (stale()) return true;
+    for (const id of ids) design(id)!.folderId = target;
+    done(target === null ? {} : { folderId: target });
+  } else return false;
+  return true;
 };
 
 // As pocketd's project.list, read from git when sent: each project's main worktree, then the tracked ones, oldest folder first.
@@ -2829,7 +2979,7 @@ Bun.serve({
         if (moveClients.has(ws)) remoteState.push("session-move.v1");
         if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
         if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(BOTS_V2 ? ["bots.v2"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(DESIGN ? ["design.v1"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(BOTS_V2 ? ["bots.v2"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: [...summaries.map(withRemote), ...(ONE_SIDEBAR ? [{ ...summaries[0], id: "10-0-4-12/holder", terminalId: "10-0-4-12/holder", title: "Holder survives a pocketd crash", cwd: "//10-0-4-12/home/dev/code/app-android-holder", status: "idle", chatOnly: true, attached: true }] : [])] }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
@@ -2869,6 +3019,7 @@ Bun.serve({
         }
       }
       if (moveVerb(ws,f)) return;
+      if (designVerb(ws, f)) return;
       if (f.type === "agent.prompt") {
         const m=[...moveStates.values()].find(m=>m.agentId===f.agentId && ["waiting","packing","sending","opening"].includes(m.state));
         if (m) {if (!moveClients.has(ws) || m.state!=="waiting") {ws.send(JSON.stringify({type:"error",id:f.id,message:"Prompts wait until the move finishes"}));return;}
