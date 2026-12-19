@@ -6,13 +6,11 @@ use std::sync::Arc;
 /// A document, shared between the editor, its history and a save in flight.
 pub type Doc = Arc<Vec<u8>>;
 
-/// The most changes a design keeps to undo.
 pub const MAX_STEPS: usize = 50;
 
 /// The most bytes all the documents of one design's history may hold.
 pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 
-/// Where a design's changes stand with pocketd.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Phase {
     Saved,
@@ -30,7 +28,6 @@ pub enum Kind {
     Redo,
 }
 
-/// What to send pocketd for a change.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Save {
     pub expected_rev: i64,
@@ -238,7 +235,6 @@ impl Editing {
         self.reconciling |= sent;
     }
 
-    /// The connection to pocketd dropped.
     pub fn disconnected(&mut self) {
         if self.flight.is_none() && self.draft.is_none() {
             return;

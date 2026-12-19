@@ -1,5 +1,5 @@
-// Runs before the document, in the page. Reports a pick, draws the agent's pointer, and nothing else: it takes no command
-// the page could give. `token` ties each report to this page instance; `mode` is 'select' or 'preview'.
+// Runs before the document, in the page. It takes no command the page could give. `token` ties each report to this
+// page instance; `mode` is 'select' or 'preview'.
 (token, mode) => {
   if (window.__zoesDesign) return;
   // wry defines `window.ipc` (frozen) after this script is added, so it is read when a message is sent.
@@ -8,9 +8,10 @@
   const VIOLET = '#8952ec';
   const EASING = 'cubic-bezier(.77,0,.175,1)';
   const IDENT = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
+  const flatten = (text) => Array.from(String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim());
   const cut = (text, max) => {
-    const flat = String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim();
-    return flat.length > max ? flat.slice(0, max - 1) + '…' : flat;
+    const flat = flatten(text);
+    return flat.length > max ? flat.slice(0, max - 1).join('') + '…' : flat.join('');
   };
 
   let host = null;
@@ -155,7 +156,7 @@
       const selector = selectorFor(el);
       const r = el.getBoundingClientRect();
       if (!selector || !(r.width > 0 && r.height > 0)) return;
-      post({ kind: 'pick', selector, n: document.querySelectorAll(selector).length, label: labelFor(el), tag: tagOf(el), text: cut(el.innerText || '', 40), px: parseFloat(getComputedStyle(el).fontSize) || 0, x: r.left, y: r.top, w: r.width, h: r.height });
+      post({ kind: 'pick', selector, n: document.querySelectorAll(selector).length, label: labelFor(el), tag: tagOf(el), text: flatten(el.innerText).slice(0, 40).join(''), truncated: flatten(el.innerText).length > 40, px: parseFloat(getComputedStyle(el).fontSize) || 0, x: r.left, y: r.top, w: r.width, h: r.height });
     }, true);
     addEventListener('mousemove', (e) => {
       const el = on ? target(e) : null;
@@ -185,7 +186,6 @@
     const move = (value) => (cursor.style.transform = 'translate3d(' + value[0] + 'px,' + value[1] + 'px,0)');
     bubble.textContent = cut(spec.name, 40) || 'Agent';
     cursor.style.opacity = '1';
-    // Retarget from where the pointer is drawn now, so an interrupted move doesn't jump.
     const from = at ? (() => { const m = new DOMMatrix(getComputedStyle(cursor).transform); return [m.m41, m.m42]; })() : [px, py];
     cursor.style.transition = 'none';
     move(from);
@@ -208,27 +208,11 @@
     if (!root) return;
     cursor.style.opacity = '0';
     outline.style.opacity = '0';
-    // Once faded, nothing of the overlay stays in the page unless the picker still shows its box.
     clearTimeout(fade);
     fade = setTimeout(() => {
       if (!hovered) host.remove();
     }, 250);
   };
-
-  // What the overlay is doing now, for a test to read: the page learns nothing it could not see.
-  const state = () =>
-    root && cursor.style.opacity === '1'
-      ? {
-          at,
-          moveMs: parseFloat(getComputedStyle(cursor).transitionDuration) * 1000,
-          easing: getComputedStyle(cursor).transitionTimingFunction,
-          outlineMs: parseFloat(getComputedStyle(outline).transitionDuration) * 1000,
-          label: bubble.textContent,
-          bubble: (({ left, top, right, bottom }) => ({ left, top, right, bottom }))(bubble.getBoundingClientRect()),
-          viewport: [innerWidth, innerHeight],
-          drawn: (({ left, top }) => [left, top])(cursor.getBoundingClientRect()),
-        }
-      : null;
 
   // The page's own scripts can't reach what these keep: they were taken before it ran.
   const queryAll = Document.prototype.querySelectorAll;
@@ -253,11 +237,13 @@
     return out;
   };
 
+  /*PROBE*/
+
   window.__zoesDesign = Object.freeze({
     pointer,
     measure,
     clear,
-    state,
+    ...probe,
     suspend: () => {
       suspended = true;
       if (host) host.style.setProperty('display', 'none', 'important');

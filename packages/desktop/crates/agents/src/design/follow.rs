@@ -3,7 +3,6 @@
 
 use super::agent::{Activity, Phase};
 
-/// The operation the pane follows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Op {
     id: String,
@@ -12,7 +11,6 @@ struct Op {
     selector: Option<String>,
 }
 
-/// The page instance the pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Page {
     pub rev: i64,
@@ -23,11 +21,9 @@ pub struct Page {
 /// Why nothing is drawn on the page while an operation runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
-    /// The user paused the follow.
     Paused,
     /// The user picked an element: that selection comes first.
     Picked,
-    /// The call named no element.
     NoTarget,
     /// The page is not yet the revision the agent works on, or not yet laid out.
     Waiting,
@@ -113,7 +109,6 @@ impl Follow {
     }
 }
 
-/// How an operation ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
     No,

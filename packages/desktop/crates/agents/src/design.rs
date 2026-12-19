@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod editing;
+pub mod export;
 pub mod follow;
 pub mod patch;
 
@@ -10,10 +11,10 @@ use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, Hasher};
+use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The capability of a pocketd that keeps a Design library.
 pub const DESIGN_CAP: &str = "design.v1";
 
 /// Starts every request id this module sends, so its acks and refusals are told from every other feature's.
@@ -60,7 +61,6 @@ pub struct Design {
     pub updated_at: i64,
 }
 
-/// Why pocketd refused a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Code {
     /// The catalog or the design moved since the request was built.
@@ -147,7 +147,6 @@ pub struct Ask {
     pub expected_version: i64,
 }
 
-/// What an ack of a write says.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Acked {
     pub design_id: Option<String>,
@@ -156,7 +155,6 @@ pub struct Acked {
     pub catalog_version: Option<i64>,
 }
 
-/// A frame of pocketd's, as `decode` reads it.
 #[derive(Debug)]
 pub enum Reply {
     Page { request: String, version: i64, folders: Vec<Folder>, designs: Vec<Design>, next: Option<String> },
@@ -202,10 +200,8 @@ pub enum Done {
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum Load {
-    /// Nothing asked for yet.
     #[default]
     Idle,
-    /// The first read of the catalog is under way.
     Loading,
     Ready,
     /// The first read failed; with the last good catalog kept, a failed refresh is `stale` instead.
@@ -303,7 +299,6 @@ impl Catalog {
         self.stale
     }
 
-    /// Whether a refresh of the catalog is under way.
     pub fn refreshing(&self) -> bool {
         self.paging.is_some()
     }
@@ -332,7 +327,6 @@ impl Catalog {
         self.asks.drain(..).collect()
     }
 
-    /// What replies came to since last taken.
     pub fn take_done(&mut self) -> Vec<Done> {
         self.done.drain(..).collect()
     }
@@ -516,7 +510,6 @@ impl Catalog {
     }
 }
 
-/// A fresh request id.
 pub fn request_id() -> String {
     format!("{REQUEST}{}", crate::ids::NEXT.fetch_add(1, Ordering::Relaxed))
 }
@@ -534,6 +527,21 @@ pub fn new_id() -> String {
     format!("{:08x}-{:04x}-7{:03x}-{:04x}-{:012x}", (ms >> 16) & 0xffff_ffff, ms & 0xffff, a & 0xfff, 0x8000 | (b >> 48) & 0x3fff, b & 0xffff_ffff_ffff)
 }
 
+/// Go's `unicode.SimpleFold` orbits have no counterpart in std, so the characters pocketd's `fold` changes come from a
+/// table its tests keep current.
+fn fold_target(c: char) -> char {
+    static TABLE: OnceLock<Vec<(char, char)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let hex = |s: &str| char::from_u32(u32::from_str_radix(s, 16).expect("fold.txt holds hex")).expect("fold.txt holds characters");
+        include_str!("design/fold.txt").lines().filter_map(|l| l.split_once(' ')).map(|(from, to)| (hex(from), hex(to))).collect()
+    });
+    table.binary_search_by_key(&c, |&(from, _)| from).map_or(c, |i| table[i].1)
+}
+
+fn fold(s: &str) -> String {
+    s.chars().map(fold_target).collect()
+}
+
 /// Why a folder can't be named `name`, with `others` the names of the folders already there; none when it can.
 pub fn folder_name_problem<'a>(name: &str, mut others: impl Iterator<Item = &'a str>) -> Option<&'static str> {
     let name = name.trim();
@@ -543,10 +551,14 @@ pub fn folder_name_problem<'a>(name: &str, mut others: impl Iterator<Item = &'a 
     if name.chars().count() > MAX_FOLDER_NAME {
         return Some("Use 60 characters or fewer.");
     }
-    if name.to_lowercase() == UNFILED.to_lowercase() {
+    if name.chars().any(char::is_control) {
+        return Some("Use a name without control characters.");
+    }
+    let key = fold(name);
+    if key == fold(UNFILED) {
         return Some("Unfiled is reserved for designs in no folder.");
     }
-    others.any(|o| o.trim().to_lowercase() == name.to_lowercase()).then_some("A folder with that name already exists.")
+    others.any(|o| fold(o.trim()) == key).then_some("A folder with that name already exists.")
 }
 
 #[derive(Deserialize, Default)]
@@ -593,7 +605,6 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<crate::Event> {
     Some(crate::Event::Design(reply))
 }
 
-/// The frame that sends `ask`.
 pub(crate) fn frame(ask: &Ask) -> serde_json::Value {
     use serde_json::json;
     let id = &ask.request;
@@ -954,15 +965,56 @@ mod tests {
 
     #[test]
     fn folder_names_are_checked_the_way_pocketd_checks_them() {
-        let others = ["Editorial", " Launch assets "];
-        let problem = |n: &str| folder_name_problem(n, others.into_iter());
-        assert_eq!(problem("Summer"), None);
-        assert!(problem("   ").is_some());
-        assert!(problem("unfiled").is_some() && problem("UNFILED ").is_some());
-        assert!(problem("editorial").is_some() && problem("launch ASSETS").is_some());
-        assert!(problem(&"é".repeat(61)).is_some());
-        assert_eq!(problem(&"é".repeat(60)), None);
-        assert_eq!(problem("<b>x</b>"), None);
+        let long = "é".repeat(61);
+        let ok = "é".repeat(60);
+        // Mirrors folderNameCases in pocketd's internal/design/fold_test.go.
+        let cases: [(&str, &[&str], bool); 26] = [
+            ("Summer", &["Editorial", " Launch assets "], false),
+            ("<b>x</b>", &[], false),
+            ("   ", &[], true),
+            ("bad\0name", &[], true),
+            ("bad\u{7f}name", &[], true),
+            ("bad\u{85}name", &[], true),
+            ("\u{85}Trimmed\u{85}", &[], false),
+            ("unfiled", &[], true),
+            ("UNFILED ", &[], true),
+            ("unf\u{131}led", &[], false),
+            ("editorial", &["Editorial"], true),
+            ("launch ASSETS", &[" Launch assets "], true),
+            ("STRASSE", &["straße"], false),
+            ("straße", &["STRASSE"], false),
+            ("STRAẞE", &["straße"], true),
+            ("İstanbul", &["istanbul"], false),
+            ("ıstanbul", &["ISTANBUL"], false),
+            ("istanbul", &["İstanbul"], false),
+            ("ΟΔΟΣ", &["οδος"], true),
+            ("οδοσ", &["οδος"], true),
+            ("\u{212A}", &["k"], true),
+            ("\u{17F}", &["S"], true),
+            ("µ", &["μ"], true),
+            ("ǅ", &["ǆ"], true),
+            (&ok, &[], false),
+            (&long, &[], true),
+        ];
+        for (name, others, problem) in cases {
+            let got = folder_name_problem(name, others.iter().copied()).is_some();
+            assert_eq!(got, problem, "{name:?} against {others:?}");
+        }
+    }
+
+    #[test]
+    fn fold_agrees_with_pocketds_for_every_character() {
+        let table: std::collections::HashMap<char, char> = include_str!("design/fold.txt")
+            .lines()
+            .map(|l| {
+                let (from, to) = l.split_once(' ').unwrap();
+                (char::from_u32(u32::from_str_radix(from, 16).unwrap()).unwrap(), char::from_u32(u32::from_str_radix(to, 16).unwrap()).unwrap())
+            })
+            .collect();
+        for c in (0..=0x10FFFF).filter_map(char::from_u32) {
+            let want = table.get(&c).copied().unwrap_or(c);
+            assert_eq!(fold(&c.to_string()).chars().next(), Some(want), "U+{:04X}", c as u32);
+        }
     }
 
     #[test]

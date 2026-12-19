@@ -22,7 +22,6 @@ use web::design::{Binding, Blocked, DesignSurface, Device, Event, Layout, Mode, 
 
 /// What the pane asks of the desktop, which owns the connection to pocketd and the chats.
 pub(crate) enum EditorEvent {
-    /// Send this save for the design.
     Save(Save),
     /// Read the design from pocketd again: after an unknown outcome or to take what another window saved.
     Read,
@@ -38,14 +37,12 @@ pub(crate) enum EditorEvent {
 
 impl EventEmitter<EditorEvent> for Editor {}
 
-/// What a read of the design is for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Reading {
     Reload,
     Reconcile,
 }
 
-/// The element the user picked, and what the source allows of it.
 pub(super) struct Selected {
     pub(super) pick: Pick,
     /// Why the source can't be patched for it, if so; the chip still goes to the agent.
@@ -175,7 +172,6 @@ impl Editor {
         self.editing.busy() || self.editing.draft().is_some() || self.reading.is_some()
     }
 
-    /// The connection to pocketd went or came back.
     pub(crate) fn link(&mut self, online: bool, cx: &mut Context<Self>) {
         if !online {
             self.editing.disconnected();
@@ -330,7 +326,7 @@ impl Editor {
         self.follow_sync(cx);
     }
 
-    /// Makes the picked edit as one save. A local edit never goes out as a prompt: this is the only path from the value field.
+    /// Makes the picked edit as one save.
     pub(crate) fn apply(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let Some(selected) = &self.selected else { return };
         if !self.editing.can_edit() || self.working > 0 {
@@ -573,6 +569,7 @@ impl Editor {
             label: text.into(),
             tag: tag.into(),
             text: text.into(),
+            truncated: false,
             font_px,
             bounds: web::design::Bounds { x: 0., y: 0., width: 100., height: 40. },
         };

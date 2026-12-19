@@ -23,7 +23,6 @@ impl Design {
         self.dims().inset
     }
 
-    /// What the designs below are: all of them, or a folder, how many, how they are ordered and the Select toggle.
     pub(super) fn results_header(&self, cx: &mut Context<Self>) -> Div {
         let total = self.view.cards.len();
         let folder = match &self.filters.scope {
@@ -142,7 +141,6 @@ impl Design {
         div().w_full().h(px(row_h)).px(px(g.inset)).flex().items_start().gap(px(g.gap)).children(cards)
     }
 
-    /// The text and offer of a library that shows nothing.
     pub(super) fn nothing_to_show(&self, empty: Empty, cx: &mut Context<Self>) -> Div {
         let (title, line, action): (&str, &str, Option<Offer>) = match empty {
             Empty::Library => ("No designs yet", "Save a page from a chat to start your library.", None),

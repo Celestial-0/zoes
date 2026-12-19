@@ -10,7 +10,6 @@ impl Design {
         self.picks.targets(&self.view.visible_ids())
     }
 
-    /// The floating bar over the grid while designs are picked: how many, Clear and Move to….
     pub(super) fn bulk_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         let ids = self.picked_visible();
         if ids.is_empty() {

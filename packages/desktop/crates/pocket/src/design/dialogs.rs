@@ -49,7 +49,6 @@ impl Design {
         )
     }
 
-    /// The folder name field, its problem and a note under it.
     fn name_body(&self, note: Option<String>) -> Vec<AnyElement> {
         let field = div()
             .h(px(34.))

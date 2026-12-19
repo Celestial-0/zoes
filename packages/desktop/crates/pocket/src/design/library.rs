@@ -326,7 +326,6 @@ mod tests {
         Folder { id: id.into(), name: name.into(), created_at: 0 }
     }
 
-    /// p1 and p3 share a display name; p9 is unknown to the registry.
     fn names(id: &str) -> Option<String> {
         match id {
             "p1" => Some("Alpha".into()),

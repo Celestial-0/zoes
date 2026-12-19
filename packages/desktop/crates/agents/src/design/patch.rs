@@ -6,7 +6,6 @@ use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 use tree_sitter::{Node, ParseOptions, ParseState, Parser};
 
-/// The longest text an edit may set.
 pub const MAX_TEXT: usize = 2_000;
 pub const MIN_FONT_PX: f32 = 8.;
 pub const MAX_FONT_PX: f32 = 200.;

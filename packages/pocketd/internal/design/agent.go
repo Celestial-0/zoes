@@ -76,7 +76,6 @@ func (s *Store) inProject(tx *sql.Tx, designID string, a Access) error {
 	return nil
 }
 
-// resolve is the design the chat is bound to, checked against its project.
 func (s *Store) resolve(tx *sql.Tx, a Access) (string, error) {
 	if !a.valid() {
 		return "", ErrInvalid
@@ -113,13 +112,11 @@ func (s *Store) Bind(a Access, designID string) (Result, error) {
 	return r, tx.Commit()
 }
 
-// AgentDesign is the design bound to the chat, without its document.
 func (s *Store) AgentDesign(a Access) (Summary, error) {
 	d, _, err := s.agentGet(a, false)
 	return d, err
 }
 
-// AgentGet is the design bound to the chat and its current document.
 func (s *Store) AgentGet(a Access) (Summary, []byte, error) { return s.agentGet(a, true) }
 
 func (s *Store) agentGet(a Access, withBody bool) (Summary, []byte, error) {
@@ -143,8 +140,6 @@ func (s *Store) agentGet(a Access, withBody bool) (Summary, []byte, error) {
 	return d, []byte(html.String), nil
 }
 
-// AgentSave appends a revision, written by the agent, to the design bound to the chat. expectedRev must still be its
-// current revision.
 func (s *Store) AgentSave(a Access, expectedRev int64, doc []byte) (Result, error) {
 	if !a.valid() || expectedRev < 1 {
 		return Result{}, ErrInvalid

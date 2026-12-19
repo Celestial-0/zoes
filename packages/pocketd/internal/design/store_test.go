@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/statedb/dbtest"
 )
@@ -161,12 +162,12 @@ func TestAnImportWithoutALiveProjectIsRefused(t *testing.T) {
 
 func TestADocumentOverTheBudgetIsRefusedAndTheLimitItselfIsKept(t *testing.T) {
 	e := newEnv(t)
-	_, err := e.s.Import(Import{AgentID: "a1", CallID: "big", ProjectID: "p1", Title: "x", HTML: bytes.Repeat([]byte("a"), MaxDocument+1)})
+	_, err := e.s.Import(Import{AgentID: "a1", CallID: "big", ProjectID: "p1", Title: "x", HTML: bytes.Repeat([]byte("a"), proto.MaxDesignDocument+1)})
 	is(t, err, ErrTooLarge)
-	r := e.import1("a1", "edge", "p1", "x", strings.Repeat("a", MaxDocument))
-	_, err = e.s.Save(r.DesignID, 1, bytes.Repeat([]byte("a"), MaxDocument+1), Author{"user", "d1"})
+	r := e.import1("a1", "edge", "p1", "x", strings.Repeat("a", proto.MaxDesignDocument))
+	_, err = e.s.Save(r.DesignID, 1, bytes.Repeat([]byte("a"), proto.MaxDesignDocument+1), Author{"user", "d1"})
 	is(t, err, ErrTooLarge)
-	if _, err := e.s.Save(r.DesignID, 1, bytes.Repeat([]byte("b"), MaxDocument), Author{"user", "d1"}); err != nil {
+	if _, err := e.s.Save(r.DesignID, 1, bytes.Repeat([]byte("b"), proto.MaxDesignDocument), Author{"user", "d1"}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -3,6 +3,7 @@ package wsserver
 import (
 	"context"
 	"errors"
+	"log"
 	"slices"
 
 	"pocketd/internal/design"
@@ -132,12 +133,12 @@ func (c *conn) designImport(m proto.ClientMessage) (design.Result, error) {
 	if !ok {
 		return design.Result{}, errNoPage
 	}
-	read, err := fsview.ReadPage(path, design.MaxDocument+1)
+	read, err := fsview.ReadPage(path, proto.MaxDesignDocument+1)
 	if err != nil {
 		return design.Result{}, errNoPage
 	}
 	switch {
-	case read.Kind == "tooLarge" || read.Truncated || read.Size > design.MaxDocument:
+	case read.Kind == "tooLarge" || read.Truncated || read.Size > proto.MaxDesignDocument:
 		return design.Result{}, design.ErrTooLarge
 	case read.Kind == "binary":
 		return design.Result{}, errNotUTF8
@@ -174,7 +175,6 @@ func (c *conn) renderedPage(agentID, callID string) (path, title, cwd string, ok
 	return path, title, cwd, true
 }
 
-// agentCwd is the folder of a chat, running or kept.
 func (c *conn) agentCwd(agentID string) (string, bool) {
 	if a, err := c.s.Agents.Get(agentID); err == nil {
 		return a.Summary().Cwd, true
@@ -223,7 +223,8 @@ func designError(id string, err error) proto.Error {
 	case errors.Is(err, errNoPage):
 		code = proto.CodeDesignNoPage
 	default:
-		return proto.NewError(id, err.Error())
+		log.Printf("design: request %s failed: %.200v", id, err)
+		return proto.NewError(id, "Something went wrong with that design; try again")
 	}
 	return proto.NewErrorCode(id, code, err.Error())
 }

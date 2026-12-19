@@ -56,8 +56,6 @@ func (c *conn) designAgentVerb(m proto.ClientMessage) error {
 	return nil
 }
 
-// designBind binds the chat to the design, if the design is in the project the chat's folder belongs to, and
-// makes this desktop the one that presents it.
 func (c *conn) designBind(m proto.ClientMessage) (design.Result, error) {
 	cwd, ok := c.agentCwd(m.AgentID)
 	if !ok || c.s.Registry == nil {

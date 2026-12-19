@@ -12,6 +12,8 @@ mod geometry;
 mod measure;
 mod pointer;
 mod policy;
+#[cfg(any(wkwebview, test))]
+mod script;
 
 #[cfg(wkwebview)]
 mod macos;
@@ -29,7 +31,6 @@ pub use macos::{DesignSurface, capture};
 #[cfg(not(wkwebview))]
 pub use unsupported::{DesignSurface, capture};
 
-/// Whether this build can open a design surface.
 pub const SUPPORTED: bool = cfg!(wkwebview);
 
 /// This build has no restricted surface; show the source and offer export.
@@ -55,7 +56,6 @@ pub enum Event {
     /// A message from the page the bridge refused.
     Rejected(Reject),
     Blocked(Blocked),
-    /// The surface could not start the page.
     Failed,
 }
 
@@ -67,7 +67,6 @@ pub enum Blocked {
     Download,
 }
 
-/// A capture of one revision at one viewport.
 pub struct Capture {
     pub png: Vec<u8>,
     pub width: u32,
@@ -102,7 +101,6 @@ impl From<Unsupported> for CaptureError {
     }
 }
 
-/// What to capture the page as.
 #[derive(Clone, Debug)]
 pub struct CaptureRequest {
     pub viewport: Viewport,

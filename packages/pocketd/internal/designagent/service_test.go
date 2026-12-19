@@ -74,20 +74,41 @@ func TestAnAgentCreatesReadsAndUpdatesItsDesign(t *testing.T) {
 	}
 }
 
-func TestACreateNeedsATitleAndAnUpdateTakesNone(t *testing.T) {
-	w := newWorld(t)
-	if _, err := w.svc.Save(t.Context(), w.caller("a1"), SaveArgs{HTML: "<p>x</p>"}); !errors.Is(err, design.ErrInvalid) {
-		t.Fatalf("create without a title: %v", err)
+func TestACreateWithoutATitleTakesThePagesTitleElseUntitledDesign(t *testing.T) {
+	for _, c := range []struct{ html, want string }{
+		{"<html><head><TITLE lang=en>\n Kyoto &amp;  Osaka \n</TITLE></head></html>", "Kyoto & Osaka"},
+		{"<h1>no title</h1>", "Untitled design"},
+		{"<title>  </title><p>x</p>", "Untitled design"},
+		{"<title>" + strings.Repeat("é", design.MaxTitle+5) + "</title>", strings.Repeat("é", design.MaxTitle)},
+	} {
+		r, err := newWorld(t).svc.Save(t.Context(), Caller{AgentID: "a1", Cwd: newWorld(t).cwd}, SaveArgs{HTML: c.html})
+		if err != nil || r.Title != c.want {
+			t.Errorf("%.40q: title %q, %v; want %q", c.html, r.Title, err, c.want)
+		}
 	}
+}
+
+func TestAnUpdateTakesNoTitleAndBadSavesAreRefused(t *testing.T) {
+	w := newWorld(t)
 	w.create("a1", "<p>x</p>")
 	rev := int64(1)
 	if _, err := w.svc.Save(t.Context(), w.caller("a1"), SaveArgs{HTML: "<p>y</p>", Title: "New", ExpectedRev: &rev}); !errors.Is(err, design.ErrInvalid) {
 		t.Fatalf("update with a title: %v", err)
 	}
-	for _, bad := range []SaveArgs{{}, {HTML: "<p>x</p>", Path: "/x.html", Title: "T"}, {HTML: strings.Repeat("a", design.MaxDocument+1), Title: "T"}} {
+	for _, bad := range []SaveArgs{{}, {HTML: "<p>x</p>", Path: "/x.html", Title: "T"}, {HTML: strings.Repeat("a", proto.MaxDesignDocument+1), Title: "T"}} {
 		if _, err := newWorld(t).svc.Save(t.Context(), w.caller("a9"), bad); err == nil {
 			t.Errorf("accepted %.30q", bad.HTML)
 		}
+	}
+}
+
+func TestARelativePathIsRefusedEvenWhenTheFileIsInTheAgentsCwd(t *testing.T) {
+	w := newWorld(t)
+	w.cwd = t.TempDir()
+	w.svc.Project = func(cwd string) (string, bool) { return "p1", cwd == w.cwd }
+	os.WriteFile(filepath.Join(w.cwd, "page.html"), []byte("<p>x</p>"), 0o600)
+	if _, err := w.svc.Save(t.Context(), w.caller("a1"), SaveArgs{Path: "page.html", Title: "T"}); !errors.Is(err, design.ErrInvalid) {
+		t.Fatalf("relative path: %v", err)
 	}
 }
 
@@ -166,7 +187,7 @@ func TestSavingAFileReadsItWithTheSamePolicyAsHTMLRender(t *testing.T) {
 	os.Symlink(good, link)
 	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("x"), 0o600)
 	os.WriteFile(filepath.Join(dir, "bin.html"), []byte("a\x00b"), 0o600)
-	os.WriteFile(filepath.Join(dir, "big.html"), []byte(strings.Repeat("a", design.MaxDocument+1)), 0o600)
+	os.WriteFile(filepath.Join(dir, "big.html"), []byte(strings.Repeat("a", proto.MaxDesignDocument+1)), 0o600)
 	for _, p := range []string{link, filepath.Join(dir, "notes.txt"), filepath.Join(dir, "bin.html"), filepath.Join(dir, "big.html"), filepath.Join(dir, "gone.html")} {
 		if _, err := newWorld(t).svc.Save(t.Context(), w.caller("a1"), SaveArgs{Path: p, Title: "X"}); err == nil {
 			t.Errorf("saved %s", p)

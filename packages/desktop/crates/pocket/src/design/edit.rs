@@ -3,7 +3,6 @@
 use agents::design::patch::{self, Edit, Refusal, Target};
 use web::design::Pick;
 
-/// A way to change a picked element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Text,
@@ -15,7 +14,6 @@ pub(crate) enum Action {
 impl Action {
     pub(crate) const ALL: [(Self, &'static str); 4] = [(Self::Text, "Text"), (Self::Larger, "Larger"), (Self::Smaller, "Smaller"), (Self::Color, "Color")];
 
-    /// Whether the action takes a value the user types.
     pub(crate) fn takes_value(self) -> bool {
         matches!(self, Self::Text | Self::Color)
     }
@@ -23,8 +21,7 @@ impl Action {
 
 /// What the page reported of a picked element, as the source is asked about it.
 pub(crate) fn target(pick: &Pick) -> Target<'_> {
-    // The page marks a sample it cut with an ellipsis, which is not part of the text.
-    Target { selector: &pick.selector, tag: &pick.tag, text: pick.text.strip_suffix('…').unwrap_or(&pick.text) }
+    Target { selector: &pick.selector, tag: &pick.tag, text: &pick.text }
 }
 
 /// The edit `action` asks of `pick`, with `value` what the user typed.
@@ -38,7 +35,6 @@ pub(crate) fn edit(action: Action, value: &str, pick: &Pick) -> Result<Edit, &'s
     }
 }
 
-/// What the source says about a picked element.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Inspection {
     /// Why the source can't be patched for the element, if so.
@@ -49,7 +45,6 @@ pub(crate) struct Inspection {
     pub(crate) context: String,
 }
 
-/// Looks `pick` up in the source `html`.
 pub(crate) fn inspect(html: &[u8], pick: &Pick) -> Inspection {
     let Ok(source) = std::str::from_utf8(html) else {
         return Inspection { refusal: Some(Refusal::NotFound), text: None, context: String::new() };
@@ -87,6 +82,7 @@ mod tests {
             label: text.into(),
             tag: tag.into(),
             text: text.into(),
+            truncated: false,
             font_px: px,
             bounds: Bounds { x: 0., y: 0., width: 10., height: 10. },
         }
@@ -137,10 +133,20 @@ mod tests {
     }
 
     #[test]
-    fn a_text_sample_the_page_cut_is_compared_without_its_ellipsis() {
-        let p = pick("#t", "h1", "Kyo…", 32.);
+    fn a_text_sample_the_page_cut_is_the_start_of_the_source() {
+        let p = Pick { truncated: true, ..pick("#t", "h1", "Kyo", 32.) };
         assert_eq!(target(&p).text, "Kyo");
         assert!(applied(PAGE.as_bytes(), &p, Action::Text, "Osaka").is_ok());
+    }
+
+    #[test]
+    fn text_that_ends_in_an_ellipsis_is_the_texts_own_not_a_cut() {
+        let page = "<h1 id=\"t\">Wait…</h1>";
+        let p = pick("#t", "h1", "Wait…", 32.);
+        assert_eq!(target(&p).text, "Wait…");
+        assert_eq!(applied(page.as_bytes(), &p, Action::Text, "Go").unwrap(), b"<h1 id=\"t\">Go</h1>");
+        let cut_mid_word = pick("#t", "h1", "Kyo…", 32.);
+        assert_eq!(applied(PAGE.as_bytes(), &cut_mid_word, Action::Text, "Osaka"), Err(Refusal::Differs.reason().to_string()));
     }
 
     #[test]

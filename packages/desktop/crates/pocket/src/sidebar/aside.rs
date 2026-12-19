@@ -428,7 +428,6 @@ impl Sidebar {
         Self::with_card(row, key, self.card_for(f, rf.reduce_motion), cx).into_any_element()
     }
 
-    /// The row that opens the library scoped to the project at `path`, with the number of its designs.
     fn designs_row(path: &str, designs: &DesignsRow, cx: &mut Context<Self>) -> AnyElement {
         let target = path.to_string();
         let count = div().flex_none().pr(px(8.)).text_size(px(11.5)).text_color(TEXT_4).child(designs.count.to_string());

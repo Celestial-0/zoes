@@ -3,7 +3,9 @@ package designagent
 import (
 	"context"
 	"fmt"
+	"html"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -31,13 +33,11 @@ var defaultViewports = []string{"desktop", "phone"}
 // Service is an agent's Design operations. The chat and its folder come from the authenticated session, never from
 // the arguments: an agent can only reach the design bound to its chat, in the project its folder belongs to.
 type Service struct {
-	Store  *design.Store
-	Router *Router
-	// Project is the registered project holding cwd.
+	Store   *design.Store
+	Router  *Router
 	Project func(cwd string) (string, bool)
 }
 
-// Caller is the session a tool call came from.
 type Caller struct {
 	AgentID string
 	Cwd     string
@@ -144,13 +144,16 @@ func (s *Service) Save(_ context.Context, c Caller, a SaveArgs) (SaveResult, err
 	if a.Target != "" && !proto.ValidSelector(a.Target) {
 		return SaveResult{}, invalid("bad target")
 	}
-	doc, err := document(c, a)
+	doc, err := document(a)
 	if err != nil {
 		return SaveResult{}, err
 	}
 	if a.ExpectedRev == nil {
 		title := strings.TrimSpace(a.Title)
-		if title == "" || utf8.RuneCountInString(title) > design.MaxTitle {
+		if title == "" {
+			title = pageTitle(doc)
+		}
+		if utf8.RuneCountInString(title) > design.MaxTitle {
 			return SaveResult{}, invalid("give a new design a title of 1 to %d characters", design.MaxTitle)
 		}
 		r, err := s.Store.AgentCreate(access, title, doc)
@@ -179,25 +182,24 @@ func (s *Service) Save(_ context.Context, c Caller, a SaveArgs) (SaveResult, err
 }
 
 // document is the page's bytes from html or from the file path names, read the way html_render's page is.
-func document(c Caller, a SaveArgs) ([]byte, error) {
+func document(a SaveArgs) ([]byte, error) {
 	if (a.HTML == "") == (a.Path == "") {
 		return nil, invalid("give either html or path")
 	}
 	if a.HTML != "" {
-		if len(a.HTML) > design.MaxDocument {
+		if len(a.HTML) > proto.MaxDesignDocument {
 			return nil, design.ErrTooLarge
 		}
 		return []byte(a.HTML), nil
 	}
-	path := a.Path
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(c.Cwd, path)
+	if !filepath.IsAbs(a.Path) {
+		return nil, invalid("path must be absolute")
 	}
-	read, err := fsview.ReadPage(path, design.MaxDocument+1)
+	read, err := fsview.ReadPage(a.Path, proto.MaxDesignDocument+1)
 	switch {
 	case err != nil:
 		return nil, invalid("path must name an existing .html file")
-	case read.Kind == "tooLarge" || read.Truncated || read.Size > design.MaxDocument:
+	case read.Kind == "tooLarge" || read.Truncated || read.Size > proto.MaxDesignDocument:
 		return nil, design.ErrTooLarge
 	case read.Kind == "binary":
 		return nil, invalid("that page isn't UTF-8 text")
@@ -205,6 +207,21 @@ func document(c Caller, a SaveArgs) ([]byte, error) {
 		return nil, invalid("path must name an existing .html file")
 	}
 	return []byte(*read.Text), nil
+}
+
+var titleTag = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+
+func pageTitle(doc []byte) string {
+	if m := titleTag.FindSubmatch(doc); m != nil {
+		title := strings.Join(strings.Fields(html.UnescapeString(string(m[1]))), " ")
+		if r := []rune(title); len(r) > design.MaxTitle {
+			title = string(r[:design.MaxTitle])
+		}
+		if title != "" {
+			return title
+		}
+	}
+	return "Untitled design"
 }
 
 type ReviewArgs struct {

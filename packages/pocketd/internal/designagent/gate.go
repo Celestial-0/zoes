@@ -20,7 +20,6 @@ type gated struct {
 	ended bool
 }
 
-// Begin makes operationID the chat's current operation.
 func (g *Gate) Begin(agentID, operationID string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

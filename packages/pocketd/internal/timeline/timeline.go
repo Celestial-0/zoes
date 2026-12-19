@@ -997,7 +997,6 @@ func RenderedPage(items []proto.Item, path string) bool {
 	})
 }
 
-// RenderedCall is the page and title the successful html_render call with this tool call id produced.
 func (t *Timeline) RenderedCall(callID string) (path, title string, ok bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()

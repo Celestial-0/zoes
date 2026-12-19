@@ -351,7 +351,6 @@ func TestAGateDropsAnOlderSeqAnythingAfterTheEndAndAnOldOperation(t *testing.T) 
 	}
 }
 
-// activity is the activity events the desktop was sent, up to the one that ends the operation.
 func (f *fakeDesktop) activity(t *testing.T) (events []proto.DesignActivity) {
 	t.Helper()
 	for {

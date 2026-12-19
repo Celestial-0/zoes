@@ -20,12 +20,13 @@ const SETTLE: Duration = Duration::from_millis(150);
 /// What the page was last told about the pointer.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub(super) enum Aim {
-    /// Nothing is drawn.
     #[default]
     None,
     /// The page is being asked where `selector` is, in page instance `page`.
-    Measuring { selector: String, page: u64 },
-    /// The pointer is on `selector`.
+    Measuring {
+        selector: String,
+        page: u64,
+    },
     At(String),
     /// The page has no one element for `selector`.
     Missing(String),

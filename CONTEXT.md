@@ -168,3 +168,23 @@ A managed desktop chat can switch between installed chat providers on its own ma
 **Fork**:
 A new session that starts from another's conversation, the agent's own fork when it has one, else with the conversation handed over as context. It remembers its source, so it can later hand what it did back to it.
 _Avoid_: branch, copy
+
+**Design**:
+One self-contained HTML page the user keeps in the Designs library, made by saving a chat's page or importing a file. It belongs to the project it was made in, lives in at most one Design folder, and has a title, a current Revision and its history. Opening it edits it in a tab beside a chat. Removing its project leaves it in the library, unlinked from the project.
+_Avoid_: page, artifact, mockup, document
+
+**Design folder**:
+A named box of Designs, across projects, that the user makes in the Designs library. A name is plain text of 1 to 60 characters, unique without regard to case, and never Unfiled. Moving a Design in or out, or deleting the folder, changes nothing in it.
+_Avoid_: folder (alone), group, collection, directory
+
+**Unfiled**:
+The Designs in no Design folder. It is not a folder: it can't be renamed or deleted, and deleting a Design folder moves its Designs here.
+_Avoid_: Uncategorized, Other, root
+
+**Revision**:
+One saved version of a Design's HTML, numbered from 1 per Design (its content revision). Every save by the user or an agent appends one with the revision it was made from; none is edited or reordered. A save made against a revision that is no longer current is a conflict, never an overwrite. Undo and redo are new Revisions.
+_Avoid_: version, snapshot, commit
+
+**Design binding**:
+The link that lets one chat's agent read, save and review one Design. The user grants it by choosing or creating the Design from that chat; folder membership or a known id grants nothing. A chat has one at a time.
+_Avoid_: attachment, link, share

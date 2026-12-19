@@ -32,12 +32,10 @@ const (
 	DesignPhaseCancelled = "cancelled"
 )
 
-// DesignPhaseEnds says whether phase is the last an operation sends.
 func DesignPhaseEnds(phase string) bool {
 	return phase == DesignPhaseDone || phase == DesignPhaseFailed || phase == DesignPhaseCancelled
 }
 
-// Review result statuses.
 const (
 	DesignReviewOK          = "ok"
 	DesignReviewUnavailable = "unavailable"
@@ -59,7 +57,6 @@ var designAgentVerbs = map[string]verbDecoder{
 	},
 }
 
-// DesignAgentVerbs are the verbs CapDesignAgent adds.
 func DesignAgentVerbs() []string { return slices.Sorted(maps.Keys(designAgentVerbs)) }
 
 // DesignViewport is a CSS viewport a page is laid out in before it is captured.
@@ -197,7 +194,6 @@ func NewDesignActivity(hostID, designID string, rev int64, agentID, operationID 
 	return a
 }
 
-// ValidSelector says whether s can name a target: short, UTF-8, free of control characters.
 func ValidSelector(s string) bool {
 	if s == "" || len(s) > maxSelector || !utf8.ValidString(s) {
 		return false

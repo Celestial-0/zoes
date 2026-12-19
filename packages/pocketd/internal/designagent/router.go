@@ -1,6 +1,5 @@
-// Package designagent routes an agent's Design operations to the desktop presenting the design: review requests
-// and the transient activity that draws the agent's pointer. A review is a request and an answer between pocketd and
-// one desktop, like the browser's, and never goes through the transcript store.
+// Package designagent routes an agent's design reviews and activity to the desktop presenting the design. A review
+// is a request and answer between pocketd and one desktop, never stored in the transcript.
 package designagent
 
 import (
@@ -16,7 +15,6 @@ import (
 	"pocketd/internal/proto"
 )
 
-// Why a review has no result, in Review.Reason.
 const (
 	ReasonNoDesktop     = "no_desktop"
 	ReasonNotPresenting = "not_presenting"
@@ -46,22 +44,19 @@ type pending struct {
 	reply   chan proto.DesignReviewResult
 }
 
-// Router knows which desktops are connected and which one presents which chat's design.
 type Router struct {
 	HostID string
 	// Timeout is how long a review waits; zero is DefaultTimeout.
 	Timeout time.Duration
 
-	gate Gate
-	mu   sync.Mutex
-	// desktops are the connections that may be asked anything.
+	gate     Gate
+	mu       sync.Mutex
 	desktops map[*Desktop]bool
 	present  map[string]*Desktop // agent -> the desktop that bound it
 	waiting  map[string]pending
 	busy     map[string]bool
 }
 
-// Connect makes d eligible and returns what to call when it disconnects.
 func (r *Router) Connect(d *Desktop) func() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -116,7 +111,6 @@ func (r *Router) isBusy(agent string) bool {
 	return r.busy[agent]
 }
 
-// ReviewRequest is what an agent asks to see: the revision it must be shown at, in each viewport.
 type ReviewRequest struct {
 	AgentID    string
 	DesignID   string
@@ -139,8 +133,6 @@ func unavailable(reason, message string) Review {
 	return Review{Status: proto.DesignReviewUnavailable, Reason: reason, Message: message}
 }
 
-// Review asks the desktop presenting the chat's design to capture the revision and waits for it, until Timeout or
-// until ctx ends, whichever is first.
 func (r *Router) Review(ctx context.Context, q ReviewRequest) Review {
 	timeout := r.Timeout
 	if timeout <= 0 {

@@ -108,7 +108,9 @@ rquickjs = "0.14"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tree-sitter = "0.27"
 tree-sitter-dockerfile-updated = "0.2.0"
+tree-sitter-html = "0.23"
 tree-sitter-javascript = "0.23.1"
 # Zed's SCSS extension's grammar, at the commit it pins; not on crates.io.
 tree-sitter-scss = { git = "https://github.com/simeonoff/tree-sitter-scss", rev = "3f918284a73a54b53e4f326b0aa8c74ccbf4ee4d" }

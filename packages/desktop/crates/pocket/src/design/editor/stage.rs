@@ -72,7 +72,6 @@ impl Editor {
         )
     }
 
-    /// The dotted stage the page sits on, under the project and file label, the device and its size.
     fn stage(&mut self, cx: &mut Context<Self>) -> Div {
         self.show_page(cx);
         let viewport = self.device().viewport();
