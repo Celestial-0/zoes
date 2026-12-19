@@ -44,7 +44,7 @@ const posts: Omit<Post, "minutes">[] = [
 		title: "Vibe Kanban alternative: a local Board for coding agents",
 		category: "Comparison",
 		date: "2026-11-21",
-		blurb: "Vibe Kanban is community maintained and runs locally. An MIT app whose Board starts each ticket in its own git worktree is Zoes. Free for individuals. Paid for teams.",
+		blurb: "Vibe Kanban is community maintained and runs locally. An MIT app whose Board starts each ticket in its own git worktree is Zoes.",
 		tags: ["Board", "Worktrees"],
 	},
 	{
@@ -76,7 +76,7 @@ const posts: Omit<Post, "minutes">[] = [
 		title: "T3 Code alternative: Zoes vs T3 Code",
 		category: "Comparison",
 		date: "2026-11-18",
-		blurb: "Zoes vs T3 Code, two MIT apps for coding agents: platforms, agents, phone apps, what happens when you close the window, and when T3 Code fits better. Zoes is free for individuals and paid for teams.",
+		blurb: "Zoes vs T3 Code, two MIT apps for coding agents: platforms, agents, phone apps, what happens when you close the window, and when T3 Code fits better.",
 		tags: ["T3 Code", "Parallel agents"],
 	},
 	{
@@ -84,7 +84,7 @@ const posts: Omit<Post, "minutes">[] = [
 		title: "Crystal is now Nimbalyst: options for parallel Claude Code and Codex sessions",
 		category: "Comparison",
 		date: "2026-11-18",
-		blurb: "Crystal was deprecated in February 2026 and replaced by Nimbalyst. Your options, including Zoes, an MIT app for parallel agents in git worktrees. Free for individuals. Paid for teams.",
+		blurb: "Crystal was deprecated in February 2026 and replaced by Nimbalyst. Your options, including Zoes, an MIT app for parallel agents in git worktrees.",
 		tags: ["Crystal", "Worktrees"],
 	},
 	{
@@ -102,14 +102,6 @@ const posts: Omit<Post, "minutes">[] = [
 		date: "2026-11-18",
 		blurb: "Why agents stop when a window closes, and how Zoes's daemon, pocketd, keeps Claude Code, Codex and other sessions and automations running.",
 		tags: ["pocketd", "Sessions"],
-	},
-	{
-		slug: "open-source-agent-workspace-no-paid-tier",
-		title: "What free means across open-source agent workspaces",
-		category: "Comparison",
-		date: "2026-11-18",
-		blurb: "What free means across agent workspaces like Paradev, Synara and T3 Code. Zoes is free for individuals and paid for teams.",
-		tags: ["Pricing", "Open source"],
 	},
 	{
 		slug: "native-mac-app-coding-agents-rust-gpui",

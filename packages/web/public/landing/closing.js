@@ -6,7 +6,7 @@ if (!/Mac/i.test(navigator.platform)) {
 	const download = closing.querySelector(".s-btn-primary");
 	download.href = "#download";
 	download.textContent = "Download Zoes";
-	closing.querySelector(".s-small").textContent = "Free and open source, for macOS, Linux and Windows.";
+	closing.querySelector(".s-small").textContent = "Open source, for macOS, Linux and Windows.";
 }
 
 for (const layer of closing.querySelectorAll(".closing-stars i")) {

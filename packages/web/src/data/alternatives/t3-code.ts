@@ -9,7 +9,7 @@ export default {
 	h1: "Zoes vs T3 Code: a T3 Code alternative for running coding agents",
 	sources: "t3.codes, its download page, and the README and user docs in pingdotgg/t3code",
 	lede: "T3 Code calls itself the open-source control plane for coding agents. It orchestrates Claude Code, Codex, Antigravity, OpenCode, Cursor and Grok from one surface, with your own subscriptions. One server feeds desktop, web and phone clients that show the same threads. It is MIT licensed, and its FAQ says there is no way to pay to use it.",
-	intro: "<p><a href=\"/\">Zoes</a>, the open-source coding agent workspace, is MIT licensed. Free for individuals. Paid for teams. It is native on macOS, and a Linux build ships too. It runs ten agent CLIs side by side, groups sessions by project and git worktree, and keeps them running after you close the window. There is no account and no hosted service to sign in to.</p>",
+	intro: "<p><a href=\"/\">Zoes</a>, the open-source coding agent workspace, is MIT licensed. It is native on macOS, and a Linux build ships too. It runs ten agent CLIs side by side, groups sessions by project and git worktree, and keeps them running after you close the window. There is no account and no hosted service to sign in to.</p>",
 	screen: "hosts",
 	screenAlt: "The Zoes desktop app showing Hosts settings with machines connected over SSH",
 	caption: "Zoes's Hosts settings: the machines your agents run on, this Mac and any you can reach over SSH. Switch sections on the left to look around the settings.",
@@ -24,7 +24,6 @@ export default {
 	],
 	table: [
 		["License", "MIT", "MIT"],
-		["Price", "Free for individuals; paid for teams", "$0; T3 Connect free for now"],
 		["Account", "None", "T3 Connect needs one; LAN and Tailscale don't"],
 		["Desktop", "macOS 13 or later and Linux x86_64", "macOS, Windows 10 and 11, Linux, with an updater"],
 		["Phone", "iPhone and iPad app coming soon", "iOS and Android apps"],
@@ -46,17 +45,17 @@ export default {
 	],
 	whyZoes: [
 		"Sessions keep running after you close the window, with nothing to set up.",
-		"No product account, no hosted service. Free for individuals. Paid for teams.",
+		"No product account, no hosted service.",
 		"SSH hosts on Mac, Linux and Windows, with session handoff.",
 		"Automations and a Board in the same app.",
 		"Live status for every session, with a Needs you inbox.",
 	],
 	faq: [
-		{ q: "Is Zoes a free T3 Code alternative?", a: "Free for individuals. Paid for teams. Both are MIT licensed. Zoes needs no account, keeps sessions running after you close the window by default, and includes a Board, automations and SSH hosts." },
+		{ q: "Is Zoes a T3 Code alternative?", a: "Yes. Both are MIT licensed. Zoes needs no account, keeps sessions running after you close the window by default, and includes a Board, automations and SSH hosts." },
 		{ q: "Does Zoes run on Windows?", a: "Not as a desktop app. T3 Code supports Windows 10 and 11 with an updater; Zoes's desktop app is for macOS 13 or later and Linux x86_64. You can run Zoes on a Mac or Linux and add a Windows machine as an SSH host, with its projects in the same sidebar." },
 		{ q: "Can I use my Codex subscription with Zoes?", a: "Yes. T3 Code runs agents with your own subscriptions, and Zoes works the same way: it runs the Codex CLI you signed in to with codex login, so your own plan or API key pays. Settings › Accounts can hold more than one Codex account and shows its usage." },
 		{ q: "Do agents keep running when I close the window?", a: "In Zoes, yes, by default: a background service owns the terminals. T3 Code's docs say closing the desktop app's last window stops its local server, and t3 up or t3 service keep a background service running." },
 		{ q: "Does Zoes have a web or Android client?", a: "No. Zoes is a desktop app for macOS and Linux. Its native iPhone and iPad app is coming soon and pairs with your Mac over Tailscale. T3 Code has a web client and iOS and Android apps today." },
 	],
-	cta: "MIT licensed like T3 Code, with sessions that outlive the window. Free for individuals. Paid for teams.",
+	cta: "MIT licensed like T3 Code, with sessions that outlive the window.",
 } satisfies Alternative;

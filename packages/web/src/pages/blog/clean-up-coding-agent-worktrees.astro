@@ -1,7 +1,7 @@
 ---
 import Blog from "../../layouts/Blog.astro";
 ---
-<Blog title="Clean up leftover agent worktrees – Zoes, coding agent workspace" description="Find, measure and remove the worktrees Claude Code, Codex and Cursor leave on disk, what each tool cleans up on its own, and how Zoes deletes them." path="/blog/clean-up-coding-agent-worktrees" article={{author: "Minh Ngo", published: "2026-11-19", modified: "2026-12-19"}}>
+<Blog title="Clean up leftover agent worktrees – Zoes, coding agent workspace" description="Find, measure and remove the worktrees Claude Code, Codex and Cursor leave on disk, what each tool cleans up on its own, and how Zoes deletes them." path="/blog/clean-up-coding-agent-worktrees" article={{author: "Minh Ngo", published: "2026-11-19", modified: "2026-11-19"}}>
 	<script is:inline slot="head" type="application/ld+json">
 {
 	"@context": "https://schema.org",
@@ -12,7 +12,7 @@ import Blog from "../../layouts/Blog.astro";
 			"headline": "How to clean up the git worktrees your coding agents leave behind",
 			"description": "Find, measure and remove the worktrees Claude Code, Codex and Cursor leave on disk, what each tool cleans up on its own, and how Zoes deletes them.",
 			"datePublished": "2026-11-19",
-			"dateModified": "2026-12-19",
+			"dateModified": "2026-11-19",
 			"inLanguage": "en",
 			"keywords": "clean up claude code worktrees, how to clean up git worktrees from coding agents, git worktree prune vs remove, delete old git worktrees disk space, codex worktrees disk space, cursor worktree cleanup settings, agent worktrees node_modules disk, git worktree remove locked",
 			"author": { "@type": "Person", "name": "Minh Ngo" },
@@ -166,7 +166,7 @@ git worktree list --porcelain   # one field per line, with branch and lock state
 	<p>What Zoes doesn't do: it doesn't measure disk use, and it doesn't delete worktrees by age or count. For that, use the commands above. The full reference is <a href="/docs/worktrees">Start an agent in a new worktree</a>.</p>
 
 	<div class="cta">
-		<p>Zoes is MIT licensed, free for individuals and paid for teams, and runs the Claude Code and Codex you already have.</p>
+		<p>Zoes is MIT licensed, and runs the Claude Code and Codex you already have.</p>
 		<a class="button primary" href="https://github.com/mingo023/anywhere">Star Zoes on GitHub</a>
 		<a class="button" href="/download/mac">Download for Mac</a>
 	</div>

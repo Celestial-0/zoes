@@ -111,11 +111,6 @@
     <changefreq>monthly</changefreq>
   </url>
   <url>
-    <loc>https://zoes.dev/blog/open-source-agent-workspace-no-paid-tier</loc>
-    <lastmod>2026-11-18</lastmod>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
     <loc>https://zoes.dev/blog/native-mac-app-coding-agents-rust-gpui</loc>
     <lastmod>2026-11-18</lastmod>
     <changefreq>monthly</changefreq>

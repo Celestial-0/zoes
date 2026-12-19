@@ -41,7 +41,7 @@ export const alternatives: Alternative[] = [conductor, orca, paseo, t3Code, vibe
 
 const site = "https://zoes.dev";
 const hubUrl = `${site}/alternatives/`;
-const dateModified = "2026-12-19";
+const dateModified = "2026-11-22";
 
 export const altUrl = (slug: string) => `${site}/alternatives/${slug}`;
 
@@ -50,11 +50,10 @@ const app = {
 	"@id": `${site}/#app`,
 	name: "Zoes",
 	alternateName: "Zoes coding agent workspace",
-	description: "Open-source coding agent workspace for running Claude Code, Codex, Cursor and more coding agents side by side. Free for individuals. Paid for teams.",
+	description: "Open-source coding agent workspace for running Claude Code, Codex, Cursor and more coding agents side by side.",
 	url: site,
 	applicationCategory: "DeveloperApplication",
 	operatingSystem: "macOS, Linux",
-	offers: { "@type": "Offer", description: "Free for individuals. Paid for teams." },
 	license: "https://opensource.org/licenses/MIT",
 	downloadUrl: "https://zoes.dev/download/mac",
 	sameAs: ["https://github.com/mingo023/anywhere", "https://x.com/immint023"],
