@@ -5,6 +5,7 @@ use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 use serde_json::json;
+use std::ops::Range;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 use theme::*;
@@ -14,6 +15,7 @@ const RECHECK: Duration = Duration::from_secs(60);
 const CHECK_WITHIN: Duration = Duration::from_secs(15);
 const START_WITHIN: Duration = Duration::from_secs(30);
 const END_WITHIN: Duration = Duration::from_secs(30);
+const HEAR_EVERY: Duration = Duration::from_millis(200);
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Target {
@@ -34,12 +36,52 @@ enum Phase<T> {
 pub(crate) struct Voice<T> {
     phase: Phase<T>,
     checked: Option<Instant>,
+    /// The words heard so far, put in the input of the dictation that listens.
+    shown: Option<(T, Shown)>,
 }
 
 impl<T> Default for Voice<T> {
     fn default() -> Self {
-        Self { phase: Phase::Unavailable, checked: None }
+        Self { phase: Phase::Unavailable, checked: None, shown: None }
     }
+}
+
+/// Words a dictation put in its input before it ended, and where, so newer words replace them.
+#[derive(Clone, Debug, PartialEq)]
+struct Shown {
+    at: usize,
+    text: String,
+    /// What the words were written over, which a dictation that ends without any puts back.
+    under: String,
+}
+
+impl Shown {
+    /// Where the words are in `value`: where they were put, else their last place once an edit before them moved them.
+    fn find(&self, value: &str) -> Option<Range<usize>> {
+        let at = self.at..self.at + self.text.len();
+        if value.get(at.clone()) == Some(self.text.as_str()) {
+            return Some(at);
+        }
+        value.rfind(&self.text).map(|i| i..i + self.text.len())
+    }
+}
+
+/// The edit that writes `said` into `value` over the words `shown` before, or at `selection` when there are none, and
+/// what it then shows. An empty `said` puts back what they were written over. None when `value` already shows it, or
+/// there is nothing to take out.
+fn written(value: &str, selection: Range<usize>, shown: Option<&Shown>, said: &str) -> Option<(Range<usize>, Shown)> {
+    let found = shown.and_then(|s| s.find(value));
+    if found.is_none() && said.trim().is_empty() {
+        return None;
+    }
+    let range = found.clone().unwrap_or(selection);
+    let under = match (shown, &found) {
+        (Some(s), Some(_)) => s.under.clone(),
+        _ => value[range.clone()].to_string(),
+    };
+    let text = if said.trim().is_empty() { under.clone() } else { spaced(&value[..range.start], &value[range.end..], said) };
+    let now = Shown { at: range.start, text, under };
+    (shown != Some(&now) || found.is_none()).then_some((range, now))
 }
 
 #[derive(Debug, PartialEq)]
@@ -101,7 +143,7 @@ impl<T: Clone + PartialEq> Voice<T> {
         }
     }
 
-    pub(super) fn owns(&self, target: &T) -> bool {
+    pub(crate) fn owns(&self, target: &T) -> bool {
         match &self.phase {
             Phase::Starting { target: of, .. } | Phase::Listening { target: of, .. } | Phase::Finishing { target: of, .. } => of == target,
             Phase::Unavailable | Phase::Idle => false,
@@ -124,6 +166,7 @@ impl<T: Clone + PartialEq> Voice<T> {
             return false;
         }
         self.phase = Phase::Starting { target, cancelled: false };
+        self.shown = None;
         true
     }
 
@@ -147,6 +190,13 @@ impl<T: Clone + PartialEq> Voice<T> {
                 self.phase = Phase::Idle;
                 Started::Nothing
             }
+        }
+    }
+
+    fn listening(&self) -> Option<(&T, Instant)> {
+        match &self.phase {
+            Phase::Listening { target, since } => Some((target, *since)),
+            _ => None,
         }
     }
 
@@ -350,12 +400,35 @@ impl ComposerState {
             let reply = reply.await.map(|_| ());
             _ = this.update_in(cx, |this, window, cx| {
                 match this.voice.started(reply, Instant::now()) {
-                    Started::Listening | Started::Nothing => {}
+                    Started::Listening => this.hear(window, cx),
+                    Started::Nothing => {}
                     Started::Failed(error) => cx.emit(ChatBoxEvent::Failed(error)),
                     Started::Cancel => this.end("voice.cancel", window, cx),
                 }
                 cx.notify();
             });
+        })
+        .detach();
+    }
+
+    fn hear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, since)) = self.voice.listening() else { return };
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(HEAR_EVERY).await;
+                let Ok(reply) = this.update(cx, |_, cx| ask("voice.heard", HEAR_EVERY * 5, cx)) else { return };
+                let heard = reply.await;
+                let on = this.update_in(cx, |this, window, cx| {
+                    let Some(target) = this.voice.listening().filter(|(_, at)| *at == since).map(|(t, _)| t.clone()) else { return false };
+                    // An older pocketd has no voice.heard; its words come only when the dictation ends.
+                    let Ok(m) = heard else { return false };
+                    this.write_dictated(&target, &m.text, window, cx);
+                    true
+                });
+                if !matches!(on, Ok(true)) {
+                    return;
+                }
+            }
         })
         .detach();
     }
@@ -389,30 +462,80 @@ impl ComposerState {
         cx.spawn_in(window, async move |this, cx| {
             let reply = reply.await.map(|m| m.text);
             _ = this.update_in(cx, |this, window, cx| {
+                let erase = this.voice.shown.as_ref().map(|(target, _)| target.clone());
                 match this.voice.finished(reply) {
-                    Done::Insert { target, text } => this.insert_dictated(&target, &text, window, cx),
-                    Done::Failed(error) => cx.emit(ChatBoxEvent::Failed(error)),
-                    Done::Nothing => {}
+                    Done::Insert { target, text } => this.write_dictated(&target, &text, window, cx),
+                    done => {
+                        if let Some(target) = erase {
+                            this.write_dictated(&target, "", window, cx);
+                        }
+                        if let Done::Failed(error) = done {
+                            cx.emit(ChatBoxEvent::Failed(error));
+                        }
+                    }
                 }
+                this.voice.shown = None;
                 cx.notify();
             });
         })
         .detach();
     }
 
-    /// Puts `text` at the cursor of the input it was said for, or at the end of its chat's draft when another chat holds the input.
-    fn insert_dictated(&mut self, target: &Target, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// Puts `text` in the input it was said for, over the words heard before it or at the cursor, or at the end of its
+    /// chat's draft when another chat holds the input. An empty `text` takes the heard words out.
+    fn write_dictated(&mut self, target: &Target, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.voice.shown.take().filter(|(of, _)| of == target).map(|(_, s)| s);
         let input = match target {
-            Target::Prompt(prompt) => prompt,
-            Target::Chat(agent) if self.holds(agent) => &self.input,
-            Target::Chat(agent) => return self.add_text(agent, text.trim(), window, cx),
+            Target::Prompt(prompt) => prompt.clone(),
+            Target::Chat(agent) if self.holds(agent) => self.input.clone(),
+            Target::Chat(agent) => {
+                let (draft, _) = self.drafts.parked_mut(agent);
+                let end = draft.len()..draft.len();
+                let edit = written(draft, end, shown.as_ref(), text);
+                self.voice.shown = keep(
+                    target,
+                    shown,
+                    edit.map(|(range, now)| {
+                        draft.replace_range(range, &now.text);
+                        now
+                    }),
+                );
+                return;
+            }
         };
-        input.update(cx, |s, cx| {
-            let (value, selected) = (s.value(), s.selected_range());
-            let said = spaced(&value[..selected.start], &value[selected.end..], text);
-            s.replace_text_in_range(None, &said, window, cx);
-        });
+        let (value, selection) = (input.read(cx).value(), input.read(cx).selected_range());
+        let edit = written(&value, selection, shown.as_ref(), text);
+        self.voice.shown = keep(
+            target,
+            shown,
+            edit.map(|(range, now)| {
+                input.update(cx, |s, cx| {
+                    let (kept, reversed) = (outside(s.selected_range(), &range, now.text.len()), s.is_selection_reversed());
+                    s.set_selected_range(range, cx);
+                    s.replace_text_in_range(None, &now.text, window, cx);
+                    if let Some(selection) = kept {
+                        s.set_selected_range_with_direction(selection, reversed, cx);
+                    }
+                });
+                now
+            }),
+        );
     }
+}
+
+/// The user's selection once `range` is rewritten `len` bytes long, when it lies apart from `range`; None when it
+/// touches it, where the cursor follows the words.
+fn outside(selection: Range<usize>, range: &Range<usize>, len: usize) -> Option<Range<usize>> {
+    if selection.end < range.start {
+        return Some(selection);
+    }
+    let moved = |i: usize| i - range.len() + len;
+    (selection.start > range.end).then(|| moved(selection.start)..moved(selection.end))
+}
+
+/// What a dictation shows after a write: the words just written, else what it showed before.
+fn keep(target: &Target, before: Option<Shown>, written: Option<Shown>) -> Option<(Target, Shown)> {
+    written.or(before).map(|s| (target.clone(), s))
 }
 
 /// An op of this machine's pocketd, answered off the UI thread: voice is always local, wherever the chat's project is.
@@ -433,7 +556,7 @@ pub(super) fn watch(window: &mut Window, cx: &mut Context<Desktop>) -> Subscript
 
 #[cfg(test)]
 mod tests {
-    use super::{BARS, Clock, Done, Order, Pill, Show, Started, Voice, bar_scale, clock_label, spaced};
+    use super::{BARS, Clock, Done, Order, Pill, Show, Shown, Started, Voice, bar_scale, clock_label, outside, spaced, written};
     use std::time::{Duration, Instant};
 
     fn ready() -> Voice<&'static str> {
@@ -660,5 +783,86 @@ mod tests {
         voice.stop(t0);
         assert_eq!(voice.finished(Ok("hello".into())), Done::Insert { target: Place::Prompt, text: "hello".into() });
         assert_eq!(voice.show(&Place::Chat("a")), Show::Mic);
+    }
+
+    fn write(value: &str, cursor: usize, shown: Option<&Shown>, said: &str) -> (String, Shown) {
+        let (range, now) = written(value, cursor..cursor, shown, said).expect("an edit");
+        let mut out = value.to_string();
+        out.replace_range(range, &now.text);
+        (out, now)
+    }
+
+    #[test]
+    fn words_said_over_a_selection_give_it_back_when_nothing_is_kept() {
+        let (range, shown) = written("keep this", 5..9, None, "that").expect("an edit");
+        let mut value = "keep this".to_string();
+        value.replace_range(range, &shown.text);
+        assert_eq!(value, "keep that");
+        let (value, shown) = write(&value, 0, Some(&shown), "that one");
+        assert_eq!(value, "keep that one");
+        let (value, _) = write(&value, 0, Some(&shown), "");
+        assert_eq!(value, "keep this");
+    }
+
+    #[test]
+    fn a_selection_apart_from_the_heard_words_stays_put() {
+        assert_eq!(outside(0..4, &(6..9), 12), Some(0..4), "before the words");
+        assert_eq!(outside(12..14, &(6..9), 5), Some(14..16), "after them, moved by how much they grew");
+        assert_eq!(outside(9..9, &(6..9), 12), None, "a cursor at their end follows them");
+        assert_eq!(outside(6..9, &(6..9), 12), None, "the words themselves");
+    }
+
+    #[test]
+    fn a_hearing_that_changes_nothing_leaves_the_input_alone() {
+        let (value, shown) = write("please", 6, None, "fix");
+        assert_eq!(written(&value, 0..0, Some(&shown), "fix"), None);
+        assert_eq!(written("please", 6..6, None, ""), None, "nothing shown, nothing said");
+        assert!(written("please", 6..6, Some(&shown), "fix").is_some(), "words gone from the input are written again");
+    }
+
+    #[test]
+    fn words_heard_go_in_at_the_cursor_and_each_newer_hearing_replaces_them() {
+        let (value, shown) = write("please", 6, None, "fix");
+        assert_eq!(value, "please fix");
+        let (value, shown) = write(&value, 0, Some(&shown), "fix the build");
+        assert_eq!(value, "please fix the build", "the cursor moved, the words stayed where they began");
+        let (value, _) = write(&value, 0, Some(&shown), "Fix the build.");
+        assert_eq!(value, "please Fix the build.");
+    }
+
+    #[test]
+    fn heard_words_are_found_again_after_typing_before_them() {
+        let (value, shown) = write("a b", 1, None, "said");
+        assert_eq!(value, "a said b");
+        let typed = format!("xx {value}");
+        let (value, _) = write(&typed, 0, Some(&shown), "said more");
+        assert_eq!(value, "xx a said more b");
+    }
+
+    #[test]
+    fn nothing_said_takes_the_heard_words_out() {
+        let (value, shown) = write("please", 6, None, "fix it");
+        let (value, now) = write(&value, 6, Some(&shown), "");
+        assert_eq!(value, "please");
+        assert_eq!(now, Shown { at: 6, text: String::new(), under: String::new() });
+    }
+
+    #[test]
+    fn hearings_into_a_parked_draft_leave_the_final_words_once() {
+        let (mut draft, mut shown) = ("note".to_string(), None);
+        for said in ["fix", "fix the", "fix the build", "Fix the build."] {
+            let end = draft.len();
+            let now;
+            (draft, now) = write(&draft, end, shown.as_ref(), said);
+            shown = Some(now);
+        }
+        assert_eq!(draft, "note Fix the build.");
+    }
+
+    #[test]
+    fn heard_words_deleted_from_the_input_come_back_at_the_cursor() {
+        let (_, shown) = write("note", 4, None, "one");
+        let (value, _) = write("note", 4, Some(&shown), "one two");
+        assert_eq!(value, "note one two");
     }
 }

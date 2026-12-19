@@ -74,11 +74,12 @@ impl ComposerState {
         });
         let released = || cx.listener(|this, _: &MouseUpEvent, _, _| this.pressing_send = false);
         // The id names the action so the tooltip of the button a send was clicked on doesn't stay on the Stop that replaced it.
+        let dictating = self.voice.owns(&voice::Target::Chat(agent.id.clone()));
         let send = if view_only {
             None
         } else if transfer.is_some_and(|h| h.sending()) {
             Some(send_button::transferring(id(format!("chat-handoff:{terminal}")), cx.reduce_motion()))
-        } else if shows_button(action, empty) {
+        } else if shows_button(action, empty) && !(dictating && matches!(action, chat::Action::Send | chat::Action::Steer | chat::Action::Queue)) {
             Some(
                 send_button::send_button(id(format!("chat-send:{terminal}:{action:?}")), action, empty, blocked)
                     .on_hover(left)

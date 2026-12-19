@@ -506,7 +506,7 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 			// Usage and signing out wait on the network.
 			go func() { c.Send(s.Accounts(ctx, m)) }()
 			continue
-		case "voice.check", "voice.start", "voice.stop", "voice.cancel":
+		case "voice.check", "voice.start", "voice.heard", "voice.stop", "voice.cancel":
 			if s.Voice == nil {
 				c.Send(Msg{Ev: "error", Error: "voice unsupported"})
 				continue

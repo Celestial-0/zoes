@@ -113,6 +113,7 @@ func TestEveryVerbAndPrincipalMatchesTheMatrix(t *testing.T) {
 		"ops:cloud.cancel":       {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ops:voice.check":        {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ops:voice.start":        {"", "scope_denied", "scope_denied", "scope_denied"},
+		"ops:voice.heard":        {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ops:voice.stop":         {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ops:voice.cancel":       {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ops:pair.begin":         {"", "scope_denied", "scope_denied", "scope_denied"},

@@ -158,8 +158,9 @@ impl Render for NewForm {
         let empty = prompt.read(cx).value().trim().is_empty() && !self.composer.read(cx).draft.sends_without_text() && self.tickets.is_empty();
         let typing = !empty || prompt.read(cx).focus_handle(cx).is_focused(window);
         let ready = self.ready() && side.blocker.is_none() && side.preparation.as_ref().is_none_or(|p| matches!(p.phase, agents::setup::Phase::Ready(_)));
-        let send = send_button("form-start".into(), Action::Send, empty, !ready)
-            .when(ready && !empty, |d| d.on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Start))));
+        let dictating = side.composer.read(cx).voice.owns(&voice::Target::Prompt(prompt.clone()));
+        let send = send_button("form-start".into(), Action::Send, empty, !ready || dictating)
+            .when(ready && !empty && !dictating, |d| d.on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Start))));
         let pill = pr.map(|n| {
             let unlink = div()
                 .id("pr-unlink")

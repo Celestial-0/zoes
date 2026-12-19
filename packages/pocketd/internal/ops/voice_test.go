@@ -51,3 +51,11 @@ func TestVoiceOpsAreRefusedWhereThereIsNoVoice(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 }
+
+func TestVoiceHeardWithNothingListeningIsEmpty(t *testing.T) {
+	c := start(t, notInstalled(t))
+	c.Send(Msg{Op: "voice.heard"})
+	if m := recv(t, c, "ok"); m.Text != "" {
+		t.Fatalf("%+v", m)
+	}
+}

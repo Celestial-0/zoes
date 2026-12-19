@@ -18,6 +18,7 @@ import (
 //	ZOES_FAKE_TRANSCRIPT  what each dictation hears, one per "|"
 //	ZOES_FAKE_AUTH        what `auth status` prints
 //	ZOES_FAKE_BEAT        a file the fake rewrites every 20 ms for as long as it lives
+//	ZOES_FAKE_WORD_MS     how often it hears another word while listening; 20 by default
 const fakeVar = "ZOES_FAKE_CLAUDE"
 
 func fakeClaude() {
@@ -68,8 +69,24 @@ func fakeClaude() {
 	}
 	var lastSpace time.Time
 	listening, dictations := false, 0
+	said := 0
+	listen := func() {
+		words := strings.Fields(transcripts[min(dictations, len(transcripts)-1)])
+		show("❯ "+strings.Join(words[:min(said, len(words))], " ")+"▃", strings.Repeat("─", 40), status+"      listening…")
+	}
+	word := 20 * time.Millisecond
+	if ms, err := strconv.Atoi(os.Getenv("ZOES_FAKE_WORD_MS")); err == nil {
+		word = time.Duration(ms) * time.Millisecond
+	}
+	beat := time.NewTicker(word)
+	check := time.NewTicker(20 * time.Millisecond)
 	for {
 		select {
+		case <-beat.C:
+			if listening && mode != "nomic" {
+				said++
+				listen()
+			}
 		case k := <-keys:
 			switch k {
 			case ' ':
@@ -78,18 +95,18 @@ func fakeClaude() {
 					if mode == "crash" {
 						os.Exit(1)
 					}
-					listening = true
+					listening, said = true, 0
 					if mode == "nomic" {
 						show("❯ ", status+"      No audio detected from microphone. Check your input device.")
 						continue
 					}
-					show("listening…")
+					listen()
 				}
 			case 0x07:
 				input = grab(input)
 				home()
 			}
-		case <-time.After(20 * time.Millisecond):
+		case <-check.C:
 			if listening && mode != "nomic" && time.Since(lastSpace) > release {
 				listening = false
 				show("Transcribing…")

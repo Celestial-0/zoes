@@ -10,6 +10,8 @@ func (s *Server) voiceOp(ctx context.Context, op string) Msg {
 		err = s.Voice.Check(ctx)
 	case "voice.start":
 		err = s.Voice.Start(ctx)
+	case "voice.heard":
+		text = s.Voice.Heard()
 	case "voice.stop":
 		text, err = s.Voice.Stop(ctx)
 	default:

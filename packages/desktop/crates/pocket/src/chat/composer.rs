@@ -963,6 +963,10 @@ impl Desktop {
     /// While the agent works a send goes into the running turn, as the CLI's does; behind a stop, or to `queue`, it waits for the turn to end.
     fn chat_send(&mut self, terminal: &str, queue: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(a) = self.summary(terminal) else { return };
+        // The words heard so far are in the input until the dictation ends.
+        if self.chats.composer.read(cx).voice.owns(&voice::Target::Chat(a.id.clone())) {
+            return;
+        }
         if self.chat_mode(terminal, cx) != Mode::Prompt || self.offline_note(hosts::split(&a.cwd).0).is_some() {
             return;
         }
