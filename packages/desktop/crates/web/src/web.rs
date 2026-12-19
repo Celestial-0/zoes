@@ -3,6 +3,7 @@
 
 mod address;
 mod ask;
+pub mod design;
 mod embed;
 #[cfg(wkwebview)]
 mod forward;
