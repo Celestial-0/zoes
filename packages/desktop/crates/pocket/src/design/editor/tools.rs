@@ -25,7 +25,7 @@ impl Editor {
     /// Select or Preview, the three devices and zoom, in one quiet row under the stage.
     pub(super) fn tools(&self, cx: &mut Context<Self>) -> Div {
         let live = self.surface_ready();
-        let mode = ui::segmented(
+        let mode = div().id("design-mode").child(ui::segmented(
             vec![
                 Segment { icon: Some("pointer"), value: Mode::Select, label: "Select".into(), badge: None },
                 Segment { icon: Some("play"), value: Mode::Preview, label: "Preview".into(), badge: None },
@@ -35,8 +35,8 @@ impl Editor {
             false,
             |this: &mut Self, mode, cx| this.set_mode(mode, cx),
             cx,
-        );
-        let devices = ui::segmented(
+        ));
+        let devices = div().id("design-device").child(ui::segmented(
             [(Device::Desktop, "1280"), (Device::Tablet, "768"), (Device::Phone, "390")]
                 .into_iter()
                 .map(|(value, label)| Segment { icon: None, value, label: label.into(), badge: None })
@@ -46,7 +46,7 @@ impl Editor {
             false,
             |this: &mut Self, device, cx| this.set_device(device, cx),
             cx,
-        );
+        ));
         let step = |id: &'static str, glyph: &'static str, name: &'static str, up: bool| {
             ui::icon_button_sized(id, glyph, 24., TEXT_2)
                 .tooltip(move |window, cx| Tooltip::new(name).build(window, cx))
@@ -147,7 +147,7 @@ impl Editor {
                 div().text_size(px(12.)).text_color(TEXT_3).child(format!("{} It is in the chat for the agent to change.", why.reason()))
             }
             _ => {
-                let actions = ui::segmented(
+                let actions = div().id("design-action").child(ui::segmented(
                     Action::ALL
                         .into_iter()
                         .filter(|(a, _)| *a != Action::Text || selected.text.is_some())
@@ -162,7 +162,7 @@ impl Editor {
                         cx.notify();
                     },
                     cx,
-                );
+                ));
                 let takes = self.action.takes_value();
                 let busy = !self.can_edit();
                 let apply = div()
