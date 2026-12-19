@@ -8,6 +8,7 @@ use super::Zoom;
 use super::bridge::{Bridge, Report, new_token};
 use super::geometry::{Layout, Stage};
 use super::policy::{self, BLOCK_NETWORK_RULES, SCHEME, shown};
+use super::measure::{self, Measure, Origin};
 use super::{Binding, Blocked, Bounds, Capture, CaptureError, CaptureRequest, Device, Event, Mode, Unsupported, Viewport, pointer};
 use crate::page::{Frame, snapshot_view, snapshot_wide};
 use crate::{Parent, Rect};
@@ -226,6 +227,13 @@ impl DesignSurface {
         }
     }
 
+    /// What each selector matches in the page, as an element's box in viewport pixels, the way the pointer is placed.
+    /// The page isn't changed; what it answers is checked before it is taken.
+    pub async fn measure(&self, selectors: &[String], timeout: std::time::Duration) -> Result<Vec<Measure>, CaptureError> {
+        let view = self.live.borrow().as_ref().map(|live| live.view.clone()).ok_or_else(|| CaptureError::Failed("no page is loaded".into()))?;
+        measured(&view, selectors, Origin::Viewport, Instant::now() + timeout).await
+    }
+
     /// What the page shows now, as the viewport's size in pixels, with no pointer or picker drawn over it. A page that
     /// is not placed on the window may give no picture, which is an error rather than a blank.
     pub async fn snapshot(&self, timeout: std::time::Duration) -> Result<Capture, CaptureError> {
@@ -253,7 +261,7 @@ impl DesignSurface {
         if !overlays {
             let _ = view.evaluate_script(pointer::RESUME);
         }
-        png(&tiff?.ok_or_else(|| CaptureError::Failed("the engine returned no picture".into()))?, viewport)
+        png(&tiff?.ok_or_else(|| CaptureError::Failed("the engine returned no picture".into()))?, viewport, Vec::new())
     }
 
     /// Runs `js` in the page; what it evaluates to arrives as JSON text. For tests of the surface's isolation: the
@@ -306,6 +314,7 @@ pub async fn capture(parent: &Parent, binding: Binding, html: &[u8], request: Ca
     let rect = Rect { x: PARKED, y: PARKED, width: request.viewport.width as f32, height: request.viewport.height as f32 };
     live.show(rect, &Layout::full(request.viewport));
     within(laid, deadline).await??;
+    let measures = if request.targets.is_empty() { Vec::new() } else { measured(&live.view, &request.targets, Origin::Page, deadline).await? };
     live.run(pointer::SUSPEND);
     let (shot, taken) = oneshot::channel();
     snapshot_view(&live.view, move |tiff| {
@@ -313,7 +322,19 @@ pub async fn capture(parent: &Parent, binding: Binding, html: &[u8], request: Ca
     });
     let tiff = within(taken, deadline).await?.ok_or_else(|| CaptureError::Failed("the engine returned no picture".into()))?;
     drop(live);
-    png(&tiff, request.viewport)
+    png(&tiff, request.viewport, measures)
+}
+
+async fn measured(view: &WebView, selectors: &[String], from: Origin, deadline: Instant) -> Result<Vec<Measure>, CaptureError> {
+    let (tx, rx) = oneshot::channel();
+    let tx = std::sync::Mutex::new(Some(tx));
+    view.evaluate_script_with_callback(&measure::call(selectors, from), move |answer| {
+        if let Some(tx) = tx.lock().ok().and_then(|mut tx| tx.take()) {
+            let _ = tx.send(answer);
+        }
+    })
+    .map_err(|e| CaptureError::Failed(e.to_string()))?;
+    Ok(measure::parse(&within(rx, deadline).await?, selectors.len()))
 }
 
 async fn within<T>(rx: oneshot::Receiver<T>, deadline: Instant) -> Result<T, CaptureError> {
@@ -324,7 +345,7 @@ async fn within<T>(rx: oneshot::Receiver<T>, deadline: Instant) -> Result<T, Cap
 }
 
 /// The picture at the viewport's size in pixels whatever the display's density, so a capture doesn't depend on the screen it was taken on.
-fn png(tiff: &[u8], viewport: Viewport) -> Result<Capture, CaptureError> {
+fn png(tiff: &[u8], viewport: Viewport, measures: Vec<Measure>) -> Result<Capture, CaptureError> {
     use image::{ImageFormat, imageops::FilterType};
     let failed = |e: image::ImageError| CaptureError::Failed(e.to_string());
     let mut picture = image::load_from_memory_with_format(tiff, ImageFormat::Tiff).map_err(failed)?;
@@ -333,5 +354,5 @@ fn png(tiff: &[u8], viewport: Viewport) -> Result<Capture, CaptureError> {
     }
     let mut png = std::io::Cursor::new(Vec::new());
     picture.write_to(&mut png, ImageFormat::Png).map_err(failed)?;
-    Ok(Capture { png: png.into_inner(), width: viewport.width, height: viewport.height })
+    Ok(Capture { png: png.into_inner(), width: viewport.width, height: viewport.height, measures })
 }

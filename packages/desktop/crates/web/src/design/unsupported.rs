@@ -1,7 +1,7 @@
 //! Builds without WKWebView: Chromium (`cef`), WebView2 and Linux have no restricted design surface yet, so every way
 //! in answers [`Unsupported`] and the caller falls back to source and export.
 
-use super::{Binding, Bounds, Capture, CaptureError, CaptureRequest, Device, Event, Layout, Mode, Unsupported, Zoom};
+use super::{Binding, Bounds, Capture, CaptureError, CaptureRequest, Device, Event, Layout, Measure, Mode, Unsupported, Zoom};
 use crate::{Parent, Rect};
 
 pub struct DesignSurface;
@@ -46,6 +46,10 @@ impl DesignSurface {
     pub fn pointer_to(&self, _: &str, _: Bounds, _: bool) {}
 
     pub fn clear_pointer(&self) {}
+
+    pub async fn measure(&self, _: &[String], _: std::time::Duration) -> Result<Vec<Measure>, CaptureError> {
+        Err(CaptureError::Unsupported)
+    }
 
     pub async fn snapshot(&self, _: std::time::Duration) -> Result<Capture, CaptureError> {
         Err(CaptureError::Unsupported)

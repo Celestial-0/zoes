@@ -9,6 +9,7 @@
 
 mod bridge;
 mod geometry;
+mod measure;
 mod pointer;
 mod policy;
 
@@ -20,6 +21,7 @@ mod unsupported;
 pub use bridge::{Binding, Laid, MAX_LABEL, MAX_SELECTOR, Pick, Reject, valid_selector};
 pub use geometry::{Bounds, Device, Layout, MAX_ZOOM, MIN_ZOOM, Placement, Stage, Viewport, ZOOM_STEP, Zoom, device_pixels, fit_percent};
 pub use pointer::{MOVE_EASING, MOVE_MS, OUTLINE_MS};
+pub use measure::{Extent, Origin as MeasureOrigin, MAX_SELECTORS, Measure, aim};
 pub use policy::Mode;
 
 #[cfg(wkwebview)]
@@ -70,6 +72,8 @@ pub struct Capture {
     pub png: Vec<u8>,
     pub width: u32,
     pub height: u32,
+    /// What each selector of the request matched in the page, from its top left, in the order asked.
+    pub measures: Vec<Measure>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,16 +103,18 @@ impl From<Unsupported> for CaptureError {
 }
 
 /// What to capture the page as.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct CaptureRequest {
     pub viewport: Viewport,
     pub mode: Mode,
     pub timeout: std::time::Duration,
+    /// Selectors to measure in the same page instance the picture is taken of.
+    pub targets: Vec<String>,
 }
 
 impl CaptureRequest {
     /// A page as the user previews it, within five seconds.
     pub fn new(viewport: Viewport) -> Self {
-        Self { viewport, mode: Mode::Preview, timeout: std::time::Duration::from_secs(5) }
+        Self { viewport, mode: Mode::Preview, timeout: std::time::Duration::from_secs(5), targets: Vec::new() }
     }
 }

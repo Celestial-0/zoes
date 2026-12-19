@@ -230,8 +230,32 @@
         }
       : null;
 
+  // The page's own scripts can't reach what these keep: they were taken before it ran.
+  const queryAll = Document.prototype.querySelectorAll;
+  const boxOf = Element.prototype.getBoundingClientRect;
+  const measure = (selectors, fromPage) => {
+    const out = [];
+    for (const selector of Array.isArray(selectors) ? selectors.slice(0, 8) : []) {
+      let found = [];
+      try {
+        found = queryAll.call(document, String(selector));
+      } catch {}
+      const item = { matches: found.length };
+      if (found.length === 1) {
+        const r = boxOf.call(found[0]);
+        item.x = r.left + (fromPage ? scrollX : 0);
+        item.y = r.top + (fromPage ? scrollY : 0);
+        item.w = r.width;
+        item.h = r.height;
+      }
+      out.push(item);
+    }
+    return out;
+  };
+
   window.__zoesDesign = Object.freeze({
     pointer,
+    measure,
     clear,
     state,
     suspend: () => {
