@@ -72,6 +72,8 @@
 // owned by the projects zoes, home and research, which the registry lists (with FIXTURE_REGISTRY) as p-zoes, p-home and p-research;
 // FIXTURE_DESIGN=empty leaves the library with no designs or folders. FIXTURE_DESIGN_EXTRA=1 adds a design whose project was removed,
 // a second project named zoes with a design of its own, and the empty folder Summer. design.import takes the agent's call ids starting "html", and tu-t2, the page of chat/images-and-pages.json.
+// FIXTURE_DESIGNS=n (implies FIXTURE_DESIGN=1) adds n designs to the six, spread over p-zoes, p-home, p-research and no project, in 20 folders
+// ("Collection 01"…"Collection 20", every seventh unfiled), newest first; design.list serves them in pages of 100.
 // FIXTURE_DESIGN_CONFLICT=1 makes the first design.save of each design lose to a save "from another window": the design moves to a new revision and the save is refused with design_conflict.
 // FIXTURE_DESIGN_AGENT=pointer (or review) also speaks design-agent.v1: design.bind is acked, and then the agent (the chat that bound) is shown inspecting
 // #headline of the Kyoto page (a design.activity that never ends), or asked to review the page at desktop and phone (a design.review); what the desktop answers is in FIXTURE_LOG.
@@ -230,7 +232,8 @@ const lines = (tag: string, n: number) => Array.from({ length: n }, (_, i) => `e
 const repoPath = (r: string) => join(home, "code", r);
 const treePath = (r: string, b: string) => join(home, "code", `${r}.worktrees`, b.replace("/", "-"));
 
-const DESIGN = process.env.FIXTURE_DESIGN ?? "";
+const DESIGN = process.env.FIXTURE_DESIGN ?? (process.env.FIXTURE_DESIGNS ? "1" : "");
+const DESIGNS = DESIGN && DESIGN !== "empty" ? Number(process.env.FIXTURE_DESIGNS ?? 0) : 0;
 const DESIGN_EXTRA = DESIGN !== "" && DESIGN !== "empty" && !!process.env.FIXTURE_DESIGN_EXTRA;
 const DESIGN_PROJECTS = DESIGN
   ? [["p-zoes", "code", "zoes"], ["p-home", "code", "home"], ["p-research", "code", "research"], ...(DESIGN_EXTRA ? [["p-zoes-2", "work", "zoes"]] : [])].map(([id, parent, name]) => ({ id, path: join(home, parent, name) }))
@@ -546,7 +549,7 @@ const designStore = (() => {
     revisions.set(id, [html ?? designHtml(title, bg, fg)]);
   };
   const folder = (n: number, name: string) => {
-    const id = `0194b3a0-0000-7000-8000-0000000000f${n}`;
+    const id = `0194b3a0-0000-7000-8000-${"0".repeat(11 - String(n).length)}f${n}`;
     folders.push({ id, name, createdAt: now - 7 * 86_400_000 });
     return id;
   };
@@ -562,6 +565,16 @@ const designStore = (() => {
       folder(4, "Summer");
       add(7, null, product, "Archived brand sheet", 5760, "#ece8ff", "#241a4d");
       add(8, "p-zoes-2", null, "Release notes", 30, "#e8f6ee", "#12351f");
+    }
+    if (DESIGNS) {
+      const kinds = ["Landing page", "Pricing table", "Onboarding", "Dashboard", "Email template", "Poster", "Settings screen", "Case study"];
+      const owners = ["p-zoes", "p-home", "p-research", null];
+      const palette = [["#f4efe6", "#2a2118"], ["#0f1b2d", "#e6f0ff"], ["#d7f23f", "#111"], ["#ece8ff", "#241a4d"], ["#e8f6ee", "#12351f"], ["#ff693d", "#1c1412"]];
+      const big = Array.from({ length: 20 }, (_, i) => folder(10 + i, `Collection ${String(i + 1).padStart(2, "0")}`));
+      for (let i = 0; i < DESIGNS; i++) {
+        const [bg, fg] = palette[i % palette.length];
+        add(1000 + i, owners[i % owners.length], i % 7 === 6 ? null : big[(i + Math.floor(i / 20)) % big.length], `${kinds[i % kinds.length]} · variant ${i + 1}`, 5 + i * 3, bg, fg);
+      }
     }
   }
   return { version: 21, folders, designs, revisions, origins: new Map<string, string>(), nextId: 100 };
