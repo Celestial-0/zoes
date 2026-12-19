@@ -678,6 +678,11 @@ impl Agents {
         self.caps.iter().any(|c| c == BOARD_CAP)
     }
 
+    /// pocketd keeps a Design library and takes its messages.
+    pub fn design_offered(&self) -> bool {
+        self.design.offered()
+    }
+
     pub fn board_run_offered(&self) -> bool {
         self.caps.iter().any(|c| c == crate::caps::BOARD_RUN_CAP)
     }

@@ -190,6 +190,8 @@ pub struct Catalog {
     offered: bool,
     up: bool,
     generation: u64,
+    /// Counts the projections swapped in, so a view rebuilds only when the catalog is new.
+    revision: u64,
     version: i64,
     folders: Vec<Folder>,
     designs: Vec<Design>,
@@ -212,7 +214,7 @@ impl Catalog {
         self.dirty = self.offered;
         self.stale |= self.offered && self.load != Load::Idle;
         if !self.offered {
-            *self = Self { generation: self.generation, done: std::mem::take(&mut self.done), ..Self::default() };
+            *self = Self { generation: self.generation, revision: self.revision + 1, done: std::mem::take(&mut self.done), ..Self::default() };
         }
     }
 
@@ -268,6 +270,10 @@ impl Catalog {
     /// Whether a refresh of the catalog is under way.
     pub fn refreshing(&self) -> bool {
         self.paging.is_some()
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub fn generation(&self) -> u64 {
@@ -423,6 +429,7 @@ impl Catalog {
                 self.version = version;
                 self.folders = paging.folders;
                 self.designs = paging.designs;
+                self.revision += 1;
                 self.load = Load::Ready;
                 self.stale = false;
                 self.done.push_back(Done::Listed);
@@ -528,10 +535,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<crate::Event> {
         "design.list" => {
             Reply::Page { request: f.id, version: f.catalog_version, folders: f.folders, designs: f.designs, next: f.next_cursor.filter(|c| !c.is_empty()) }
         }
-        "design.get" => match f.design {
-            Some(design) => Reply::Document { request: f.id, design, bytes: STANDARD.decode(f.document).ok()? },
-            None => return None,
-        },
+        "design.get" => Reply::Document { request: f.id, design: f.design?, bytes: STANDARD.decode(f.document).ok()? },
         "design.changed" => Reply::Changed { version: f.catalog_version, design_id: f.design_id, content_rev: f.content_rev },
         _ if !f.id.starts_with(REQUEST) => return None,
         "ack" => Reply::Ack {
