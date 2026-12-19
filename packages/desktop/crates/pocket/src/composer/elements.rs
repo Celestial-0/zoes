@@ -65,7 +65,7 @@ pub(crate) fn heading_parts(heading: &str) -> (&str, &str, &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{block, heading_parts, title};
+    use super::{block, heading_parts, split, title};
 
     fn element(text: &str, html: &str) -> web::Element {
         web::Element {
@@ -103,5 +103,14 @@ mod tests {
         assert_eq!(heading_parts("1 github.com › Enter your email"), ("1", "github.com", "Enter your email"));
         assert_eq!(heading_parts("2 a.dev › a › b"), ("2", "a.dev", "a › b"));
         assert_eq!(heading_parts("odd"), ("", "", "odd"));
+    }
+
+    #[test]
+    fn a_design_chip_is_headed_by_its_host_and_leaves_the_prompt_intact() {
+        let chip = web::Element { url: crate::design::chip::url("local", "d 1", 4), ..element("Kyoto", "<h1>Kyoto</h1>") };
+        let prompt = format!("Make it bigger\n\n{}", block(&[chip]));
+        let (text, headings) = split(&prompt);
+        assert_eq!(text, "Make it bigger");
+        assert_eq!(headings.iter().map(|h| heading_parts(h)).collect::<Vec<_>>(), vec![("1", crate::design::chip::HOST, "Kyoto")]);
     }
 }

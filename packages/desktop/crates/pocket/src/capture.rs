@@ -739,8 +739,24 @@ const STEPS: &[(&str, Step)] = &[
     }),
     ("design-open", |d, window, cx| {
         d.open_design(None, window, cx);
-        d.browsers.design.update(cx, |_, cx| cx.emit(crate::design::DesignEvent::Open(format!("{FIXTURE_DESIGN}{:012}", 1))));
+        d.open_design_tab(&format!("{FIXTURE_DESIGN}{:012}", 1), window, cx);
     }),
+    ("design-split", |d, window, cx| d.open_design_tab(&format!("{FIXTURE_DESIGN}{:012}", 1), window, cx)),
+    ("design-focus", |d, _, cx| d.capture_design_focus(&format!("{FIXTURE_DESIGN}{:012}", 1), cx)),
+    ("design-phone", |d, _, cx| {
+        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.set_device(web::design::Device::Phone, cx));
+    }),
+    ("design-pick", |d, _, cx| {
+        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.pick_for_capture("#headline", "h1", "Kyoto travel guide", 64., cx));
+    }),
+    ("design-edit", |d, window, cx| {
+        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| {
+            e.pick_for_capture("#headline", "h1", "Kyoto travel guide", 64., cx);
+            e.type_value("Kyoto, slowly", window, cx);
+            e.apply(window, cx);
+        });
+    }),
+    ("design-undo", |d, _, cx| d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.undo(cx))),
     ("design-save-page", |d, _, cx| {
         if let Some(agent) = d.session().map(str::to_string) {
             d.save_design_page(&agent, "tu-t2", cx);
@@ -2838,7 +2854,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
 async fn settle(cx: &mut AsyncApp, window: AnyWindowHandle, desktop: &Entity<Desktop>, ms: u64) {
     cx.background_executor().timer(Duration::from_millis(ms)).await;
     for _ in 0..50 {
-        if desktop.read_with(cx, |d, cx| d.git_refresh.done == d.git_refresh.run && !d.graph.read(cx).busy()) {
+        if desktop.read_with(cx, |d, cx| d.git_refresh.done == d.git_refresh.run && !d.graph.read(cx).busy() && d.design_idle(cx)) {
             break;
         }
         cx.background_executor().timer(Duration::from_millis(100)).await;

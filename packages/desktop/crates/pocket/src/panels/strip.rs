@@ -220,7 +220,7 @@ impl Panels {
                 let hovered = width.filter(|(at, _)| *at == i && shows_close).map(|(_, w)| w);
                 let doc = match tab {
                     Tab::Doc(d) => Some(d.clone()),
-                    Tab::Term(_) | Tab::Web(_) | Tab::Panel(_) => None,
+                    Tab::Term(_) | Tab::Web(_) | Tab::Design { .. } | Tab::Panel(_) => None,
                 };
                 let menu_tab = tab.clone();
                 let tab = ui::control(div().id(("tab", i)))

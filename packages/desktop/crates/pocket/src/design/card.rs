@@ -44,7 +44,10 @@ impl Design {
             .rounded(px(9.))
             .bg(SURFACE)
             .shadow(vec![ui::ring(if picked { ACCENT } else { SEPARATOR }, if picked { 2. } else { 1. })])
-            .child(placeholder(g.cell, g.preview_height))
+            .child(match self.record(&c.id).and_then(|r| self.thumbs.get(&super::thumbs::Key::new(&super::pane::host_of(r), &r.id, r.content_rev))) {
+                Some(shot) => img(shot).size_full().into_any_element(),
+                None => placeholder(g.cell, g.preview_height).into_any_element(),
+            })
             .when(self.selecting || picked, |d| d.child(div().absolute().top(px(8.)).left(px(8.)).child(ui::checkbox(picked))));
         let more = ui::icon_button_sized(SharedString::from(format!("design-move-{id}")), "folder", 22., TEXT_3)
             .tooltip(|window, cx| Tooltip::new("Move to…").build(window, cx))

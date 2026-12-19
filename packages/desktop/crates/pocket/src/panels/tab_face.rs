@@ -22,6 +22,7 @@ impl Desktop {
     pub(super) fn tab_text(&self, tab: &Tab, cx: &App) -> String {
         match tab {
             Tab::Web(id) => self.browsers.tabs.get(id).map_or_else(String::new, |b| self.web_label(b)),
+            Tab::Design { host_id, design_id } => self.design_label(host_id, design_id, cx),
             Tab::Doc(Doc::File(p) | Doc::Diff(p)) => basename(p),
             Tab::Doc(Doc::CommitFile { sha, path }) => format!("{} ({})", basename(path), git::short_sha(sha)),
             Tab::Doc(Doc::PrFile { path, .. }) => format!("{} (PR)", basename(path)),
@@ -71,6 +72,7 @@ impl Desktop {
                 let b = self.browsers.tabs.get(id);
                 Kind::Web { id: *id, loading: b.is_some_and(|b| b.loading), sim: b.is_some_and(|b| b.sim), text: text() }
             }
+            Tab::Design { .. } => Kind::Design { text: text() },
             Tab::Doc(Doc::Commit(_)) => Kind::Commit { text: text() },
             Tab::Doc(doc @ (Doc::File(path) | Doc::Diff(path) | Doc::CommitFile { path, .. } | Doc::PrFile { path, .. } | Doc::CompareFile { path, .. })) => {
                 let totals = match doc {
@@ -145,6 +147,9 @@ enum Kind {
     Commit {
         text: String,
     },
+    Design {
+        text: String,
+    },
     File {
         path: String,
         text: String,
@@ -194,6 +199,7 @@ impl Lead {
                 let icon = if loading { spinner(format!("tab-loading:{id}"), 13., ink).into_any_element() } else { icon(glyph, 14., ink).into_any_element() };
                 row.child(lead(icon)).children(label(text))
             }
+            Kind::Design { text } => row.child(lead(icon("pencil", 14., ink).into_any_element())).children(label(text)),
             Kind::Commit { text } => {
                 row.child(lead(icon("diff-multiple", 14., ink).into_any_element())).children(label(text).map(|l| l.when(preview, |d| d.italic())))
             }

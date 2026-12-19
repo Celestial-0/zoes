@@ -261,6 +261,7 @@ impl Desktop {
             }
         }
         let cover = self.covers_pages(cx);
+        self.park_design_pages(cover || self.covers_pages_but_more(cx), self.overlay == Some(Overlay::Preview), cx);
         // A toast parks only the pages under it, but they too show their picture meanwhile.
         let toasted = !web::OFFSCREEN && !self.toasts.read(cx).covering().is_empty();
         let began = (cover && !self.browsers.covered) || (toasted && !self.browsers.toasted);

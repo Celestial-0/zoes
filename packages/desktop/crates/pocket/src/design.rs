@@ -2,15 +2,21 @@
 
 mod bulk_bar;
 mod card;
+pub(crate) mod chip;
 mod dialogs;
+mod edit;
+mod editor;
 mod folders;
 mod grid;
 pub(crate) mod library;
 mod menus;
 mod open;
 mod page;
+mod pane;
 mod saves;
+mod source;
 mod states;
+mod thumbs;
 mod toolbar;
 
 use agents::design::{Design as Record, Folder, Load};
@@ -19,18 +25,28 @@ use gpui_kit::*;
 use library::{Filters, Picks, Scope, Sort, View};
 use std::collections::HashMap;
 
-pub(crate) use open::Opened;
 pub(crate) use saves::{Save, Saves};
 
 /// Something the page asks of the desktop, which holds the catalog and talks to pocketd.
 pub(crate) enum DesignEvent {
     Leave,
     Open(String),
-    CreateFolder { name: String, designs: Vec<String> },
-    RenameFolder { id: String, name: String },
+    CreateFolder {
+        name: String,
+        designs: Vec<String>,
+    },
+    RenameFolder {
+        id: String,
+        name: String,
+    },
     DeleteFolder(String),
-    Move { designs: Vec<String>, folder: Option<String> },
+    Move {
+        designs: Vec<String>,
+        folder: Option<String>,
+    },
     Refresh,
+    /// The designs on screen changed: their pictures are wanted.
+    Pictures,
     FocusRoot,
 }
 
@@ -113,8 +129,14 @@ pub(crate) struct Design {
     pub(super) notice: Option<String>,
     /// The design asked for to open, whose document has not come.
     pub(crate) opening: Option<String>,
-    /// The document the preview shows.
-    pub(crate) opened: Option<Opened>,
+    /// The designs open as tabs, by host and id; each holds its own draft and history, so a switch to another design leaks nothing into it.
+    pub(crate) editors: HashMap<pane::Slot, Entity<editor::Editor>>,
+    pub(crate) editor_subs: HashMap<pane::Slot, Subscription>,
+    pub(crate) thumbs: thumbs::Thumbs,
+    /// Whether the connection was up when the open designs were last told.
+    pub(crate) link_seen: bool,
+    /// The designs the grid drew last, as pictures of them are wanted.
+    pub(crate) wanted: Vec<thumbs::Key>,
     pub(super) now_ms: i64,
     _subs: Vec<Subscription>,
 }
@@ -173,7 +195,11 @@ impl Design {
             width: 0.,
             notice: None,
             opening: None,
-            opened: None,
+            editors: HashMap::new(),
+            editor_subs: HashMap::new(),
+            thumbs: thumbs::Thumbs::default(),
+            link_seen: false,
+            wanted: Vec::new(),
             now_ms: 0,
             _subs: subs,
         }
@@ -391,6 +417,16 @@ impl Design {
     /// The members of `id`, hidden or not.
     pub(super) fn members_of(&self, id: &str) -> usize {
         library::delete_facts(&self.designs, id)
+    }
+
+    /// The tab slot of the open design `id`.
+    pub(crate) fn editor_of(&self, id: &str) -> Option<pane::Slot> {
+        self.slot_of(id).filter(|s| self.editors.contains_key(s))
+    }
+
+    /// Where design `id` lives, host and id, whether open or not.
+    pub(crate) fn slot_of(&self, id: &str) -> Option<pane::Slot> {
+        self.editors.keys().find(|(_, d)| d == id).cloned().or_else(|| self.record(id).map(|r| (pane::host_of(r), r.id.clone())))
     }
 
     pub(super) fn record(&self, id: &str) -> Option<&Record> {
