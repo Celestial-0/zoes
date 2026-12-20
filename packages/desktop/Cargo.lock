@@ -1760,6 +1760,7 @@ version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
  "cc",
+ "image",
  "objc2-core-foundation",
  "objc2-core-media",
  "objc2-core-video",

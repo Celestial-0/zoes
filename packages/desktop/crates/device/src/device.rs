@@ -8,6 +8,7 @@ mod events;
 mod feed;
 pub mod hold;
 pub mod logs;
+pub mod notes;
 pub mod power;
 #[cfg(target_os = "macos")]
 mod sim_display;

@@ -528,6 +528,9 @@ func serve(sock, handed string) error {
 	}
 	ws.Sim, ws.SimPort = sim.New(filepath.Join(home, "sim"), d.LoginEnv), func() int { return live.Load().Port() }
 	defer ws.Sim.Close()
+	if err := ws.Sim.Keep(db); err != nil {
+		return err
+	}
 	o.tools.Add(ws.Sim.Tools()...)
 	go ws.Ports.Run(ctx)
 	direct.Handler = ws.DirectHandler()
