@@ -480,7 +480,7 @@ impl SimCanvas {
 
     fn key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = ev.keystroke.modifiers;
-        if ev.keystroke.key == "f" && m.platform && !m.shift && !m.alt && !m.control {
+        if ev.keystroke.key == "f" && m.secondary(cx) && m.number_of_modifiers() == 1 {
             self.filter.update(cx, |f, cx| f.focus(window, cx));
             return self.set_devices(true, cx);
         }

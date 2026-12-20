@@ -72,6 +72,9 @@ fn badge(glyph: &'static str, color: impl Into<Hsla>, dot: bool) -> Div {
         .when(dot, |d| d.child(div().absolute().left(px(-1.)).bottom(px(-1.)).size(px(11.)).rounded(px(6.)).bg(SUCCESS).border_2().border_color(POPOVER)))
 }
 
+/// iPhones and iPads are reached through Xcode, so only from a Mac.
+const CONNECT: &str = if cfg!(target_os = "macos") { "Connect an iPhone, iPad or Android" } else { "Connect an Android phone" };
+
 impl SimCanvas {
     pub(super) fn device_drawer(&self, t: f32, cx: &mut Context<Self>) -> AnyElement {
         let filter = self.filter.read(cx).value().to_string();
@@ -86,7 +89,7 @@ impl SimCanvas {
                             .flex()
                             .flex_col()
                             .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child("No devices"))
-                            .child(div().text_size(px(11.5)).text_color(TEXT_3).child("Connect an iPhone, iPad or Android")),
+                            .child(div().text_size(px(11.5)).text_color(TEXT_3).child(CONNECT)),
                     ),
                 );
                 continue;
@@ -165,7 +168,7 @@ impl SimCanvas {
             .bg(FILL_1)
             .child(icon("filter", 13., TEXT_3))
             .child(div().flex_1().min_w_0().text_size(px(13.)).text_color(TEXT).child(Input::new(&self.filter).appearance(false).p_0().text_size(px(13.))))
-            .child(div().text_size(px(11.5)).text_color(TEXT_3).child("⌘F"));
+            .child(div().text_size(px(11.5)).text_color(TEXT_3).child(ui::os_keys("⌘F")));
         ui::sheet(div())
             .absolute()
             .top(px(INSET))

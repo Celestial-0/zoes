@@ -20,6 +20,9 @@ objc2-core-video = { version = "0.3", default-features = false, features = ["std
 objc2-io-surface = { version = "0.3", default-features = false, features = ["std", "IOSurfaceRef", "IOSurfaceTypes", "objc2-core-foundation"] }
 objc2-video-toolbox = { version = "0.3", default-features = false, features = ["std", "VTBase", "VTDecompressionSession", "VTErrors", "VTSession", "objc2-core-media", "objc2-core-video"] }
 
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+openh264.workspace = true
+
 [build-dependencies]
 cc.workspace = true
 

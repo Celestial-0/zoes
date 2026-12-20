@@ -1,11 +1,8 @@
-#[cfg(target_os = "macos")]
 pub(crate) mod canvas;
-#[cfg(target_os = "macos")]
 pub(crate) mod canvas_view;
-#[cfg(target_os = "macos")]
 pub(crate) mod device_view;
-#[cfg(target_os = "macos")]
 pub(crate) mod inspector;
+mod picture;
 
 use crate::add_to_chat::default_target;
 use crate::chat::Route;
@@ -49,7 +46,7 @@ impl Desktop {
     /// The Simulator's tab: shown where it is, else opened at `place`.
     pub(crate) fn open_simulator(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         if !self.agents.sim_offered() {
-            self.fail("This Mac's Zoes can't show the Simulator yet. Update Zoes and try again.", cx);
+            self.fail("Zoes can't show the Simulator yet. Update it and try again.", cx);
             return cx.notify();
         }
         let Some(tree) = self.place(cx) else { return };
@@ -58,10 +55,9 @@ impl Desktop {
         self.outbox.local.sim_open();
         let found =
             self.workspace(&tree, cx, |w| sims.iter().find_map(|id| w.tree.find(|t| matches!(t, Tab::Web(x) if x == id)).map(|(pane, i)| (pane, i, *id))));
-        if let Some((pane, i, _id)) = found {
+        if let Some((pane, i, id)) = found {
             // Asked for again from the inspector, the tab goes back to the screen.
-            #[cfg(target_os = "macos")]
-            if let Some(b) = self.browsers.tabs.get_mut(&_id).filter(|b| b.inspect) {
+            if let Some(b) = self.browsers.tabs.get_mut(&id).filter(|b| b.inspect) {
                 (b.inspect, b.page) = (false, None);
             }
             self.select_tab(pane, i, window, cx);
@@ -91,13 +87,11 @@ impl Desktop {
                     .map(|(id, b)| (*id, b.inspect))
                     .collect();
                 for (id, inspect) in waiting {
-                    #[cfg(target_os = "macos")]
-                    if !inspect {
+                    if inspect {
+                        self.browse(id, page_url(&url, theme::is_dark()), window, cx);
+                    } else {
                         self.sim_screen(id, url.clone(), window, cx);
-                        continue;
                     }
-                    let _ = inspect;
-                    self.browse(id, page_url(&url, theme::is_dark()), window, cx);
                 }
             }
             Err(reason) => self.fail(format!("Couldn't open the Simulator: {reason}"), cx),
@@ -107,24 +101,12 @@ impl Desktop {
 
     /// The Simulator's tab drawn natively, once pocketd has given its page.
     pub(crate) fn sim_screen_view(&self, id: u64) -> Option<AnyElement> {
-        #[cfg(target_os = "macos")]
-        return self.browsers.screens.get(&id).map(|(s, _, _)| div().flex_1().min_h_0().flex().flex_col().child(s.clone()).into_any_element());
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = id;
-            None
-        }
+        self.browsers.screens.get(&id).map(|(s, _, _)| div().flex_1().min_h_0().flex().flex_col().child(s.clone()).into_any_element())
     }
 
     /// Kept beside the screen rather than read from it: reading it would redraw the window at each of its frames.
     pub(crate) fn sim_screen_focus(&self, id: u64) -> Option<FocusHandle> {
-        #[cfg(target_os = "macos")]
-        return self.browsers.screens.get(&id).map(|(_, focus, _)| focus.clone());
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = id;
-            None
-        }
+        self.browsers.screens.get(&id).map(|(_, focus, _)| focus.clone())
     }
 
     /// Gives the keys to web tab `id`: its native screen when it has one, else the browser's.
@@ -135,7 +117,6 @@ impl Desktop {
         }
     }
 
-    #[cfg(target_os = "macos")]
     fn sim_screen(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((screen, _, _)) = self.browsers.screens.get(&id) {
             screen.update(cx, |s, cx| s.set_page(url, cx));

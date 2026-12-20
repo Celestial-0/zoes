@@ -526,11 +526,9 @@ func serve(sock, handed string) error {
 		}
 		return sessionmove.Ignored(sessionmove.Local(user, config.SharedHome(), d.LoginEnv), tree)
 	}
-	if runtime.GOOS == "darwin" {
-		ws.Sim, ws.SimPort = sim.New(filepath.Join(home, "sim")), func() int { return live.Load().Port() }
-		defer ws.Sim.Close()
-		o.tools.Add(ws.Sim.Tools()...)
-	}
+	ws.Sim, ws.SimPort = sim.New(filepath.Join(home, "sim"), d.LoginEnv), func() int { return live.Load().Port() }
+	defer ws.Sim.Close()
+	o.tools.Add(ws.Sim.Tools()...)
 	go ws.Ports.Run(ctx)
 	direct.Handler = ws.DirectHandler()
 	lan.Handler = ws

@@ -130,7 +130,6 @@ pub struct Browsers {
     /// The Simulator's page, once pocketd has given it.
     sim_url: Option<String>,
     /// The Simulator's tabs drawn natively, by tab.
-    #[cfg(target_os = "macos")]
     screens: HashMap<u64, (Entity<simulator::canvas_view::SimCanvas>, FocusHandle, Subscription)>,
     /// Whether GPUI content covered the panes at the last sync, so a new cover is seen as it begins.
     covered: bool,
@@ -181,7 +180,6 @@ impl Browsers {
             events,
             shots,
             sim_url: None,
-            #[cfg(target_os = "macos")]
             screens: HashMap::new(),
             covered: false,
             toasted: false,
@@ -270,13 +268,9 @@ impl Desktop {
         let began = (cover && !self.browsers.covered) || (toasted && !self.browsers.toasted);
         self.browsers.covered = cover;
         self.browsers.toasted = toasted;
-        #[cfg(target_os = "macos")]
-        {
-            let tabs = &self.browsers.tabs;
-            self.browsers.screens.retain(|id, _| tabs.get(id).is_some_and(|b| b.sim && !b.inspect));
-        }
-        #[cfg(target_os = "macos")]
-        {
+        let tabs = &self.browsers.tabs;
+        self.browsers.screens.retain(|id, _| tabs.get(id).is_some_and(|b| b.sim && !b.inspect));
+        if !self.browsers.screens.is_empty() {
             // Unlike a page, the canvas isn't parked by a cover; only leaving its tab stops its streams.
             let onscreen: HashSet<u64> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
                 Some(w) => w.shown().into_iter().filter_map(|(_, t)| web(t)).collect(),

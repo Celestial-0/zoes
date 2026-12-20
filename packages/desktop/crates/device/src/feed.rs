@@ -222,11 +222,13 @@ mod tests {
             seen.fetch_add(1, Ordering::Relaxed);
         });
         std::thread::sleep(Duration::from_secs(5));
-        let picture = feed.picture().expect("a picture");
-        let buffer = picture.buffer();
-        let (w, h) = (objc2_core_video::CVPixelBufferGetWidth(&buffer), objc2_core_video::CVPixelBufferGetHeight(&buffer));
-        let format = objc2_core_video::CVPixelBufferGetPixelFormatType(&buffer);
-        eprintln!("{} wakes in 5s, {w}x{h}, format {format:#x}, error {:?}", count.load(Ordering::Relaxed), feed.error());
-        assert_eq!(format, objc2_core_video::kCVPixelFormatType_420YpCbCr8BiPlanarFullRange);
+        let (w, h) = feed.picture().expect("a picture").size();
+        eprintln!("{} wakes in 5s, {w}x{h}, error {:?}", count.load(Ordering::Relaxed), feed.error());
+        assert!(w > 0 && h > 0);
+        #[cfg(target_os = "macos")]
+        {
+            let format = objc2_core_video::CVPixelBufferGetPixelFormatType(&feed.picture().expect("a picture").buffer());
+            assert_eq!(format, objc2_core_video::kCVPixelFormatType_420YpCbCr8BiPlanarFullRange);
+        }
     }
 }

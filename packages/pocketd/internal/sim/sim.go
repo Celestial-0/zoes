@@ -1,5 +1,5 @@
-// Package sim shows this Mac's iOS simulators and Android devices on a page pocketd serves, and gives agents the same
-// devices as tools, through zoes-device.
+// Package sim shows this machine's Android devices, and on a Mac its iOS simulators and devices, on a page pocketd
+// serves, and gives agents the same devices as tools, through zoes-device.
 package sim
 
 import (
@@ -10,10 +10,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/mingo023/zoes-device/android"
+	"github.com/mingo023/zoes-device/device"
 	"github.com/mingo023/zoes-device/hub"
 	"github.com/mingo023/zoes-device/ios"
 	"github.com/mingo023/zoes-device/server"
@@ -31,10 +33,16 @@ type Service struct {
 	page  http.Handler
 }
 
-func New(dir string) *Service {
+// New serves the devices this machine can reach. env is the environment Android's tools are found and run with.
+func New(dir string, env func() []string) *Service {
 	b := make([]byte, 16)
 	rand.Read(b)
-	h := hub.New(&ios.Backend{Dir: filepath.Join(dir, "run")}, &android.Backend{})
+	android.SetEnv(env)
+	backends := []device.Backend{&android.Backend{}}
+	if runtime.GOOS == "darwin" {
+		backends = append([]device.Backend{&ios.Backend{Dir: filepath.Join(dir, "run")}}, backends...)
+	}
+	h := hub.New(backends...)
 	s := &Service{dir: dir, token: hex.EncodeToString(b), hub: h}
 	s.page = http.StripPrefix(strings.TrimSuffix(s.Path(), "/"), server.New(h, server.Options{ShotsDir: s.shots()}))
 	return s

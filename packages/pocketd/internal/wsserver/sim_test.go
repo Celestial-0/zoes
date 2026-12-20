@@ -20,7 +20,32 @@ import (
 )
 
 func withSim(s *Server) {
-	s.Sim, s.SimPort = sim.New(os.TempDir()), func() int { return 4618 }
+	s.Sim, s.SimPort = sim.New(os.TempDir(), os.Environ), func() int { return 4618 }
+}
+
+func TestSimOpenHandsADriverThePagesLoopbackAddress(t *testing.T) {
+	_, _, p := local(t, peer.Principal{Kind: peer.Device, Scopes: []peer.Scope{peer.Observe, peer.Drive}}, withSim)
+	helloWith(p, proto.CapSim)
+	p.send(`{"type":"sim.open","id":"sim-1"}`)
+	m := p.recv()
+	url, _ := m["url"].(string)
+	if m["type"] != "sim.opened" || m["id"] != "sim-1" || !strings.HasPrefix(url, "http://127.0.0.1:4618/sim/") || !strings.HasSuffix(url, "/") {
+		t.Fatalf("%v", m)
+	}
+}
+
+func TestSimOpenIsRefusedToAWatcherAndToATerminalsProcess(t *testing.T) {
+	for _, who := range []peer.Principal{
+		{Kind: peer.Device, Scopes: []peer.Scope{peer.Observe}},
+		{Kind: peer.PTY, Terminal: "t1", Scopes: peer.PTYScopes},
+	} {
+		_, _, p := local(t, who, withSim)
+		helloWith(p, proto.CapSim)
+		p.send(`{"type":"sim.open","id":"sim-1"}`)
+		if m := p.recv(); m["type"] != "error" || m["code"] != proto.CodeScopeDenied {
+			t.Errorf("%v: %v", who.Kind, m)
+		}
+	}
 }
 
 func TestSimOpenWithoutItsCapIsMalformed(t *testing.T) {
@@ -66,7 +91,7 @@ func TestABootedDeviceStreamsThroughTheServersOwnHandler(t *testing.T) {
 		t.Skip("set ZOES_DEVICE_ID to a booted device")
 	}
 	s := &Server{}
-	s.Sim = sim.New(t.TempDir())
+	s.Sim = sim.New(t.TempDir(), os.Environ)
 	t.Cleanup(func() { s.Sim.Close() })
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)

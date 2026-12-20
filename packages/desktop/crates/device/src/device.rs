@@ -3,15 +3,19 @@
 pub mod api;
 #[cfg(target_os = "macos")]
 mod decoder;
-#[cfg(target_os = "macos")]
 mod feed;
 #[cfg(target_os = "macos")]
 mod sim_display;
+#[cfg(not(target_os = "macos"))]
+mod software;
 pub mod wire;
 
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "macos"))]
+use software as decoder;
+
 pub use decoder::Picture;
-#[cfg(target_os = "macos")]
 pub use feed::{BITRATE, Feed};
 #[cfg(target_os = "macos")]
 pub use sim_display::SimDisplay;
+#[cfg(not(target_os = "macos"))]
+pub use software::SimDisplay;
