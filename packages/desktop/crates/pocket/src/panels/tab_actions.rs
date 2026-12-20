@@ -24,7 +24,8 @@ impl Panels {
             }))
         };
         let bounds = self.bounds;
-        let [can_right, can_down] = [Edge::Right, Edge::Bottom].map(|edge| self.workspaces.read(cx)[tree].tree.can_split(pane, edge, bounds));
+        let [can_right, can_down] = [Edge::Right, Edge::Bottom]
+            .map(|edge| self.workspaces.read(cx)[tree].tree.can_split(pane, edge, bounds, |p| super::min_w(&self.chats, p.id, false)));
         let split = |id: &'static str, icon: &str, label: &str, edge: Edge, can: bool, cx: &mut Context<Self>| {
             (tabs.len() > 1 && can).then(|| {
                 ui::menu_row(id, icon, label, None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {

@@ -66,6 +66,8 @@ pub(crate) struct Dress {
     pub(super) arriving: Option<String>,
     /// Holds only a chat with nothing sent yet, so it shows no strip.
     pub(super) bare: bool,
+    /// Holds a chat, which needs more width than other panes.
+    pub(super) chat: bool,
     /// The shown session's strip, at the tab bar's right end.
     pub(super) session: Option<AnyElement>,
     /// Focuses the pane before the press reaches what is under it.
@@ -167,8 +169,17 @@ impl Desktop {
             }
             _ => None,
         };
+        let chat = pane.tabs.iter().any(|t| matches!(t, Tab::Term(t) if self.chat_shown(t)));
         let tabs = Faces { tabs, mirror: self.mirror(pane, cx) };
-        Dress { body, tabs, arriving, bare, session, press: Box::new(cx.listener(move |this, _: &MouseDownEvent, window, cx| this.focus_panel(p, window, cx))) }
+        Dress {
+            body,
+            tabs,
+            arriving,
+            bare,
+            chat,
+            session,
+            press: Box::new(cx.listener(move |this, _: &MouseDownEvent, window, cx| this.focus_panel(p, window, cx))),
+        }
     }
 
     /// The file the panel `active` previews beside its list, if it shows one.

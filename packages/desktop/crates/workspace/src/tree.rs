@@ -9,15 +9,6 @@ pub enum Axis {
     Column,
 }
 
-impl Axis {
-    fn min(self) -> f32 {
-        match self {
-            Axis::Row => MIN_W,
-            Axis::Column => MIN_H,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edge {
     Left,
@@ -83,7 +74,7 @@ pub struct Rect {
 
 pub const UNIT: Rect = Rect { x: 0., y: 0., w: 1., h: 1. };
 
-/// The smallest a pane may be drawn; a split or resize that would go below it doesn't happen.
+/// The smallest a pane may be drawn when `min_w` asks no more; a split or resize that would go below it doesn't happen.
 pub const MIN_W: f32 = 240.;
 
 pub const MIN_H: f32 = 150.;
@@ -104,6 +95,13 @@ impl Rect {
             Axis::Row => self.w,
             Axis::Column => self.h,
         }
+    }
+}
+
+fn pane_min<T>(p: &Pane<T>, axis: Axis, min_w: impl Fn(&Pane<T>) -> f32) -> f32 {
+    match axis {
+        Axis::Row => min_w(p),
+        Axis::Column => MIN_H,
     }
 }
 
@@ -138,11 +136,11 @@ impl<T> Node<T> {
     }
 
     /// The least length along `axis` this node can be drawn at without a pane going below its minimum.
-    fn min_len(&self, axis: Axis) -> f32 {
+    fn min_len(&self, axis: Axis, min_w: &impl Fn(&Pane<T>) -> f32) -> f32 {
         match self {
-            Node::Pane(_) => axis.min(),
-            Node::Split { axis: a, children, .. } if *a == axis => children.iter().map(|c| c.min_len(axis)).sum(),
-            Node::Split { children, .. } => children.iter().map(|c| c.min_len(axis)).fold(0., f32::max),
+            Node::Pane(p) => pane_min(p, axis, min_w),
+            Node::Split { axis: a, children, .. } if *a == axis => children.iter().map(|c| c.min_len(axis, min_w)).sum(),
+            Node::Split { children, .. } => children.iter().map(|c| c.min_len(axis, min_w)).fold(0., f32::max),
         }
     }
 
@@ -458,10 +456,11 @@ impl<T> Tree<T> {
         }
     }
 
-    /// Whether `pane`, drawn within `bounds`, has room for two panes along `edge`'s axis.
-    pub fn can_split(&self, pane: PaneId, edge: Edge, bounds: Rect) -> bool {
+    /// Whether `pane`, drawn within `bounds`, has room for two panes along `edge`'s axis, each at least `min_w(pane)` wide.
+    pub fn can_split(&self, pane: PaneId, edge: Edge, bounds: Rect, min_w: impl Fn(&Pane<T>) -> f32) -> bool {
         let axis = edge.axis();
-        self.rect(pane, bounds).is_some_and(|r| r.len(axis) >= 2. * axis.min())
+        let Some(p) = self.pane(pane) else { return false };
+        self.rect(pane, bounds).is_some_and(|r| r.len(axis) >= 2. * pane_min(p, axis, min_w))
     }
 
     /// The pane touching `edge` of `pane` most in line with it.
@@ -497,19 +496,18 @@ impl<T> Tree<T> {
         rects.iter().zip(self.panes()).filter(|(_, p)| pick(p)).min_by(|(a, _), (b, _)| dist(&a.1).total_cmp(&dist(&b.1))).map(|(_, p)| p.id)
     }
 
-    /// Moves `d` to `at`, measured from the start of its split, which is `len` long; only the two children beside it change, and neither goes below its minimum.
-    pub fn resize(&mut self, d: &Divider, at: f32, len: f32) {
+    /// Moves `d` to `at`, measured from the start of its split, which is `len` long; only the two children beside it change, and neither goes below its minimum, or below its size when already under it.
+    pub fn resize(&mut self, d: &Divider, at: f32, len: f32, min_w: impl Fn(&Pane<T>) -> f32) {
         let Some(Node::Split { axis, sizes, children }) = self.root.at_mut(&d.path) else { return };
         if d.i + 1 >= sizes.len() || len <= 0. {
             return;
         }
         let start = sizes[..d.i].iter().sum::<f32>() * len;
         let pair = (sizes[d.i] + sizes[d.i + 1]) * len;
-        let (lo, hi) = (children[d.i].min_len(*axis), children[d.i + 1].min_len(*axis));
-        if lo + hi > pair {
-            return;
-        }
-        let first = (at - start).clamp(lo, pair - hi);
+        // A child already under its minimum, from a smaller window or a saved layout, keeps what it has but may still grow.
+        let lo = children[d.i].min_len(*axis, &min_w).min(sizes[d.i] * len);
+        let hi = children[d.i + 1].min_len(*axis, &min_w).min(sizes[d.i + 1] * len);
+        let first = (at - start).max(lo).min(pair - hi);
         sizes[d.i] = first / len;
         sizes[d.i + 1] = (pair - first) / len;
     }
@@ -739,9 +737,9 @@ mod tests {
     #[test]
     fn a_pane_too_small_to_halve_can_not_be_split() {
         let t = with(&["a"]);
-        assert!(t.can_split(0, Edge::Right, WINDOW));
-        assert!(!t.can_split(0, Edge::Right, Rect { w: 400., ..WINDOW }));
-        assert!(!t.can_split(0, Edge::Bottom, Rect { h: 290., ..WINDOW }));
+        assert!(t.can_split(0, Edge::Right, WINDOW, |_| MIN_W));
+        assert!(!t.can_split(0, Edge::Right, Rect { w: 400., ..WINDOW }, |_| MIN_W));
+        assert!(!t.can_split(0, Edge::Bottom, Rect { h: 290., ..WINDOW }, |_| MIN_W));
     }
 
     #[test]
@@ -770,9 +768,9 @@ mod tests {
         let mut t = with(&["a"]);
         let b = t.split(0, Edge::Right, "b").unwrap();
         t.split(b, Edge::Right, "c");
-        t.resize(&Divider { path: vec![], i: 1 }, 1200., 1600.);
+        t.resize(&Divider { path: vec![], i: 1 }, 1200., 1600., |_| MIN_W);
         assert_eq!(sizes(&t), vec![0.5, 0.25, 0.25]);
-        t.resize(&Divider { path: vec![], i: 1 }, 1180., 1600.);
+        t.resize(&Divider { path: vec![], i: 1 }, 1180., 1600., |_| MIN_W);
         let s = sizes(&t);
         assert!((s[0] - 0.5).abs() < EPS && (s[1] - 380. / 1600.).abs() < EPS && (s[2] - 420. / 1600.).abs() < EPS, "{s:?}");
     }
@@ -783,17 +781,52 @@ mod tests {
         let b = t.split(0, Edge::Right, "b").unwrap();
         t.split(b, Edge::Bottom, "c");
         let d = Divider { path: vec![], i: 0 };
-        t.resize(&d, 0., 1200.);
+        t.resize(&d, 0., 1200., |_| MIN_W);
         assert_eq!(t.layout(WINDOW)[0].1.w, MIN_W);
-        t.resize(&d, 1200., 1200.);
+        t.resize(&d, 1200., 1200., |_| MIN_W);
         assert_eq!(t.layout(WINDOW)[1].1.w, MIN_W);
+    }
+
+    #[test]
+    fn a_pane_needing_more_width_stops_a_resize_sooner() {
+        let mut t = with(&["chat"]);
+        t.split(0, Edge::Right, "b");
+        let wide = |p: &Pane<&str>| if p.tabs.contains(&"chat") { 360. } else { MIN_W };
+        t.resize(&Divider { path: vec![], i: 0 }, 0., 1200., wide);
+        assert_eq!(sizes(&t), vec![0.3, 0.7]);
+        let narrow = Rect { w: 2. * 360. - 1., ..WINDOW };
+        assert!(!with(&["chat"]).can_split(0, Edge::Right, narrow, wide));
+        assert!(with(&["b"]).can_split(0, Edge::Right, narrow, wide));
+    }
+
+    #[test]
+    fn a_pane_already_under_its_minimum_can_still_be_widened() {
+        let mut t = with(&["chat"]);
+        t.split(0, Edge::Right, "b");
+        let wide = |p: &Pane<&str>| if p.tabs.contains(&"chat") { 400. } else { MIN_W };
+        t.resize(&Divider { path: vec![], i: 0 }, 250., 600., |_| MIN_W);
+        t.resize(&Divider { path: vec![], i: 0 }, 300., 600., wide);
+        assert_eq!(sizes(&t), vec![0.5, 0.5]);
+        t.resize(&Divider { path: vec![], i: 0 }, 200., 600., wide);
+        assert_eq!(sizes(&t), vec![0.5, 0.5]);
+    }
+
+    #[test]
+    fn a_divider_between_two_panes_under_their_minimum_stays_put() {
+        let mut t = with(&["a"]);
+        t.split(0, Edge::Right, "b");
+        if let Node::Split { sizes, .. } = &mut t.root {
+            *sizes = vec![0.201, 0.799];
+        }
+        t.resize(&Divider { path: vec![], i: 0 }, 100., 300.3, |_| MIN_W);
+        assert!((sizes(&t)[0] - 0.201).abs() < EPS);
     }
 
     #[test]
     fn a_split_too_small_for_its_panes_keeps_its_sizes() {
         let mut t = with(&["a"]);
         t.split(0, Edge::Right, "b");
-        t.resize(&Divider { path: vec![], i: 0 }, 100., 400.);
+        t.resize(&Divider { path: vec![], i: 0 }, 100., 400., |_| MIN_W);
         assert_eq!(sizes(&t), vec![0.5, 0.5]);
     }
 
@@ -811,7 +844,7 @@ mod tests {
         let mut t = with(&["a"]);
         let b = t.split(0, Edge::Right, "b").unwrap();
         t.split(b, Edge::Bottom, "c");
-        t.resize(&Divider { path: vec![1], i: 0 }, 300., 800.);
+        t.resize(&Divider { path: vec![1], i: 0 }, 300., 800., |_| MIN_W);
         t.equalize_all();
         assert_eq!(t.layout(WINDOW)[1].1.h, 400.);
     }

@@ -498,11 +498,11 @@ impl Desktop {
         let Some(tree) = self.place(cx) else { return };
         self.screen = Screen::Sessions;
         self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
-        let bounds = self.panels.read(cx).bounds;
+        let (bounds, chats) = self.panels.read(cx).room();
         let files = &self.store.files;
         let (pin, next) = (pin || !files.preview_tabs, files.new_tabs == store::prefs::files::NewTabs::AfterCurrent);
         let (pane, _) = self.workspace(&tree, cx, |w| {
-            let pane = w.doc_pane(bounds);
+            let pane = w.doc_pane(bounds, |p| crate::panels::min_w(&chats, p.id, false));
             w.place_doc(doc.clone(), pin, pane, next)
         });
         self.show_doc(pane, doc, cx);

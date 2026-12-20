@@ -6,7 +6,7 @@ pub use panel::{Panel, Pressed};
 pub use workspaces::Workspaces;
 
 use serde::{Deserialize, Serialize};
-use tree::{Edge, PaneId, Rect, Tree};
+use tree::{Edge, Pane, PaneId, Rect, Tree};
 
 /// What a doc tab shows: a file by its absolute path, a file's changes by its path in the worktree, a file's changes in commit `sha`, every change of a commit, a file's changes since the branch left `base`, as its PR shows them, or a file's changes since the branch left `against`, as the Changes panel's Compare shows them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -125,15 +125,15 @@ impl Workspace {
         self.tree.nearest(self.tree.focused, |p| p.tabs.iter().any(|t| matches!(t, Tab::Term(_)))).unwrap_or(self.tree.focused)
     }
 
-    /// The pane a doc opens in, the tree drawn in `bounds`: the focused pane when empty, else the doc pane nearest the focus, else the focused pane when it has no room to split right; `None` opens a new pane right of it.
-    pub fn doc_pane(&self, bounds: Rect) -> Option<PaneId> {
+    /// The pane a doc opens in, the tree drawn in `bounds`: the focused pane when empty, else the doc pane nearest the focus, else the focused pane when it has no room to split right, a pane needing `min_w`; `None` opens a new pane right of it.
+    pub fn doc_pane(&self, bounds: Rect, min_w: impl Fn(&Pane<Tab>) -> f32) -> Option<PaneId> {
         let focused = self.tree.focused;
         if self.tree.focused().tabs.is_empty() {
             return Some(focused);
         }
         self.tree
             .nearest(focused, |p| p.tabs.iter().any(|t| matches!(t, Tab::Doc(_))))
-            .or_else(|| (!self.tree.can_split(focused, Edge::Right, bounds)).then_some(focused))
+            .or_else(|| (!self.tree.can_split(focused, Edge::Right, bounds, min_w)).then_some(focused))
     }
 
     /// Shows `doc` and returns its tab. A doc shown in any pane is selected there. Otherwise it takes over the preview tab if that is in `pane` and `pin` is off, else gets a tab in `pane`, else, with no `pane`, a new pane right of the focused one.
@@ -385,6 +385,7 @@ fn under(path: &str, dir: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tree::MIN_W;
 
     fn term(id: &str) -> Tab {
         Tab::Term(id.into())
@@ -473,18 +474,25 @@ mod tests {
     #[test]
     fn docs_open_in_an_empty_focused_pane_else_the_nearest_doc_pane() {
         let mut w = Workspace::default();
-        assert_eq!(w.doc_pane(WINDOW), Some(0));
+        assert_eq!(w.doc_pane(WINDOW, |_| MIN_W), Some(0));
         w.open_term("a".into(), Place::Pane(None));
-        assert_eq!(w.doc_pane(WINDOW), None);
+        assert_eq!(w.doc_pane(WINDOW, |_| MIN_W), None);
         let (d, _) = w.open_doc(diff("x"), true, None);
         w.tree.focus(0);
-        assert_eq!(w.doc_pane(WINDOW), Some(d));
+        assert_eq!(w.doc_pane(WINDOW, |_| MIN_W), Some(d));
     }
 
     #[test]
     fn a_doc_opens_in_the_focused_pane_when_there_is_no_room_to_split_it() {
         let w = with(&["a"]);
-        assert_eq!(w.doc_pane(Rect { w: 400., ..WINDOW }), Some(0));
+        assert_eq!(w.doc_pane(Rect { w: 400., ..WINDOW }, |_| MIN_W), Some(0));
+    }
+
+    #[test]
+    fn a_doc_opens_beside_a_pane_only_when_both_halves_fit_its_minimum() {
+        let w = with(&["a"]);
+        assert_eq!(w.doc_pane(Rect { w: 700., ..WINDOW }, |_| 360.), Some(0));
+        assert_eq!(w.doc_pane(Rect { w: 720., ..WINDOW }, |_| 360.), None);
     }
 
     #[test]

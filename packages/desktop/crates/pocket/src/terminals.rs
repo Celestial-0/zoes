@@ -320,7 +320,7 @@ impl Terminals {
 }
 
 /// The agent a new tab opens instead of a shell: the default one, when Settings say so and pocketd found one to run.
-fn tab_agent(prefs: &store::prefs::agents::Agents, live: &agents::Agents) -> Option<&'static str> {
+pub(crate) fn tab_agent(prefs: &store::prefs::agents::Agents, live: &agents::Agents) -> Option<&'static str> {
     (prefs.tabs_open_agent && !prefs.offered(live).is_empty()).then(|| prefs.default_agent(live))
 }
 
