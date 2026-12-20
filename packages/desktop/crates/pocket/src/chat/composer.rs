@@ -82,7 +82,7 @@ pub(super) fn hint(mode: Mode, working: bool, stopping: bool, empty: bool, can_q
         Mode::Permission { .. } | Mode::Question { .. } => Some("Answer the request above to continue"),
         Mode::Prompt if !working => None,
         Mode::Prompt if stopping => Some("Stopping…"),
-        Mode::Prompt if empty || !can_queue => Some("Working · esc to stop"),
+        Mode::Prompt if empty || !can_queue => None,
         Mode::Prompt => Some("⏎ send into this turn · ⌘⏎ queue for after"),
     }
 }
@@ -1380,13 +1380,9 @@ mod tests {
     #[test]
     fn the_footer_hints_at_what_enter_does_now() {
         assert_eq!(hint(Mode::Prompt, false, false, true, true), None);
-        assert_eq!(hint(Mode::Prompt, true, false, true, true), Some("Working · esc to stop"));
+        assert_eq!(hint(Mode::Prompt, true, false, true, true), None, "the Stop button already says it is working");
         assert_eq!(hint(Mode::Prompt, true, false, false, true), Some("⏎ send into this turn · ⌘⏎ queue for after"));
-        assert_eq!(
-            hint(Mode::Prompt, true, false, false, false),
-            Some("Working · esc to stop"),
-            "an agent that can't take a send mid-turn has nothing to send"
-        );
+        assert_eq!(hint(Mode::Prompt, true, false, false, false), None, "an agent that can't take a send mid-turn has nothing to send");
         assert_eq!(hint(Mode::Permission { answerable: true }, true, false, true, true), Some("Answer the request above to continue"));
         assert_eq!(hint(Mode::ViewOnly, false, false, true, true), None);
     }
