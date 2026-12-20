@@ -153,21 +153,21 @@ func (c *conn) fsRead(m proto.ClientMessage) error {
 	})
 }
 
-// A chat can show files outside the project. Only html_render can authorize
-// a page; Markdown image syntax must never authorize a text read.
+// A chat can show files outside the project. A page needs an html_render call or a
+// link in the agent's reply; Markdown image syntax must never authorize a text read.
 func (c *conn) chatFile(agentID, path string, max int) (proto.FsRead, error) {
 	page := fsview.Language(path) == "html"
 	var shown bool
 	if a, err := c.s.Agents.Get(agentID); err == nil {
 		if page {
-			shown = a.Timeline.RenderedPage(path)
+			shown = a.Timeline.ShowsPage(path)
 		} else {
 			shown = a.Timeline.EmbedsImage(path)
 		}
 	} else if c.s.Orch != nil {
 		items, _ := c.s.Orch.Store().Items(agentID)
 		if page {
-			shown = timeline.RenderedPage(items, path)
+			shown = timeline.ShowsPage(items, path)
 		} else {
 			shown = timeline.EmbedsImage(items, path)
 		}

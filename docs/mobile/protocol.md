@@ -298,7 +298,9 @@ PR = {number, title, url, state:"OPEN"|"CLOSED"|"MERGED", draft, base, head,
 
 → {type:"fs.read", id, tree, path, max?:int, agentId?}          // max default 524288 for text
    // With agentId, path must be absolute and match an image embedded as ![alt](path) in that session
-   //   or the exact .html/.htm path returned by a successful Zoes html_render call in that session.
+   //   or the exact .html/.htm path returned by a successful Zoes html_render call in that session,
+   //   or the exact .html/.htm path the agent's reply links as [text](path) or names in a code span.
+   //   Nothing in a code block counts as a link.
    //   This grants no access to sibling files. Other paths return outside_tree.
 ← {type:"fs.read", id, tree, path, kind:"text"|"image"|"binary"|"tooLarge"|"unreadable", size, mtime,
    text?, truncated?:bool, language?, mime?, data?}             // data = base64 image bytes (≤20 MB)

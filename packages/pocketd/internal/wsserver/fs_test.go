@@ -273,3 +273,50 @@ func TestAPhoneReadsOnlyThePageRenderedInItsChatOutsideTheTree(t *testing.T) {
 		}
 	}
 }
+
+func TestAPhoneReadsAPageOutsideTheTreeWhenTheReplyLinksIt(t *testing.T) {
+	files, root, _ := withFiles(t)
+	reg, _, p := local(t, peer.FromDevice(devices.Device{ID: "d1", Scopes: devices.PhoneScopes}), files)
+	helloWith(p, proto.CapFiles)
+	a, _ := reg.Get("a1")
+	dir := t.TempDir()
+	html := "<h1>Dashboard</h1>"
+	write := func(name string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(html), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	read := func(path, agent string) map[string]any {
+		p.send(`{"type":"fs.read","id":"r","tree":` + q(root) + `,"path":` + q(path) + `,"agentId":` + q(agent) + `}`)
+		return p.recv()
+	}
+	// A shell command wrote these, so no html_render call names them.
+	linked, chip := write("painel de estudos.html"), write("report.htm")
+	prompted, printed, notes := write("prompted.html"), write("printed.html"), write("notes.txt")
+	a.Timeline.Apply(timeline.Event{Kind: "user", Text: "Open [this](" + prompted + ")"}, 1)
+	out := "[printed](" + printed + ")"
+	a.Timeline.Apply(timeline.Event{Kind: "tool_start", Name: "Bash", ToolUseID: "t1", Input: json.RawMessage(`{"command":"cat README.md"}`)}, 2)
+	a.Timeline.Apply(timeline.Event{Kind: "tool_end", ToolUseID: "t1", OK: true, Output: &out}, 3)
+	a.Timeline.Apply(timeline.Event{Kind: "assistant_text", Text: "**[Abrir o dashboard](" + strings.ReplaceAll(linked, " ", "%20") + ")**\n\nAlso in `" + chip + "`, with [notes](" + notes + ")."}, 4)
+
+	for _, path := range []string{linked, chip} {
+		if m := read(path, "a1"); m["type"] != "fs.read" || m["path"] != path || m["kind"] != "text" || m["text"] != html {
+			t.Errorf("%s: %v", path, m)
+		}
+	}
+	for _, refused := range [][2]string{{linked, "nobody"}, {prompted, "a1"}, {printed, "a1"}, {notes, "a1"}, {write("neighbor.html"), "a1"}} {
+		if m := read(refused[0], refused[1]); m["type"] != "error" || m["code"] != proto.CodeOutsideTree {
+			t.Errorf("unexpected access for %v: %v", refused, m)
+		}
+	}
+	if err := os.Remove(linked); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(notes, linked); err == nil {
+		if m := read(linked, "a1"); m["code"] != proto.CodeOutsideTree {
+			t.Errorf("replaced with symlink: %v", m)
+		}
+	}
+}

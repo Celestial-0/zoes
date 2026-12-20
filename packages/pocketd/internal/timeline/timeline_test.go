@@ -938,3 +938,50 @@ func TestRenderedPageUsesOnlyTheResultEvenInOlderTranscripts(t *testing.T) {
 		t.Fatal("accepted a malformed result")
 	}
 }
+
+func TestAPageIsOfferedOnlyByALinkOrCodeSpanInTheAgentsReply(t *testing.T) {
+	const page = "/home/me/Downloads/my page(1).html"
+	for _, c := range []struct {
+		name, kind, text string
+		want             bool
+	}{
+		{"a link", "assistant", "**[Open it](/home/me/Downloads/my%20page(1).html)**", true},
+		{"a link in angle brackets", "assistant", "[Open it](</home/me/Downloads/my page(1).html>)", true},
+		{"a file URL", "assistant", "[Open it](file:///home/me/Downloads/my%20page(1).html)", true},
+		{"a link to a heading", "assistant", "[Open it](/home/me/Downloads/my%20page(1).html#plans)", true},
+		{"a titled link", "assistant", `[Open it](/home/me/Downloads/my%20page(1).html "The page")`, true},
+		{"brackets in the text", "assistant", "[Open [v2]](/home/me/Downloads/my%20page(1).html)", true},
+		{"a linked picture", "assistant", "[![shot](/tmp/a.png)](/home/me/Downloads/my%20page(1).html)", true},
+		{"after another link", "assistant", "See [notes](/tmp/a.md), then [it](/home/me/Downloads/my%20page(1).html).", true},
+		{"a code span", "assistant", "Saved to `/home/me/Downloads/my page(1).html`.", true},
+		{"a file URL in capitals", "assistant", "[Open it](FILE:///home/me/Downloads/my%20page(1).html)", true},
+		{"escaped parentheses", "assistant", `[Open it](/home/me/Downloads/my%20page\(1\).html)`, true},
+		{"a link to a line", "assistant", "[Open it](/home/me/Downloads/my%20page(1).html:12:3)", true},
+		{"after a fenced block", "assistant", "```sh\nls\n```\n[Open it](/home/me/Downloads/my%20page(1).html)", true},
+		{"after a fence in a list", "assistant", "- ~~~~\n  ~~~\n  ~~~~\n- [Open it](/home/me/Downloads/my%20page(1).html)", true},
+		{"a fenced example", "assistant", "```md\n[Open it](/home/me/Downloads/my%20page(1).html)\n```", false},
+		{"a quoted fenced example", "assistant", "> ~~~\n> `/home/me/Downloads/my page(1).html`\n> ~~~", false},
+		{"a fence holding a shorter one", "assistant", "````\n```\n[Open it](/home/me/Downloads/my%20page(1).html)\n````", false},
+		{"a fence still open", "assistant", "```\n[Open it](/home/me/Downloads/my%20page(1).html)", false},
+		{"a link in a code span", "assistant", "`[Open it](/home/me/Downloads/my%20page(1).html)`", false},
+		{"a character reference", "assistant", "[Open it](/home/me/Downloads/my%20page&#40;1&#41;.html)", true},
+		{"a file URL in angle brackets", "assistant", "<file:///home/me/Downloads/my%20page(1).html>", true},
+		{"a reference link", "assistant", "[Open it][page]\n\n[page]: /home/me/Downloads/my%20page(1).html", true},
+		{"a link in a table", "assistant", "| Page |\n|---|\n| [Open it](/home/me/Downloads/my%20page(1).html) |", true},
+		{"a link in a nested list", "assistant", "- Pages\n    - [Open it](/home/me/Downloads/my%20page(1).html)", true},
+		{"after a quote that left a fence open", "assistant", "> ```md\n> example\n\n[Open it](/home/me/Downloads/my%20page(1).html)", true},
+		{"a quoted marker in a fence", "assistant", "```md\n> ```\n[Open it](/home/me/Downloads/my%20page(1).html)\n```", false},
+		{"an indented example", "assistant", "Like this:\n\n    [Open it](/home/me/Downloads/my%20page(1).html)", false},
+		{"a link in a longer code span", "assistant", "``x `[Open it](/home/me/Downloads/my%20page(1).html)``", false},
+		{"an HTML comment", "assistant", "<!-- [Open it](/home/me/Downloads/my%20page(1).html) -->", false},
+		{"an image", "assistant", "![Open it](/home/me/Downloads/my%20page(1).html)", false},
+		{"plain text", "assistant", "Saved to /home/me/Downloads/my page(1).html", false},
+		{"a link to its folder", "assistant", "[Open it](/home/me/Downloads/)", false},
+		{"a link to a longer path", "assistant", "[Open it](/mnt/home/me/Downloads/my%20page(1).html)", false},
+		{"the user's link", "user", "[Open it](/home/me/Downloads/my%20page(1).html)", false},
+	} {
+		if got := LinksPage([]proto.Item{{Kind: c.kind, Text: c.text}}, page); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}

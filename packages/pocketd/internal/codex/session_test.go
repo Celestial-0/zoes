@@ -218,6 +218,30 @@ func TestLiveTurnStreamsOnce(t *testing.T) {
 	}
 }
 
+func TestALinkToASandboxFileNamesTheFile(t *testing.T) {
+	srv, _, snk, _ := open(t, func(method string, _ json.RawMessage) (any, string) {
+		if method == "thread/resume" {
+			return json.RawMessage(`{"thread":{"turns":[{"id":"t1","status":"completed","items":[{"type":"agentMessage","id":"a1","text":"[Old](sandbox:/tmp/old.html)"}]}]}}`), ""
+		}
+		return map[string]any{}, ""
+	})
+	snk.wait(t, "assistant_text:[Old](/tmp/old.html)", "result:true:0:")
+	delta := func(id, text string) {
+		srv.Push("item/agentMessage/delta", nil, `{"threadId":"th1","turnId":"t2","itemId":"`+id+`","delta":"`+text+`"}`)
+	}
+	srv.Push("turn/started", nil, `{"threadId":"th1","turn":{"id":"t2","items":[],"status":"inProgress"}}`)
+	// The prefix comes split over deltas, and a "]" that starts no such link is only held until what follows.
+	for _, text := range []string{"[Open]", "(sand", "box:/tmp/a.html) or [b", "](<sandbox:/tmp/b c.html>), [1]", " sandbox:/x ["} {
+		delta("a2", text)
+	}
+	srv.Push("item/completed", nil, `{"threadId":"th1","turnId":"t2","item":{"type":"agentMessage","id":"a2","text":"unused"}}`)
+	delta("a3", "[cut]")
+	srv.Push("turn/completed", nil, `{"threadId":"th1","turn":{"id":"t2","items":[],"status":"interrupted"}}`)
+	snk.wait(t, "assistant_text:[Old](/tmp/old.html)", "result:true:0:",
+		"assistant_text:[Open", "assistant_text:](/tmp/a.html) or [b", "assistant_text:](</tmp/b c.html>), [1",
+		"assistant_text:] sandbox:/x [", "assistant_text:[cut", "assistant_text:]", "result:false:0:interrupted")
+}
+
 func TestOnlyALiveTurnEndsAtTheAccountsLimit(t *testing.T) {
 	const limited = `{"id":"t1","items":[],"status":"failed","error":{"message":"You've hit your usage limit.","codexErrorInfo":"usageLimitExceeded"}}`
 	srv, _, live, _ := open(t, emptyThread)

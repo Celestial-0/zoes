@@ -11,6 +11,12 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	gmtext "github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
+
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
 )
@@ -982,14 +988,19 @@ func (t *Timeline) Before(beforeSeq int64, limit int, subagents bool) (items []p
 	return append([]proto.Item(nil), items...), len(items) < len(earlier)
 }
 
-// RenderedPage checks the result of a successful Zoes html_render call, never a
-// path mentioned in a message, proposed in the input or returned by another tool.
-func (t *Timeline) RenderedPage(path string) bool {
+// ShowsPage says whether this conversation offers the page at path: html_render showed it, or the agent's reply links it.
+func (t *Timeline) ShowsPage(path string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return RenderedPage(t.items, path)
+	return ShowsPage(t.items, path)
 }
 
+func ShowsPage(items []proto.Item, path string) bool {
+	return RenderedPage(items, path) || LinksPage(items, path)
+}
+
+// RenderedPage checks the result of a successful Zoes html_render call, never a
+// path proposed in the input or returned by another tool.
 func RenderedPage(items []proto.Item, path string) bool {
 	return slices.ContainsFunc(items, func(it proto.Item) bool {
 		c := it.Call
@@ -1009,6 +1020,67 @@ func RenderedPage(items []proto.Item, path string) bool {
 		}
 		return false
 	})
+}
+
+// markdown reads a reply with the extensions the phone's parser has on. What counts as a link decides what a phone may
+// read, so a parser answers that, not a pattern.
+var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote)).Parser()
+
+// LinksPage says whether the agent's reply offers the file at path as a link or a path in a code span, the two things a
+// phone opens on a tap. A page written by a shell command has no html_render call to name it. What the user wrote, what a
+// tool printed, a code block and an image's source offer nothing.
+func LinksPage(items []proto.Item, path string) bool {
+	return slices.ContainsFunc(items, func(it proto.Item) bool {
+		// Only a reply that may name a page is worth parsing.
+		return it.Kind == "assistant" && strings.Contains(strings.ToLower(it.Text), ".htm") && links(it.Text, path)
+	})
+}
+
+// links says whether the Markdown text has a link or a code span naming the file at path.
+func links(text, path string) bool {
+	source, found := []byte(text), false
+	_ = ast.Walk(markdown.Parse(gmtext.NewReader(source)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		var link string
+		switch n := n.(type) {
+		case *ast.Link:
+			link = string(util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(n.Destination))))
+		case *ast.AutoLink:
+			link = string(n.URL(source))
+		case *ast.CodeSpan:
+			for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+				if t, ok := c.(*ast.Text); ok {
+					link += string(t.Segment.Value(source))
+				}
+			}
+		default:
+			return ast.WalkContinue, nil
+		}
+		if found = linkedFile(link) == path; found {
+			return ast.WalkStop, nil
+		}
+		return ast.WalkContinue, nil
+	})
+	return found
+}
+
+var (
+	// fileScheme and lineSuffix are what a link to a file may carry around its path.
+	fileScheme = regexp.MustCompile(`(?i)^file://`)
+	lineSuffix = regexp.MustCompile(`(:[0-9]+){1,2}$`)
+)
+
+// linkedFile is the path a link names, as the phone reads it (MarkdownLink.target): no file://, #heading or :line:col,
+// then percent-decoded.
+func linkedFile(link string) string {
+	path, _, _ := strings.Cut(fileScheme.ReplaceAllString(link, ""), "#")
+	path = lineSuffix.ReplaceAllString(path, "")
+	if decoded, err := url.PathUnescape(path); err == nil {
+		return decoded
+	}
+	return path
 }
 
 // imageDest is the destination of a Markdown image, ![alt](dest) or ![alt](<dest>).
