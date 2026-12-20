@@ -67,5 +67,9 @@ block2.workspace = true
 objc2-foundation = { workspace = true, features = ["NSBundle", "NSDistributedNotificationCenter", "NSNotification", "NSError", "NSFileManager", "NSURL"] }
 objc2-user-notifications = "0.3"
 
+[target.'cfg(target_os = "linux")'.dependencies.rustix]
+version = "1"
+features = ["fs"]
+
 [lints]
 workspace = true
