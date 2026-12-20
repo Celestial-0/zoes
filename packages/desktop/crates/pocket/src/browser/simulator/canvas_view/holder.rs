@@ -1,7 +1,8 @@
 //! Which agent has each device on the canvas, under the device, and the button that takes it over or gives it back.
 
 use super::*;
-use ::device::hold::{Hold, HoldFeed, take};
+use ::device::Events;
+use ::device::hold::{Hold, take, watch};
 use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 
@@ -30,14 +31,14 @@ fn said(hold: &Hold) -> Option<Said> {
 /// A device's `Hold` as last heard, followed while this is kept.
 pub(super) struct Holder {
     hold: Hold,
-    _feed: HoldFeed,
+    _feed: Events,
     _heard: Task<()>,
 }
 
 impl SimCanvas {
     pub(super) fn follow_holder(page: &str, id: &str, cx: &mut Context<Self>) -> Holder {
         let (tell, mut told) = unbounded();
-        let _feed = HoldFeed::open(page.to_string(), id.to_string(), move |h| drop(tell.unbounded_send(h)));
+        let _feed = watch(page, id, move |h| drop(tell.unbounded_send(h)));
         let id = id.to_string();
         let _heard = cx.spawn(async move |this, cx| {
             while let Some(hold) = told.next().await {

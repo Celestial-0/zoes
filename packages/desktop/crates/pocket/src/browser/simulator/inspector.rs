@@ -1,12 +1,15 @@
 //! The Simulator's floating Inspector: the selected device's settings, details, app in front, accessibility tree and
 //! buttons. It shows only what zoes-device can read or change.
 
+mod logs;
+
 use super::device_view::DeviceView;
 use device::api;
 use device::wire::Input;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use logs::{Logs, LogsEvent};
 use std::collections::HashMap;
 use std::time::Duration;
 use theme::*;
@@ -16,6 +19,8 @@ pub(crate) enum InspectorEvent {
     /// Show this device instead.
     Pick(String),
     Shot,
+    /// Put this in the chat's composer.
+    Quote(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -23,18 +28,20 @@ pub(crate) enum Tab {
     Settings,
     Info,
     Apps,
+    Logs,
     Accessibility,
     Actions,
 }
 
 impl Tab {
-    pub(crate) const ALL: [Tab; 5] = [Tab::Settings, Tab::Info, Tab::Apps, Tab::Accessibility, Tab::Actions];
+    pub(crate) const ALL: [Tab; 6] = [Tab::Settings, Tab::Info, Tab::Apps, Tab::Logs, Tab::Accessibility, Tab::Actions];
 
     fn name(self) -> &'static str {
         match self {
             Tab::Settings => "Settings",
             Tab::Info => "Info",
             Tab::Apps => "Apps",
+            Tab::Logs => "Logs",
             Tab::Accessibility => "Accessibility",
             Tab::Actions => "Actions",
         }
@@ -45,6 +52,7 @@ impl Tab {
             Tab::Settings => "sliders",
             Tab::Info => "info",
             Tab::Apps => "layout-grid",
+            Tab::Logs => "terminal",
             Tab::Accessibility => "eye",
             Tab::Actions => "bolt",
         }
@@ -99,6 +107,8 @@ pub(crate) struct Inspector {
     refused: Option<(String, String)>,
     tree: Load<Vec<api::Element>>,
     app: Load<(api::App, Option<api::Usage>)>,
+    /// The Logs tab, read only while it shows.
+    logs: Option<(Entity<Logs>, Subscription)>,
     /// The open dropdown: the picker or a setting's key.
     open: Option<String>,
     /// Changes with the device shown, so an answer for a device since left is ignored.
@@ -131,6 +141,7 @@ impl Inspector {
             refused: None,
             tree: Load::Waiting,
             app: Load::Waiting,
+            logs: None,
             open: None,
             generation: 0,
             edits: Edits::default(),
@@ -154,6 +165,7 @@ impl Inspector {
         (self.settings, self.tree, self.app, self.refused, self.open) = (Load::Waiting, Load::Waiting, Load::Waiting, None, None);
         self.generation += 1;
         self.edits = Edits::default();
+        self.logs = None;
         self.load(cx);
         cx.notify();
     }
@@ -163,15 +175,29 @@ impl Inspector {
             Tab::Settings => self.load_settings(cx),
             Tab::Info | Tab::Apps => self.load_app(cx),
             Tab::Accessibility => self.load_tree(cx),
-            Tab::Actions => {}
+            // Made as it is drawn, since its search box needs the window.
+            Tab::Logs | Tab::Actions => {}
         }
     }
 
     fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
         self.open = None;
+        self.logs = None;
         self.load(cx);
         cx.notify();
+    }
+
+    fn logs_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(info) = self.info.clone() else { return note("No device selected.") };
+        let (page, logs) = (self.page.clone(), self.logs.take());
+        let (logs, sub) = logs.unwrap_or_else(|| {
+            let logs = cx.new(|cx| Logs::new(page, info, window, cx));
+            let sub = cx.subscribe(&logs, |_, _, LogsEvent::Quote(text): &LogsEvent, cx| cx.emit(InspectorEvent::Quote(text.clone())));
+            (logs, sub)
+        });
+        self.logs = Some((logs.clone(), sub));
+        logs.into_any_element()
     }
 
     fn target(&self) -> Option<(String, String, u64)> {
@@ -614,7 +640,7 @@ fn steps(key: &str, options: &[api::Choice], value: &str, cx: &mut Context<Inspe
 }
 
 impl Render for Inspector {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs =
             div().h(px(40.)).flex_none().px(px(10.)).flex().items_center().gap(px(4.)).border_b_1().border_color(SEPARATOR).children(Tab::ALL.map(|t| {
                 let on = t == self.tab;
@@ -706,16 +732,17 @@ impl Render for Inspector {
             Tab::Settings => self.settings_tab(cx),
             Tab::Info => self.info_tab(cx),
             Tab::Apps => div().child(heading("App in front")).child(self.app_card()).into_any_element(),
+            Tab::Logs => self.logs_tab(window, cx),
             Tab::Accessibility => self.tree_tab(cx),
             Tab::Actions => self.actions_tab(cx),
         };
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(tabs)
-            .child(bar)
-            .child(div().id("inspector-content").flex_1().min_h_0().overflow_y_scroll().px(px(12.)).pb(px(10.)).child(content))
+        let content = if self.tab == Tab::Logs {
+            // Its list scrolls by itself.
+            div().flex_1().min_h_0().child(content).into_any_element()
+        } else {
+            div().id("inspector-content").flex_1().min_h_0().overflow_y_scroll().px(px(12.)).pb(px(10.)).child(content).into_any_element()
+        };
+        div().size_full().flex().flex_col().child(tabs).child(bar).child(content)
     }
 }
 

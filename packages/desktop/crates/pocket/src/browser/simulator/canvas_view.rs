@@ -28,6 +28,8 @@ use theme::*;
 pub(crate) enum ScreenEvent {
     /// A screenshot saved for the chat.
     Shot(PathBuf),
+    /// Text for the chat's composer.
+    Quote(String),
     /// Show the page instead, with setup and the web inspector.
     Page,
     /// Something asked for didn't happen, in a sentence.
@@ -118,6 +120,7 @@ impl SimCanvas {
             InspectorEvent::Close => this.set_drawer(false, cx),
             InspectorEvent::Pick(id) => this.select(Some(id.clone()), cx),
             InspectorEvent::Shot => this.shoot(cx),
+            InspectorEvent::Quote(text) => cx.emit(ScreenEvent::Quote(text.clone())),
         });
         // Devices booted or connected later show up by themselves.
         let _poll = cx.spawn(async move |this, cx| {
