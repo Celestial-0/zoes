@@ -321,11 +321,10 @@ func (p *player) alive(ctx context.Context) error {
 }
 
 func (p *player) do(ctx context.Context, st Step) error {
-	if st.On == nil || st.Do == "type" {
-		// What the step before did has to come up.
-		if err := pause(ctx, settle); err != nil {
-			return err
-		}
+	// What the step before did has to come up: until it does, the screen may still show what it left, as the
+	// back button called “Settings” over the home screen's Settings.
+	if err := pause(ctx, settle); err != nil {
+		return err
 	}
 	x, y := st.X, st.Y
 	if st.On != nil && st.Do != "type" {
@@ -374,21 +373,26 @@ func (p *player) picture(ctx context.Context, err error) string {
 	return ""
 }
 
-// seek finds t on device id's screen, waiting for it and then scrolling down for it as who. died says whether the app
-// it is in has ended, which no wait helps.
+// seek finds t on device id's screen once the screen holds still, waiting for it and then scrolling down for it as
+// who. died says whether the app it is in has ended, which no wait helps.
 func (s *Service) seek(ctx context.Context, who Agent, id string, t Target, died func(context.Context) error) (device.Element, error) {
 	begun, asked, was, why := time.Now(), false, "", fmt.Errorf("%s isn't on the screen", cmp.Or("“"+t.short()+"”", "What it looks for"))
+	read := ""
 	for {
 		els, err := s.elements(ctx, id)
 		if ctx.Err() != nil {
 			return device.Element{}, ctx.Err()
 		}
-		// Android can't read a screen that is moving.
+		now, _ := json.Marshal(els)
+		// A screen that changed since the last read is still moving: an iPhone drops a tap on icons flying in. Android
+		// can't read one that moves at all. One that never holds still, as with a clock, is taken after seekStill.
+		still := err == nil && string(now) == read
+		read = string(now)
 		waited := time.Since(begun)
 		e, ok := find(els, t)
 		mid := e.Frame.Y + e.Frame.H/2
 		shows := ok && mid > .02 && mid < .98
-		if shows && (e.Enabled || waited > seekStill) {
+		if shows && (e.Enabled && still || waited > seekStill) {
 			return e, nil
 		}
 		if waited > seekWait {
@@ -412,7 +416,6 @@ func (s *Service) seek(ctx context.Context, who Agent, id string, t Target, died
 			asked = true
 		}
 		// Scrolled to its end, a screen stays the same: then it is only waited for.
-		now, _ := json.Marshal(els)
 		if string(now) == was {
 			if err := pause(ctx, settle); err != nil {
 				return device.Element{}, err

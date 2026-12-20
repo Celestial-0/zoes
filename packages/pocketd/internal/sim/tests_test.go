@@ -45,6 +45,8 @@ type shop struct {
 	// crashed is what the device does with the app once it crashed: "" closes it, "reopens" starts it again, and "asks"
 	// leaves its process until the user answers.
 	crashed string
+	// fades is how long the screen the home button leaves still shows, as while an iPhone's icons fly in.
+	fades time.Duration
 }
 
 func newShop(p device.Platform) *shop {
@@ -110,6 +112,8 @@ func (s *shop) els() []device.Element {
 	case "in":
 		return append(all, el("Text", s.greets+s.name, "", .2))
 	}
+	// The way back is called Shop too, as an iPhone's back button is called by the screen it goes back to.
+	all = append(all, el("Icon", "Shop", "back", .05))
 	button := .5
 	if s.info.Platform == device.IOS {
 		button = 1.2
@@ -139,7 +143,9 @@ func (s shopSession) Touch(_ context.Context, t device.Touch) error {
 	}
 	switch on.Label {
 	case "Shop":
-		s.at, s.pid = "sign", 7
+		if on.ID != "back" {
+			s.at, s.pid = "sign", 7
+		}
 	case "Name":
 		s.focus = &s.name
 	case "Password":
@@ -187,7 +193,13 @@ func (s shopSession) Key(_ context.Context, k device.Key) error {
 func (s shopSession) Press(_ context.Context, b device.Button) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if b == device.Home {
+	if b == device.Home && s.fades > 0 {
+		time.AfterFunc(s.fades, func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.at = "home"
+		})
+	} else if b == device.Home {
 		s.at = "home"
 	}
 	return nil
@@ -384,6 +396,22 @@ func TestATestRecordedOnAndroidRunsOnALinkedIPhone(t *testing.T) {
 		}
 		if iphone.name != "ana" || iphone.word != "hunter2" || iphone.opened != 1 {
 			t.Fatalf("%+v", iphone)
+		}
+	})
+}
+
+func TestARunWaitsForTheScreenTheStepBeforeLeftToGo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, pixel, _ := shops(t)
+		s.tests.list = []Test{{ID: "x", Name: "Again", App: "dev.shop", AppName: "Shop", Steps: []Step{
+			{Do: "press", Text: "home"}, {Do: "tap", On: &Target{Type: "Icon", Label: "Shop", Frame: device.Rect{X: .1, Y: .1, W: .8, H: .06}}},
+			{Do: "see", On: &Target{Type: "android.widget.Field", Label: "Name"}},
+		}}}
+		pixel.fades = 2 * time.Second
+		ok(t, testDo(t, s, "run", onPixel("test", "x")))
+		// A tap on the way back, still there, would leave the home screen.
+		if r := ended(s, "U1"); r.State != runPassed || pixel.at != "sign" {
+			t.Fatalf("%+v, at %s", r, pixel.at)
 		}
 	})
 }
