@@ -3,10 +3,12 @@ use crate::desktop::Desktop;
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui_kit::*;
-#[cfg(target_os = "macos")]
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 use store::Store;
 
+#[cfg(target_os = "macos")]
+mod dev;
 #[cfg(not(target_os = "macos"))]
 mod feed;
 #[cfg(target_os = "macos")]
@@ -16,8 +18,6 @@ pub(crate) mod transition;
 
 #[cfg(not(target_os = "macos"))]
 use feed::Feed as Updater;
-#[cfg(target_os = "macos")]
-use sparkle::Sparkle as Updater;
 
 /// A version's release page, for "What's new".
 pub fn release_url(version: &str) -> String {
@@ -49,6 +49,13 @@ impl Update {
         *self = Update::Ready { version };
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn withdraw(&mut self) {
+        if matches!(self, Update::Ready { .. }) {
+            *self = Update::Idle;
+        }
+    }
+
     pub fn dismiss(&mut self) {
         if matches!(self, Update::WhatsNew { .. }) {
             *self = Update::Idle;
@@ -69,11 +76,80 @@ pub enum Event {
     Ready(String),
     #[cfg(target_os = "macos")]
     Aborted,
-    /// What "Check now" found, when it isn't an update to install.
-    #[cfg(not(target_os = "macos"))]
+    /// The ready update is no longer the one to install.
+    #[cfg(target_os = "macos")]
+    Withdrawn,
+    /// What "Check now" found, when it isn't an update to install. Sparkle shows its own dialogs instead.
     Told(String),
-    #[cfg(not(target_os = "macos"))]
     Failed(String),
+}
+
+/// Sparkle in a release build; in a Dev build CI made from main, main's newest build.
+#[cfg(target_os = "macos")]
+enum Updater {
+    Sparkle(sparkle::Sparkle),
+    Dev(dev::Dev),
+}
+
+#[cfg(target_os = "macos")]
+impl Updater {
+    fn start(tx: mpsc::UnboundedSender<Event>) -> Option<Self> {
+        match channel::commit() {
+            Some(commit) => dev::Dev::start(commit, tx).map(Self::Dev),
+            None => sparkle::Sparkle::start(tx).map(Self::Sparkle),
+        }
+    }
+
+    fn check(&self) {
+        match self {
+            Self::Sparkle(s) => s.check(),
+            Self::Dev(d) => d.check(),
+        }
+    }
+
+    fn configure(&self, automatic: bool, interval_secs: f64) {
+        match self {
+            Self::Sparkle(s) => s.configure(automatic, interval_secs),
+            Self::Dev(d) => d.configure(automatic, interval_secs),
+        }
+    }
+
+    /// Sparkle installs at quit by itself.
+    fn at_exit(&self, automatic: bool) {
+        if let Self::Dev(d) = self {
+            d.at_exit(automatic);
+        }
+    }
+}
+
+enum Command {
+    Check,
+    Every(Duration),
+}
+
+/// The first look waits out the launch's own work.
+const FIRST_CHECK: Duration = Duration::from_secs(60);
+
+/// `look` hears whether it was asked for.
+fn poll(rx: Receiver<Command>, mut look: impl FnMut(bool)) {
+    let mut every = Duration::from_secs(6 * 3600);
+    let mut last = None::<Instant>;
+    let mut next = Instant::now() + FIRST_CHECK;
+    loop {
+        let asked = match rx.recv_timeout(next.saturating_duration_since(Instant::now())) {
+            Ok(Command::Check) => true,
+            Ok(Command::Every(d)) => {
+                every = d;
+                next = last.map_or(next, |l| l + every);
+                continue;
+            }
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        look(asked);
+        last = Some(Instant::now());
+        next = Instant::now() + every;
+    }
 }
 
 /// Sparkle usually quits the app as soon as the installer starts.
@@ -91,7 +167,7 @@ pub struct Updates {
 }
 
 impl Updates {
-    /// Starts the updater in a release build; dev builds have none, unless built against a feed to prove updates with.
+    /// Starts the updater in a release build, and in a Dev build CI made from main; other dev builds have none, unless built against a feed to prove updates with.
     pub fn new(store: &mut Store, cx: &mut Context<Desktop>) -> Self {
         let mut updates = Self {
             update: Update::Idle,
@@ -101,7 +177,7 @@ impl Updates {
             #[cfg(target_os = "macos")]
             cover: None,
         };
-        if !channel::is_release() && !updater::proof_feed() {
+        if !channel::updates_itself() && !updater::proof_feed() {
             return updates;
         }
         let before = store.seen_version.clone();
@@ -114,10 +190,10 @@ impl Updates {
         let (tx, mut rx) = mpsc::unbounded();
         updates.updater = Updater::start(tx);
         updates.follow(&store.general);
-        #[cfg(not(any(target_os = "macos", windows)))]
+        #[cfg(not(windows))]
         cx.on_app_quit(|d, _| {
-            if let Some(feed) = &d.updates.updater {
-                feed.at_exit(d.store.general.auto_install);
+            if let Some(updater) = &d.updates.updater {
+                updater.at_exit(d.store.general.auto_install);
             }
             async {}
         })
@@ -161,7 +237,12 @@ impl Updates {
         if self.installing.is_some() {
             return;
         }
-        let Some(install) = self.updater.as_ref().and_then(|s| s.installer()) else { return };
+        let install = match &self.updater {
+            Some(Updater::Sparkle(s)) => s.installer(),
+            Some(Updater::Dev(d)) => return d.install(cx),
+            None => None,
+        };
+        let Some(install) = install else { return };
         let shown = transition::show(&self.update, cx).map(|pending| {
             self.cover = Some(pending.cover);
             pending.visible
@@ -194,9 +275,9 @@ impl Desktop {
             Event::Ready(version) => self.updates.update.ready(version),
             #[cfg(target_os = "macos")]
             Event::Aborted => self.updates.abandon_install(),
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(target_os = "macos")]
+            Event::Withdrawn => self.updates.update.withdraw(),
             Event::Told(text) => self.tell(text, cx),
-            #[cfg(not(target_os = "macos"))]
             Event::Failed(text) => self.fail(text, cx),
         }
         cx.notify();

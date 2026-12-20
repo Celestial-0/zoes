@@ -24,6 +24,12 @@ const PUBLIC_KEY: &str = match option_env!("ZOES_UPDATE_KEY") {
     None => RELEASE_KEY,
 };
 
+/// The release Zoes Dev's main builds go to (`.github/workflows/dev-mac.yml`). A proof build sets its own at build time.
+const DEV_FEED: &str = match option_env!("ZOES_DEV_FEED") {
+    Some(feed) => feed,
+    None => "https://github.com/mingo023/zoes/releases/download/dev-main",
+};
+
 /// Whether this build was pointed at a feed of its own, to prove updates against.
 pub fn proof_feed() -> bool {
     option_env!("ZOES_UPDATE_FEED").is_some()
@@ -67,6 +73,13 @@ impl Manifest {
     }
 }
 
+/// Main's newest Zoes Dev build: the commit it was built from and the SHA-256 of its `Zoes-Dev.zip`.
+#[derive(Debug, Deserialize)]
+pub struct DevBuild {
+    pub commit: String,
+    pub sha256: String,
+}
+
 /// Whether `candidate` is a later release than `running`. Only `x.y.z` counts: a prerelease or "dev" never is.
 pub fn newer(candidate: &str, running: &str) -> bool {
     matches!((parse(candidate), parse(running)), (Some(c), Some(r)) if c > r)
@@ -85,15 +98,39 @@ fn agent(whole: Duration) -> ureq::Agent {
 
 /// The newest release for `target`, once its signature checks out.
 pub fn latest(target: &str) -> Result<Manifest, String> {
-    let url = format!("{FEED}/Zoes-{target}.json");
-    let body = agent(Duration::from_secs(60)).get(&url).call().and_then(|mut r| r.body_mut().read_to_string()).map_err(|e| e.to_string())?;
-    let manifest: Manifest = serde_json::from_str(&body).map_err(|e| format!("{url}: {e}"))?;
+    let manifest: Manifest = fetch_json(&format!("{FEED}/Zoes-{target}.json"))?;
     let key = BASE64.decode(PUBLIC_KEY).map_err(|_| "this build's update key isn't base64".to_string())?;
     manifest.verify(target, &key)?;
     if !beside(&manifest.url, FEED) {
         return Err(format!("the release's file isn't where the feed is: {}", manifest.url));
     }
     Ok(manifest)
+}
+
+fn fetch_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, String> {
+    let body = agent(Duration::from_secs(60)).get(url).call().and_then(|mut r| r.body_mut().read_to_string()).map_err(|e| e.to_string())?;
+    serde_json::from_str(&body).map_err(|e| format!("{url}: {e}"))
+}
+
+pub fn dev_latest() -> Result<DevBuild, String> {
+    let build: DevBuild = fetch_json(&format!("{DEV_FEED}/dev.json"))?;
+    if !full_commit(&build.commit) {
+        return Err(format!("dev.json names no commit: {:?}", build.commit));
+    }
+    Ok(build)
+}
+
+/// A full git commit id; the updater names a folder after it.
+fn full_commit(commit: &str) -> bool {
+    commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Downloads `build`'s zip into `dir`, returning its path once its digest matches.
+pub fn dev_download(build: &DevBuild, dir: &Path) -> Result<PathBuf, String> {
+    let to = dir.join("Zoes-Dev.zip");
+    let response = agent(Duration::from_secs(3600)).get(&format!("{DEV_FEED}/Zoes-Dev.zip")).call().map_err(|e| e.to_string())?;
+    save_checked(response.into_body().into_reader(), &to, &build.sha256)?;
+    Ok(to)
 }
 
 /// Whether `url` is on the server the feed folder `feed` is, under its parent. The signature doesn't cover the URL, so
@@ -254,6 +291,14 @@ mod tests {
         .unwrap();
         let public = BASE64.decode("ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=").unwrap();
         assert_eq!(m.verify("linux-amd64", &public), Ok(()));
+    }
+
+    #[test]
+    fn a_dev_build_names_a_full_commit_and_nothing_else() {
+        assert!(full_commit("8ea4751348d309a7b3584a888f7e7d04ec14b9cf"));
+        assert!(!full_commit("8ea4751"));
+        assert!(!full_commit("../../../../Library/Application Support/x"));
+        assert!(!full_commit("8ea4751348d309a7b3584a888f7e7d04ec14b9c/"));
     }
 
     #[test]

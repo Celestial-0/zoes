@@ -1,14 +1,15 @@
-# Builds "Zoes Dev.app" (scripts/bundle-dev.sh) and the dev pocketd on every push to main or dev and uploads them as one zip.
-# Ad-hoc signed, so a downloaded copy needs `xattr -cr "Zoes Dev.app"` before it opens; scripts/install-dev.sh does it all. arm64 only.
+# Builds "Zoes Dev.app" (scripts/bundle-dev.sh) and the dev pocketd on every push to main and uploads them as one zip.
+# Main's build also goes to the `dev-main` prerelease, which installed Dev apps update from; scripts/install-dev.sh installs it the first time.
+# Ad-hoc signed, so a copy a browser downloads needs `xattr -cr "Zoes Dev.app"` before it opens. arm64 only.
 name: Dev macOS
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: dev-mac-${{ github.ref }}
@@ -57,9 +58,11 @@ jobs:
         run: scripts/build-ghostty.sh
 
       # A build with no `config.channel` ldflag is the Dev channel, the one this app talks to.
-      # Other branches than main get their name in the zip's, so dev's builds are told apart.
+      # Only main's build carries its commit, so a build dispatched from another branch never updates itself to main's.
+      # Other branches than main get their name in the zip's, so their builds are told apart.
       - name: Bundle
         run: |
+          [ "$GITHUB_REF_NAME" != main ] || export ZOES_DEV_COMMIT="$GITHUB_SHA"
           scripts/bundle-dev.sh --no-open
           mkdir -p "$RUNNER_TEMP/stage"
           (cd packages/pocketd && go build -o "$RUNNER_TEMP/stage/pocketd" ./cmd/pocketd)
@@ -73,3 +76,37 @@ jobs:
           path: Zoes-Dev-*.zip
           archive: false
           if-no-files-found: error
+
+      # The zip goes up before dev.json names it. Until both are up, or if the run is cancelled between them, the digest
+      # names the other zip: apps and install-dev.sh refuse it and look again later.
+      # The tag isn't v*, so release-mac.yml, /release and changelog-draft.sh never see it.
+      - name: Publish to dev-main
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A rerun of an older run must not roll dev-main back; a rerun of the same commit repairs its assets.
+          # Any failed lookup fails the step (-eo pipefail) rather than publish over a build it couldn't compare with.
+          if gh release view dev-main >/dev/null 2>&1; then
+            assets=$(gh release view dev-main --json assets -q '.assets[].name')
+            if printf '%s\n' "$assets" | grep -qx dev.json; then
+              published=$(gh release download dev-main -p dev.json -O - | jq -er .commit)
+              if [ "$published" != "$GITHUB_SHA" ]; then
+                status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$published...$GITHUB_SHA" -q .status)
+                if [ "$status" = behind ]; then
+                  echo "dev-main already has $published, which is newer"
+                  exit 0
+                fi
+              fi
+            fi
+          else
+            gh release create dev-main --prerelease --latest=false --target "$GITHUB_SHA" --title "Zoes Dev" \
+              --notes "Main's newest Zoes Dev build, which installed Dev apps update to. Install it with scripts/install-dev.sh."
+          fi
+          git push -f origin "$GITHUB_SHA:refs/tags/dev-main"
+          mkdir -p "$RUNNER_TEMP/publish"
+          cp Zoes-Dev-*.zip "$RUNNER_TEMP/publish/Zoes-Dev.zip"
+          sha=$(shasum -a 256 "$RUNNER_TEMP/publish/Zoes-Dev.zip" | cut -d' ' -f1)
+          printf '{"commit":"%s","sha256":"%s"}\n' "$GITHUB_SHA" "$sha" > "$RUNNER_TEMP/publish/dev.json"
+          gh release upload dev-main "$RUNNER_TEMP/publish/Zoes-Dev.zip" --clobber
+          gh release upload dev-main "$RUNNER_TEMP/publish/dev.json" --clobber

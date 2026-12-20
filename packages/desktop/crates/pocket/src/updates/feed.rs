@@ -1,21 +1,13 @@
 //! Updates off macOS: a thread polls the release feed, then downloads, checks and stages what's new; the app puts it in
 //! place when it next quits or restarts.
-use super::Event;
+use super::{Command, Event};
 use futures::channel::mpsc::UnboundedSender;
 use gpui_kit::App;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
-
-/// The first look waits out the launch's own work.
-const FIRST_CHECK: Duration = Duration::from_secs(60);
-
-enum Command {
-    Check,
-    Every(Duration),
-}
+use std::time::Duration;
 
 /// A downloaded, verified release: on Linux its unpacked `Zoes` folder, on Windows its setup.
 struct Staged {
@@ -118,27 +110,12 @@ impl Worker {
     fn run(mut self, rx: mpsc::Receiver<Command>) {
         // What a previous run left: the folder a swap replaced, or a download it never installed.
         let _ = std::fs::remove_dir_all(&self.work);
-        let mut every = Duration::from_secs(6 * 3600);
-        let mut last = None::<Instant>;
-        let mut next = Instant::now() + FIRST_CHECK;
-        loop {
-            let asked = match rx.recv_timeout(next.saturating_duration_since(Instant::now())) {
-                Ok(Command::Check) => true,
-                Ok(Command::Every(d)) => {
-                    every = d;
-                    next = last.map_or(next, |l| l + every);
-                    continue;
-                }
-                Err(RecvTimeoutError::Timeout) => false,
-                Err(RecvTimeoutError::Disconnected) => return,
-            };
+        super::poll(rx, |asked| {
             let found = self.look();
-            last = Some(Instant::now());
-            next = Instant::now() + every;
             if let Some(event) = self.report(found, asked) {
                 let _ = self.tx.unbounded_send(event);
             }
-        }
+        });
     }
 
     fn look(&self) -> Result<Found, String> {
