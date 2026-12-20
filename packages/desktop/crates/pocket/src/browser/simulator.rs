@@ -109,9 +109,9 @@ impl Desktop {
         self.browsers.screens.get(&id).map(|(_, focus, _)| focus.clone())
     }
 
-    /// Whether Esc is for the Simulator's own: notes being pinned there with the keys on them.
+    /// Whether Esc is for the Simulator's own: notes being pinned or a test being recorded there, with the keys on them.
     pub(crate) fn sim_takes_escape(&self, window: &Window, cx: &App) -> bool {
-        self.browsers.screens.values().any(|(s, _, _)| s.read(cx).pins_with_keys(window, cx))
+        self.browsers.screens.values().any(|(s, _, _)| s.read(cx).takes_escape(window, cx))
     }
 
     /// Gives the keys to web tab `id`: its native screen when it has one, else the browser's.

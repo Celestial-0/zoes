@@ -74,17 +74,19 @@ var (
 )
 
 // use is who calls which tool, carried by the call's context to guard, which says in stopped why it ended the call.
+// says is what the call does, in other words than the tool's own.
 type use struct {
 	agent   Agent
 	tool    string
+	says    string
 	stopped error
 }
 
 type useKey struct{}
 
 // as runs one of zoes-device's tools for a.
-func as(ctx context.Context, a Agent, t tools.Tool, args json.RawMessage) (any, error) {
-	u := &use{agent: a, tool: t.Name}
+func as(ctx context.Context, a Agent, says string, t tools.Tool, args json.RawMessage) (any, error) {
+	u := &use{agent: a, tool: t.Name, says: says}
 	out, err := t.Run(context.WithValue(ctx, useKey{}, u), args)
 	if u.stopped != nil {
 		return nil, u.stopped
@@ -115,7 +117,13 @@ func (s *Service) guard(ctx context.Context, device, does string) (context.Conte
 			}
 		}, nil
 	}
+	// The user took it from its agent, which stays the one to get it back, and must look again as after any use of theirs.
+	theirs := h.taken && !mine && u.agent.users()
+	if theirs {
+		h.touches++
+	}
 	switch {
+	case theirs:
 	case h.agent.ID != "" && !mine:
 		return nil, nil, fmt.Errorf("The agent of the chat %q is using this device. Use another one, or wait until it's done", cmp.Or(h.agent.Title, "New chat"))
 	case h.taken:
@@ -123,7 +131,9 @@ func (s *Service) guard(ctx context.Context, device, does string) (context.Conte
 	case h.stepped:
 		return nil, nil, errStepped
 	}
-	h.agent, h.at, h.doing = u.agent, time.Now(), does
+	if !theirs {
+		h.agent, h.at, h.doing = u.agent, time.Now(), cmp.Or(u.says, does)
+	}
 	ctx, stop := context.WithCancelCause(ctx)
 	a := &act{stop, make(chan struct{})}
 	h.acts[a] = struct{}{}

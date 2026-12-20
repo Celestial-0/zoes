@@ -203,13 +203,14 @@ func why(err error) error {
 	return err
 }
 
-// ownPage is the page of this machine's owner: every linked machine's devices among this one's, and the notes on them.
+// ownPage is the page of this machine's owner: every linked machine's devices among this one's, the notes on them and the tests.
 func (s *Service) ownPage() http.Handler {
 	own := http.NewServeMux()
 	own.HandleFunc("GET /api/notes", s.watchNotes)
 	own.HandleFunc("POST /api/notes", s.pinNotes)
 	own.HandleFunc("DELETE /api/notes/{n}", s.removeNote)
 	own.HandleFunc("POST /api/notes/{n}/reopen", s.reopenNote)
+	s.testRoutes(own)
 	own.HandleFunc("/", s.everywhere)
 	return own
 }

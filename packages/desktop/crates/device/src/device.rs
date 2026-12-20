@@ -10,6 +10,7 @@ pub mod hold;
 pub mod logs;
 pub mod notes;
 pub mod power;
+pub mod recorded;
 #[cfg(target_os = "macos")]
 mod sim_display;
 #[cfg(not(target_os = "macos"))]

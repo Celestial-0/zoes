@@ -46,6 +46,7 @@ type Service struct {
 	idleAfter time.Duration
 
 	notes notes
+	tests tests
 }
 
 // New serves the devices this machine can reach. env is the environment Android's tools are found and run with.
@@ -60,7 +61,8 @@ func New(dir string, env func() []string) *Service {
 
 func serve(dir string, h *hub.Hub) *Service {
 	s := &Service{dir: dir, token: secret(), ownToken: secret(), hub: h, listWait: listWait, linked: map[string]*linked{}, allowed: map[string]string{},
-		holds: map[string]*hold{}, idleAfter: idleAfter, notes: notes{news: make(chan struct{})}}
+		holds: map[string]*hold{}, idleAfter: idleAfter, notes: notes{news: make(chan struct{})},
+		tests: tests{recs: map[string]*recording{}, news: make(chan struct{})}}
 	h.OnDown = s.down
 	s.tools = tools.Guarded(h, s.guard)
 	page := http.NewServeMux()

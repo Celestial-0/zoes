@@ -642,8 +642,8 @@ impl Desktop {
         self.place(cx)
     }
 
-    /// Esc gives an expanded pane back only on the panes themselves: a dialog, another screen, a terminal or a device's
-    /// notes being pinned keeps it.
+    /// Esc gives an expanded pane back only on the panes themselves: a dialog, another screen, a terminal or a device
+    /// being pinned on or recorded keeps it.
     fn escape_unzooms(&self, window: &Window, cx: &App) -> bool {
         self.screen == Screen::Sessions && self.overlay.is_none() && !self.terminal.focus.is_focused(window) && !self.sim_takes_escape(window, cx)
     }
