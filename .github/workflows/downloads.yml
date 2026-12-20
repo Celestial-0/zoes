@@ -1,0 +1,29 @@
+name: Release downloads
+
+on:
+  pull_request:
+    paths:
+      - scripts/downloads/**
+      - scripts/upload-r2.sh
+      - .github/workflows/downloads.yml
+
+permissions:
+  contents: read
+
+jobs:
+  downloads:
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: runner.os == 'Linux'
+        run: shellcheck scripts/upload-r2.sh
+      - run: aws s3api put-object --generate-cli-skeleton input | grep '"IfNoneMatch"'
+      - run: python3 -m unittest discover -s scripts/downloads
+      - run: node --test scripts/downloads/worker.test.mjs
