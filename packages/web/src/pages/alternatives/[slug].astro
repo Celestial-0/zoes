@@ -14,7 +14,7 @@ const others = alternatives.filter((o) => o !== alt);
 <Alternatives title={alt.title} description={alt.description} path={path} graph={alternativeGraph(alt)} faq={alt.faq}>
 	<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Zoes</a></li><li><a href="/alternatives/">Alternatives</a></li><li><a href={path} aria-current="page">{alt.name}</a></li></ol></nav>
 	<h1 set:html={alt.h1} />
-	<p class="checked">Last checked: November 2026. {alt.name} facts come from <Fragment set:html={alt.sources} />. Something out of date? <a href="https://github.com/mingo023/anywhere/issues">Open an issue</a>.</p>
+	<p class="checked">Last checked: November 2026. {alt.name} facts come from <Fragment set:html={alt.sources} />. Something out of date? <a href="https://github.com/usezoes/zoes/issues">Open an issue</a>.</p>
 	<p class="lede" set:html={alt.lede} />
 	<Fragment set:html={alt.intro} />
 	<figure class="alt-figure">

@@ -1,6 +1,6 @@
 # Zoes, coding agent workspace
 
-> Zoes, formerly named Anywhere (zoes.dev, github.com/mingo023/anywhere) is a coding agent workspace: an open source (MIT) desktop app for running and driving many coding agents at once in one app. It runs on macOS 13 or later, with unsigned builds for Linux (x86_64, installed with `curl -fsSL https://zoes.dev/install.sh | sh`) and Windows (x64, a per-user installer). There is no account.
+> Zoes, formerly named Anywhere (zoes.dev, github.com/usezoes/zoes) is a coding agent workspace: an open source (MIT) desktop app for running and driving many coding agents at once in one app. It runs on macOS 13 or later, with unsigned builds for Linux (x86_64, installed with `curl -fsSL https://zoes.dev/install.sh | sh`) and Windows (x64, a per-user installer). There is no account.
 
 - The desktop app is Rust on GPUI. A Go daemon, pocketd, owns the terminals, so agents keep running after the window closes.
 - It runs fourteen agent CLIs that are already installed and signed in on the machine: Claude Code (`claude`), Codex (`codex`), Cursor CLI (`cursor-agent`), Grok Build (`grok`), OpenCode (`opencode`), Pi (`pi`), omp (`omp`), fx (`fx`), Hermes Agent (`hermes`), Antigravity (`agy`), GitHub Copilot CLI (`copilot`), Kimi Code CLI (`kimi`), Cline (`cline`) and Mistral Vibe (`vibe`). It does not proxy models or resell tokens.
@@ -62,7 +62,7 @@
 
 ## Download
 
-- [Source on GitHub](https://github.com/mingo023/anywhere): Code, issues, releases and the MIT license.
+- [Source on GitHub](https://github.com/usezoes/zoes): Code, issues, releases and the MIT license.
 - [Latest macOS DMG](https://zoes.dev/download/mac): Universal, signed and notarized, updated through Sparkle.
 
 ## Optional

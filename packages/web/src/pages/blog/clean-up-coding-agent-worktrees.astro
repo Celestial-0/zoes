@@ -162,12 +162,12 @@ git worktree list --porcelain   # one field per line, with branch and lock state
 	"setup": ["pnpm install"],
 	"teardown": ["docker compose down"]
 }</code></pre>
-	<p>Zoes's own repository uses a <a href="https://github.com/mingo023/anywhere/blob/main/.anywhere/setup.sh"><code>.anywhere/setup.sh</code></a> that clones <code>target/</code> with APFS copy-on-write (<code>cp -c</code>) and symlinks the gitignored <code>third_party/</code>, so a new worktree doesn't rebuild every dependency.</p>
+	<p>Zoes's own repository uses a <a href="https://github.com/usezoes/zoes/blob/main/.anywhere/setup.sh"><code>.anywhere/setup.sh</code></a> that clones <code>target/</code> with APFS copy-on-write (<code>cp -c</code>) and symlinks the gitignored <code>third_party/</code>, so a new worktree doesn't rebuild every dependency.</p>
 	<p>What Zoes doesn't do: it doesn't measure disk use, and it doesn't delete worktrees by age or count. For that, use the commands above. The full reference is <a href="/docs/worktrees">Start an agent in a new worktree</a>.</p>
 
 	<div class="cta">
 		<p>Zoes is MIT licensed, and runs the Claude Code and Codex you already have.</p>
-		<a class="button primary" href="https://github.com/mingo023/anywhere">Star Zoes on GitHub</a>
+		<a class="button primary" href="https://github.com/usezoes/zoes">Star Zoes on GitHub</a>
 		<a class="button" href="/download/mac">Download for Mac</a>
 	</div>
 

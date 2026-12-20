@@ -56,7 +56,7 @@ const app = {
 	operatingSystem: "macOS, Linux",
 	license: "https://opensource.org/licenses/MIT",
 	downloadUrl: "https://zoes.dev/download/mac",
-	sameAs: ["https://github.com/mingo023/anywhere", "https://x.com/immint023"],
+	sameAs: ["https://github.com/usezoes/zoes", "https://x.com/immint023"],
 };
 
 const website = { "@type": "WebSite", "@id": `${site}/#website`, name: "Zoes, coding agent workspace", url: site };

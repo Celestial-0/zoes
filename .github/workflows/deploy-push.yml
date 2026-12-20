@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   relay:
-    if: github.repository == 'mingo023/zoes'
+    if: github.repository_id == '1397294753'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: push-${{ github.ref_type == 'tag' && 'production' || inputs.environment || 'dev' }}
