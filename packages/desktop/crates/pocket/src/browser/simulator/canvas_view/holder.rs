@@ -59,7 +59,8 @@ impl SimCanvas {
         let page = self.page.clone();
         cx.spawn(async move |this, cx| {
             if let Err(e) = cx.background_executor().spawn(async move { take(&page, &id, taken) }).await {
-                let _ = this.update(cx, |_, cx| cx.emit(ScreenEvent::Failed(e)));
+                let _ = this
+                    .update(cx, |_, cx| cx.emit(ScreenEvent::Failed(format!("Couldn't {} the device: {e}", if taken { "take over" } else { "give back" }))));
             }
         })
         .detach();

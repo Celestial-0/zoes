@@ -30,6 +30,7 @@ pub(crate) enum ScreenEvent {
     Shot(PathBuf),
     /// Show the page instead, with setup and the web inspector.
     Page,
+    /// Something asked for didn't happen, in a sentence.
     Failed(String),
 }
 
@@ -347,7 +348,7 @@ impl SimCanvas {
         let Some(id) = self.canvas.selected.clone() else { return };
         cx.spawn(async move |this, cx| {
             let shot = cx.background_executor().spawn(async move { api::screenshot(&page, &id) }).await;
-            this.update(cx, |_, cx| cx.emit(shot.map_or_else(ScreenEvent::Failed, ScreenEvent::Shot)))
+            this.update(cx, |_, cx| cx.emit(shot.map_or_else(|e| ScreenEvent::Failed(format!("Couldn't take a screenshot: {e}")), ScreenEvent::Shot)))
         })
         .detach();
     }
