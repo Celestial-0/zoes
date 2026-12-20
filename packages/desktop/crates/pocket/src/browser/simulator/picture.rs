@@ -6,7 +6,7 @@ use gpui_kit::*;
 
 #[cfg(target_os = "macos")]
 #[derive(Default)]
-pub(super) struct Painter;
+pub(super) struct Painter {}
 
 #[cfg(target_os = "macos")]
 impl Painter {
