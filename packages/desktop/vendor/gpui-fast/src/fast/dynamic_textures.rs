@@ -359,12 +359,13 @@ pub(crate) fn paint(
 
     // Every consumer resolves a sprite of this texture through its atlas
     // texture id — the dynamic range the renderer checks first — and never
-    // looks the tile up by id in the atlas, so the tile id here only needs
-    // to be stable within the scene; it must never be used to reach the
-    // sprite atlas.
+    // looks the tile up by id in the atlas, so the tile id here is free to
+    // carry the content version, which every cached frame compares; it must
+    // never be used to reach the sprite atlas. The sprite's `pad` can't carry
+    // it: the shaders draw a sprite with a `pad` dithered.
     let tile = AtlasTile {
         texture_id: texture.id.atlas_texture_id(),
-        tile_id: TileId(texture.id.0),
+        tile_id: TileId(painted_version(texture.id)),
         padding: 0,
         bounds: Bounds {
             origin: point(DevicePixels(0), DevicePixels(0)),
@@ -377,7 +378,7 @@ pub(crate) fn paint(
         .clamp_radii_for_quad_size(bounds.size);
     window.next_frame.scene.insert_primitive(PolychromeSprite {
         order: 0,
-        pad: painted_version(texture.id),
+        pad: 0,
         grayscale: false.into(),
         bounds,
         content_mask: window.snapped_content_mask(),
@@ -967,14 +968,14 @@ mod tests {
     /// A scene holding the texture painted over `region`'s tiles, the way
     /// [`paint`] would build it: the version the texture carries at paint
     /// time rides in the sprite's pad.
-    fn scene_with_texture(texture: DynamicTexture, pad: u32) -> Scene {
+    fn scene_with_texture(texture: DynamicTexture, version: u32) -> Scene {
         let mut scene = Scene::default();
         scene.insert_primitive(PolychromeSprite {
             order: 0,
-            pad,
+            pad: 0,
             tile: AtlasTile {
                 texture_id: texture.id.atlas_texture_id(),
-                tile_id: TileId(texture.id.0),
+                tile_id: TileId(version),
                 padding: 0,
                 bounds: Bounds {
                     origin: point(DevicePixels(0), DevicePixels(0)),
