@@ -356,6 +356,14 @@ impl SimCanvas {
         .detach();
     }
 
+    /// Puts an app dropped on a device there, with the inspector saying how it goes.
+    fn install(&mut self, id: String, paths: &ExternalPaths, cx: &mut Context<Self>) {
+        let Some(path) = paths.paths().first().cloned() else { return };
+        self.select(Some(id), cx);
+        self.set_drawer(true, cx);
+        self.inspector.update(cx, |i, cx| i.install(path, cx));
+    }
+
     /// A device from the list: selected when on the canvas, else put there, booting it when it's off.
     fn pick(&mut self, id: String, cx: &mut Context<Self>) {
         if self.canvas.get(&id).is_some() {
@@ -900,7 +908,20 @@ impl Render for SimCanvas {
             .filter_map(|d| {
                 let s = self.shown.get(&d.id)?;
                 let (at, size) = (self.canvas.to_view(d.at), self.canvas.size_in_view(d));
-                Some(div().absolute().left(px(at.x)).top(px(at.y)).w(px(size.x)).h(px(size.y)).child(s.view.clone()).into_any_element())
+                let id = d.id.clone();
+                let app = cx.listener(move |s, paths: &ExternalPaths, _, cx| s.install(id.clone(), paths, cx));
+                Some(
+                    div()
+                        .absolute()
+                        .left(px(at.x))
+                        .top(px(at.y))
+                        .w(px(size.x))
+                        .h(px(size.y))
+                        .child(s.view.clone())
+                        .drag_over::<ExternalPaths>(|s, _, _, _| s.opacity(0.6))
+                        .on_drop(app)
+                        .into_any_element(),
+                )
             })
             .collect();
         let stage = self.stage.clone();

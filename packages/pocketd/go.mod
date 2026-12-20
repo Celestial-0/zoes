@@ -35,4 +35,4 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 )
 
-replace github.com/mingo023/zoes-device => github.com/fabiojansenbr/zoes-device v0.1.2-0.20261220155756-d0acf1272159
+replace github.com/mingo023/zoes-device => github.com/fabiojansenbr/zoes-device v0.1.2-0.20261220163323-aa775b14fa66

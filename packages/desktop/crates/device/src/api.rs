@@ -225,14 +225,26 @@ fn unanswered(e: std::io::Error) -> String {
 }
 
 pub(crate) fn call(page: &str, method: &str, route: &str, payload: &[u8]) -> Result<Vec<u8>, String> {
+    send(page, method, route, &mut &payload[..], payload.len() as u64, PATIENCE)
+}
+
+/// Sends `size` bytes of `payload`, and waits up to `patience` for the answer once they are all sent.
+pub(crate) fn send(page: &str, method: &str, route: &str, payload: &mut impl Read, size: u64, patience: Duration) -> Result<Vec<u8>, String> {
     let (host, path) = split(page).ok_or("Not a loopback page")?;
     let mut tcp = TcpStream::connect(host).map_err(|e| e.to_string())?;
-    let _ = tcp.set_read_timeout(Some(PATIENCE));
-    let kind = if payload.is_empty() { "" } else { "Content-Type: application/json\r\n" };
-    write!(tcp, "{method} {path}{route} HTTP/1.0\r\nHost: {host}\r\n{kind}Content-Length: {}\r\n\r\n", payload.len()).map_err(|e| e.to_string())?;
-    tcp.write_all(payload).map_err(|e| e.to_string())?;
+    let _ = tcp.set_read_timeout(Some(patience));
+    write!(tcp, "{method} {path}{route} HTTP/1.0\r\nHost: {host}\r\nContent-Length: {size}\r\n\r\n").map_err(|e| e.to_string())?;
+    let sent = std::io::copy(&mut payload.by_ref().take(size), &mut tcp);
+    if matches!(sent, Ok(n) if n < size) {
+        return Err("It changed while it was being sent".into());
+    }
     let mut reply = Vec::new();
-    tcp.read_to_end(&mut reply).map_err(unanswered)?;
+    let heard = tcp.read_to_end(&mut reply);
+    // One that refuses early stops reading, so its answer counts for more than the failed send.
+    if reply.is_empty() {
+        sent.map_err(|e| e.to_string())?;
+        heard.map_err(unanswered)?;
+    }
     body(&reply)
 }
 

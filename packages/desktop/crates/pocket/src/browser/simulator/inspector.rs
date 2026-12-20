@@ -1,9 +1,11 @@
 //! The Simulator's floating Inspector: the selected device's settings, details, app in front, accessibility tree and
 //! buttons. It shows only what zoes-device can read or change.
 
+mod apps;
 mod logs;
 
 use super::device_view::DeviceView;
+use apps::Apps;
 use device::api;
 use device::wire::Input;
 use gpui_kit::component::tooltip::Tooltip;
@@ -11,6 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use logs::{Logs, LogsEvent};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::Duration;
 use theme::*;
 
@@ -107,6 +110,8 @@ pub(crate) struct Inspector {
     refused: Option<(String, String)>,
     tree: Load<Vec<api::Element>>,
     app: Load<(api::App, Option<api::Usage>)>,
+    /// The Apps tab's list of them, kept while it shows or puts one on the device.
+    apps: Option<Entity<Apps>>,
     /// The Logs tab, read only while it shows.
     logs: Option<(Entity<Logs>, Subscription)>,
     /// The open dropdown: the picker or a setting's key.
@@ -141,6 +146,7 @@ impl Inspector {
             refused: None,
             tree: Load::Waiting,
             app: Load::Waiting,
+            apps: None,
             logs: None,
             open: None,
             generation: 0,
@@ -165,9 +171,25 @@ impl Inspector {
         (self.settings, self.tree, self.app, self.refused, self.open) = (Load::Waiting, Load::Waiting, Load::Waiting, None, None);
         self.generation += 1;
         self.edits = Edits::default();
-        self.logs = None;
+        (self.apps, self.logs) = (None, None);
         self.load(cx);
         cx.notify();
+    }
+
+    /// Puts the app at `path` on the device shown, in its Apps tab.
+    pub(crate) fn install(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.set_tab(Tab::Apps, cx);
+        if let Some(apps) = self.installed(cx) {
+            apps.update(cx, |a, cx| a.install(path, cx));
+        }
+    }
+
+    fn installed(&mut self, cx: &mut Context<Self>) -> Option<Entity<Apps>> {
+        if self.apps.is_none() {
+            let (page, info) = (self.page.clone(), self.info.clone()?);
+            self.apps = Some(cx.new(|cx| Apps::new(page, info, cx)));
+        }
+        self.apps.clone()
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
@@ -181,9 +203,10 @@ impl Inspector {
     }
 
     fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        self.tab = tab;
-        self.open = None;
-        self.logs = None;
+        if tab != self.tab {
+            (self.apps, self.logs) = (None, None);
+        }
+        (self.tab, self.open) = (tab, None);
         self.load(cx);
         cx.notify();
     }
@@ -731,7 +754,7 @@ impl Render for Inspector {
         let content = match self.tab {
             Tab::Settings => self.settings_tab(cx),
             Tab::Info => self.info_tab(cx),
-            Tab::Apps => div().child(heading("App in front")).child(self.app_card()).into_any_element(),
+            Tab::Apps => div().child(heading("App in front")).child(self.app_card()).children(self.installed(cx)).into_any_element(),
             Tab::Logs => self.logs_tab(window, cx),
             Tab::Accessibility => self.tree_tab(cx),
             Tab::Actions => self.actions_tab(cx),

@@ -1,6 +1,7 @@
 //! A device zoes-device streams, decoded natively so the desktop draws it without a web page.
 
 pub mod api;
+pub mod apps;
 #[cfg(target_os = "macos")]
 mod decoder;
 mod events;
