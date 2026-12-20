@@ -692,7 +692,10 @@ impl Desktop {
         }
         let mut panes = false;
         let body = match self.session_tree(cx) {
-            _ if self.shown_create(cx).is_some() => self.creating_page(window, cx),
+            _ if self.shown_create(cx).is_some() => {
+                panes = true;
+                self.creating_page(window, cx)
+            }
             Some(_) if self.idle_main(cx) => {
                 // Every way onto the main checkout ends here, and opening the page needs the window; re-checked since the frame may be stale by then.
                 cx.defer_in(window, |this, window, cx| {

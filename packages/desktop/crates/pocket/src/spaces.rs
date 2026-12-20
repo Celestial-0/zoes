@@ -52,11 +52,6 @@ pub(crate) fn on_host(label: &str, host: Option<&str>) -> String {
     host.map_or_else(|| format!("{label}\u{2026}"), |h| format!("{label} on {h}\u{2026}"))
 }
 
-/// A page's crumbs, led by the machine's name unless it is This Mac.
-pub(crate) fn crumbs(machine: Option<String>, rest: impl IntoIterator<Item = String>) -> Vec<String> {
-    machine.into_iter().chain(rest).collect()
-}
-
 pub(crate) use project::start::Reach;
 
 pub(crate) fn reach(space: &Space, link: Option<&Link>) -> Reach {
@@ -114,7 +109,7 @@ pub(crate) fn unadded(projects: Vec<String>, added: &[String]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Reach, Space, arranged, crumbs, labelled, on_host, order, reach, space_of, unadded};
+    use super::{Reach, Space, arranged, labelled, on_host, order, reach, space_of, unadded};
     use agents::hosts::{Failure, Link};
 
     fn host(id: &str) -> Space {
@@ -140,13 +135,6 @@ mod tests {
     #[test]
     fn an_action_on_a_host_names_it_and_one_on_this_mac_does_not() {
         assert_eq!([on_host("Open folder", Some("devbox")), on_host("Open folder", None)], ["Open folder on devbox\u{2026}", "Open folder\u{2026}"]);
-    }
-
-    #[test]
-    fn a_page_on_a_host_names_it_first_and_one_on_this_mac_does_not() {
-        let page = || ["api".to_string(), "New session".to_string()];
-        assert_eq!(crumbs(Some("devbox".into()), page()), ["devbox", "api", "New session"]);
-        assert_eq!(crumbs(None, page()), ["api", "New session"]);
     }
 
     #[test]
