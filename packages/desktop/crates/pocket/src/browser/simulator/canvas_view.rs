@@ -555,14 +555,12 @@ fn separator() -> Div {
 
 /// A capsule of buttons floating over the canvas.
 fn capsule() -> Div {
-    div()
+    ui::pop(div())
         .flex()
         .items_center()
         .gap(px(2.))
         .p(px(5.))
         .rounded(px(30.))
-        .bg(POPOVER_GLASS)
-        .backdrop_blur(px(20.))
         .shadow(vec![ui::shadow(rgba(0x00000033), 4., 18.), ui::ring(SEPARATOR, 1.)])
         .occlude()
 }
