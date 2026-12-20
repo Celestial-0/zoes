@@ -28,6 +28,9 @@ type Test struct {
 	Device string `json:"device"`
 	At     int64  `json:"at"`
 	Steps  []Step `json:"steps"`
+	// Uses is the other apps its steps brought in front, as one opened from the home screen. A run closes them first,
+	// or each would go on from where the last run, or the user, left it.
+	Uses []string `json:"uses,omitempty"`
 }
 
 // said is a test's steps in words.

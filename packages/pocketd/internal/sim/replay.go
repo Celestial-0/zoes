@@ -233,6 +233,12 @@ func (p *player) play(ctx context.Context) error {
 
 // begin puts the device where the recording started.
 func (p *player) begin(ctx context.Context) error {
+	for _, app := range p.t.Uses {
+		// One the device doesn't have, as on the other platform, or that isn't open, has nothing to close.
+		if err := p.act(ctx, "Closing "+app, "device_close_app", map[string]any{"app": app}); err != nil && (used(err) || ctx.Err() != nil) {
+			return err
+		}
+	}
 	if p.t.App == "" {
 		return p.act(ctx, "Going to the home screen", "device_press", map[string]any{"button": "home"})
 	}

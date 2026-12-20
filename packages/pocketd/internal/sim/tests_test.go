@@ -47,6 +47,8 @@ type shop struct {
 	crashed string
 	// fades is how long the screen the home button leaves still shows, as while an iPhone's icons fly in.
 	fades time.Duration
+	// left is the app's screen when the home button was pressed, where its icon takes it back while it still runs.
+	left string
 }
 
 func newShop(p device.Platform) *shop {
@@ -143,8 +145,12 @@ func (s shopSession) Touch(_ context.Context, t device.Touch) error {
 	}
 	switch on.Label {
 	case "Shop":
-		if on.ID != "back" {
-			s.at, s.pid = "sign", 7
+		switch {
+		case on.ID == "back":
+		case s.pid != 0 && s.left != "":
+			s.at = s.left
+		default:
+			s.at, s.pid, s.name, s.word, s.scrolled, s.focus = "sign", 7, "", "", 0, nil
 		}
 	case "Name":
 		s.focus = &s.name
@@ -193,6 +199,9 @@ func (s shopSession) Key(_ context.Context, k device.Key) error {
 func (s shopSession) Press(_ context.Context, b device.Button) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if b == device.Home && s.at != "home" {
+		s.left = s.at
+	}
 	if b == device.Home && s.fades > 0 {
 		time.AfterFunc(s.fades, func() {
 			s.mu.Lock()
@@ -217,8 +226,29 @@ func (s shopSession) Uninstall(context.Context, string) error { return nil }
 func (s shopSession) Terminate(context.Context, string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.at, s.pid = "home", 0
+	s.at, s.pid, s.left = "home", 0, ""
 	return nil
+}
+
+// WatchApps tells the app in front once, which is all a recording asks.
+func (s shopSession) WatchApps(ctx context.Context) (<-chan device.App, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ch := make(chan device.App, 1)
+	if s.at == "home" {
+		ch <- device.App{ID: "launcher", Name: "Home", Home: true}
+	} else {
+		ch <- device.App{ID: s.app, Name: "Shop", PID: s.pid}
+	}
+	go func() {
+		<-ctx.Done()
+		close(ch)
+	}()
+	return ch, nil
+}
+func (s shopSession) AppIcon(context.Context, string) ([]byte, error) { return nil, device.ErrNotFound }
+func (s shopSession) Usage(context.Context, device.App) (device.Usage, error) {
+	return device.Usage{}, nil
 }
 func (s shopSession) Launch(_ context.Context, id string) error {
 	s.mu.Lock()
@@ -410,6 +440,30 @@ func TestARunWaitsForTheScreenTheStepBeforeLeftToGo(t *testing.T) {
 		pixel.fades = 2 * time.Second
 		ok(t, testDo(t, s, "run", onPixel("test", "x")))
 		// A tap on the way back, still there, would leave the home screen.
+		if r := ended(s, "U1"); r.State != runPassed || pixel.at != "sign" {
+			t.Fatalf("%+v, at %s", r, pixel.at)
+		}
+	})
+}
+
+func TestARunOpensTheAppsTheRecordingUsedAnew(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, pixel, _ := shops(t)
+		ok(t, testDo(t, s, "record", onPixel()))
+		time.Sleep(5 * time.Second)
+		ok(t, testDo(t, s, "step", onPixel("step", Step{Do: "tap", X: .5, Y: .13})))
+		time.Sleep(5 * time.Second)
+		ok(t, testDo(t, s, "step", onPixel("step", Step{Do: "see", X: .5, Y: .23})))
+		ok(t, testDo(t, s, "save", onPixel("name", "Open")))
+		test := s.tests.list[0]
+		if !slices.Equal(test.Uses, []string{"dev.shop"}) || test.App != "" {
+			t.Fatalf("%+v", test)
+		}
+		// Left signed in, the shop would come back there from its icon.
+		pixel.mu.Lock()
+		pixel.at, pixel.pid = "in", 7
+		pixel.mu.Unlock()
+		ok(t, testDo(t, s, "run", onPixel("test", test.ID)))
 		if r := ended(s, "U1"); r.State != runPassed || pixel.at != "sign" {
 			t.Fatalf("%+v, at %s", r, pixel.at)
 		}

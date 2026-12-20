@@ -39,9 +39,11 @@ type recording struct {
 	// before and last are the screen as it was read the last two times.
 	before, last reading
 	// off is the device being off, which ends the reading and leaves the steps to be saved.
-	off  bool
-	wake chan struct{}
-	stop context.CancelFunc
+	off bool
+	// fronted is the act after which the app in front was last asked for.
+	fronted time.Time
+	wake    chan struct{}
+	stop    context.CancelFunc
 	// turn has steps done in the order they came.
 	turn sync.Mutex
 }
@@ -209,13 +211,35 @@ func (s *Service) follow(ctx context.Context, r *recording) {
 		if r.ready() != was {
 			k.tell()
 		}
+		acted := r.acted
+		ask := r.ready() && !r.fronted.Equal(acted)
 		k.mu.Unlock()
+		if ask {
+			s.front(ctx, r, acted)
+		}
 		// The longer nothing was done, the less there is to see.
 		select {
 		case <-r.wake:
 		case <-time.After(min(5*time.Second, max(time.Second, since/6))):
 		case <-ctx.Done():
 		}
+	}
+}
+
+// front adds the app in front of r's device, once what was done at acted has come up, to the apps r uses. A device
+// that can't tell is left at what its screen shows.
+func (s *Service) front(ctx context.Context, r *recording, acted time.Time) {
+	out, err := s.act(ctx, r.by, "", "device_app", r.device, nil)
+	var v struct{ App device.App }
+	if b, _ := json.Marshal(out); err == nil {
+		err = json.Unmarshal(b, &v)
+	}
+	k := &s.tests
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	r.fronted = acted
+	if id := v.App.ID; err == nil && id != "" && !v.App.Home && id != r.App && !slices.Contains(r.Uses, id) {
+		r.Uses = append(r.Uses, id)
 	}
 }
 
