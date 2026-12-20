@@ -1,5 +1,6 @@
 //! The few calls the native view makes to zoes-device's HTTP API. pocketd serves it on loopback over plain HTTP.
 
+use crate::hold::Agent;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
@@ -22,6 +23,9 @@ pub struct Info {
     /// The linked machine it is on, by id; empty for this one.
     #[serde(default)]
     pub machine: String,
+    /// The chat whose agent uses it.
+    #[serde(default, rename = "usedBy")]
+    pub used_by: Option<Agent>,
     /// That machine's name.
     #[serde(skip)]
     pub on: String,
@@ -220,7 +224,7 @@ fn unanswered(e: std::io::Error) -> String {
     }
 }
 
-fn call(page: &str, method: &str, route: &str, payload: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn call(page: &str, method: &str, route: &str, payload: &[u8]) -> Result<Vec<u8>, String> {
     let (host, path) = split(page).ok_or("Not a loopback page")?;
     let mut tcp = TcpStream::connect(host).map_err(|e| e.to_string())?;
     let _ = tcp.set_read_timeout(Some(PATIENCE));
@@ -233,7 +237,7 @@ fn call(page: &str, method: &str, route: &str, payload: &[u8]) -> Result<Vec<u8>
 }
 
 /// `http://host:port/path/` into `host:port` and `/path/`, with the path ending in a slash.
-fn split(page: &str) -> Option<(&str, String)> {
+pub(crate) fn split(page: &str) -> Option<(&str, String)> {
     let rest = page.strip_prefix("http://")?;
     let rest = rest.split(['?', '#']).next()?;
     let (host, path) = rest.split_once('/').unwrap_or((rest, ""));

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -14,7 +16,7 @@ import (
 	"pocketd/internal/orch"
 )
 
-const listDescription = "List the iOS simulators, Android emulators and phones of this machine and of the linked machines agents may use, and which are running. Pass a device's id to the other device tools."
+const listDescription = "List the iOS simulators, Android emulators and phones of this machine and of the linked machines agents may use, which are running, and the chat whose agent uses each. Pass a device's id to the other device tools."
 
 // Tools are zoes-device's tools for agents, on this machine's devices and on linked machines'. A screenshot is saved
 // and answered with its path, since pocketd's tools answer in text.
@@ -27,7 +29,58 @@ func (s *Service) Tools() []mcp.Tool {
 		}
 		list = append(list, mcp.Tool{Name: t.Name, Group: "C", Description: about, Schema: t.Schema, Run: run})
 	}
-	return list
+	return append(list, mcp.Tool{Name: "device_release", Group: "C", Schema: releaseSchema, Run: s.releaseTool,
+		Description: "Let other agents use a device you're done with, or every one you use when no device is passed. Acting on a device makes it yours until then, until this chat closes, or until you leave it alone for 10 minutes."})
+}
+
+const releaseSchema = `{"type":"object","additionalProperties":false,"properties":{"device":{"type":"string","description":"Device id from device_list."}},"required":[]}`
+
+// releaseTool lets go of what c's agent uses, here and on linked machines.
+func (s *Service) releaseTool(ctx context.Context, c *mcp.Call) (any, error) {
+	var args struct{ Device string }
+	if len(c.Args) > 0 {
+		if err := json.Unmarshal(c.Args, &args); err != nil {
+			return nil, err
+		}
+	}
+	machine, local := s.place(args.Device)
+	if machine != "" {
+		return "Released", s.releaseThere(ctx, machine, c.Caller.ID, local)
+	}
+	s.release(c.Caller.ID, local)
+	if local == "" {
+		for _, m := range s.usedBy(c.Caller.ID) {
+			if err := s.releaseThere(ctx, m, c.Caller.ID, ""); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return "Released", nil
+}
+
+func (s *Service) releaseThere(ctx context.Context, machine, agent, device string) error {
+	body, err := json.Marshal(released{agent, device})
+	if err != nil {
+		return err
+	}
+	var ok any
+	return s.call(ctx, machine, http.MethodPost, "api/release", bytes.NewReader(body), &ok)
+}
+
+// released is an agent's use of a device, or of every device for "", coming to its end on the device's machine.
+type released struct {
+	Agent  string `json:"agent"`
+	Device string `json:"device,omitempty"`
+}
+
+func (s *Service) releaseFor(w http.ResponseWriter, r *http.Request) {
+	var a released
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&a); err != nil {
+		reply(w, http.StatusBadRequest, err)
+		return
+	}
+	s.release(a.Agent, a.Device)
+	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // onDevice runs t where the device it names is.
@@ -40,13 +93,17 @@ func (s *Service) onDevice(t tools.Tool) func(context.Context, *mcp.Call) (any, 
 		}
 		machine, local := s.place(id)
 		if machine == "" {
-			return s.answer(t.Run(ctx, c.Args))
+			return s.answer(as(ctx, agentOf(c), t, c.Args))
 		}
 		if err := s.allow(ctx, c, machine); err != nil {
 			return nil, err
 		}
 		args["device"], _ = json.Marshal(local)
-		body, err := json.Marshal(args)
+		here, err := json.Marshal(args)
+		if err != nil {
+			return nil, err
+		}
+		body, err := json.Marshal(asked{agentOf(c), here})
 		if err != nil {
 			return nil, err
 		}
@@ -74,6 +131,21 @@ func (s *Service) answer(out any, err error) (any, error) {
 	return map[string]string{"path": path}, nil
 }
 
+// agentOf is the agent that makes c. A chat with no title yet goes by its folder's name, as it does in the sidebar.
+func agentOf(c *mcp.Call) Agent {
+	title := c.Caller.Title
+	if title == "" && c.Caller.Cwd != "" {
+		title = filepath.Base(c.Caller.Cwd)
+	}
+	return Agent{ID: c.Caller.ID, Title: title}
+}
+
+// asked is a tool's call as it crosses machines.
+type asked struct {
+	Agent Agent           `json:"agent"`
+	Args  json.RawMessage `json:"args"`
+}
+
 // ran is a tool's result as it crosses machines.
 type ran struct {
 	Result   any    `json:"result,omitempty"`
@@ -88,12 +160,12 @@ func (s *Service) runFor(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	var args json.RawMessage
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&args); err != nil {
+	var a asked
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&a); err != nil {
 		reply(w, http.StatusBadRequest, err)
 		return
 	}
-	out, err := s.tools[i].Run(r.Context(), args)
+	out, err := as(r.Context(), a.Agent, s.tools[i], a.Args)
 	if err != nil {
 		reply(w, http.StatusUnprocessableEntity, err)
 		return
@@ -107,11 +179,7 @@ func (s *Service) runFor(w http.ResponseWriter, r *http.Request) {
 
 // listFor lists this machine's devices and those of the machines the user lets agents use.
 func (s *Service) listFor(ctx context.Context, _ *mcp.Call) (any, error) {
-	list, problems := s.hub.List(ctx)
-	all := make([]placed, 0, len(list))
-	for _, d := range list {
-		all = append(all, placed{Info: d})
-	}
+	all, problems := s.here(ctx)
 	machines, there := s.elsewhere(ctx, s.listWait)
 	barred := func(machine string) bool { return s.Machines.Agents(machine) == "nothing" }
 	there = slices.DeleteFunc(there, func(d placed) bool { return barred(d.Machine) })
@@ -147,13 +215,51 @@ func (s *Service) allow(ctx context.Context, c *mcp.Call, machine string) error 
 	return nil
 }
 
-// Closed forgets what agent was allowed.
+// Closed ends what agent was allowed and the devices it used.
 func (s *Service) Closed(agent string) {
+	s.release(agent, "")
+	for _, m := range s.usedBy(agent) {
+		s.forget(agent, m)
+	}
+}
+
+// Rechecked ends the use of linked machines' devices that the user no longer allows as they did.
+func (s *Service) Rechecked() {
+	if s.Machines == nil {
+		return
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	for key := range s.allowed {
-		if strings.HasPrefix(key, agent+" ") {
-			delete(s.allowed, key)
+	allowed := maps.Clone(s.allowed)
+	s.mu.Unlock()
+	for key, as := range allowed {
+		if agent, machine, _ := strings.Cut(key, " "); s.Machines.Agents(machine) != as {
+			s.forget(agent, machine)
 		}
 	}
+}
+
+// usedBy is the linked machines whose devices agent was let use.
+func (s *Service) usedBy(agent string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for key := range s.allowed {
+		if m, ok := strings.CutPrefix(key, agent+" "); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// forget has agent ask again before it uses machine's devices, and lets go of those it has. A machine that can't be
+// told lets them go by itself, once the agent has been quiet there.
+func (s *Service) forget(agent, machine string) {
+	s.mu.Lock()
+	delete(s.allowed, agent+" "+machine)
+	s.mu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), s.listWait)
+		defer cancel()
+		s.releaseThere(ctx, machine, agent, "")
+	}()
 }

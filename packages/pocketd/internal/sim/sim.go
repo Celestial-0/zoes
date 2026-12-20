@@ -40,6 +40,9 @@ type Service struct {
 	linked map[string]*linked
 	// allowed is what the user let agents do on a machine when they let one use its devices, by agent and machine.
 	allowed map[string]string
+	// holds is who uses each of this machine's devices.
+	holds     map[string]*hold
+	idleAfter time.Duration
 }
 
 // New serves the devices this machine can reach. env is the environment Android's tools are found and run with.
@@ -53,8 +56,15 @@ func New(dir string, env func() []string) *Service {
 }
 
 func serve(dir string, h *hub.Hub) *Service {
-	s := &Service{dir: dir, token: secret(), ownToken: secret(), hub: h, tools: tools.Tools(h), listWait: listWait, linked: map[string]*linked{}, allowed: map[string]string{}}
-	s.page = server.New(h, server.Options{ShotsDir: s.shots()})
+	s := &Service{dir: dir, token: secret(), ownToken: secret(), hub: h, listWait: listWait, linked: map[string]*linked{}, allowed: map[string]string{},
+		holds: map[string]*hold{}, idleAfter: idleAfter}
+	s.tools = tools.Guarded(h, s.guard)
+	page := http.NewServeMux()
+	page.HandleFunc("GET /api/devices", s.listHere)
+	page.HandleFunc("GET /api/devices/{id}/use", s.watchUse)
+	page.HandleFunc("POST /api/devices/{id}/use", s.setUse)
+	page.Handle("/", server.New(h, server.Options{ShotsDir: s.shots(), OnInput: s.touched}))
+	s.page = page
 	return s
 }
 

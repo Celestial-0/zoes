@@ -3,6 +3,7 @@
 //! right.
 
 mod device_list;
+mod holder;
 
 use super::canvas::{Canvas, Hit, PILL, Pt, label_mid, pt};
 use super::device_view::{DeviceEvent, DeviceView, screen_radius};
@@ -15,6 +16,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use holder::Holder;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -44,6 +46,7 @@ struct Shown {
     unit: Rc<Cell<f32>>,
     frame: Rc<Cell<bool>>,
     paused: bool,
+    holder: Holder,
     _sub: Subscription,
 }
 
@@ -232,7 +235,8 @@ impl SimCanvas {
             });
             let (unit, frame) = (view.read(cx).unit.clone(), view.read(cx).frame.clone());
             frame.set(self.canvas.frame);
-            self.shown.insert(key, Shown { view, unit, frame, paused: false, _sub });
+            let holder = Self::follow_holder(&self.page, &key, cx);
+            self.shown.insert(key, Shown { view, unit, frame, paused: false, holder, _sub });
         }
         if self.canvas.selected.is_none() {
             self.canvas.selected = self.canvas.devices.first().map(|d| d.id.clone());
@@ -935,7 +939,8 @@ impl Render for SimCanvas {
                 cx.notify();
             }))
             .children(devices)
-            .children(self.marks(cx));
+            .children(self.marks(cx))
+            .children(self.holders(cx));
         let drawer = (t > 0.01).then(|| {
             ui::sheet(div())
                 .absolute()
@@ -1078,7 +1083,17 @@ mod tests {
 
     fn info(id: &str, name: &str, kind: &str, booted: bool) -> Info {
         let machine = id.split_once('~').map_or("", |(m, _)| m).into();
-        Info { id: id.into(), name: name.into(), platform: "android".into(), os: String::new(), booted, kind: kind.into(), machine, on: String::new() }
+        Info {
+            id: id.into(),
+            name: name.into(),
+            platform: "android".into(),
+            os: String::new(),
+            booted,
+            kind: kind.into(),
+            machine,
+            used_by: None,
+            on: String::new(),
+        }
     }
 
     fn starting(list: &[Info]) -> HashMap<String, Info> {
