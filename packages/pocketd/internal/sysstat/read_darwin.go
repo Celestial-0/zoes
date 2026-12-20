@@ -270,7 +270,7 @@ import (
 
 // Read reports this machine. A process that exits mid-read is left out.
 func Read(procs bool) (Stats, error) {
-	st := Stats{T: time.Now().UnixMilli(), Cores: runtime.NumCPU()}
+	st := Stats{T: time.Now().UnixMilli(), Cores: runtime.NumCPU(), Arch: runtime.GOARCH}
 
 	var busy, total, user, system C.uint64_t
 	if C.cpu_ticks(&busy, &total, &user, &system) != 0 {

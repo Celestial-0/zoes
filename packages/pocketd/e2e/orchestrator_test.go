@@ -522,6 +522,7 @@ func TestAChatOnABigStoreFromBeforeKeepsItsTimelineAndWritesWithoutStalling(t *t
 		`ALTER TABLE requests DROP COLUMN closed_at`,
 		`ALTER TABLE requests DROP COLUMN outcome`,
 		`ALTER TABLE requests DROP COLUMN choice`,
+		`ALTER TABLE delegations DROP COLUMN requires_os`,
 		`DROP TABLE task_comments`,
 		`DROP TABLE checkpoints`,
 		`DROP TRIGGER bot_library_gone`,

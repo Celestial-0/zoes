@@ -1,6 +1,28 @@
 package sharework
 
-import "pocketd/internal/sysstat"
+import (
+	"strings"
+
+	"pocketd/internal/sysstat"
+)
+
+const (
+	MacOS = "macos"
+	Linux = "linux"
+)
+
+func KnownOS(os string) bool { return os == "" || os == MacOS || os == Linux }
+
+func OS(st sysstat.Stats) string {
+	switch {
+	case st.System == "":
+		return ""
+	case strings.HasPrefix(st.System, "macOS"):
+		return MacOS
+	default:
+		return Linux
+	}
+}
 
 func MinuteCPU(readings []sysstat.Stats) float64 {
 	if len(readings) < 2 {
@@ -29,5 +51,10 @@ func (s *Service) Observe(id string, reading sysstat.Stats) float64 {
 		list = list[1:]
 	}
 	s.readings[id] = list
+	// Readings come only when a task is placed or the Machines are listed, so the ticks may span milliseconds or
+	// hours, or a reboot; the one-minute load average stands in for any span far from a minute.
+	if span := reading.T - list[0].T; (span < 30000 || span > 120000 || list[0].Boot != reading.Boot) && reading.Cores > 0 {
+		return min(1, reading.Load[0]/float64(reading.Cores))
+	}
 	return MinuteCPU(list)
 }

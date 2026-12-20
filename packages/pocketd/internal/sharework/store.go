@@ -48,6 +48,9 @@ func (s *Service) Set(p proto.MachineTasks, who string) error {
 	return err
 }
 
+// ErrNoMachine is a task no Machine can take, now or after the ones busy finish.
+var ErrNoMachine = errors.New("No machine can take this task")
+
 func (s *Service) Reserve(id, requested, caller string, machines []Machine) (string, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -73,23 +76,7 @@ func (s *Service) Reserve(id, requested, caller string, machines []Machine) (str
 	if first != id {
 		return "", false, nil
 	}
-	rows, err := s.db.Query(`SELECT machine_id,COUNT(*) FROM task_placements WHERE state='placed' GROUP BY machine_id`)
-	if err != nil {
-		return "", false, err
-	}
-	counts := map[string]int{}
-	for rows.Next() {
-		var key string
-		var count int
-		if err = rows.Scan(&key, &count); err != nil {
-			break
-		}
-		counts[key] = count
-	}
-	if rowErr := rows.Err(); err == nil {
-		err = rowErr
-	}
-	rows.Close()
+	counts, err := s.placed()
 	if err != nil {
 		return "", false, err
 	}
@@ -110,12 +97,47 @@ func (s *Service) Reserve(id, requested, caller string, machines []Machine) (str
 		}
 		if !possible {
 			_, err = s.db.Exec(`DELETE FROM task_placements WHERE id=?`, id)
-			return "", false, errors.Join(errors.New("No machine can take this task"), err)
+			return "", false, errors.Join(ErrNoMachine, err)
 		}
 		return "", false, nil
 	}
 	_, err = s.db.Exec(`UPDATE task_placements SET machine_id=?,state='placed' WHERE id=?`, selected, id)
 	return selected, err == nil, err
+}
+
+// placed counts the tasks placed on each Machine, by id.
+func (s *Service) placed() (map[string]int, error) {
+	rows, err := s.db.Query(`SELECT machine_id,COUNT(*) FROM task_placements WHERE state='placed' GROUP BY machine_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	counts := map[string]int{}
+	for rows.Next() {
+		var key string
+		var count int
+		if err = rows.Scan(&key, &count); err != nil {
+			return nil, err
+		}
+		counts[key] = count
+	}
+	return counts, rows.Err()
+}
+
+// WithPlaced adds the tasks already placed on each Machine to its running and reserved counts, as Reserve sees them.
+func (s *Service) WithPlaced(machines []Machine) ([]Machine, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	counts, err := s.placed()
+	if err != nil {
+		return nil, err
+	}
+	out := append([]Machine(nil), machines...)
+	for i := range out {
+		out[i].Running += counts[out[i].ID]
+		out[i].Reserved += counts[out[i].ID]
+	}
+	return out, nil
 }
 
 func (s *Service) Acquire(ctx context.Context, id, requested, caller string, read func(context.Context) ([]Machine, error)) (string, error) {

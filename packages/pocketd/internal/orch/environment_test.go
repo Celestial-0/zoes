@@ -383,3 +383,40 @@ func TestAPlacedTaskReportsTheAccessItsMachineActuallyAllowed(t *testing.T) {
 		t.Fatal(d.Delegations[0].Access)
 	}
 }
+
+func TestAnOSRequirementSurvivesTheQueueToTheLaunch(t *testing.T) {
+	full := parentState("working", 0)
+	full.Running = full.Limits.PerMac
+	d, err := decide(full, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "codex", Brief: "swift test", Environment: "auto", RequiresOS: "macos"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := openTest(t)
+	if err := s.Tx(func(tx *Tx) error { return putDelegation(tx, d.Delegations[0]) }); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := s.Delegations(`task_id=?`, d.Delegations[0].TaskID)
+	if err != nil || len(stored) != 1 || stored[0].RequiresOS != "macos" {
+		t.Fatalf("stored %+v, %v", stored, err)
+	}
+	room := parentState("working", 0)
+	room.Children = stored
+	if d, err = decide(room, Command{Kind: CmdDelegatePump, Session: "p"}); err != nil || len(d.Effects) != 1 {
+		t.Fatalf("%v, %d effects", err, len(d.Effects))
+	}
+	if p := launchPayload(t, d.Effects[0]); p.Env != "auto" || p.RequiresOS != "macos" {
+		t.Errorf("launch = %+v, want auto on macos", p)
+	}
+}
+
+func TestAnOSRequirementNeedsAutoAndAKnownOS(t *testing.T) {
+	for _, p := range []DelegatePayload{{Environment: "devbox", RequiresOS: "macos"}, {RequiresOS: "linux"}, {Environment: "auto", RequiresOS: "windows"}} {
+		p.Agent, p.Brief = "codex", "fix it"
+		if _, err := decide(parentState("working", 0), NewCommand("c", CmdDelegate, "p", p)); err == nil {
+			t.Errorf("%+v was accepted", p)
+		}
+	}
+	if _, err := decide(parentState("working", 0), NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "codex", Brief: "fix it", Environment: "auto", RequiresOS: "linux"})); err != nil {
+		t.Fatal(err)
+	}
+}

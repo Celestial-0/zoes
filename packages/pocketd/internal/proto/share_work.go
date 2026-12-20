@@ -29,6 +29,7 @@ type TaskRequest struct {
 	Effort    string `json:"effort,omitempty"`
 	Title     string `json:"title"`
 	Brief     string `json:"brief"`
+	OS        string `json:"os,omitempty"`
 }
 type TaskResult struct {
 	Access      string `json:"access,omitempty"`

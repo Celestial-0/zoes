@@ -128,6 +128,8 @@ type (
 		ClientRequestID string `json:"clientRequestId,omitempty"`
 		Environment     string `json:"environmentId,omitempty"`
 		HostProject     string `json:"hostProject,omitempty"`
+		// RequiresOS is "macos" or "linux", or "" for any OS.
+		RequiresOS string `json:"requiresOs,omitempty"`
 		// OutsideGit is the caller's Project not being a git repository, which the tool finds.
 		OutsideGit bool `json:"outsideGit,omitempty"`
 		// Bot is the member the caller hands the job to, by name or by a template key; empty or "dev" starts a worker.
@@ -188,6 +190,7 @@ type (
 		Chat        bool   `json:"chat,omitempty"`
 		Env         string `json:"environmentId,omitempty"`
 		HostProject string `json:"hostProject,omitempty"`
+		RequiresOS  string `json:"requiresOs,omitempty"`
 		SteppedDown string `json:"steppedDown,omitempty"`
 		// Bot is the member name the caller gave; a launch queued by 0.1.81 carries a role here.
 		Bot string `json:"bot,omitempty"`
@@ -898,7 +901,13 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	// A bot runs on the computer its owner picked, and its workers with it: a hand-off opens the bot where it runs, and
 	// a bot's worker starts beside its Home chat, as that bot. An environment named for either changes nothing.
 	if st.Hop.Target != "" || st.Hop.Caller != nil {
-		p.Environment, p.HostProject = "", ""
+		p.Environment, p.HostProject, p.RequiresOS = "", "", ""
+	}
+	if p.RequiresOS != "" && p.RequiresOS != "macos" && p.RequiresOS != "linux" {
+		return Decision{}, refuse(CodeInvalid, "requires.os is macos or linux")
+	}
+	if p.RequiresOS != "" && p.Environment != "auto" {
+		return Decision{}, refuse(CodeInvalid, "requires needs environmentId auto; a Machine you name already fixes the OS")
 	}
 	// A hand-off to a bot runs in its Home chat at the bot's own mode, and goes any depth; session lineage caps plain
 	// sessions' children.
@@ -966,7 +975,7 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	}
 	t := Delegation{TaskID: p.TaskID, ParentID: parent.ID, Title: title, Role: p.Role, Agent: p.Agent, Model: p.Model, Effort: p.Effort, Brief: p.Brief,
 		Isolation: isolation, Mode: mode, Status: TaskQueued, Access: access, SteppedDown: stepped, CompletionWake: wake, Delivery: DeliverNone,
-		PlacedAuto: p.Environment == "auto", ClientRequestID: p.ClientRequestID, ParentTurn: st.Turn, Environment: p.Environment, HostProject: cmp.Or(named, p.HostProject), Bot: p.Bot, BotID: st.Hop.Target, Depth: max(parent.Depth, st.HandedDepth) + 1, CreatedAt: st.Now, Goal: p.Goal}
+		PlacedAuto: p.Environment == "auto", ClientRequestID: p.ClientRequestID, ParentTurn: st.Turn, Environment: p.Environment, HostProject: cmp.Or(named, p.HostProject), RequiresOS: p.RequiresOS, Bot: p.Bot, BotID: st.Hop.Target, Depth: max(parent.Depth, st.HandedDepth) + 1, CreatedAt: st.Now, Goal: p.Goal}
 	if t.TaskID == "" {
 		t.TaskID = ids.next("task")
 	}
@@ -1013,7 +1022,7 @@ func launchEffect(t Delegation, parent Session, fromBot bool) Effect {
 	}
 	e := effect("launch:"+t.TaskID, EffLaunch, LaunchPayload{TaskID: t.TaskID, Parent: parent.ID, Agent: t.Agent, Model: t.Model, Effort: t.Effort, Access: t.Access,
 		Prompt: t.Brief, Title: t.Title, Project: project, Cwd: cwd, Checkout: checkout, Depth: parent.Depth + 1, CreatedBy: "agent", Rel: "subagent", Chat: true,
-		Env: t.Environment, HostProject: t.HostProject, Bot: t.Bot, BotID: t.BotID, FromBot: fromBot})
+		Env: t.Environment, HostProject: t.HostProject, RequiresOS: t.RequiresOS, Bot: t.Bot, BotID: t.BotID, FromBot: fromBot})
 	e.Then, e.Else = CmdDelegateStarted, CmdDelegateFailed
 	return e
 }

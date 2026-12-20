@@ -21,6 +21,8 @@ type Stats struct {
 	Mem     Mem        `json:"mem"`
 	Disk    Disk       `json:"disk"`
 	Net     Net        `json:"net"`
+	// Arch is GOARCH; "" from an older pocketd.
+	Arch string `json:"arch,omitempty"`
 	// GPU and Battery are macOS only; each is nil when the machine has none or
 	// does not say.
 	GPU     *GPU     `json:"gpu,omitempty"`
