@@ -147,6 +147,27 @@ const STEPS: &[(&str, Step)] = &[
             v.toggle_row(&id, false, cx);
         });
     }),
+    ("chat-live-open", |d, _, cx| {
+        let Some(agent) = d.session().map(str::to_string) else { return };
+        let Some(view) = d.chats.views.get(&agent).cloned() else { return };
+        view.update(cx, |v, cx| {
+            let Some(fold) = v.session().live_tail().map(|f| format!("{}#fold", v.session().transcript.turns[f].id)) else { return };
+            v.toggle_row(&fold, false, cx);
+        });
+    }),
+    ("chat-live-step", |d, _, cx| {
+        let Some(agent) = d.session().map(str::to_string) else { return };
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        let command =
+            "git log --oneline --decorate --graph device-native-copy..origin/main -- packages/desktop/crates/pocket/src/chat packages/desktop/crates/chat/src";
+        let items = serde_json::json!([
+            {"id": "b4", "seq": 100, "ts": ts, "kind": "tool", "call": {"toolUseId": "tu-b4", "name": "Bash", "detail": {"kind": "shell", "command": command}}},
+        ]);
+        if let Ok(items) = serde_json::from_value(items) {
+            d.agents.apply(agents::Event::Items(agent, items));
+            cx.notify();
+        }
+    }),
     ("chat-tools-open", |d, _, cx| _ = open_phase(d, is_call, cx)),
     ("chat-thinking-open", |d, _, cx| {
         if let Some((tools, Block::Thinking(m))) = open_phase(d, |b| matches!(b, Block::Thinking(_)), cx) {
