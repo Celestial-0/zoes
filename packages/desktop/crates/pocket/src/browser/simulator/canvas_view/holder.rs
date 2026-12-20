@@ -82,7 +82,7 @@ impl SimCanvas {
                     .flex()
                     .justify_center()
                     .child(
-                        div()
+                        ui::pop(div())
                             .h(px(HEIGHT))
                             .max_w_full()
                             .pl(px(10.))
@@ -91,8 +91,6 @@ impl SimCanvas {
                             .items_center()
                             .gap(px(7.))
                             .rounded(px(HEIGHT / 2.))
-                            .bg(POPOVER_GLASS)
-                            .backdrop_blur(px(20.))
                             .shadow(vec![ui::shadow(rgba(0x00000033), 4., 18.), ui::ring(SEPARATOR, 1.)])
                             .occlude()
                             .text_size(px(12.))
