@@ -96,8 +96,12 @@ struct Run {
 
 impl Run {
     fn run(self) {
+        let mut again = false;
         while !self.stop.load(Ordering::Relaxed) {
-            let err = match connect(&self.url, CONNECT_WITHIN) {
+            // A device someone turned off mustn't come on because its stream is asked for again.
+            again |= self.shared.lock().is_ok_and(|s| s.screen.is_some());
+            let url = if again { format!("{}&again", self.url) } else { self.url.clone() };
+            let err = match connect(&url, CONNECT_WITHIN) {
                 Ok(socket) => self.stream(socket),
                 Err(e) => e,
             };

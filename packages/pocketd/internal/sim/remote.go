@@ -217,6 +217,14 @@ func (s *Service) everywhere(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if machine := r.URL.Query().Get("machine"); path == "/api/new" && machine != "" {
+		if s.Machines == nil || s.Machines.Agents(machine) == "" {
+			reply(w, http.StatusNotFound, errors.New("That machine isn't linked"))
+		} else if sameOrigin(w, r) {
+			s.pass(w, r, machine, "api/new")
+		}
+		return
+	}
 	s.page.ServeHTTP(w, r)
 }
 
@@ -248,14 +256,21 @@ func (s *Service) listEverywhere(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"devices": append(all, there...), "problems": problems, "machines": machines})
 }
 
-// forward passes a request for one of machine's devices to it, the stream's socket too.
-func (s *Service) forward(w http.ResponseWriter, r *http.Request, machine, id, route string) {
-	// The stream's own check is lost with the Origin the other end doesn't know.
+// sameOrigin refuses a request from another site's page. The other machine can't: it doesn't know the Origin.
+func sameOrigin(w http.ResponseWriter, r *http.Request) bool {
 	if o := r.Header.Get("Origin"); o != "" {
 		if u, err := url.Parse(o); err != nil || u.Host != r.Host {
 			reply(w, http.StatusForbidden, errors.New("that page can't use this"))
-			return
+			return false
 		}
+	}
+	return true
+}
+
+// forward passes a request for one of machine's devices to it, the stream's socket too.
+func (s *Service) forward(w http.ResponseWriter, r *http.Request, machine, id, route string) {
+	if !sameOrigin(w, r) {
+		return
 	}
 	at := "api/devices/" + url.PathEscape(id) + "/" + route
 	if route == "screenshot" && r.Method == http.MethodPost {
@@ -273,6 +288,11 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, machine, id, r
 		reply(w, http.StatusOK, map[string]string{"path": path})
 		return
 	}
+	s.pass(w, r, machine, at)
+}
+
+// pass has machine answer a request itself.
+func (s *Service) pass(w http.ResponseWriter, r *http.Request, machine, at string) {
 	to, err := url.Parse("http://devices/" + at)
 	if err != nil {
 		reply(w, http.StatusBadRequest, err)

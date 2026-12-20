@@ -58,6 +58,7 @@ func New(dir string, env func() []string) *Service {
 func serve(dir string, h *hub.Hub) *Service {
 	s := &Service{dir: dir, token: secret(), ownToken: secret(), hub: h, listWait: listWait, linked: map[string]*linked{}, allowed: map[string]string{},
 		holds: map[string]*hold{}, idleAfter: idleAfter}
+	h.OnDown = s.down
 	s.tools = tools.Guarded(h, s.guard)
 	page := http.NewServeMux()
 	page.HandleFunc("GET /api/devices", s.listHere)
