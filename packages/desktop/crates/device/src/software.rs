@@ -1,5 +1,6 @@
 //! H.264 to BGRA pictures on the CPU, for a desktop whose system decoder Zoes doesn't use.
 
+use crate::sps;
 use crate::wire::ParameterSets;
 use openh264::decoder::Decoder as H264;
 use openh264::formats::YUVSource;
@@ -39,6 +40,7 @@ pub struct Decoder {
     /// The parameter sets in Annex B, ahead of the first frame only.
     head: Vec<u8>,
     length_size: usize,
+    matrix: &'static Matrix,
     annexb: Vec<u8>,
     /// The last pictures made. One nobody holds any more is written again, as making each anew costs more than its
     /// colours do.
@@ -51,12 +53,25 @@ impl Decoder {
         if params.sets.is_empty() || params.sets.iter().any(Vec::is_empty) {
             return None;
         }
-        let mut head = Vec::new();
+        let (mut head, mut matrix) = (Vec::new(), &BT601);
         for set in &params.sets {
             head.extend(START);
-            head.extend(set);
+            if set[0] & 0x1f == 7 {
+                head.extend(sps::as_baseline(set));
+                matrix = if sps::bt709(set) { &BT709 } else { &BT601 };
+            } else {
+                head.extend(set);
+            }
         }
-        Some(Decoder { h264: H264::new().ok()?, head, length_size: params.length_size, annexb: Vec::new(), made: Default::default(), sink: Box::new(sink) })
+        Some(Decoder {
+            h264: H264::new().ok()?,
+            head,
+            length_size: params.length_size,
+            matrix,
+            annexb: Vec::new(),
+            made: Default::default(),
+            sink: Box::new(sink),
+        })
     }
 
     /// Decodes one AVCC access unit; the picture goes to the sink before this returns. False when the decoder failed
@@ -72,7 +87,7 @@ impl Decoder {
                 let (width, height) = yuv.dimensions();
                 let spare = self.made.iter_mut().find(|p| p.as_ref().is_none_or(|p| Arc::strong_count(p) == 1));
                 let mut pixels = spare.and_then(Option::take).and_then(Arc::into_inner).unwrap_or_default();
-                bgra((width, height), [yuv.y(), yuv.u(), yuv.v()], yuv.strides(), &mut pixels.bgra);
+                bgra((width, height), [yuv.y(), yuv.u(), yuv.v()], yuv.strides(), self.matrix, &mut pixels.bgra);
                 (pixels.width, pixels.height) = (width as u32, height as u32);
                 let picture = Arc::new(pixels);
                 if let Some(slot) = self.made.iter_mut().find(|p| p.is_none()) {
@@ -102,8 +117,19 @@ fn to_annexb(mut avcc: &[u8], length_size: usize, out: &mut Vec<u8>) -> bool {
     true
 }
 
-/// Writes 4:2:0 planes as BGRA in `out`, from BT.601's limited range, which is what Android's encoders and idb send.
-fn bgra((width, height): (usize, usize), [y, u, v]: [&[u8]; 3], (ys, us, vs): (usize, usize, usize), out: &mut Vec<u8>) {
+/// How much of each colour difference the other channels take, times 2^13.
+struct Matrix {
+    blue_u: i16,
+    green_u: i16,
+    green_v: i16,
+    red_v: i16,
+}
+
+const BT601: Matrix = Matrix { blue_u: 16525, green_u: 3209, green_v: 6660, red_v: 13074 };
+const BT709: Matrix = Matrix { blue_u: 17305, green_u: 1747, green_v: 4366, red_v: 14686 };
+
+/// Writes 4:2:0 planes of limited range as BGRA in `out`.
+fn bgra((width, height): (usize, usize), [y, u, v]: [&[u8]; 3], (ys, us, vs): (usize, usize, usize), matrix: &Matrix, out: &mut Vec<u8>) {
     out.resize(width * height * 4, 0);
     for (row, line) in out.chunks_exact_mut(width * 4).enumerate() {
         let half = width.div_ceil(2);
@@ -119,7 +145,7 @@ fn bgra((width, height): (usize, usize), [y, u, v]: [&[u8]; 3], (ys, us, vs): (u
             .zip(u.as_chunks::<{ BLOCK / 2 }>().0)
             .zip(v.as_chunks::<{ BLOCK / 2 }>().0)
         {
-            block(px, y, u, v);
+            block(px, y, u, v, matrix);
         }
         if !tail.is_empty() {
             let (mut px, mut ly, mut lu, mut lv) = ([0; BLOCK * 4], [0; BLOCK], [0; BLOCK / 2], [0; BLOCK / 2]);
@@ -127,7 +153,7 @@ fn bgra((width, height): (usize, usize), [y, u, v]: [&[u8]; 3], (ys, us, vs): (u
             ly[..y.len()].copy_from_slice(y);
             lu[..u.len()].copy_from_slice(u);
             lv[..v.len()].copy_from_slice(v);
-            block(&mut px, &ly, &lu, &lv);
+            block(&mut px, &ly, &lu, &lv, matrix);
             tail.copy_from_slice(&px[..tail.len()]);
         }
     }
@@ -137,7 +163,7 @@ const BLOCK: usize = 16;
 
 /// In 16-bit steps kept to 1/32 of a level, so each block fits few vector registers.
 #[inline(always)]
-fn block(px: &mut [u8; BLOCK * 4], y: &[u8; BLOCK], u: &[u8; BLOCK / 2], v: &[u8; BLOCK / 2]) {
+fn block(px: &mut [u8; BLOCK * 4], y: &[u8; BLOCK], u: &[u8; BLOCK / 2], v: &[u8; BLOCK / 2], m: &Matrix) {
     let times = |a: i16, b: i16| ((a as i32 * b as i32) >> 16) as i16;
     let level = |n: i16| ((n + 16) >> 5).clamp(0, 255) as u16;
     let (mut ys, mut blue, mut green, mut red) = ([0i16; BLOCK], [0i16; BLOCK], [0i16; BLOCK], [0i16; BLOCK]);
@@ -146,7 +172,7 @@ fn block(px: &mut [u8; BLOCK * 4], y: &[u8; BLOCK], u: &[u8; BLOCK / 2], v: &[u8
     }
     for i in 0..BLOCK / 2 {
         let (u, v) = ((u[i] as i16 - 128) << 8, (v[i] as i16 - 128) << 8);
-        let (b, g, r) = (times(u, 16525), -times(u, 3209) - times(v, 6660), times(v, 13074));
+        let (b, g, r) = (times(u, m.blue_u), -times(u, m.green_u) - times(v, m.green_v), times(v, m.red_v));
         (blue[2 * i], blue[2 * i + 1]) = (b, b);
         (green[2 * i], green[2 * i + 1]) = (g, g);
         (red[2 * i], red[2 * i + 1]) = (r, r);
@@ -250,14 +276,50 @@ mod tests {
     }
 
     #[test]
-    fn every_level_of_colour_is_within_one_of_the_standard() {
-        for (y, u, v) in (0..=255).step_by(5).flat_map(|y| (0..=255).step_by(15).flat_map(move |u| (0..=255).step_by(15).map(move |v| (y, u, v)))) {
+    fn every_level_of_colour_is_within_one_of_its_standard() {
+        let levels = (0..=255).step_by(5).flat_map(|y| (0..=255).step_by(15).flat_map(move |u| (0..=255).step_by(15).map(move |v| (y, u, v))));
+        for ((y, u, v), (m, [blue, green_u, green_v, red])) in
+            levels.flat_map(|l| [(l, (&BT601, [2.017232, 0.391762, 0.812968, 1.596027])), (l, (&BT709, [2.112402, 0.213249, 0.532909, 1.792741]))])
+        {
             let mut px = [0; BLOCK * 4];
-            block(&mut px, &[y; BLOCK], &[u; BLOCK / 2], &[v; BLOCK / 2]);
+            block(&mut px, &[y; BLOCK], &[u; BLOCK / 2], &[v; BLOCK / 2], m);
             let (l, u, v) = (1.164383 * (y as f32 - 16.), u as f32 - 128., v as f32 - 128.);
-            for (got, want) in px.iter().zip([l + 2.017232 * u, l - 0.391762 * u - 0.812968 * v, l + 1.596027 * v, 255.]) {
+            for (got, want) in px.iter().zip([l + blue * u, l - green_u * u - green_v * v, l + red * v, 255.]) {
                 assert!((*got as f32 - want.clamp(0., 255.)).abs() <= 1.1, "{y} {u} {v}: {got} for {want}");
             }
+        }
+    }
+
+    /// Eight frames of an iPhone simulator scrolling, as idb sends them.
+    const SIMULATOR: &[u8] = include_bytes!("../testdata/simulator.h264");
+
+    #[test]
+    fn a_simulator_scrolling_decodes_to_what_ffmpeg_makes_of_it() {
+        let starts: Vec<usize> = SIMULATOR.windows(4).enumerate().filter(|(_, w)| *w == START).map(|(i, _)| i).collect();
+        let nals = starts.iter().enumerate().map(|(n, at)| &SIMULATOR[at + 4..starts.get(n + 1).copied().unwrap_or(SIMULATOR.len())]);
+        let (sets, frames): (Vec<_>, Vec<_>) = nals.partition(|n| matches!(n[0] & 0x1f, 7 | 8));
+        let (mut decoder, seen) = decoder(&ParameterSets { sets: sets.iter().map(|s| s.to_vec()).collect(), length_size: 4 });
+        for f in frames {
+            assert!(decoder.decode(&[&(f.len() as u32).to_be_bytes(), f].concat()));
+        }
+        assert_eq!(decoder.matrix.blue_u, BT709.blue_u);
+        let seen = seen.lock().unwrap();
+        assert_eq!((seen.len(), seen[7].size()), (8, (302, 656)));
+        // Ten times the mean of each channel over bands of 82 rows of the last frame, as ffmpeg has them.
+        let ffmpeg = [
+            [2185, 2152, 2159],
+            [2482, 2464, 2464],
+            [2476, 2453, 2431],
+            [2464, 2452, 2443],
+            [2466, 2461, 2455],
+            [2477, 2442, 2447],
+            [2464, 2443, 2462],
+            [2444, 2414, 2414],
+        ];
+        const BAND: usize = 82 * 302;
+        for (n, (band, want)) in seen[7].bgra().chunks(BAND * 4).zip(ffmpeg).enumerate() {
+            let got = [0, 1, 2].map(|c| band.iter().skip(c).step_by(4).map(|v| *v as u64).sum::<u64>() * 10 / BAND as u64);
+            assert!(got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 12), "band {n}: {got:?} for {want:?}");
         }
     }
 
@@ -265,7 +327,7 @@ mod tests {
     fn a_picture_of_odd_width_keeps_its_last_column() {
         let y = [16, 235, 16, 235, 16, 235];
         let mut out = Vec::new();
-        bgra((3, 2), [&y, &[128, 128], &[128, 128]], (3, 2, 2), &mut out);
+        bgra((3, 2), [&y, &[128, 128], &[128, 128]], (3, 2, 2), &BT601, &mut out);
         let white: Vec<bool> = out.as_chunks::<4>().0.iter().map(|p| p[0] > 250).collect();
         assert_eq!(white, [false, true, false, true, false, true]);
     }

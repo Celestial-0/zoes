@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -19,15 +19,45 @@ pub struct Info {
     /// `simulator`, `emulator` or `physical`.
     #[serde(default)]
     pub kind: String,
+    /// The linked machine it is on, by id; empty for this one.
+    #[serde(default)]
+    pub machine: String,
+    /// That machine's name.
+    #[serde(skip)]
+    pub on: String,
 }
 
-/// What this Mac can show: its devices, running ones first, and what keeps others from showing.
+impl Info {
+    /// Its id on its own machine.
+    pub fn local_id(&self) -> &str {
+        if self.machine.is_empty() { &self.id } else { self.id.split_once('~').map_or(&self.id, |(_, id)| id) }
+    }
+
+    /// Its name, with its machine's when that isn't this one.
+    pub fn label(&self) -> String {
+        if self.on.is_empty() { self.name.clone() } else { format!("{} · {}", self.name, self.on) }
+    }
+}
+
+/// A linked machine, and why its devices can't show.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Machine {
+    pub id: String,
+    pub name: String,
+    pub error: String,
+}
+
+/// What this machine and those linked to it can show: their devices, running ones first, and what keeps others from
+/// showing.
 #[derive(Debug, Default, PartialEq, Deserialize)]
 pub struct Devices {
     #[serde(default)]
     pub devices: Vec<Info>,
     #[serde(default, deserialize_with = "messages")]
     pub problems: Vec<String>,
+    #[serde(default)]
+    pub machines: Vec<Machine>,
 }
 
 fn messages<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
@@ -39,8 +69,15 @@ fn messages<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Er
 }
 
 pub fn devices(page: &str) -> Result<Devices, String> {
-    let mut found = serde_json::from_slice::<Devices>(&call(page, "GET", "api/devices", b"")?).map_err(|e| e.to_string())?;
+    found(&call(page, "GET", "api/devices", b"")?)
+}
+
+fn found(body: &[u8]) -> Result<Devices, String> {
+    let mut found = serde_json::from_slice::<Devices>(body).map_err(|e| e.to_string())?;
     found.devices.sort_by_key(|d| !d.booted);
+    for d in found.devices.iter_mut().filter(|d| !d.machine.is_empty()) {
+        d.on = found.machines.iter().find(|m| m.id == d.machine).map_or_else(|| d.machine.clone(), |m| m.name.clone());
+    }
     Ok(found)
 }
 
@@ -142,7 +179,7 @@ pub struct Usage {
 pub fn front_app(page: &str, device: &str) -> Result<App, String> {
     let (host, path) = split(page).ok_or("Not a loopback page")?;
     let mut tcp = TcpStream::connect(host).map_err(|e| e.to_string())?;
-    let _ = tcp.set_read_timeout(Some(Duration::from_secs(15)));
+    let _ = tcp.set_read_timeout(Some(PATIENCE));
     write!(tcp, "GET {path}api/devices/{device}/app HTTP/1.0\r\nHost: {host}\r\n\r\n").map_err(|e| e.to_string())?;
     let mut reply = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -150,7 +187,7 @@ pub fn front_app(page: &str, device: &str) -> Result<App, String> {
         if let Some(app) = first_event(&reply) {
             return serde_json::from_str(&app).map_err(|e| e.to_string());
         }
-        let n = tcp.read(&mut chunk).map_err(|e| e.to_string())?;
+        let n = tcp.read(&mut chunk).map_err(unanswered)?;
         if n == 0 {
             return body(&reply).and_then(|_| Err("No app in front".into()));
         }
@@ -172,15 +209,26 @@ pub fn usage(page: &str, device: &str, app: &App) -> Result<Usage, String> {
     serde_json::from_slice(&call(page, "GET", &route, b"")?).map_err(|e| e.to_string())
 }
 
+/// How long a device has to answer. The first reading of an iPhone's settings compiles a helper on its Mac.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// Why nothing was read, with a time-out said in words: the system calls it "Resource temporarily unavailable".
+fn unanswered(e: std::io::Error) -> String {
+    match e.kind() {
+        ErrorKind::WouldBlock | ErrorKind::TimedOut => "It took too long to answer".into(),
+        _ => e.to_string(),
+    }
+}
+
 fn call(page: &str, method: &str, route: &str, payload: &[u8]) -> Result<Vec<u8>, String> {
     let (host, path) = split(page).ok_or("Not a loopback page")?;
     let mut tcp = TcpStream::connect(host).map_err(|e| e.to_string())?;
-    let _ = tcp.set_read_timeout(Some(Duration::from_secs(15)));
+    let _ = tcp.set_read_timeout(Some(PATIENCE));
     let kind = if payload.is_empty() { "" } else { "Content-Type: application/json\r\n" };
     write!(tcp, "{method} {path}{route} HTTP/1.0\r\nHost: {host}\r\n{kind}Content-Length: {}\r\n\r\n", payload.len()).map_err(|e| e.to_string())?;
     tcp.write_all(payload).map_err(|e| e.to_string())?;
     let mut reply = Vec::new();
-    tcp.read_to_end(&mut reply).map_err(|e| e.to_string())?;
+    tcp.read_to_end(&mut reply).map_err(unanswered)?;
     body(&reply)
 }
 
@@ -220,6 +268,14 @@ mod tests {
     }
 
     #[test]
+    fn a_device_that_never_answers_is_said_to_be_slow() {
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut tcp = TcpStream::connect(silent.local_addr().unwrap()).unwrap();
+        tcp.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+        assert_eq!(unanswered(tcp.read(&mut [0]).unwrap_err()), "It took too long to answer");
+    }
+
+    #[test]
     fn a_failed_call_says_why() {
         assert_eq!(body(b"HTTP/1.1 200 OK\r\nX: y\r\n\r\n{}"), Ok(b"{}".to_vec()));
         assert_eq!(body(b"HTTP/1.1 404 Not Found\r\n\r\n{\"error\":\"no such device\"}"), Err("no such device".into()));
@@ -238,6 +294,16 @@ mod tests {
         assert_eq!(found.problems, vec!["adb isn't installed".to_string()]);
         let none: Devices = serde_json::from_str(r#"{"devices":[],"problems":null}"#).unwrap();
         assert!(none.problems.is_empty());
+    }
+
+    #[test]
+    fn a_device_elsewhere_is_labelled_with_its_machine() {
+        let got = found(
+            br#"{"devices":[{"id":"a","name":"Pixel 9","platform":"android"},{"id":"mac~b","name":"iPhone 17","platform":"ios","booted":true,"machine":"mac"}],"problems":null,"machines":[{"id":"mac","name":"Mac mini"}]}"#,
+        )
+        .unwrap();
+        let labels: Vec<String> = got.devices.iter().map(Info::label).collect();
+        assert_eq!(labels, ["iPhone 17 · Mac mini", "Pixel 9"]);
     }
 
     #[test]

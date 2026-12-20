@@ -3,7 +3,7 @@
 use super::canvas::{BEZEL, SCREEN};
 use super::picture::Painter;
 use device::wire::{Input, Stats, stream_url};
-use device::{BITRATE, Feed, Picture, SimDisplay, api};
+use device::{BITRATE, Feed, Picture, REMOTE_BITRATE, SimDisplay, api};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -69,7 +69,7 @@ impl DeviceView {
         let (wake, info, page) = (self.wake.clone(), self.info.clone(), self.page.clone());
         cx.spawn(async move |this, cx| {
             // CoreSimulator loads on first use, so off the UI thread.
-            let display = if info.platform == "ios" {
+            let display = if info.platform == "ios" && info.machine.is_empty() {
                 let (id, wake) = (info.id.clone(), wake.clone());
                 cx.background_executor().spawn(async move { SimDisplay::open(&id, move || drop(wake.unbounded_send(()))) }).await.map(Arc::new)
             } else {
@@ -77,7 +77,8 @@ impl DeviceView {
             };
             this.update(cx, |v, cx| {
                 let video = display.is_none();
-                v.feed = Some(Feed::open(stream_url(&page, &info.id, BITRATE), video, move || drop(wake.unbounded_send(()))));
+                let bitrate = if info.machine.is_empty() { BITRATE } else { REMOTE_BITRATE };
+                v.feed = Some(Feed::open(stream_url(&page, &info.id, bitrate), video, move || drop(wake.unbounded_send(()))));
                 v.display = display;
                 if video && v.paused {
                     v.set_paused(true);

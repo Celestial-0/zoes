@@ -157,7 +157,9 @@ func (s *Service) authorize(ctx context.Context, r proto.MachineRequest, caller 
 		return "", &orch.Failure{Code: orch.CodeForbidden, Message: "Open this chat in a Zoes client that supports machine permission cards"}
 	}
 	options := []proto.PermissionOption(nil)
-	if !forced && r.Action != "send" && r.ProjectID != "" {
+	// Always would let this project's agents run there, so only a card about that offers it.
+	once := forced || r.Action == "send" || r.Action == "device" || r.ProjectID == ""
+	if !once {
 		options = []proto.PermissionOption{{ID: "always", Label: "Always for " + r.ProjectName}}
 	}
 	cardCtx, cancel := context.WithCancel(ctx)
@@ -174,7 +176,7 @@ func (s *Service) authorize(ctx context.Context, r proto.MachineRequest, caller 
 		return "", &orch.Failure{Code: orch.CodeForbidden, Message: "Machine request denied"}
 	}
 	if answer.Option == "always" {
-		if forced || r.Action == "send" || r.ProjectID == "" {
+		if once {
 			return "", &orch.Failure{Code: orch.CodeForbidden, Message: "This request needs a one-time approval"}
 		}
 		_, err = s.db.Exec(`INSERT INTO machine_grants(machine_id,project_id,allowed_by) VALUES(?,?,?) ON CONFLICT(machine_id,project_id) DO UPDATE SET allowed_by=excluded.allowed_by`, r.MachineID, r.ProjectID, answer.Who)

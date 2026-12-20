@@ -1,9 +1,9 @@
 // Package sim shows this machine's Android devices, and on a Mac its iOS simulators and devices, on a page pocketd
-// serves, and gives agents the same devices as tools, through zoes-device.
+// serves, and gives agents the same devices as tools, through zoes-device. The devices of the machines linked to this
+// one are among them.
 package sim
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mingo023/zoes-device/android"
@@ -20,75 +21,83 @@ import (
 	"github.com/mingo023/zoes-device/ios"
 	"github.com/mingo023/zoes-device/server"
 	"github.com/mingo023/zoes-device/tools"
-
-	"pocketd/internal/mcp"
 )
 
 const Prefix = "/sim/"
 
 type Service struct {
-	dir   string
-	token string
-	hub   *hub.Hub
-	page  http.Handler
+	dir string
+	// token lets a request through to this machine's devices, ownToken to those of its linked machines too.
+	token, ownToken string
+	hub             *hub.Hub
+	tools           []tools.Tool
+	page            http.Handler
+	// Machines is the linked machines; nil is none. Set before serving.
+	Machines Machines
+	listWait time.Duration
+
+	mu     sync.Mutex
+	linked map[string]*linked
+	// allowed is what the user let agents do on a machine when they let one use its devices, by agent and machine.
+	allowed map[string]string
 }
 
 // New serves the devices this machine can reach. env is the environment Android's tools are found and run with.
 func New(dir string, env func() []string) *Service {
-	b := make([]byte, 16)
-	rand.Read(b)
 	android.SetEnv(env)
 	backends := []device.Backend{&android.Backend{}}
 	if runtime.GOOS == "darwin" {
 		backends = append([]device.Backend{&ios.Backend{Dir: filepath.Join(dir, "run")}}, backends...)
 	}
-	h := hub.New(backends...)
-	s := &Service{dir: dir, token: hex.EncodeToString(b), hub: h}
-	s.page = http.StripPrefix(strings.TrimSuffix(s.Path(), "/"), server.New(h, server.Options{ShotsDir: s.shots()}))
+	return serve(dir, hub.New(backends...))
+}
+
+func serve(dir string, h *hub.Hub) *Service {
+	s := &Service{dir: dir, token: secret(), ownToken: secret(), hub: h, tools: tools.Tools(h), listWait: listWait, linked: map[string]*linked{}, allowed: map[string]string{}}
+	s.page = server.New(h, server.Options{ShotsDir: s.shots()})
 	return s
 }
 
+func secret() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
 // Path is the page's path on pocketd's listener. The token in it is what lets a request through, since a WebView
-// can't send hello.
-func (s *Service) Path() string { return Prefix + s.token + "/" }
+// can't send hello. own is for a peer that owns this machine, whose page shows its linked machines' devices too.
+func (s *Service) Path(own bool) string {
+	if own {
+		return Prefix + s.ownToken + "/"
+	}
+	return Prefix + s.token + "/"
+}
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.URL.Path, s.Path()) {
-		http.NotFound(w, r)
+	for _, own := range []bool{true, false} {
+		if !strings.HasPrefix(r.URL.Path, s.Path(own)) {
+			continue
+		}
+		page := s.page
+		if own {
+			page = http.HandlerFunc(s.everywhere)
+		}
+		http.StripPrefix(strings.TrimSuffix(s.Path(own), "/"), page).ServeHTTP(w, r)
 		return
 	}
-	s.page.ServeHTTP(w, r)
+	http.NotFound(w, r)
 }
 
 // Close ends every device session the page or tools opened.
 func (s *Service) Close() error { return s.hub.Close() }
 
-// Tools are zoes-device's tools for agents. A screenshot is saved and answered with its path, since pocketd's tools
-// answer in text.
-func (s *Service) Tools() []mcp.Tool {
-	var list []mcp.Tool
-	for _, t := range tools.Tools(s.hub) {
-		list = append(list, mcp.Tool{Name: t.Name, Group: "C", Description: t.Description, Schema: t.Schema,
-			Run: func(ctx context.Context, c *mcp.Call) (any, error) {
-				out, err := t.Run(ctx, c.Args)
-				if img, ok := out.(tools.Image); ok && err == nil {
-					return s.save(img)
-				}
-				return out, err
-			}})
-	}
-	return list
-}
-
-func (s *Service) save(img tools.Image) (any, error) {
+// keep saves a screenshot and returns its path.
+func (s *Service) keep(picture []byte, ext string) (string, error) {
 	if err := os.MkdirAll(s.shots(), 0o700); err != nil {
-		return nil, err
+		return "", err
 	}
-	path := filepath.Join(s.shots(), fmt.Sprintf("device-%d.jpg", time.Now().UnixNano()))
-	if err := os.WriteFile(path, img.Data, 0o600); err != nil {
-		return nil, err
-	}
-	return map[string]string{"path": path}, nil
+	path := filepath.Join(s.shots(), fmt.Sprintf("device-%d%s", time.Now().UnixNano(), ext))
+	return path, os.WriteFile(path, picture, 0o600)
 }
 
 func (s *Service) shots() string { return filepath.Join(s.dir, "shots") }

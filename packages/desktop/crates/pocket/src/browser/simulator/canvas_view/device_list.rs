@@ -1,5 +1,5 @@
-//! The Simulator's device list: a drawer floating over the canvas's left edge, every device this Mac can show by
-//! kind, to put one on the canvas or pick one already there.
+//! The Simulator's device list: a drawer floating over the canvas's left edge, every device this machine can show by
+//! kind and then each linked machine's, to put one on the canvas or pick one already there.
 
 use super::{INSET, SimCanvas};
 use device::api;
@@ -12,24 +12,19 @@ pub(super) const WIDTH: f32 = 272.;
 /// Rows a group shows before "Show more".
 const SHOWN: usize = 5;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// What a part of the list holds: a kind of this machine's devices, or all of a linked machine's, by its id.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Group {
     Devices,
     Simulators,
     Emulators,
+    Machine(String),
 }
 
 impl Group {
-    fn title(self) -> &'static str {
-        match self {
-            Group::Devices => "Devices",
-            Group::Simulators => "Simulators",
-            Group::Emulators => "Android Emulators",
-        }
-    }
-
     fn of(d: &api::Info) -> Group {
         match d.kind.as_str() {
+            _ if !d.machine.is_empty() => Group::Machine(d.machine.clone()),
             "simulator" => Group::Simulators,
             "emulator" => Group::Emulators,
             _ => Group::Devices,
@@ -37,15 +32,29 @@ impl Group {
     }
 }
 
-/// The devices matching `filter` by kind, in the order they came, which is running first. Devices always has its
-/// group, empty, so it can say how to connect one; the others only when they hold any.
-pub(super) fn groups<'a>(list: &'a [api::Info], filter: &str) -> Vec<(Group, Vec<&'a api::Info>)> {
+/// A group as the list shows it.
+#[derive(Debug, PartialEq)]
+pub(super) struct Section<'a> {
+    group: Group,
+    title: &'a str,
+    devices: Vec<&'a api::Info>,
+    /// Why a machine's devices don't show.
+    trouble: Option<&'a str>,
+}
+
+/// The devices matching `filter` by kind and then by machine, in the order they came, which is running first. Devices
+/// always has its group, empty, so it can say how to connect one; the others only when they hold any, or a machine
+/// when it can't show its own.
+pub(super) fn sections<'a>(list: &'a [api::Info], machines: &'a [api::Machine], filter: &str) -> Vec<Section<'a>> {
     let filter = filter.trim().to_lowercase();
-    let shown = |d: &&api::Info| filter.is_empty() || d.name.to_lowercase().contains(&filter) || d.os.to_lowercase().contains(&filter);
-    [Group::Devices, Group::Simulators, Group::Emulators]
-        .into_iter()
-        .map(|g| (g, list.iter().filter(|d| Group::of(d) == g).filter(shown).collect::<Vec<_>>()))
-        .filter(|(g, ds)| *g == Group::Devices && filter.is_empty() || !ds.is_empty())
+    let shown = |d: &&api::Info| [&d.name, &d.os, &d.on].iter().any(|s| s.to_lowercase().contains(&filter));
+    let kinds = [(Group::Devices, "Devices"), (Group::Simulators, "Simulators"), (Group::Emulators, "Android Emulators")];
+    let here = kinds.map(|(group, title)| (group, title, None));
+    let there = machines.iter().map(|m| (Group::Machine(m.id.clone()), m.name.as_str(), Some(m.error.as_str()).filter(|e| !e.is_empty())));
+    here.into_iter()
+        .chain(there)
+        .map(|(group, title, trouble)| Section { devices: list.iter().filter(|d| Group::of(d) == group).filter(shown).collect(), group, title, trouble })
+        .filter(|s| !s.devices.is_empty() || filter.is_empty() && (s.group == Group::Devices || s.trouble.is_some()))
         .collect()
 }
 
@@ -75,23 +84,42 @@ fn badge(glyph: &'static str, color: impl Into<Hsla>, dot: bool) -> Div {
 /// iPhones and iPads are reached through Xcode, so only from a Mac.
 const CONNECT: &str = if cfg!(target_os = "macos") { "Connect an iPhone, iPad or Android" } else { "Connect an Android phone" };
 
+fn no_devices() -> Div {
+    div().px(px(6.)).py(px(6.)).flex().items_center().gap(px(10.)).child(badge("phone", TEXT_3, false)).child(
+        div()
+            .flex()
+            .flex_col()
+            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child("No devices"))
+            .child(div().text_size(px(11.5)).text_color(TEXT_3).child(CONNECT)),
+    )
+}
+
 impl SimCanvas {
     pub(super) fn device_drawer(&self, t: f32, cx: &mut Context<Self>) -> AnyElement {
         let filter = self.filter.read(cx).value().to_string();
         let mut body = div().flex().flex_col().px(px(8.)).pb(px(8.));
-        for (group, devices) in groups(&self.list, &filter) {
-            body = body
-                .child(div().px(px(8.)).pt(px(14.)).pb(px(6.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(group.title()));
+        for Section { group, title, devices, trouble } in sections(&self.list, &self.machines, &filter) {
+            body = body.child(
+                div()
+                    .px(px(8.))
+                    .pt(px(14.))
+                    .pb(px(6.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(TEXT_3)
+                    .when(matches!(group, Group::Machine(_)), |d| d.child(icon("server", 12., TEXT_3)))
+                    .child(div().min_w_0().truncate().child(title.to_string())),
+            );
+            if let Some(why) = trouble {
+                body = body.child(div().px(px(8.)).pb(px(6.)).text_size(px(11.5)).text_color(TEXT_3).child(why.to_string()));
+            }
             if devices.is_empty() {
-                body = body.child(
-                    div().px(px(6.)).py(px(6.)).flex().items_center().gap(px(10.)).child(badge("phone", TEXT_3, false)).child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child("No devices"))
-                            .child(div().text_size(px(11.5)).text_color(TEXT_3).child(CONNECT)),
-                    ),
-                );
+                if group == Group::Devices {
+                    body = body.child(no_devices());
+                }
                 continue;
             }
             let open = self.expanded.contains(&group) || !filter.is_empty();
@@ -139,7 +167,7 @@ impl SimCanvas {
                 let label = if hidden > 0 { format!("Show {hidden} more") } else { "Show less".into() };
                 body = body.child(
                     div()
-                        .id(SharedString::from(format!("more-{}", group.title())))
+                        .id(SharedString::from(format!("more-{title}")))
                         .px(px(8.))
                         .py(px(8.))
                         .cursor_pointer()
@@ -149,7 +177,7 @@ impl SimCanvas {
                         .child(label)
                         .on_click(cx.listener(move |s, _: &ClickEvent, _, cx| {
                             if !s.expanded.remove(&group) {
-                                s.expanded.insert(group);
+                                s.expanded.insert(group.clone());
                             }
                             cx.notify();
                         })),
@@ -218,32 +246,62 @@ impl SimCanvas {
 
 #[cfg(test)]
 mod tests {
-    use super::{Group, groups};
-    use device::api::Info;
+    use super::{Group, Section, sections};
+    use device::api::{Info, Machine};
 
-    fn info(name: &str, kind: &str, booted: bool) -> Info {
+    fn info(name: &str, kind: &str, machine: &str) -> Info {
         Info {
             id: name.into(),
             name: name.into(),
             platform: if kind == "simulator" { "ios" } else { "android" }.into(),
             os: String::new(),
-            booted,
+            booted: false,
             kind: kind.into(),
+            machine: machine.into(),
+            on: machine.to_uppercase(),
         }
+    }
+
+    fn named(got: &[Section]) -> Vec<(Group, Vec<String>)> {
+        got.iter().map(|s| (s.group.clone(), s.devices.iter().map(|d| d.name.clone()).collect())).collect()
     }
 
     #[test]
     fn devices_group_by_kind_with_an_empty_devices_group_to_say_how_to_connect_one() {
-        let list = [info("iPhone 17", "simulator", true), info("Pixel 9", "emulator", false), info("iPad", "simulator", false)];
-        let got: Vec<(Group, Vec<&str>)> = groups(&list, "").into_iter().map(|(g, ds)| (g, ds.iter().map(|d| d.name.as_str()).collect())).collect();
-        assert_eq!(got, vec![(Group::Devices, vec![]), (Group::Simulators, vec!["iPhone 17", "iPad"]), (Group::Emulators, vec!["Pixel 9"])]);
+        let list = [info("iPhone 17", "simulator", ""), info("Pixel 9", "emulator", ""), info("iPad", "simulator", "")];
+        let want = vec![
+            (Group::Devices, vec![]),
+            (Group::Simulators, vec!["iPhone 17".to_string(), "iPad".to_string()]),
+            (Group::Emulators, vec!["Pixel 9".to_string()]),
+        ];
+        assert_eq!(named(&sections(&list, &[], "")), want);
     }
 
     #[test]
-    fn a_filter_keeps_only_the_groups_with_a_match() {
-        let list = [info("iPhone 17", "simulator", true), info("Pixel 9", "emulator", false)];
-        let got = groups(&list, " pixel ");
-        assert_eq!(got.len(), 1);
-        assert_eq!((got[0].0, got[0].1[0].name.as_str()), (Group::Emulators, "Pixel 9"));
+    fn a_linked_machines_devices_come_after_under_its_name() {
+        let list = [info("iPhone 17", "simulator", "mac"), info("Pixel 9", "emulator", "")];
+        let machines = [Machine { id: "mac".into(), name: "Mac mini".into(), error: String::new() }];
+        let got = sections(&list, &machines, "");
+        assert_eq!(named(&got)[1..], [(Group::Emulators, vec!["Pixel 9".to_string()]), (Group::Machine("mac".into()), vec!["iPhone 17".to_string()])]);
+        assert_eq!(got[2].title, "Mac mini");
+    }
+
+    #[test]
+    fn a_machine_shows_with_no_devices_only_to_say_why() {
+        let machines = [
+            Machine { id: "a".into(), name: "A".into(), error: String::new() },
+            Machine { id: "b".into(), name: "B".into(), error: "Update Zoes there".into() },
+        ];
+        let got = sections(&[], &machines, "");
+        assert_eq!(got.iter().map(|s| s.trouble).collect::<Vec<_>>(), [None, Some("Update Zoes there")]);
+        assert!(sections(&[], &machines, "pixel").is_empty());
+    }
+
+    #[test]
+    fn a_filter_keeps_only_the_groups_with_a_match_by_name_or_machine() {
+        let list = [info("iPhone 17", "simulator", "mac"), info("Pixel 9", "emulator", "")];
+        let machines = [Machine { id: "mac".into(), name: "Mac".into(), error: String::new() }];
+        assert_eq!(named(&sections(&list, &machines, " pixel ")), [(Group::Emulators, vec!["Pixel 9".to_string()])]);
+        assert_eq!(named(&sections(&list, &machines, "mac")), [(Group::Machine("mac".into()), vec!["iPhone 17".to_string()])]);
     }
 }

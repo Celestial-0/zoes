@@ -434,11 +434,15 @@ impl Inspector {
     fn info_tab(&self, cx: &App) -> AnyElement {
         let Some(info) = &self.info else { return note("No device selected.") };
         let view = self.device.as_ref().map(|v| v.read(cx));
-        let kind = match (info.platform.as_str(), view.is_some_and(DeviceView::local)) {
-            ("ios", true) => "Simulator on this Mac",
-            ("ios", false) => "Simulator",
-            (_, _) if info.id.starts_with("emulator-") => "Emulator",
+        let kind = match info.kind.as_str() {
+            "simulator" => "Simulator",
+            "emulator" => "Emulator",
             _ => "Device",
+        };
+        let kind = match (view.is_some_and(DeviceView::local), info.on.as_str()) {
+            (true, _) => format!("{kind} on this Mac"),
+            (_, "") => kind.to_string(),
+            (_, on) => format!("{kind} on {on}"),
         };
         let resolution = view.and_then(DeviceView::resolution).map_or("—".to_string(), |(w, h)| format!("{w} × {h}"));
         let stream = match (view.is_some_and(DeviceView::local), view.and_then(DeviceView::stats)) {
@@ -454,7 +458,7 @@ impl Inspector {
                     .child(line(true, "Model", info.name.clone()))
                     .child(line(false, "System", info.os.clone()))
                     .child(line(false, "Connection", kind))
-                    .child(line(false, "Identifier", info.id.clone())),
+                    .child(line(false, "Identifier", info.local_id().to_string())),
             )
             .child(heading("Display"))
             .child(section().child(line(true, "Resolution", resolution)).child(line(false, "Stream", stream)).when_some(stats, |d, s| {
@@ -629,7 +633,7 @@ impl Render for Inspector {
                     .tooltip(move |window, cx| Tooltip::new(t.name()).build(window, cx))
                     .on_click(cx.listener(move |i, _: &ClickEvent, _, cx| i.set_tab(t, cx)))
             }));
-        let name = self.info.as_ref().map_or("No device".to_string(), |i| i.name.clone());
+        let name = self.info.as_ref().map_or("No device".to_string(), |i| i.label());
         let picker_open = self.open.as_deref() == Some("picker");
         let picker = picker_open.then(|| {
             let current = self.info.as_ref().map(|i| i.id.clone());
