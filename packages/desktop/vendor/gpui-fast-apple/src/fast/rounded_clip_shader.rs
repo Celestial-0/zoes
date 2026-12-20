@@ -12,6 +12,7 @@ pub fn source(source: &str) -> String {
         "polychrome_sprite_fragment",
         "path_tile_fragment",
         "surface_fragment",
+        "surface_bgra_fragment",
         "native_view_fragment",
     ] {
         let start = source

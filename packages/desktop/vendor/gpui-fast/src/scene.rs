@@ -1285,6 +1285,8 @@ pub struct PaintSurface {
     pub order: DrawOrder,
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
+    /// Rounds the picture's corners; a surface can't be clipped otherwise.
+    pub corner_radii: Corners<ScaledPixels>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub image_buffer: objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>,
     /// A texture the platform's renderer draws as is: with wgpu, a `gpui_wgpu::ExternalTexture`.

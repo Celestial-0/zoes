@@ -287,6 +287,10 @@
       "files": ["packages/desktop/crates/pocket/src/settings/accounts.rs", "packages/desktop/crates/pocket/src/settings/accounts/**"],
       "open": ["press Cmd+,", "click Accounts", "click Add account… › Claude Code"],
       "capture": ["dark", "settings", "settings-accounts", "accounts-design", "account-signin"]
+    },
+    "simulator": {
+      "files": ["packages/desktop/crates/pocket/src/browser.rs", "packages/desktop/crates/pocket/src/browser/simulator.rs", "packages/desktop/crates/pocket/src/browser/simulator/**", "packages/desktop/crates/device/**"],
+      "design": ".ui-review/prototypes/simulator-canvas.html"
     }
   }
 }

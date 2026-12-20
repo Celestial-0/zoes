@@ -1,3 +1,12 @@
+#[cfg(target_os = "macos")]
+pub(crate) mod canvas;
+#[cfg(target_os = "macos")]
+pub(crate) mod canvas_view;
+#[cfg(target_os = "macos")]
+pub(crate) mod device_view;
+#[cfg(target_os = "macos")]
+pub(crate) mod inspector;
+
 use crate::add_to_chat::default_target;
 use crate::chat::Route;
 use crate::desktop::Desktop;
@@ -47,7 +56,14 @@ impl Desktop {
         let sims: Vec<u64> = self.browsers.tabs.iter().filter(|(_, b)| b.sim).map(|(id, _)| *id).collect();
         // Asked again each time: pocketd's token changes when it restarts, which leaves an open tab on a dead page.
         self.outbox.local.sim_open();
-        if let Some((pane, i)) = self.workspace(&tree, cx, |w| w.tree.find(|t| matches!(t, Tab::Web(id) if sims.contains(id)))) {
+        let found =
+            self.workspace(&tree, cx, |w| sims.iter().find_map(|id| w.tree.find(|t| matches!(t, Tab::Web(x) if x == id)).map(|(pane, i)| (pane, i, *id))));
+        if let Some((pane, i, _id)) = found {
+            // Asked for again from the inspector, the tab goes back to the screen.
+            #[cfg(target_os = "macos")]
+            if let Some(b) = self.browsers.tabs.get_mut(&_id).filter(|b| b.inspect) {
+                (b.inspect, b.page) = (false, None);
+            }
             self.select_tab(pane, i, window, cx);
             return;
         }
@@ -67,20 +83,91 @@ impl Desktop {
         match url {
             Ok(url) => {
                 self.browsers.sim_url = Some(url.clone());
-                let waiting: Vec<u64> = self
+                let waiting: Vec<(u64, bool)> = self
                     .browsers
                     .tabs
                     .iter()
                     .filter(|(_, b)| b.sim && !trusted(b.page.as_ref().and_then(|p| p.url()).as_deref(), Some(&url)))
-                    .map(|(id, _)| *id)
+                    .map(|(id, b)| (*id, b.inspect))
                     .collect();
-                for id in waiting {
+                for (id, inspect) in waiting {
+                    #[cfg(target_os = "macos")]
+                    if !inspect {
+                        self.sim_screen(id, url.clone(), window, cx);
+                        continue;
+                    }
+                    let _ = inspect;
                     self.browse(id, page_url(&url, theme::is_dark()), window, cx);
                 }
             }
             Err(reason) => self.fail(format!("Couldn't open the Simulator: {reason}"), cx),
         }
         cx.notify();
+    }
+
+    /// The Simulator's tab drawn natively, once pocketd has given its page.
+    pub(crate) fn sim_screen_view(&self, id: u64) -> Option<AnyElement> {
+        #[cfg(target_os = "macos")]
+        return self.browsers.screens.get(&id).map(|(s, _, _)| div().flex_1().min_h_0().flex().flex_col().child(s.clone()).into_any_element());
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = id;
+            None
+        }
+    }
+
+    /// Kept beside the screen rather than read from it: reading it would redraw the window at each of its frames.
+    pub(crate) fn sim_screen_focus(&self, id: u64) -> Option<FocusHandle> {
+        #[cfg(target_os = "macos")]
+        return self.browsers.screens.get(&id).map(|(_, focus, _)| focus.clone());
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = id;
+            None
+        }
+    }
+
+    /// Gives the keys to web tab `id`: its native screen when it has one, else the browser's.
+    pub(crate) fn focus_web_tab(&self, id: u64, window: &mut Window, cx: &mut App) {
+        match self.sim_screen_focus(id) {
+            Some(focus) => window.focus(&focus, cx),
+            None => window.focus(&self.browsers.focus, cx),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn sim_screen(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((screen, _, _)) = self.browsers.screens.get(&id) {
+            screen.update(cx, |s, cx| s.set_page(url, cx));
+            return;
+        }
+        if let Some(b) = self.browsers.tabs.get_mut(&id) {
+            b.loading = false;
+        }
+        let screen = cx.new(|cx| canvas_view::SimCanvas::new(url, window, cx));
+        let sub = cx.subscribe_in(&screen, window, move |this, _, ev: &canvas_view::ScreenEvent, window, cx| match ev {
+            canvas_view::ScreenEvent::Shot(path) => this.sim_to_chat(Ask::Attach(path.clone()), cx),
+            canvas_view::ScreenEvent::Page => {
+                if let Some(b) = this.browsers.tabs.get_mut(&id) {
+                    b.inspect = true;
+                }
+                this.browsers.screens.remove(&id);
+                if let Some(url) = this.browsers.sim_url.clone() {
+                    this.browse(id, page_url(&url, theme::is_dark()), window, cx);
+                }
+                cx.notify();
+            }
+            canvas_view::ScreenEvent::Failed(reason) => {
+                this.fail(format!("Couldn't take a screenshot: {reason}"), cx);
+                cx.notify();
+            }
+        });
+        let focus = screen.read(cx).focus_handle();
+        let takes_keys = self.web_tab(self.focused_pane(cx), cx) == Some(id) && self.browsers.focus.is_focused(window);
+        self.browsers.screens.insert(id, (screen, focus.clone(), sub));
+        if takes_keys {
+            window.focus(&focus, cx);
+        }
     }
 
     pub(super) fn on_sim_post(&mut self, id: u64, body: &str, cx: &mut Context<Self>) {

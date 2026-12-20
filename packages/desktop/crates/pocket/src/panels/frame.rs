@@ -238,7 +238,10 @@ impl Desktop {
                 self.diff_view(p, cx)
             }
             Some(Tab::Doc(doc @ Doc::Commit(_))) if self.loaded(p, &doc, cx) => self.commit_view(p, cx).into_any_element(),
-            Some(Tab::Web(id)) => self.browser_view(p, id, window, cx).into_any_element(),
+            Some(Tab::Web(id)) => match self.sim_screen_view(id) {
+                Some(screen) => screen,
+                None => self.browser_view(p, id, window, cx).into_any_element(),
+            },
             Some(Tab::Panel(panel)) => self.panel_body(panel, cx),
             Some(Tab::Doc(_)) => div().flex_1().into_any_element(),
             None => return Body::Empty,
@@ -390,7 +393,7 @@ impl Desktop {
         });
         match active {
             Some(Tab::Term(id)) => self.focus_chat_or_terminal(id, window, cx),
-            Some(Tab::Web(_)) => window.focus(&self.browsers.focus, cx),
+            Some(Tab::Web(id)) => self.focus_web_tab(id, window, cx),
             Some(Tab::Doc(_) | Tab::Panel(_)) | None => window.focus(&self.root, cx),
         }
         self.save_soon(cx);

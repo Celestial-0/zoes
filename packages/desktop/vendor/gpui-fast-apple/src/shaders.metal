@@ -963,12 +963,22 @@ fragment float4 path_tile_fragment(
 struct SurfaceVertexOutput {
   float4 position [[position]];
   float2 texture_position;
+  uint surface_id [[flat]];
 };
 
 struct SurfaceFragmentInput {
   float4 position [[position]];
   float2 texture_position;
+  uint surface_id [[flat]];
 };
+
+// How much of a surface's pixel lies inside its rounded corners.
+float surface_coverage(float2 position, SurfaceBounds surface) {
+  if (!has_rounded_corners(surface.corner_radii)) {
+    return 1.0;
+  }
+  return saturate(0.5 - quad_sdf(position, surface.bounds, surface.corner_radii));
+}
 
 vertex SurfaceVertexOutput surface_vertex(
     uint vertex_id [[vertex_id]], uint surface_id [[instance_id]],
@@ -988,10 +998,13 @@ vertex SurfaceVertexOutput surface_vertex(
   float2 texture_position = clipped.unit_vertex;
   return SurfaceVertexOutput{
       device_position,
-      texture_position};
+      texture_position,
+      surface_id};
 }
 
 fragment float4 surface_fragment(SurfaceFragmentInput input [[stage_in]],
+                                 constant SurfaceBounds *surfaces
+                                 [[buffer(SurfaceInputIndex_Surfaces)]],
                                  texture2d<float> y_texture
                                  [[texture(SurfaceInputIndex_YTexture)]],
                                  texture2d<float> cb_cr_texture
@@ -1006,7 +1019,19 @@ fragment float4 surface_fragment(SurfaceFragmentInput input [[stage_in]],
       y_texture.sample(texture_sampler, input.texture_position).r,
       cb_cr_texture.sample(texture_sampler, input.texture_position).rg, 1.0);
 
-  return ycbcrToRGBTransform * ycbcr;
+  float4 color = ycbcrToRGBTransform * ycbcr;
+  color.a = surface_coverage(input.position.xy, surfaces[input.surface_id]);
+  return color;
+}
+
+fragment float4 surface_bgra_fragment(SurfaceFragmentInput input [[stage_in]],
+                                      constant SurfaceBounds *surfaces
+                                      [[buffer(SurfaceInputIndex_Surfaces)]],
+                                      texture2d<float> texture
+                                      [[texture(SurfaceInputIndex_YTexture)]]) {
+  constexpr sampler texture_sampler(mag_filter::linear, min_filter::linear);
+  return float4(texture.sample(texture_sampler, input.texture_position).rgb,
+                surface_coverage(input.position.xy, surfaces[input.surface_id]));
 }
 
 struct NativeViewVertexOutput {

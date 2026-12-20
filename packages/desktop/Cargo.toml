@@ -21,6 +21,7 @@ unwrap_used = "warn"
 agents = { path = "crates/agents" }
 channel = { path = "crates/channel" }
 chat = { path = "crates/chat" }
+device = { path = "crates/device" }
 daemon = { path = "crates/daemon" }
 git = { path = "crates/git" }
 handoff = { path = "crates/handoff" }
@@ -159,6 +160,7 @@ gpui-fast-macos = { path = "vendor/gpui-fast-macos" }
 # It also applies ordered dithering in Metal to sprites marked by `StyledImage::dithered`, and noise to the blur so its ramps don't band.
 # It also tells gpui-fast's hitch log how long each frame waited in `nextDrawable`, the main-thread block of zed-industries/zed#65472; upstream has no equivalent.
 # It also draws into a drawable handed to it, for gpui-fast-macos's off-thread acquisition; drop once upstream does.
+# It also draws BGRA pixel buffers as surfaces, beside NV12, for a simulator's IOSurface; upstream has no equivalent.
 gpui-fast-apple = { path = "vendor/gpui-fast-apple" }
 # gpui-fast-d3d11 0.1.23 applying ordered dithering in HLSL to sprites marked by `StyledImage::dithered`; upstream has no equivalent.
 gpui-fast-d3d11 = { path = "vendor/gpui-fast-d3d11" }

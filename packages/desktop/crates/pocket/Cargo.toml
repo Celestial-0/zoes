@@ -15,6 +15,7 @@ cef = ["web/cef", "agents/browser", "dep:gpui-fast-wgpu"]
 
 [dependencies]
 agents.workspace = true
+device.workspace = true
 base64.workspace = true
 channel.workspace = true
 chat.workspace = true

@@ -6431,6 +6431,7 @@ impl Window {
     pub fn paint_surface(
         &mut self,
         bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
         image_buffer: CFRetained<CVPixelBuffer>,
     ) {
         use crate::PaintSurface;
@@ -6439,10 +6440,12 @@ impl Window {
 
         let bounds = self.snap_bounds(bounds);
         let content_mask = self.snapped_content_mask();
+        let corner_radii = corner_radii.scale(self.scale_factor());
         self.next_frame.scene.insert_primitive(PaintSurface {
             order: 0,
             bounds,
             content_mask,
+            corner_radii,
             image_buffer,
         });
     }
@@ -6463,6 +6466,7 @@ impl Window {
             order: 0,
             bounds,
             content_mask,
+            corner_radii: Corners::default(),
             texture: SurfaceTexture(texture),
         });
     }

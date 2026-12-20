@@ -1,50 +1,43 @@
-// Package sim streams this Mac's iOS Simulator to a page pocketd serves. serve-sim (Expo, Apache-2.0) runs a helper
-// per simulator that captures its screen and takes input; the page reaches the helper through this handler, so a
-// viewer needs only pocketd's port.
+// Package sim shows this Mac's iOS simulators and Android devices on a page pocketd serves, and gives agents the same
+// devices as tools, through zoes-device.
 package sim
 
 import (
-	"cmp"
+	"context"
 	"crypto/rand"
-	_ "embed"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
-	"sync"
-)
+	"time"
 
-//go:embed page.html
-var page []byte
+	"github.com/mingo023/zoes-device/android"
+	"github.com/mingo023/zoes-device/hub"
+	"github.com/mingo023/zoes-device/ios"
+	"github.com/mingo023/zoes-device/server"
+	"github.com/mingo023/zoes-device/tools"
+
+	"pocketd/internal/mcp"
+)
 
 const Prefix = "/sim/"
 
-var udidPattern = regexp.MustCompile(`^[0-9A-Fa-f-]{36}$`)
-
 type Service struct {
-	// Env is the login shell's environment, read on each call so a tool installed since is found.
-	Env func() []string
-	Dir string
-
+	dir   string
 	token string
-	// install keeps two first opens from running npm at once.
-	install sync.Mutex
-	mu      sync.Mutex
-	helpers map[string]int
+	hub   *hub.Hub
+	page  http.Handler
 }
 
-func New(env func() []string, dir string) *Service {
+func New(dir string) *Service {
 	b := make([]byte, 16)
 	rand.Read(b)
-	return &Service{Env: env, Dir: dir, token: hex.EncodeToString(b), helpers: map[string]int{}}
+	h := hub.New(&ios.Backend{Dir: filepath.Join(dir, "run")}, &android.Backend{})
+	s := &Service{dir: dir, token: hex.EncodeToString(b), hub: h}
+	s.page = http.StripPrefix(strings.TrimSuffix(s.Path(), "/"), server.New(h, server.Options{ShotsDir: s.shots()}))
+	return s
 }
 
 // Path is the page's path on pocketd's listener. The token in it is what lets a request through, since a WebView
@@ -52,128 +45,42 @@ func New(env func() []string, dir string) *Service {
 func (s *Service) Path() string { return Prefix + s.token + "/" }
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	rest, ok := strings.CutPrefix(r.URL.Path, s.Path())
-	if !ok {
+	if !strings.HasPrefix(r.URL.Path, s.Path()) {
 		http.NotFound(w, r)
 		return
 	}
-	if helper, ok := strings.CutPrefix(rest, "helper/"); ok {
-		s.proxy(w, r, strings.SplitN(helper, "/", 2)[0])
-		return
-	}
-	if rest == "appstate" {
-		s.proxy(w, r, r.URL.Query().Get("device"))
-		return
-	}
-	if rest == "" {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Write(page)
-		return
-	}
-	s.api(w, r, rest)
+	s.page.ServeHTTP(w, r)
 }
 
-func (s *Service) api(w http.ResponseWriter, r *http.Request, route string) {
-	q := r.URL.Query()
-	var body struct{ UDID, Option, Value string }
-	if r.Method == http.MethodPost {
-		json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
+// Close ends every device session the page or tools opened.
+func (s *Service) Close() error { return s.hub.Close() }
+
+// Tools are zoes-device's tools for agents. A screenshot is saved and answered with its path, since pocketd's tools
+// answer in text.
+func (s *Service) Tools() []mcp.Tool {
+	var list []mcp.Tool
+	for _, t := range tools.Tools(s.hub) {
+		list = append(list, mcp.Tool{Name: t.Name, Group: "C", Description: t.Description, Schema: t.Schema,
+			Run: func(ctx context.Context, c *mcp.Call) (any, error) {
+				out, err := t.Run(ctx, c.Args)
+				if img, ok := out.(tools.Image); ok && err == nil {
+					return s.save(img)
+				}
+				return out, err
+			}})
 	}
-	udid := cmp.Or(body.UDID, q.Get("udid"))
-	if udid != "" && !udidPattern.MatchString(udid) {
-		reply(w, http.StatusBadRequest, errors.New("Not a simulator"))
-		return
-	}
-	var out any
-	var err error
-	switch r.Method + " " + route {
-	case "GET api/setup":
-		out = s.setup(r.Context())
-	case "GET api/devices":
-		out, err = s.devices(r.Context())
-	case "POST api/start":
-		var port int
-		if port, err = s.start(r.Context(), udid); err == nil {
-			out = map[string]int{"port": port}
-		}
-	case "GET api/app":
-		out, err = s.app(r.Context(), udid, q.Get("bundle"))
-	case "GET api/activity":
-		pid, _ := strconv.Atoi(q.Get("pid"))
-		out = activity(r.Context(), pid)
-	case "POST api/screenshot":
-		out, err = s.screenshot(r.Context(), udid)
-	case "GET api/ui":
-		out, err = s.ui(r.Context(), udid, "", "")
-	case "POST api/ui":
-		if !option.MatchString(body.Option) || !option.MatchString(body.Value) {
-			reply(w, http.StatusBadRequest, errors.New("Not a setting"))
-			return
-		}
-		out, err = s.ui(r.Context(), udid, body.Option, body.Value)
-	case "GET api/file":
-		s.file(w, r, q.Get("path"))
-		return
-	default:
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
-		reply(w, http.StatusInternalServerError, err)
-		return
-	}
-	reply(w, http.StatusOK, out)
+	return list
 }
 
-// A word, never a flag: it goes on serve-sim's command line.
-var option = regexp.MustCompile(`^[a-z][a-z-]{0,39}$`)
-
-func reply(w http.ResponseWriter, code int, v any) {
-	if err, ok := v.(error); ok {
-		v = map[string]string{"error": err.Error()}
+func (s *Service) save(img tools.Image) (any, error) {
+	if err := os.MkdirAll(s.shots(), 0o700); err != nil {
+		return nil, err
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(v)
+	path := filepath.Join(s.shots(), fmt.Sprintf("device-%d.jpg", time.Now().UnixNano()))
+	if err := os.WriteFile(path, img.Data, 0o600); err != nil {
+		return nil, err
+	}
+	return map[string]string{"path": path}, nil
 }
 
-// proxy hands a stream, the input socket or the app feed to udid's helper. The helper refuses a socket whose Origin
-// isn't its own host, so the request goes as if made to it directly.
-func (s *Service) proxy(w http.ResponseWriter, r *http.Request, udid string) {
-	s.mu.Lock()
-	port, ok := s.helpers[udid]
-	s.mu.Unlock()
-	if !ok {
-		reply(w, http.StatusNotFound, errors.New("This simulator isn't started"))
-		return
-	}
-	to := &url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", port)}
-	p := &httputil.ReverseProxy{
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.SetURL(to)
-			pr.Out.URL.Path = strings.TrimPrefix(r.URL.Path, strings.TrimSuffix(s.Path(), "/"))
-			pr.Out.URL.RawPath = ""
-			pr.Out.Header.Del("Origin")
-		},
-		// A stream is written as frames come; buffering would hold them.
-		FlushInterval: -1,
-	}
-	p.ServeHTTP(w, r)
-}
-
-// file serves the PNGs the page shows: an app's icon in a simulator, or a screenshot.
-func (s *Service) file(w http.ResponseWriter, r *http.Request, path string) {
-	path = filepath.Clean(path)
-	home, _ := os.UserHomeDir()
-	within := func(dir string) bool { return strings.HasPrefix(path, dir+string(filepath.Separator)) }
-	if filepath.Ext(path) != ".png" || !within(s.shots()) && !within(filepath.Join(home, "Library/Developer/CoreSimulator/Devices")) && !within("/Library/Developer/CoreSimulator/Volumes") {
-		reply(w, http.StatusForbidden, errors.New("Not a simulator image"))
-		return
-	}
-	w.Header().Set("Content-Type", "image/png")
-	http.ServeFile(w, r, path)
-}
-
-func (s *Service) shots() string { return filepath.Join(s.Dir, "shots") }
+func (s *Service) shots() string { return filepath.Join(s.dir, "shots") }

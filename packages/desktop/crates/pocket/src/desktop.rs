@@ -462,7 +462,7 @@ impl Desktop {
                 self.focus_pane(id, window, cx)
             }
             Some(Tab::Doc(doc)) => self.show_doc(pane, doc, cx),
-            Some(Tab::Web(_)) => window.focus(&self.browsers.focus, cx),
+            Some(Tab::Web(id)) => self.focus_web_tab(id, window, cx),
             Some(Tab::Panel(_)) => window.focus(&self.root, cx),
             None => {}
         }
