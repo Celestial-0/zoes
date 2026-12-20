@@ -9,7 +9,7 @@ export default {
 	h1: "Zoes vs Orca: an Orca alternative for running coding agents",
 	sources: "orca.dev, its docs and the stablyai/orca README",
 	lede: "Orca calls itself the agent IDE. Its docs describe a desktop IDE for running multiple AI coding agents side by side: Claude Code, Codex or any other CLI agent, each in its own worktree, in a chat or a terminal, on your laptop or in the cloud. Diffs, a browser and a CLI are in the same app. It is MIT licensed, ships for macOS, Windows and Linux, and has a mobile companion in beta.",
-	intro: "<p><a href=\"/\">Zoes</a>, the open-source coding agent workspace, is narrower. It is a native macOS app with a Linux build for running many agent sessions, seeing which one needs you, and reviewing what they changed. It is MIT licensed too, with no account and no paid tier.</p>",
+	intro: "<p><a href=\"/\">Zoes</a>, the open-source coding agent workspace, is narrower. It is a native macOS app with a Linux build for running many agent sessions, seeing which one needs you, and reviewing what they changed. It is MIT licensed too, with no account.</p>",
 	screen: "hosts",
 	screenAlt: "The Zoes desktop app showing Hosts settings with machines connected over SSH",
 	caption: "Zoes's Hosts settings: this Mac and the machines it reaches over SSH, each with its connection state. Press Add host to see what Zoes asks for.",
@@ -24,7 +24,6 @@ export default {
 	],
 	table: [
 		["License", "MIT", "MIT"],
-		["Price", "$0, no account, no paid tier", "Free and open source; bring your own agent subscriptions"],
 		["Desktop", "macOS 13 or later and Linux x86_64", "macOS, Windows and Linux"],
 		["Agents", "Ten named CLIs", "Any CLI agent; more than twenty named"],
 		["Chat or terminal", "Both; Claude Code and Codex report status in a terminal", "Both, movable without losing context"],
@@ -47,18 +46,18 @@ export default {
 		"You want a plugin catalog.",
 	],
 	whyZoes: [
-		"No account, no cloud tier, no premium tier.",
+		"No account.",
 		"Status you can scan: Needs you inbox, Dock badge, notifications and Activity.",
 		"Sessions and automations carry on when you close the window.",
 		"SSH hosts on Mac, Linux and Windows, with session handoff.",
 		"A Board and delegated work, so one chat can split a task across sessions.",
 	],
 	faq: [
-		{ q: "Is Zoes a free Orca alternative?", a: "Yes. Zoes is a free, MIT-licensed coding agent workspace with no account and no paid tier. Orca is also free and MIT licensed, so the difference is scope: Zoes focuses on running, watching and reviewing many agent sessions, and Orca is a broader agent IDE." },
+		{ q: "Is Zoes an Orca alternative?", a: "Yes. Zoes is an MIT-licensed coding agent workspace with no account. Orca is also free and MIT licensed, so the difference is scope: Zoes focuses on running, watching and reviewing many agent sessions, and Orca is a broader agent IDE." },
 		{ q: "Does Zoes run on Windows?", a: "Not as a desktop app yet. Orca ships a Windows desktop app; Zoes's desktop app runs on macOS 13 or later and Linux x86_64. A Windows machine can still join Zoes as an SSH host, and its projects and sessions show in your sidebar." },
 		{ q: "Can I use my Claude Code subscription with Zoes?", a: "Yes. Both apps work this way: Orca asks you to bring your own agent subscriptions, and Zoes runs the Claude Code CLI you already signed in to, so your plan or API key does the work. Neither resells model access." },
 		{ q: "Can Zoes run agents on another machine like Orca?", a: "Yes, over SSH. Add a Mac, Linux or Windows machine as a host and Zoes installs its background service there. The host's projects and sessions show in the same sidebar. Zoes has no cloud VMs." },
 		{ q: "Does Zoes have a mobile app?", a: "Not yet. A native iPhone and iPad app is coming soon. It pairs with your Mac over Tailscale, with push notifications and Live Activities. Orca's mobile companion is in beta on iOS and Android." },
 	],
-	cta: "Run many agents, see who needs you, and review their work. Free, MIT, no account.",
+	cta: "Run many agents, see who needs you, and review their work. MIT licensed, no account.",
 } satisfies Alternative;
