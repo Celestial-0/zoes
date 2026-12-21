@@ -2,6 +2,10 @@
 import * as ui from "../lib/ui.js";
 
 const { BOARD, CHANGES, DIFF, PHONE } = ui.fixture;
+const glints = [
+	[3, 32], [96, 17], [5, 72], [98, 64], [2, 89], [94, 85], [4, 9], [97, 41],
+	[12, 15], [32, 88], [78, 21], [54, 93], [20, 79], [39, 19], [86, 8], [11, 94],
+];
 const [todo, working, needs] = BOARD;
 const [ticket, ...backlog] = todo.cards;
 const [request, ...pending] = PHONE.upNext;
@@ -18,7 +22,7 @@ const slides = [
 		id: "board",
 		title: "Run agents in parallel",
 		copy: "Give Claude Code and Codex separate tasks. Each works in its own Git worktree, and the board shows who’s working and who needs an answer.",
-		preview: demoWindow(1000, 392, ui.board({ columns: BOARD.slice(0, 3), working: 2 }), "board"),
+		preview: demoWindow(1000, 440, ui.board({ columns: BOARD.slice(0, 3), working: 2 }), "board"),
 		next: ui.board({
 			columns: [
 				{ ...todo, cards: backlog },
@@ -87,21 +91,27 @@ const slides = [
 ---
 
 <section aria-labelledby="features">
+	<div class="stars" aria-hidden="true">
+		<i></i><i></i><i></i>
+		{glints.map(([x, y], i) => (
+			<b style={{ left: `${x}%`, top: `${y}%`, animationDelay: `-${i * 830}ms`, animationDuration: `${3200 + i % 5 * 570}ms` }} />
+		))}
+	</div>
 	<h2 id="features">From prompt to pull request.</h2>
 	<div class="slides">
 		<nav aria-label="Features">
 			{slides.map(({ id, title, copy }, i) => (
-				<button aria-controls={id} aria-current={i === 0 ? "step" : "false"}>
+				<button aria-controls={id} aria-current={i === 0 ? "step" : "false"} aria-label={title} aria-describedby={`${id}-copy`}>
 					<span class="index">0{i + 1}</span>
 					<span class="title">{title}</span>
-					<span class="description"><span>{copy}</span></span>
+					<span class="description" id={`${id}-copy`}><span>{copy}</span></span>
 				</button>
 			))}
 		</nav>
 		<div class="previews">
 			{slides.map(({ id, title, copy, preview, next }, i) => (
 				<figure id={id}>
-					<div class="visual" style={id === "board" ? ui.solarizedLight : undefined} inert set:html={preview} />
+					<div class="visual" inert set:html={preview} />
 					<template set:html={next} />
 					<figcaption>
 						<span class="index">0{i + 1}</span>
@@ -117,12 +127,21 @@ const slides = [
 <script>
 	import "../lib/previews";
 
+	const stars = document.querySelector<HTMLElement>(".stars")!;
+	for (const layer of stars.querySelectorAll("i")) {
+		layer.style.boxShadow = Array.from({ length: 64 }, () =>
+			`${(Math.random() * 100).toFixed(2)}vw ${(Math.random() * 100).toFixed(2)}vh`
+		).join(",");
+	}
+
 	const controls = [...document.querySelectorAll<HTMLButtonElement>(".slides nav button")];
 	const previews = controls.map(button => document.getElementById(button.getAttribute("aria-controls")!)!);
 	const wide = matchMedia("(min-width: 801px)");
 	const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 	let active = 0;
 	function syncSlide() {
+		const bounds = stars.parentElement!.getBoundingClientRect();
+		stars.classList.toggle("active", bounds.top < innerHeight * .65 && bounds.bottom > innerHeight * .35);
 		if (!wide.matches) return;
 		const distances = previews.map(preview => {
 			const { top, height } = preview.getBoundingClientRect();
@@ -147,6 +166,28 @@ const slides = [
 		width: min(87%, 1250px);
 		margin: clamp(72px, 7vw, 120px) auto clamp(110px, 13vw, 230px);
 	}
+	.stars {
+		position: fixed;
+		inset: 0;
+		z-index: -1;
+		overflow: hidden;
+		pointer-events: none;
+		opacity: 0;
+		visibility: hidden;
+	}
+	.stars.active { opacity: 1; visibility: visible; }
+	.stars i, .stars b { position: absolute; width: 2px; height: 2px; color: #d6c8ff; opacity: .42; }
+	.stars i { top: 0; left: 0; width: 1px; height: 1px; }
+	.stars i:last-of-type { width: 2px; height: 2px; border-radius: 50%; }
+	.stars b { background: white; box-shadow: 0 0 6px 2px #d5baff80; }
+	.stars b:nth-of-type(3n) { scale: 1.3; }
+	.stars b::before {
+		content: "";
+		position: absolute;
+		inset: -6px -5px;
+		background: #fff8ec;
+		clip-path: polygon(50% 0, 58% 41%, 100% 50%, 58% 59%, 50% 100%, 42% 59%, 0 50%, 42% 41%);
+	}
 	h2, .title { font-family: "Bricolage Grotesque", sans-serif; font-weight: 610; letter-spacing: -.035em; }
 	h2 {
 		font-size: clamp(46px, 5.4vw, 86px);
@@ -170,16 +211,16 @@ const slides = [
 		text-align: left;
 		background: transparent;
 		border: none;
-		border-left: 2px solid #1019181a;
+		border-left: 2px solid #ffffff21;
 		padding: 19px 0 19px clamp(12px, 1.6vw, 28px);
-		color: #737671;
+		color: #9997ab;
 		transition: color .24s, border-color .24s;
 	}
 	button:hover, button[aria-current="step"] { color: inherit; }
-	button[aria-current="step"] { border-color: currentColor; }
+	button[aria-current="step"] { border-color: var(--accent); }
 	.index { font: 500 14px "Geist Mono", monospace; font-variant-numeric: tabular-nums; }
 	.title { font-size: clamp(21px, 1.95vw, 29px); line-height: 1.1; margin: 0; }
-	.description, p { grid-column: 2; color: #505653; font-size: clamp(15px, 1.15vw, 17px); line-height: 1.55; }
+	.description, p { grid-column: 2; color: #c3c1d2; font-size: clamp(15px, 1.15vw, 17px); line-height: 1.55; }
 	.description { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .32s, opacity .25s; }
 	.description span { overflow: hidden; }
 	.description span::before { content: ""; display: block; height: 12px; }
@@ -196,28 +237,31 @@ const slides = [
 		overflow: hidden;
 		isolation: isolate;
 		position: relative;
-		background: #dcece8;
+		background: #17132b;
 	}
 	.visual::before {
 		content: "";
 		position: absolute;
-		inset: -8%;
-		background: url(/aurora/dawn.webp) left center / cover;
-		filter: blur(24px);
-		opacity: .7;
+		inset: 0;
+		background: url(/dusk/sky.webp) center 45% / auto 155%;
+		image-rendering: pixelated;
+		opacity: .55;
 		z-index: -1;
 	}
-	#review .visual { background: #eee3fd; }
-	#review .visual::before { filter: blur(28px) hue-rotate(64deg); background-position: right; }
-	#iphone .visual { background: #f7dabf; gap: 5%; }
-	#iphone .visual::before { background-position: right top; background-size: 175%; filter: blur(14px); }
+	#review .visual::before { background-position: right 76%; }
+	#iphone .visual { gap: 5%; }
+	#iphone .visual::before { background-position: left 56%; }
+	#iphone :global(.z-ilog) { opacity: .8; margin-block: auto; }
 	.visual :global(.z-fit) { max-width: 88%; }
-	#board :global(.z-card) { background: var(--z-page); }
-	#board :global(.z-col-cards) { overflow: visible; }
+	#board .visual { aspect-ratio: 1.62; }
+	#board :global(.z-fit) { max-width: 94%; }
+	#board :global(.z-col-head), #board :global(.z-ticket-title) { font-size: 15px; }
+	#board :global(.z-ticket-top .z-icon) { width: 16px; height: 16px; }
+	#board :global(.z-card) { background: var(--z-surface); }
+	#board :global(.z-cols), #board :global(.z-col-cards) { overflow: visible; }
 	#board :global([data-col="working"] .z-ticket:first-child) { position: relative; z-index: 1; }
 	#board :global(.z-window) { box-shadow: 0 0 0 1px var(--z-separator-strong), 0 18px 50px var(--z-shadow); }
-	#orchestrator .visual { background: #cce5fb; }
-	#orchestrator .visual::before { background-image: url(/aurora/coast.webp); }
+	#orchestrator .visual::before { background-position: left 64%; }
 	#orchestrator :global(.z-card) { flex-direction: row; }
 	#orchestrator :global(.z-delegated) { width: 260px; border-left: 1px solid var(--z-separator); }
 	#review :global(.z-window) {
@@ -255,31 +299,14 @@ const slides = [
 		color: var(--z-success-text);
 		font-weight: 600;
 	}
-	#github-pr .visual { background: #d9efe0; }
-	#github-pr .visual::before { background-image: url(/aurora/meadow.webp); }
-	#github-pr :global(.z-window) {
-		background: #fff;
-		box-shadow: 0 16px 48px #102e2740;
-		--z-text: #1f2328;
-		--z-text-body: #25292e;
-		--z-text-2: #424a53;
-		--z-text-4: #59636e;
-		--z-text-5: #59636e;
-		--z-separator: #d1d9e0;
-		--z-fill-3: #eaf0f5;
-		--z-fill-4: #eff2f5;
-		--z-success-text: #116329;
-		--z-failed-text: #b4232b;
-		--z-diff-add-bg: #dafbe1;
-		--z-diff-del-bg: #ffebe9;
-		--z-diff-add-word: #aceebb;
-	}
+	#github-pr .visual::before { background-position: right 30%; }
+	#github-pr :global(.z-window) { background: #161b22; }
 	#github-pr :global(.thread) { display: grid; gap: 10px; padding: 16px; }
 	#github-pr :global(.reviewer), #github-pr :global(.actions) { display: flex; align-items: center; gap: 7px; color: var(--z-text-4); }
 	#github-pr :global(.reviewer span) { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #5955ac; color: white; }
 	#github-pr :global(.reviewer b) { color: var(--z-text); }
 	#github-pr :global(.z-diff) { border: 1px solid var(--z-separator); border-radius: 8px; overflow: hidden; }
-	#github-pr :global(.z-diff-head) { height: 32px; background: #f6f8fa; }
+	#github-pr :global(.z-diff-head) { height: 32px; background: var(--z-fill-1); }
 	#github-pr :global(.z-segmented) { display: none; }
 	#github-pr :global(.resolve) { margin-left: 9px; }
 	#github-pr :global(.z-button) { margin-left: auto; }
@@ -288,6 +315,7 @@ const slides = [
 	#iphone :global(.z-fit:first-child) { translate: 0 -4%; }
 	#iphone :global(.z-fit:last-child) { translate: 0 4%; }
 	@media (max-width: 800px) {
+		.stars b:nth-of-type(n+9), .stars i:last-of-type { display: none; }
 		section { width: 90%; margin-block: 64px 96px; }
 		h2 { font-size: clamp(40px, 8.9vw, 58px); }
 		.slides, .previews { display: block; }
@@ -299,24 +327,54 @@ const slides = [
 		p { margin: 10px 0 0; }
 	}
 	@media (max-width: 540px) {
-		:is(#orchestrator, #github-pr) .visual { aspect-ratio: auto; padding-block: 6%; }
-		:is(#orchestrator, #github-pr) :global(.z-fit) { aspect-ratio: auto; }
-		:is(#orchestrator, #github-pr) :global(.z-window) { position: relative; width: 100%; height: auto; transform: none; }
+		.visual { padding-block: 6%; }
+		#board .visual, .visual { aspect-ratio: auto; }
+		figure:not(#iphone) :global(.z-fit) { aspect-ratio: auto; }
+		.visual :global(.z-window) { position: relative; width: 100%; height: auto; transform: none; }
+		#board :global(:is(.z-rail, .z-board-search, .z-new-key, .z-ticket-project, .z-prio, .z-label, .z-head-button, .z-ticket-meta:not(:has(.z-diffstat)))) { display: none; }
+		#board :global(.z-board-bar) { padding: 0 8px; gap: 4px; }
+		#board :global(.z-cols) { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr auto; min-height: 410px; gap: 6px; padding: 6px; }
+		#board :global(.z-col) { width: auto; min-width: 0; }
+		#board :global([data-col="working"]) { grid-area: 1 / 2 / 3; }
+		#board :global(.z-col-head) { padding: 0 6px; gap: 4px; font-size: 13px; white-space: nowrap; }
+		#board :global(.z-ticket) { margin-inline: 4px; padding-inline: 7px; }
+		#board :global(.z-ticket-title) { -webkit-line-clamp: unset; font-size: 13px; }
 		#orchestrator :global(.z-card) { flex-direction: column; }
 		#orchestrator :global(.z-strip) { display: none; }
 		#orchestrator :global(.z-turn-row) { padding-inline: 16px; }
 		#orchestrator :global(.z-md) { min-height: 3lh; }
 		#orchestrator :global(.z-delegated) { width: 100%; border-left: 0; border-top: 1px solid var(--z-separator); }
+		#review :global(.files) { flex-direction: column; }
+		#review :global(.z-changes) { display: grid; width: 100%; }
+		#review :global(.z-commit), #review :global(.committed) { grid-area: 1 / 1; }
+		#review :global(.z-commit:has(+ .committed)) { visibility: hidden; }
+		#review :global(:is(.z-strip, .z-segmented, .z-ln, .z-hunk, .z-changes-head, .z-scope, .z-files, .z-line:nth-child(-n+7))) { display: none; }
+		#review :global(.z-code) { white-space: normal; overflow-wrap: anywhere; padding-right: 4px; }
 		#github-pr :global(.thread) { padding: 10px; }
 		#github-pr :global(.z-ln) { width: 20px; }
 		#github-pr :global(.z-code) { white-space: normal; overflow-wrap: anywhere; padding-right: 4px; }
 		#github-pr :global(.z-strip-btn), #github-pr :global(.resolve) { display: none; }
+		#iphone :global(.z-fit:first-child) { display: none; }
+		#iphone :global(.z-fit:last-child) { max-width: min(78%, 300px); translate: none; }
 	}
 	@media (max-width: 375px) {
+		#board :global(.z-board-bar .z-button), #board :global(.z-col-head .z-icon), #review :global(.z-diff-dir) { display: none; }
+		#board :global(.z-cols) { min-height: 442px; }
 		#github-pr :global(:is(.z-ln, .z-diff-dir, time, .sent .z-button)) { display: none; }
 		#github-pr :global(.sent) { min-height: 32px; }
 	}
 	@media (prefers-reduced-motion: no-preference) {
+		.stars { transition: opacity 440ms ease, visibility 440ms; }
+		.stars i { animation: glimmer 3s ease-in-out infinite alternate; }
+		.stars i:nth-child(2) { animation-delay: -2s; }
+		.stars i:nth-child(3) { animation-delay: -4s; }
+		.stars b { animation: twinkle ease-in-out infinite; }
+		.stars:not(.active) > * { animation-play-state: paused; }
+		@keyframes glimmer { from { opacity: .15; } to { opacity: .66; } }
+		@keyframes twinkle {
+			0%, 54%, 100% { opacity: .2; transform: scale(.35); }
+			76% { opacity: 1; transform: scale(1); }
+		}
 		@supports (animation-timeline: view()) {
 			.visual { animation: enter linear both; animation-timeline: view(); animation-range: entry 0% entry 50%; }
 			@keyframes enter { from { opacity: .4; scale: .97; } }

@@ -1,0 +1,66 @@
+<div class="dusk" aria-hidden="true">
+	<img src="/dusk/sky.webp" alt="" fetchpriority="high">
+	<img class="moon" src="/dusk/moon.png" alt="">
+	<img class="clouds" src="/dusk/clouds.webp" alt="">
+	<img class="ridge" src="/dusk/ridge.webp" alt="">
+	<span></span><span></span>
+</div>
+
+<style>
+	.dusk {
+		position: absolute;
+		inset: 0 0 auto;
+		z-index: -1;
+		height: 177%;
+		overflow: hidden;
+		pointer-events: none;
+		mask-image: linear-gradient(black 85%, transparent);
+	}
+	img {
+		position: absolute;
+		display: block;
+		width: 100%;
+		height: 72.22%;
+		image-rendering: pixelated;
+	}
+	.moon {
+		width: clamp(36px, 3.45vw, 60px);
+		height: auto;
+		left: 88%;
+		top: 20%;
+		filter: drop-shadow(0 0 9px #e0ceff80);
+	}
+	.clouds { top: 13%; left: -4%; width: 104%; height: 51.85%; }
+	.ridge { bottom: 0; }
+	@media (max-width: 1240px) {
+		.moon { left: 89%; top: 15%; }
+	}
+	@media (max-width: 900px) {
+		.dusk { height: 170%; }
+		img:not(.moon) { object-fit: cover; }
+		.ridge { height: 60%; bottom: 8%; object-position: 94% center; }
+		.moon { left: 84%; top: 11%; }
+	}
+	span {
+		position: absolute;
+		left: 22%;
+		top: 9%;
+		width: 8%;
+		height: 2px;
+		background: linear-gradient(90deg, #fff, #c6b3ff70, transparent);
+		opacity: 0;
+	}
+	span + span { left: 86%; top: 6%; }
+	@media (prefers-reduced-motion: no-preference) {
+		.clouds { animation: drift 18s ease-in-out alternate infinite; }
+		span { animation: shoot 16s linear infinite; }
+		span + span { animation-delay: 8s; }
+	}
+	@keyframes drift { to { transform: translateX(3.8%); } }
+	@keyframes shoot {
+		0%, 12%, 100% { opacity: 0; }
+		4% { opacity: .85; }
+		0% { transform: rotate(-30deg) translateX(0); }
+		12%, 100% { transform: rotate(-30deg) translateX(-210%); }
+	}
+</style>

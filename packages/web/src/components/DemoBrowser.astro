@@ -9,7 +9,7 @@ const art = [
 ];
 ---
 
-<div class="browser" data-at="17">
+<div class="browser" inert data-at="17">
 	<div class="toolbar">
 		{["back", "forward", "reload"].map(glyph => <Fragment set:html={icon(glyph, 15)} />)}
 		<div class="address">localhost:3000<span data-at="20.8">/saved</span></div>
@@ -47,11 +47,11 @@ const art = [
 	.address, .agent { background: var(--z-fill-2); padding: 5px 7px; border-radius: 6px; }
 	.address { flex: 1; font-size: 12px; }
 	.agent { font-size: 11px; color: var(--z-text); }
-	.gallery { flex: 1; background: #faf8f1; color: #1a3433; padding: 0 20px; font: 550 13px "Plus Jakarta Sans", sans-serif; }
-	.masthead { gap: 20px; border-bottom: 1px solid #1a343323; height: 60px; }
+	.gallery { flex: 1; background: #14141e; color: #f6f3ff; padding: 0 20px; font: 550 13px Geist, sans-serif; }
+	.masthead { gap: 20px; border-bottom: 1px solid #ffffff23; height: 60px; }
 	strong, h3 { font-family: "Bricolage Grotesque", sans-serif; letter-spacing: -.04em; }
 	strong { margin-right: auto; font-size: 24px; }
-	.saved { background: #153937; color: white; border-radius: 20px; padding: 7px 12px; }
+	.saved { background: #524388; color: white; border-radius: 20px; padding: 7px 12px; }
 	h3 { font-size: 32px; margin: 24px 0 16px; }
 	.art { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 12px; }
 	figure { position: relative; margin: 0; }
@@ -61,12 +61,15 @@ const art = [
 		position: absolute;
 		top: 10px;
 		right: 10px;
-		background: #fffffff0;
+		background: #14141edf;
 		gap: 4px;
 		padding: 7px 10px;
 		border-radius: 18px;
 		font-size: 12px;
 	}
-	.save:has([data-at]:not([hidden])) { background: #153937; color: white; }
+	.save:has([data-at]:not([hidden])) { background: #524388; color: white; }
 	.save:has([data-at]:not([hidden])) svg { fill: currentColor; }
+	@media (max-width: 760px) {
+		img { aspect-ratio: 1.6; }
+	}
 </style>

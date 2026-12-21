@@ -11,7 +11,7 @@ const projects = [
 	{ name: "muse-web", emoji: "🌄", rows: [
 		{ title, state: "working", selected: true, added: 38, removed: 4 },
 		{ title: "Fix gallery spacing", added: 18, removed: 7 },
-		{ title: "Add artist profiles", state: "working" },
+		{ title: "Add artist profiles", state: "working", added: 27, removed: 5 },
 	] },
 	{ name: "zoes", emoji: "🎨", rows: [
 		{ title: "Add health checks", added: 68, removed: 0 },
@@ -61,31 +61,28 @@ const diff = ui.diffView({
 ---
 
 <div class="demo-space">
-	<button type="button" class="explore" aria-label="Scroll to explore" aria-controls="desktop-demo">
-		<span class="arrow" aria-hidden="true">
-			<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-				<path d="M12 4v16m-7-7 7 7 7-7" />
-			</svg>
-		</span>
-		<span>Scroll to explore</span>
-	</button>
 	<section id="desktop-demo" class="tour" aria-label="Zoes Desktop demo">
-		<button class="play" type="button" aria-label="Pause demo"></button>
-		<div class="z-fit" style={ui.solarizedLight}>
+		<button class="play" type="button" aria-label="Pause demo">
+			<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+				<path d="M4 2v12l10-6Z" />
+				<path d="M3 2h4v12H3zM9 2h4v12H9z" />
+			</svg>
+		</button>
+		<div class="z-fit">
 			<div class="z-window z-ui">
 				<span class="z-lights"><i></i><i></i><i></i></span>
 				<div class="sidebar" inert set:html={ui.rail() + ui.sidebar({ projects, inbox: 1 })} />
 				<div class="z-shell">
 					<div class="z-card">
-						<div class="start" data-until="4.1">
+						<div class="start" inert data-until="4.1">
 							<Fragment set:html={ui.newSession({ project: projects[0].name, text: prompt, caret: true })} />
 						</div>
 						<div class="workspace" data-at="4.1" hidden>
-							<div class="conversation">
+							<div class="conversation" inert>
 								<Fragment set:html={ui.tabStrip({ tabs: [{ title, selected: true }] })} />
 								<div class="log">
 									<Fragment set:html={ui.userBubble(prompt)} />
-									<div data-at="4.7" set:html={ui.agentText("I’ll add a toggle to each artwork and keep your saved picks in the browser.")} />
+									<div set:html={ui.agentText("I’ll add a Save button to each artwork and store the collection in the browser.")} />
 									<div data-at="5.5" set:html={ui.toolRow({ verb: "Read", file: "Artwork.tsx" })} />
 									<div data-at="6.1" set:html={ui.toolRow({ verb: "Created", file: "collection.ts", added: 18, removed: 0 })} />
 									<div data-at="6.7" set:html={ui.toolRow({ verb: "Edited", file: "Artwork.tsx", added: 12, removed: 4 })} />
@@ -114,8 +111,8 @@ const diff = ui.diffView({
 								</div>
 							</div>
 							<div class="split" data-at="9.3">
-								<Fragment set:html={ui.tabStrip({ interactive: true, tabs: [{ panel: "changes" }, { panel: "pr" }, { panel: "browser" }] })} />
-								<div class="changes" data-until="13">
+								<Fragment set:html={ui.tabStrip({ interactive: true, tools: false, tabs: [{ panel: "changes" }, { panel: "pr" }, { panel: "browser" }] })} />
+								<div class="changes" inert data-until="13">
 									<Fragment set:html={ui.changesPanel(changes)} />
 									<div data-at="10.5" class="diff" set:html={diff} />
 								</div>
@@ -136,45 +133,39 @@ const diff = ui.diffView({
 <script src="../lib/tour.ts"></script>
 
 <style>
-	.demo-space { --demo-width: min(93%, max(67.5%, 35% + 420px), 1180px); width: var(--demo-width); margin-inline: auto; }
-	.explore {
-		position: absolute;
-		top: max(368px, 100svh - 84px);
-		left: calc((100% - var(--demo-width)) / 4);
-		transform: translateX(-50%);
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		min-height: 44px;
-		padding: 0;
-		color: #112c30;
-		background: none;
-		border: 0;
-		font: 600 13px "Plus Jakarta Sans", sans-serif;
-		white-space: nowrap;
-		cursor: pointer;
-		transition: opacity 200ms, visibility 200ms;
+	.demo-space {
+		position: relative;
+		width: min(1040px, 74%);
+		margin-inline: auto;
+		padding: clamp(5px, .65vw, 10px);
+		border-radius: 24px;
+		box-shadow: inset 0 1px 1px #fff8, inset 0 0 0 1px #e5dbff4a, 0 30px 72px -15px #030212b3;
+		background: linear-gradient(160deg, #e3d5ff47, #bba1ff18 52%, #baa5ff0b);
+		backdrop-filter: blur(16px);
 	}
-	.explore.away { opacity: 0; visibility: hidden; }
-	.arrow {
-		display: grid;
-		place-items: center;
-		width: 40px;
-		height: 40px;
-		border-radius: 50%;
-		border: 1px solid #112c303d;
-		background: #fffdf578;
-		backdrop-filter: blur(10px);
-	}
-	@media (hover: hover) {
-		.explore:hover .arrow { background: #fffdf5; }
-	}
-	@media (prefers-reduced-motion: no-preference) {
-		.arrow svg { animation: point-down 1.6s cubic-bezier(.77, 0, .175, 1) 3; }
-		@keyframes point-down { 35% { transform: translateY(4px); } 75% { transform: none; } }
-	}
-	.tour { position: relative; container-type: inline-size; }
+	.tour { position: relative; }
+	.tour :global(button:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 	.play { position: absolute; inset: 0; border: 0; border-radius: 16px; background: transparent; cursor: pointer; }
+	.play svg {
+		position: absolute;
+		z-index: 1;
+		bottom: 12px;
+		left: 50%;
+		translate: -50%;
+		box-sizing: content-box;
+		padding: 10px;
+		border-radius: 50%;
+		color: white;
+		background: #100e1ad9;
+		box-shadow: 0 0 0 1px #ffffff45, 0 3px 12px #0006;
+		opacity: 0;
+		transition: opacity 150ms;
+	}
+	.play[aria-label="Play demo"] svg, .play:focus-visible svg { opacity: 1; }
+	.play[aria-label="Pause demo"] path:first-child, .play[aria-label="Play demo"] path:last-child { display: none; }
+	@media (hover: hover) and (pointer: fine) {
+		.play:hover svg { opacity: 1; }
+	}
 	.z-fit {
 		--fw: 1140;
 		--fh: 652;
@@ -182,11 +173,12 @@ const diff = ui.diffView({
 		--w: calc(var(--fw) * 1px);
 		--h: calc(var(--fh) * 1px);
 		width: 100%;
+		overflow: clip;
 		pointer-events: none;
-		border-radius: 1.4cqw;
-		color-scheme: light;
-		background: var(--z-window);
-		box-shadow: 0 0 0 1px var(--z-separator-strong), 0 3px 8px #412c1314, 0 32px 70px -18px #4034264d;
+		border-radius: 14px;
+		color-scheme: dark;
+		background: var(--z-window-solid);
+		box-shadow: 0 0 0 1px var(--z-separator-strong), 0 3px 8px #08081944;
 	}
 	.z-window { box-shadow: inset 0 1px var(--z-highlight); border-radius: 16px; }
 	.z-card { background: var(--z-surface); }
@@ -195,19 +187,28 @@ const diff = ui.diffView({
 	.tour :global(.z-wt.z-on) { background: var(--z-accent-bg); }
 	.tour :global([hidden]) { display: none !important; }
 	.tour :global(.z-proj .z-slot) { font-size: 16px; }
-	.tour :global(.z-side .z-row) { font-size: 13.5px; }
+	.tour :global(.z-side .z-row) { height: 31px; font-size: 13.5px; }
 	.tour:not(.sent) :global(.z-wt.z-on), .tour:not(.edited) :global(.z-wt.z-on .z-diffstat) { display: none; }
-	.tour.finished :global(.z-wt.z-on .z-gspin) { background: var(--z-success); border-radius: 50%; }
-	.tour.finished :global(.z-wt.z-on .z-gspin i) { display: none; }
-	.tour.finished :global(.z-wt.z-on .z-sweep) { color: var(--z-text); }
+	.tour :global(.z-wt:has(.z-gspin):not(.z-on, .z-done) .z-diffstat) { display: none; }
+	.tour :global(.z-wt.z-done .z-gspin) { background: var(--z-success); border-radius: 50%; }
+	.tour :global(.z-wt.waiting .z-gspin) { background: var(--z-waiting); border-radius: 50%; }
+	.tour :global(.z-wt:is(.z-done, .waiting) .z-gspin i) { display: none; }
+	.tour :global(.z-wt:is(.z-done, .waiting) .z-sweep) { color: var(--z-text); animation: none; }
 	.start {
+		--z-composer: #1f1f1f;
 		display: grid;
 		place-items: center;
 		height: 100%;
 		padding: 28px;
-		background: radial-gradient(circle, var(--z-separator) .8px, transparent 1px) center / 16px 16px;
 	}
-	.start :global(.z-new-session) { background: var(--z-surface); padding: 18px 0; }
+	.start::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		background: radial-gradient(circle, var(--z-separator) .8px, transparent 1px) center / 16px 16px;
+		mask-image: radial-gradient(ellipse, transparent 42%, black 78%);
+	}
+	.start :global(.z-new-session) { position: relative; }
 	.workspace { display: flex; height: 100%; }
 	.conversation, .split { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; }
 	.split { flex: 0 0 54%; border-left: 1px solid var(--z-separator); overflow: hidden; }
@@ -218,7 +219,7 @@ const diff = ui.diffView({
 	.split :global(button.z-tab:not(.z-on)) { background: none; }
 	.split :global(button.z-tab:not(.z-on):hover) { background: var(--z-fill-2); }
 	.workspace:has(.split:not([hidden])) .conversation :global(.z-strip-btn:nth-last-child(-n+2)) { display: none; }
-	.log { flex: 1; min-height: 0; overflow: hidden; padding: 30px 22px 12px; }
+	.log { flex: 1; min-height: 0; overflow: hidden; padding: 30px 22px 12px; mask-image: linear-gradient(transparent, black 22px); }
 	.log :global(.z-prompt) { margin-bottom: 15px; }
 	.log :global(.z-md) { margin: 10px 0; }
 	.dock { padding: 0 14px 8px; }
@@ -257,24 +258,17 @@ const diff = ui.diffView({
 	.pointer.agent path { fill: var(--z-accent); }
 	.pointer path { transform-origin: 2px 2px; }
 	.pointer.pressed path { transform: scale(.8); }
-	@media (min-width: 861px) and (max-width: 1180px) and (orientation: landscape) { .explore span:last-child { display: none; } }
-	@media (max-width: 860px), (orientation: portrait) {
-		.demo-space { position: relative; }
-		.explore {
-			inset: auto auto calc(100% + 22px) 0;
-			transform: none;
-			padding: 0 16px;
-			border-radius: 24px;
-			background: #fffdf5db;
-			backdrop-filter: blur(10px);
-		}
-		.explore .arrow { width: auto; background: none; border: none; backdrop-filter: none; }
+	@media (max-width: 920px) {
+		.demo-space { width: 92%; border-radius: 16px; }
 	}
-	@container (max-width: 670px) {
-		.z-fit { --fw: 540; --fh: 630; border-radius: 3cqw; }
+	@media (max-width: 760px) {
+		.z-fit { --fw: 540; border-radius: 12px; }
 		.z-window :global(.z-rail), .z-window :global(.z-side), .z-lights, .start :global(.z-esc),
 		.workspace:has(.split:not([hidden])) .conversation { display: none; }
 		.split { flex: 1; border: none; }
+		.split :global(.z-strip) { height: 50px; }
+		.split :global(button.z-tab) { height: 48px; font-size: 16px; padding-inline: 14px; }
+		.tour:has(.split:not([hidden])) .play svg { left: auto; right: 12px; translate: none; }
 		.start { padding: 16px; }
 	}
 	.tour.paused :global(*) { animation-play-state: paused !important; }

@@ -1,0 +1,56 @@
+---
+import { BRANDS, icon } from "../lib/ui.js";
+import Copilot from "../../../desktop/crates/theme/assets/icons/copilot.svg";
+import Kimi from "../../../desktop/crates/theme/assets/icons/kimi.svg";
+import Cline from "../../../desktop/crates/theme/assets/icons/cline.svg";
+import Vibe from "../../../desktop/crates/theme/assets/icons/vibe.svg";
+---
+<a class="strip" href="/docs/agents">
+	<span class="label">Supported coding agents</span>
+	{[false, true].map(copy => (
+		<div aria-hidden={copy}>
+			{Object.values(BRANDS).map(({ name, glyph }) => (
+				<span><Fragment set:html={icon(glyph, 25)} />{glyph === "cursor" ? "Cursor CLI" : name}</span>
+			))}
+			<span><Copilot />GitHub Copilot CLI</span>
+			<span><Kimi />Kimi Code CLI</span>
+			<span><Cline />Cline</span>
+			<span><Vibe />Mistral Vibe</span>
+		</div>
+	))}
+</a>
+
+<style>
+	.strip {
+		width: min(1160px, 96%);
+		margin: clamp(56px, 6vw, 100px) auto;
+		display: flex;
+		overflow: hidden;
+		text-decoration: none;
+		color: #c2bfd2;
+		mask-image: linear-gradient(90deg, transparent, black 9% 91%, transparent);
+	}
+	div { display: flex; flex: none; animation: slide 50s linear infinite; }
+	.label { position: absolute; clip-path: inset(50%); padding: 0; }
+	span {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding-inline: 30px;
+		font-size: 20px;
+		font-weight: 550;
+		letter-spacing: -.035em;
+	}
+	span :global(svg) { fill: currentColor; }
+	@keyframes slide { to { transform: translateX(-100%); } }
+	.strip:focus-visible div { animation-play-state: paused; }
+	@media (hover: hover) and (pointer: fine) {
+		.strip:hover div { animation-play-state: paused; }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.strip { mask-image: none; }
+		div { flex: auto; flex-wrap: wrap; justify-content: center; gap: 18px; animation: none; }
+		div + div { display: none; }
+		span { font-size: 16px; padding: 0; }
+	}
+</style>

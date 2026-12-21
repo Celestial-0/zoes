@@ -1,6 +1,4 @@
-const holder = document.querySelector<HTMLElement>(".demo-space")!;
-const explore = holder.querySelector<HTMLButtonElement>(".explore")!;
-const tour = holder.querySelector<HTMLElement>(".tour")!;
+const tour = document.querySelector<HTMLElement>(".tour")!;
 const get = (selector: string) => tour.querySelector<HTMLElement>(selector)!;
 const screen = get(".z-window");
 const log = get(".log");
@@ -9,9 +7,13 @@ const prompt = promptText.textContent!;
 const send = get(".start .z-send");
 const pointer = get(".pointer");
 const play = get(".play");
-const duration = 24;
+const activeSession = get(".z-wt.z-on");
+const [profiles, animation] = tour.querySelectorAll<HTMLElement>(".z-wt:not(.z-on):has(.z-gspin)");
+const inbox = get(".z-inbox .z-count");
+const duration = 26;
 const tabs = [...tour.querySelectorAll<HTMLButtonElement>(".split .z-tab")];
-const panelTimes = [9.3, 13, 17];
+const panelTimes = [9.3, 13, 17] as const;
+const diffTime = 10.5;
 const scenes = [...tour.querySelectorAll<HTMLElement>("[data-at], [data-until]")].map(element => ({
 	element,
 	from: Number(element.dataset.at ?? 0),
@@ -23,7 +25,7 @@ const clicks: [number, string][] = [
 	[4.1, ".start .z-send"],
 	[8, ".conversation .z-strip-btn:nth-last-child(2)"],
 	[panelTimes[0], "[data-tool=changes]"],
-	[10.5, ".z-file.z-on"],
+	[diffTime, ".z-file.z-on"],
 	[panelTimes[1], ".split .z-tab:nth-child(2)"],
 	[panelTimes[2], ".split .z-tab:nth-child(3)"],
 	[19, "figure .save"],
@@ -31,16 +33,6 @@ const clicks: [number, string][] = [
 ];
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-explore.onclick = () => {
-	play.focus({ preventScroll: true });
-	holder.scrollIntoView({ behavior: reduced.matches ? "instant" : "smooth" });
-};
-function syncExplore() {
-	explore.classList.toggle("away", window.scrollY > 64);
-}
-addEventListener("scroll", syncExplore, { passive: true });
-syncExplore();
-
 let paused = reduced.matches;
 let time = paused ? 22 : 0;
 let visible = false;
@@ -76,7 +68,12 @@ function render() {
 	}
 	tour.classList.toggle("sent", t >= 4.1);
 	tour.classList.toggle("edited", t >= 6.7);
-	tour.classList.toggle("finished", t >= 21.6);
+	if (changed) {
+		profiles!.classList.toggle("z-done", t >= 7.2);
+		animation!.classList.toggle("waiting", t >= 13);
+		inbox.textContent = t >= 13 ? "2" : "1";
+		activeSession.classList.toggle("z-done", t >= 21.6);
+	}
 	tour.classList.toggle("restarting", !paused && t >= duration - .25);
 	const tab = t >= panelTimes[2] ? 2 : t >= panelTimes[1] ? 1 : 0;
 	if (changed) tabs.forEach((el, i) => {
@@ -120,18 +117,24 @@ play.onclick = () => {
 	if (!paused && reduced.matches && time === 22) time = 0;
 	sync();
 };
-tabs.forEach((button, i) => button.onclick = () => {
-	paused = true;
-	time = panelTimes[i];
-	sync();
-	render();
+tabs.forEach((button, i) => {
+	button.onfocus = () => {
+		paused = true;
+		sync();
+	};
+	button.onclick = () => {
+		paused = true;
+		time = i === 0 ? diffTime : panelTimes[i]!;
+		sync();
+		render();
+	};
 });
 
 new ResizeObserver(() => {
 	if (target) pointAt(target);
 	log.scrollTop = log.scrollHeight;
 }).observe(screen);
-const threshold = .35;
+const threshold = .25;
 new IntersectionObserver(([entry]) => {
 	visible = entry.intersectionRatio >= threshold;
 	sync();

@@ -19,7 +19,8 @@ function variant(original: Element, next: Element) {
 }
 
 function preview(selector: string, setup: (get: Find, next: Find) => Step[]) {
-	const root = document.querySelector<HTMLElement>(selector)!;
+	const root = document.querySelector<HTMLElement>(selector);
+	if (!root) return;
 	const template = (root.nextElementSibling as HTMLTemplateElement).content;
 	const steps = setup(s => root.querySelector<HTMLElement>(s)!, s => template.querySelector<HTMLElement>(s)!);
 	const [, reset] = steps[0];
@@ -32,13 +33,13 @@ function preview(selector: string, setup: (get: Find, next: Find) => Step[]) {
 		timer = window.setTimeout(() => play((i + 1) % steps.length), duration);
 	}
 
-	function sync() {
+	const sync = () => {
 		clearTimeout(timer);
 		const active = visible && motion.matches && !document.hidden;
 		root.classList.toggle("z-offscreen", !active);
 		if (active) play(0);
 		else reset();
-	}
+	};
 
 	new IntersectionObserver(([entry]) => {
 		visible = entry.intersectionRatio >= .4;
