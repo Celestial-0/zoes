@@ -115,7 +115,7 @@ func (s *Service) run(ctx context.Context, id, test, app string, by Agent) (*Run
 		defer stop()
 		p := &player{s: s, r: r, t: t, who: by, app: app, platform: about.Platform}
 		if by.ID == "" {
-			p.who = Agent{ID: usersRun + secret()[:8], Title: "Test: " + t.Name}
+			p.who = Agent{ID: "test-" + secret()[:8], Title: "Test: " + t.Name, Test: true}
 			defer s.letGo(p.who.ID, id)
 		}
 		err := p.play(ctx)
@@ -138,14 +138,6 @@ func (s *Service) run(ctx context.Context, id, test, app string, by Agent) (*Run
 		k.tell()
 	}()
 	return r, nil
-}
-
-// usersRun starts the id of who does a test the user runs.
-const usersRun = "test-"
-
-// users is whether a does a test for the user, who may run one on a device they took over.
-func (a Agent) users() bool {
-	return strings.HasPrefix(a.ID, usersRun)
 }
 
 // used is whether err is the user having stepped in. A linked machine's comes as text.
@@ -296,7 +288,12 @@ func (p *player) process(ctx context.Context) (pid int, listed bool) {
 func (p *player) alive(ctx context.Context) error {
 	pid, listed := p.process(ctx)
 	same := pid != 0 && pid == p.pid
-	if !listed || same && p.platform != device.Android {
+	if !listed {
+		// No process tells of an app the device doesn't list, nor of those a test that starts at the home screen
+		// opens: a report that came since the run began is all there is to go by.
+		return cmp.Or(p.crashed(ctx), ctx.Err())
+	}
+	if same && p.platform != device.Android {
 		return ctx.Err()
 	}
 	wait := reportWait
@@ -304,10 +301,8 @@ func (p *player) alive(ctx context.Context) error {
 		wait = 5 * time.Second
 	}
 	for began := time.Now(); ; {
-		for _, c := range p.reports(ctx) {
-			if c.App == p.app && !p.crashes[c.ID] {
-				return fmt.Errorf("%s crashed: %s", cmp.Or(p.t.AppName, p.app), strings.TrimSpace(c.What+"\n"+c.Where))
-			}
+		if err := p.crashed(ctx); err != nil {
+			return err
 		}
 		if same {
 			return ctx.Err()
@@ -324,6 +319,23 @@ func (p *player) alive(ctx context.Context) error {
 			return err
 		}
 	}
+}
+
+// crashed is the report, come since the run began, of one of the test's apps having died.
+func (p *player) crashed(ctx context.Context) error {
+	for _, c := range p.reports(ctx) {
+		if p.crashes[c.ID] || c.App == "" || c.App != p.app && !slices.Contains(p.t.Uses, c.App) {
+			continue
+		}
+		name := c.App
+		if c.App == p.app {
+			name = cmp.Or(p.t.AppName, p.app)
+		} else if apps := p.apps(ctx); slices.ContainsFunc(apps, func(a device.App) bool { return a.ID == c.App && a.Name != "" }) {
+			name = apps[slices.IndexFunc(apps, func(a device.App) bool { return a.ID == c.App })].Name
+		}
+		return fmt.Errorf("%s crashed: %s", name, strings.TrimSpace(c.What+"\n"+c.Where))
+	}
+	return nil
 }
 
 func (p *player) do(ctx context.Context, st Step) error {
@@ -379,10 +391,13 @@ func (p *player) picture(ctx context.Context, err error) string {
 	return ""
 }
 
-// seek finds t on device id's screen once the screen holds still, waiting for it and then scrolling down for it as
-// who. died says whether the app it is in has ended, which no wait helps.
+// seek finds t on device id's screen once the screen holds still, waiting for it and then scrolling for it as who: down
+// to the screen's end, and then back up past where it began, for what a screen left scrolled has above. died says
+// whether the app it is in has ended, which no wait helps.
 func (s *Service) seek(ctx context.Context, who Agent, id string, t Target, died func(context.Context) error) (device.Element, error) {
-	begun, asked, was, why := time.Now(), false, "", fmt.Errorf("%s isn't on the screen", cmp.Or("“"+t.short()+"”", "What it looks for"))
+	begun, asked, why := time.Now(), false, fmt.Errorf("%s isn't on the screen", cmp.Or("“"+t.short()+"”", "What it looks for"))
+	// seen are the screens scrolled from on the way now gone, up once down has ended.
+	seen, up := map[string]bool{}, false
 	read := ""
 	for {
 		els, err := s.elements(ctx, id)
@@ -421,16 +436,20 @@ func (s *Service) seek(ctx context.Context, who Agent, id string, t Target, died
 			}
 			asked = true
 		}
-		// Scrolled to its end, a screen stays the same: then it is only waited for.
-		if string(now) == was {
-			if err := pause(ctx, settle); err != nil {
-				return device.Element{}, err
+		// Scrolled to its end, a screen comes back as it was. Where the thing lies is known once it is found, and
+		// unknown it is looked for the other way once. After that it is only waited for.
+		if seen[string(now)] {
+			if ok || up {
+				if err := pause(ctx, settle); err != nil {
+					return device.Element{}, err
+				}
+				continue
 			}
-			continue
+			seen, up = map[string]bool{}, true
 		}
-		was = string(now)
+		seen[string(now)] = true
 		from, to := .7, .35
-		if ok && mid < .02 {
+		if ok && mid < .02 || !ok && up {
 			from, to = to, from
 		}
 		if _, err := s.act(ctx, who, "Looking for “"+t.short()+"”", "device_swipe", id, map[string]any{"from_x": .5, "from_y": from, "to_x": .5, "to_y": to, "duration_ms": 400}); err != nil {

@@ -24,13 +24,13 @@ impl Inspector {
         cx.notify();
     }
 
-    /// Runs `job` off the UI thread, and has the chat told what it answers.
-    fn on_note(&mut self, job: impl FnOnce(&str) -> Result<Option<String>, String> + Send + 'static, cx: &mut Context<Self>) {
+    /// Runs `job` on note `n` off the UI thread, and has the chat told what it answers.
+    fn on_note(&mut self, n: u32, job: impl FnOnce(&str, u32) -> Result<Option<String>, String> + Send + 'static, cx: &mut Context<Self>) {
         let page = self.page.clone();
         cx.spawn(async move |this, cx| {
-            let done = cx.background_executor().spawn(async move { job(&page) }).await;
+            let done = cx.background_executor().spawn(async move { job(&page, n) }).await;
             this.update(cx, |_, cx| match done {
-                Ok(Some(text)) => cx.emit(InspectorEvent::Quote(text)),
+                Ok(Some(text)) => cx.emit(InspectorEvent::Noted(text, n)),
                 Ok(None) => {}
                 Err(e) => cx.emit(InspectorEvent::Failed(format!("Couldn't change the note: {e}"))),
             })
@@ -82,7 +82,7 @@ impl Inspector {
                             div().pt(px(4.)).flex().child(
                                 soft_button(("note-reopen", id as usize), "Reopen")
                                     .tooltip(|window, cx| Tooltip::new("Open it again and tell the chat").build(window, cx))
-                                    .on_click(cx.listener(move |i, _: &ClickEvent, _, cx| i.on_note(move |page| reopen(page, id).map(Some), cx))),
+                                    .on_click(cx.listener(move |i, _: &ClickEvent, _, cx| i.on_note(id, |page, n| reopen(page, n).map(Some), cx))),
                             ),
                         )
                     }),
@@ -90,7 +90,7 @@ impl Inspector {
             .child(
                 ui::icon_button_sized(("note-remove", id as usize), "trash", 24., TEXT_3)
                     .tooltip(|window, cx| Tooltip::new("Remove").build(window, cx))
-                    .on_click(cx.listener(move |i, _: &ClickEvent, _, cx| i.on_note(move |page| remove(page, id).map(|()| None), cx))),
+                    .on_click(cx.listener(move |i, _: &ClickEvent, _, cx| i.on_note(id, |page, n| remove(page, n).map(|()| None), cx))),
             )
             .into_any_element()
     }

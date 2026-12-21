@@ -33,7 +33,9 @@ pub fn act(page: &str, device: &str, app: &str, act: Act) -> Result<(), String> 
 
 /// Whether a device could take this file as an app.
 pub fn is_app(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("apk") || e.eq_ignore_ascii_case("app"))
+    let named = |kind: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(kind));
+    // An .apk is one file and an .app a folder: the name alone would send a folder to Android and a file to an iPhone.
+    named("apk") && path.is_file() || named("app") && path.is_dir()
 }
 
 /// Puts the .apk or .app at `path` on the device, wherever the device is, and returns the app's id.
@@ -44,8 +46,8 @@ pub fn install(page: &str, device: &str, path: &Path) -> Result<String, String> 
     }
     let name = path.file_name().ok_or("That isn't an app")?.to_string_lossy();
     let (mut body, size) = packed(path, &name).map_err(|e| format!("Couldn't read {name}: {e}"))?;
-    let route = format!("api/devices/{device}/apps?name={}", escaped(&name));
-    let reply = api::send(page, "POST", &route, &mut body, size, INSTALLS_IN)?;
+    let route = format!("api/devices/{device}/apps?name={}", api::escaped(&name));
+    let reply = api::send(page, "POST", &route, "", &mut body, size, INSTALLS_IN)?;
     serde_json::from_slice::<Reply>(&reply).map(|r| r.id).map_err(|e| e.to_string())
 }
 
@@ -63,11 +65,6 @@ fn packed(path: &Path, name: &str) -> io::Result<(File, u64)> {
     let size = file.stream_position()?;
     file.seek(SeekFrom::Start(0))?;
     Ok((file, size))
-}
-
-/// `name` as a query's value.
-fn escaped(name: &str) -> String {
-    name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 #[cfg(test)]
@@ -144,9 +141,24 @@ mod tests {
     }
 
     #[test]
-    fn only_an_apk_or_an_app_is_taken_for_one() {
-        for (name, yes) in [("a.apk", true), ("/x/Shop.APP", true), ("a.txt", false), ("apk", false)] {
-            assert_eq!(is_app(Path::new(name)), yes, "{name}");
+    fn only_an_apk_file_or_an_app_folder_is_taken_for_one() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, folder, yes) in [
+            ("a.apk", false, true),
+            ("Shop.APP", true, true),
+            ("a.txt", false, false),
+            ("apk", false, false),
+            ("b.apk", true, false),
+            ("Mail.app", false, false),
+        ] {
+            let path = dir.path().join(name);
+            if folder {
+                std::fs::create_dir(&path).unwrap()
+            } else {
+                std::fs::write(&path, "x").unwrap()
+            }
+            assert_eq!(is_app(&path), yes, "{name}");
         }
+        assert!(!is_app(&dir.path().join("gone.apk")));
     }
 }

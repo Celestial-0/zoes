@@ -49,6 +49,14 @@ type shop struct {
 	fades time.Duration
 	// left is the app's screen when the home button was pressed, where its icon takes it back while it still runs.
 	left string
+	// touching is a finger being down.
+	touching bool
+	// pin has the password's field say nothing of itself but that it hides what is typed, as many a PIN's.
+	pin bool
+	// unlisted is the device not listing the app, as with those it came with.
+	unlisted bool
+	// lazy is the screen telling only of what shows, as a long list does.
+	lazy bool
 }
 
 func newShop(p device.Platform) *shop {
@@ -120,8 +128,15 @@ func (s *shop) els() []device.Element {
 	if s.info.Platform == device.IOS {
 		button = 1.2
 	}
-	return append(all, el(kind("Field"), "Name", "name", .2), el(kind("Field"), "Password", "word", .3),
-		el(kind("Button"), "Sign in", "", button), el(kind("Button"), "Explode", "", .7))
+	word := el(kind("Field"), "Password", "word", .3)
+	if s.pin {
+		word.Label, word.ID, word.Secure = "", "", true
+	}
+	all = append(all, el(kind("Field"), "Name", "name", .2), word, el(kind("Button"), "Sign in", "", button), el(kind("Button"), "Explode", "", .7))
+	if s.lazy {
+		all = slices.DeleteFunc(all, func(e device.Element) bool { return e.Frame.Y+e.Frame.H <= 0 || e.Frame.Y >= 1 })
+	}
+	return all
 }
 
 func (s shopSession) Touch(_ context.Context, t device.Touch) error {
@@ -130,6 +145,7 @@ func (s shopSession) Touch(_ context.Context, t device.Touch) error {
 	if t.Phase == device.Down {
 		s.down = t
 	}
+	s.touching = t.Phase != device.Up
 	if t.Phase != device.Up {
 		return nil
 	}
@@ -140,6 +156,10 @@ func (s shopSession) Touch(_ context.Context, t device.Touch) error {
 		return nil
 	}
 	on := under(s.els(), t.X, t.Y)
+	if s.pin && s.at == "sign" && hides(s.els(), t.X, t.Y) {
+		s.focus = &s.word
+		return nil
+	}
 	if on == nil {
 		return nil
 	}
@@ -217,6 +237,9 @@ func (s shopSession) Press(_ context.Context, b device.Button) error {
 func (s shopSession) Installed(context.Context) ([]device.App, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.unlisted {
+		return nil, nil
+	}
 	return []device.App{{ID: s.app, Name: "Shop", PID: s.pid}}, nil
 }
 func (s shopSession) Install(context.Context, string) (string, error) {
@@ -497,6 +520,11 @@ func TestTheUserTakingTheDeviceOverStopsARun(t *testing.T) {
 		if r := ended(s, "U1"); r.State != runStopped || r.Why == "" {
 			t.Fatalf("%+v", r)
 		}
+		// The run is over, and the device stays the user's until they give it back.
+		if u, _ := s.useNow("U1"); !u.Taken {
+			t.Errorf("the device the user took is %+v", u)
+		}
+		userDoes(t, s, "U1", "use", `{"taken":false}`)
 		if u, _ := s.useNow("U1"); u.Agent != nil {
 			t.Errorf("the device is still %+v's", u.Agent)
 		}
@@ -506,6 +534,124 @@ func TestTheUserTakingTheDeviceOverStopsARun(t *testing.T) {
 		if r := ended(s, "U1"); r.State != runStopped || r.Why != "" {
 			t.Fatalf("%+v", r)
 		}
+	})
+}
+
+func TestAChatThatClosesStopsTheTestsItRan(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := shops(t)
+		id := signIn(t, s)
+		_, err := s.run(t.Context(), "U1", id, "", Agent{ID: "a", Title: "Chat a"})
+		ok(t, err)
+		ok(t, testDo(t, s, "run", map[string]any{"device": "mac~I1", "test": id}))
+		time.Sleep(5 * time.Second)
+		s.Closed("a")
+		ended(s, "U1")
+		s.tests.mu.Lock()
+		chats := *s.tests.runs[slices.IndexFunc(s.tests.runs, func(r *Run) bool { return r.Device == "U1" })]
+		s.tests.mu.Unlock()
+		if chats.State != runStopped {
+			t.Fatalf("the run of a chat that closed went on: %+v", chats)
+		}
+		if u, _ := s.useNow("U1"); u.Agent != nil {
+			t.Errorf("the device is still %+v's", u.Agent)
+		}
+		// One the user started is theirs to stop.
+		s.tests.mu.Lock()
+		users := s.tests.going("mac~I1")
+		s.tests.mu.Unlock()
+		if users == nil {
+			t.Fatal("the user's own run was stopped with the chat's")
+		}
+		ok(t, testDo(t, s, "stop", map[string]any{"device": "mac~I1"}))
+		ended(s, "mac~I1")
+	})
+}
+
+func TestAFingerComesUpWhenItsStepIsStoppedHalfway(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, pixel, iphone := shops(t)
+		list(t, s, true)
+		for id, on := range map[string]*shop{"U1": pixel, "mac~I1": iphone} {
+			ctx, stop := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- s.byHand(ctx, id, Step{Do: "swipe", X: .5, Y: .8, X2: .5, Y2: .2, MS: 3000}) }()
+			time.Sleep(time.Second)
+			on.mu.Lock()
+			down := on.touching
+			on.mu.Unlock()
+			stop()
+			if err := <-done; err == nil || !down {
+				t.Fatalf("%s: stopped halfway with the finger down (%v), the swipe said %v", id, down, err)
+			}
+			on.mu.Lock()
+			still := on.touching
+			on.mu.Unlock()
+			if still {
+				t.Errorf("%s: the finger was left down", id)
+			}
+		}
+	})
+}
+
+func TestARunSaysAnAppCrashedThatItOpenedFromTheHomeScreenOrThatTheDeviceDoesNotList(t *testing.T) {
+	explode := Step{Do: "tap", On: &Target{Label: "Explode"}}
+	icon := Step{Do: "tap", On: &Target{Type: "Icon", Label: "Shop", Frame: device.Rect{X: .1, Y: .1, W: .8, H: .06}}}
+	for why, c := range map[string]struct {
+		test     Test
+		unlisted bool
+		want     string
+	}{
+		"from the home screen": {Test{ID: "x", Name: "Paying", Uses: []string{"dev.shop"}, Steps: []Step{icon, explode}}, false, "Shop crashed: boom\nPay.swift:7"},
+		"not listed":           {Test{ID: "x", Name: "Paying", App: "dev.shop", AppName: "Shop", Steps: []Step{explode}}, true, "Shop crashed: boom\nPay.swift:7"},
+		"another app's crash":  {Test{ID: "x", Name: "Paying", Uses: []string{"dev.other"}, Steps: []Step{icon, explode}}, false, ""},
+	} {
+		t.Run(why, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, pixel, _ := shops(t)
+				pixel.unlisted = c.unlisted
+				pixel.crashes = []device.Crash{{ID: "old", App: "dev.shop", What: "before"}}
+				s.tests.list = []Test{c.test}
+				ok(t, testDo(t, s, "run", onPixel("test", "x")))
+				r := ended(s, "U1")
+				if c.want == "" && r.State != runPassed || c.want != "" && (r.State != runFailed || r.Why != c.want) {
+					t.Fatalf("%+v", r)
+				}
+			})
+		})
+	}
+}
+
+func TestARunLooksAboveForWhatAScreenLeftScrolledHides(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, pixel, _ := shops(t)
+		pixel.lazy = true
+		s.tests.list = []Test{{ID: "x", Name: "Up", App: "dev.shop", AppName: "Shop", Steps: []Step{
+			{Do: "swipe", X: .5, Y: .8, X2: .5, Y2: .2, MS: 300}, {Do: "see", On: &Target{Type: "android.widget.Field", Label: "Name"}},
+		}}}
+		ok(t, testDo(t, s, "run", onPixel("test", "x")))
+		if r := ended(s, "U1"); r.State != runPassed {
+			t.Fatalf("%+v, scrolled %v", r, pixel.scrolled)
+		}
+	})
+}
+
+func TestTypingInAFieldThatSaysOnlyThatItHidesItIsToldToNoOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, pixel, _ := shops(t)
+		pixel.pin = true
+		ok(t, testDo(t, s, "record", onPixel("app", "dev.shop", "appName", "Shop")))
+		for _, st := range []Step{{Do: "tap", X: .5, Y: .23}, {Do: "type", Text: "ana"}, {Do: "tap", X: .5, Y: .33}, {Do: "type", Text: "4821"}, {Do: "tap", X: .5, Y: .53}} {
+			ok(t, testDo(t, s, "step", onPixel("step", st)))
+		}
+		want := []string{"Tap “Name”", "Type “ana”", "Tap 50%, 33%", "Type a secret", "Tap “Sign in”"}
+		if got := steps(s, "U1"); !slices.Equal(got, want) || pixel.word != "4821" {
+			t.Fatalf("%q, and the device had %q", got, pixel.word)
+		}
+		if b := asJSON(first(s.tests.now())); bytes.Contains(b, []byte("4821")) {
+			t.Errorf("the page is sent the PIN: %s", b)
+		}
+		ok(t, testDo(t, s, "discard", onPixel()))
 	})
 }
 

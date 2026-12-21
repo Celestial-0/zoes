@@ -51,3 +51,25 @@ func TestStepsAreSaidAsAPersonWould(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAgentsTypingIsASecretWhereTheDeviceSaysTheFieldHidesIt(t *testing.T) {
+	field := func(label string, secure bool, y float64) device.Element {
+		return device.Element{Type: "android.widget.EditText", Label: label, Secure: secure, Enabled: true, Frame: device.Rect{X: .1, Y: y, W: .8, H: .06}}
+	}
+	els := []device.Element{{Type: "Screen", Label: "Lock", Frame: device.Rect{W: 1, H: 1}}, field("Name", false, .2), field("Code", true, .3), field("", true, .4)}
+	for args, want := range map[string]string{
+		`{"label":"Name"}`:    "Type “1234”",
+		`{"label":"Code"}`:    "Type a secret",
+		`{"x":0.5,"y":0.33}`:  "Type a secret",
+		`{"x":0.5,"y":0.43}`:  "Type a secret",
+		`{"x":0.5,"y":0.23}`:  "Type “1234”",
+		`{"x":0.5,"y":0.93}`:  "Type “1234”",
+		`{"label":"Missing"}`: "Type “1234”",
+	} {
+		tap, _ := stepOf("device_tap", []byte(args), els)
+		typed, _ := stepOf("device_type", []byte(`{"text":"1234"}`), els)
+		if got := said(add(add(nil, tap), typed)); got[len(got)-1] != want {
+			t.Errorf("after a tap with %s: %q, not %q", args, got, want)
+		}
+	}
+}

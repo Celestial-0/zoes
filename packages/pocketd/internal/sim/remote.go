@@ -179,7 +179,7 @@ func (s *Service) fetch(ctx context.Context, machine, method, route string, body
 	defer res.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(res.Body, maxReply))
 	if err != nil {
-		return nil, err
+		return nil, why(err)
 	}
 	if res.StatusCode != http.StatusOK {
 		var v struct{ Error string }
@@ -210,6 +210,7 @@ func (s *Service) ownPage() http.Handler {
 	own.HandleFunc("POST /api/notes", s.pinNotes)
 	own.HandleFunc("DELETE /api/notes/{n}", s.removeNote)
 	own.HandleFunc("POST /api/notes/{n}/reopen", s.reopenNote)
+	own.HandleFunc("POST /api/notes/told", s.tellNotes)
 	s.testRoutes(own)
 	own.HandleFunc("/", s.everywhere)
 	return own
