@@ -228,6 +228,12 @@ pub(crate) fn carry_paint_records(
             let moved = Bounds::new(bounds.origin + scrolled, bounds.size);
             next.record_debug_bounds(selector.clone(), moved);
         }
+        for (id, masked, _) in
+            &rendered.element_ids[range.start.element_ids_index..range.end.element_ids_index]
+        {
+            let moved = Bounds::new(masked.origin + scrolled, masked.size);
+            next.element_ids.push((id.clone(), moved, moved.intersect(&viewport)));
+        }
     }
     let _ = scrolled;
     window

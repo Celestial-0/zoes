@@ -325,8 +325,8 @@ func (r moveRuntime) open(ctx context.Context, machine, key string, spec proto.L
 		return "", err
 	}
 	result := r.ws.MoveOutcome(receipt)
-	if result.Err != nil {
-		return "", result.Err
+	if f := result.Err; f != nil {
+		return "", &proto.Error{Code: f.Code, Message: f.Message, Detail: f.Detail}
 	}
 	return result.AgentID, nil
 }

@@ -151,7 +151,7 @@ func (c *Client) Close() { c.ws.CloseNow() }
 func replyError(raw []byte) error {
 	var e proto.Error
 	if json.Unmarshal(raw, &e) == nil && e.Type == "error" {
-		return errors.New(e.Message)
+		return &e
 	}
 	return nil
 }

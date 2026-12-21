@@ -14,10 +14,10 @@ func TestAnAutomationWithoutAccessOrWorktreeRunsInItsFolderOnTheAgentsSettings(t
 	}
 }
 
-func TestAnAutomationOfAnAgentFollowedOnlyInItsChatStartsAsOne(t *testing.T) {
-	for provider, chat := range map[string]bool{"claude": false, "codex": false, "cursor": true, "grok": true, "opencode": true, "pi": true, "omp": true, "fx": true, "hermes": true, "antigravity": true, "copilot": true, "kimi": true, "cline": true, "vibe": true} {
-		if s := Spec(proto.Automation{Folder: "/r", Provider: provider, Prompt: "p"}, "abcdef12-3456"); s.Chat != chat {
-			t.Errorf("%s: chat %v", provider, s.Chat)
+func TestAnAutomationOfAnyAgentStartsAsAChat(t *testing.T) {
+	for _, provider := range []string{"claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"} {
+		if s := Spec(proto.Automation{Folder: "/r", Provider: provider, Prompt: "p"}, "abcdef12-3456"); !s.Chat {
+			t.Errorf("%s started as a terminal", provider)
 		}
 	}
 }
@@ -78,7 +78,7 @@ func TestABotsWakeRunsOnTheHarnessItsBotRunsOnNow(t *testing.T) {
 	}{
 		{botstore.Bot{Agent: "codex"}, "codex", "", "", true},
 		{botstore.Bot{Agent: "codex", Model: "gpt-5", Effort: "low"}, "codex", "gpt-5", "low", true},
-		{botstore.Bot{}, "claude", "opus", "high", false},
+		{botstore.Bot{}, "claude", "opus", "high", true},
 	} {
 		got := AsBot(Spec(a, "abcdef12-3456"), a, c.bot)
 		if got.Provider != c.provider || got.Model != c.model || got.Effort != c.effort || got.Chat != c.chat {

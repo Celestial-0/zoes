@@ -93,6 +93,7 @@ pub(crate) enum MenuAction {
     Import(String),
     SetGroup { project: String, group: Option<u32> },
     NewGroup(Option<String>),
+    NewSession,
     RemoveProject(String),
     Rename(String),
     Retitle(String),
@@ -137,7 +138,11 @@ pub(crate) enum MenuEvent {
 pub(crate) type Send<V> = fn(&mut V, MenuEvent, &mut Window, &mut Context<V>);
 
 pub(crate) fn open_on_right_click<V: 'static>(menu: RowMenu, send: Send<V>, cx: &mut Context<V>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
-    cx.listener(move |this, e: &MouseDownEvent, window, cx| send(this, MenuEvent::Context(menu.clone(), e.position), window, cx))
+    cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+        // The sidebar opens its own menu on a right-click anywhere in it; a row's must not bubble up to it.
+        cx.stop_propagation();
+        send(this, MenuEvent::Context(menu.clone(), e.position), window, cx)
+    })
 }
 
 pub(crate) fn menu_button<V: 'static>(
@@ -172,12 +177,20 @@ pub(crate) fn menu_button<V: 'static>(
     div().relative().child(button).when_some(frame, |d, f| d.child(menu_pop(f, send, cx))).into_any_element()
 }
 
-fn menu_pop<V: 'static>(frame: &MenuFrame, send: Send<V>, cx: &mut Context<V>) -> AnyElement {
+const MENU_W: f32 = 210.;
+
+/// Where a menu opened at `at` goes so it ends short of `edge`, the sidebar's right edge, which clips it.
+fn fit_menu(at: Point<Pixels>, edge: Option<Pixels>) -> Point<Pixels> {
+    let x = edge.map_or(at.x, |edge| at.x.min(edge - px(MENU_W + 6.)));
+    point(x, at.y)
+}
+
+pub(crate) fn menu_pop<V: 'static>(frame: &MenuFrame, send: Send<V>, cx: &mut Context<V>) -> AnyElement {
     let items: Vec<AnyElement> = frame.items.iter().map(|item| menu_item(item, send, cx)).collect();
     let pop = ui::menu_in(
         "aside-menu-in",
         ui::pop(div().id("aside-menu"))
-            .w(px(210.))
+            .w(px(MENU_W))
             .p(px(6.))
             .flex()
             .flex_col()
@@ -286,7 +299,7 @@ impl Desktop {
                 self.close_menus(cx);
                 self.row_menu = Some(menu);
                 self.sidebar.update(cx, |s, cx| {
-                    s.menu_at = Some(at);
+                    s.menu_at = Some(fit_menu(at, s.edge.get()));
                     cx.notify();
                 });
             }
@@ -342,6 +355,7 @@ impl Desktop {
                 self.store.save();
             }
             MenuAction::NewGroup(project) => return self.new_group(project, window, cx),
+            MenuAction::NewSession => return self.start_session_action(window, cx),
             MenuAction::RemoveProject(p) => return self.ask_remove_project(p, cx),
             MenuAction::Rename(tree) => return self.start_rename(tree, window, cx),
             MenuAction::Retitle(id) => self.outbox.retitle(&id),
@@ -530,17 +544,32 @@ impl Desktop {
                 rows
             }
             RowMenu::Group(id) => self.group_menu_items(id),
+            RowMenu::Sidebar => {
+                let mut rows = vec![row("aside-menu-new-session", "compose", "New session", MenuAction::NewSession)];
+                if self.store.sections.group_by == store::sections::GroupBy::Project {
+                    rows.push(row("aside-menu-new-group", "folder-plus", "New group", MenuAction::NewGroup(None)));
+                }
+                rows
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{SessionItem, fork_spec, resume_command, retitle_source, session_items};
+    use super::{SessionItem, fit_menu, fork_spec, resume_command, retitle_source, session_items};
     use crate::status::Card;
     use agents::Summary;
+    use gpui_kit::{point, px};
     use serde_json::json;
     use store::prefs::agents::{Agents, Args};
+
+    #[test]
+    fn a_menu_opened_near_the_sidebars_edge_moves_left_to_fit_and_one_with_room_stays_put() {
+        assert_eq!(fit_menu(point(px(250.), px(40.)), Some(px(330.))), point(px(114.), px(40.)));
+        assert_eq!(fit_menu(point(px(60.), px(40.)), Some(px(330.))), point(px(60.), px(40.)));
+        assert_eq!(fit_menu(point(px(250.), px(40.)), None), point(px(250.), px(40.)));
+    }
 
     #[test]
     fn a_tree_is_retitled_from_its_latest_session_the_user_started() {

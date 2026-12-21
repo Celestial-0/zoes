@@ -1,0 +1,12 @@
+# The follow-up sent (agent.prompt) and answered.
+fixture sessions
+key cmd-n
+click #new-session-body #input-state
+type Start
+key enter
+wait 900
+click #pane:0 #input-state
+type Now add a test
+key enter
+wait 900
+shot chat-sent

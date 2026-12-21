@@ -3,11 +3,12 @@ use super::sections::section_head;
 use gpui_kit::component::input::{Input, InputEvent};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use store::sections::Sort;
+use store::sections::{GroupBy, Sort};
 use theme::*;
 use ui::{self, icon_button_sized};
 
 const FILTER_IN: std::time::Duration = std::time::Duration::from_millis(220);
+const ORGANIZE_W: f32 = 220.;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum HeaderMenu {
@@ -23,6 +24,7 @@ pub(crate) enum HeaderEvent {
     FilterClosed,
     NewGroup,
     Sort(Sort),
+    GroupBy(GroupBy),
     FoldAll(bool),
     OpenFolder,
     CloneProject,
@@ -33,6 +35,7 @@ impl EventEmitter<HeaderEvent> for ProjectsHeader {}
 #[derive(PartialEq)]
 pub(crate) struct HeaderFrame {
     pub(crate) sort: Sort,
+    pub(crate) group_by: GroupBy,
     pub(crate) host: Option<String>,
 }
 
@@ -40,6 +43,7 @@ pub(crate) struct ProjectsHeader {
     pub(crate) filter: Filter,
     add_menu: bool,
     organize_menu: bool,
+    pub(crate) group_flyout: bool,
     frame: Option<HeaderFrame>,
     _sub: Subscription,
 }
@@ -53,7 +57,7 @@ impl ProjectsHeader {
             InputEvent::Blur if this.filter.query(cx).is_empty() => this.close_filter(window, cx),
             _ => {}
         });
-        Self { filter, add_menu: false, organize_menu: false, frame: None, _sub }
+        Self { filter, add_menu: false, organize_menu: false, group_flyout: false, frame: None, _sub }
     }
 
     pub(crate) fn set(&mut self, frame: HeaderFrame, cx: &mut Context<Self>) {
@@ -70,7 +74,7 @@ impl ProjectsHeader {
     pub(crate) fn show(&mut self, menu: HeaderMenu, cx: &mut Context<Self>) {
         match menu {
             HeaderMenu::Add => self.add_menu = true,
-            HeaderMenu::Organize => self.organize_menu = true,
+            HeaderMenu::Organize => (self.organize_menu, self.group_flyout) = (true, false),
         }
         cx.notify();
     }
@@ -173,7 +177,7 @@ impl ProjectsHeader {
         })
     }
 
-    /// The header's sort button and its menu: new group, the sort, folding every project.
+    /// The header's sort button and its menu: what the list groups by, new group, the sort, folding every project.
     fn organize_menu(&self, cx: &mut Context<Self>) -> Div {
         let open = self.organize_menu;
         let button = ui::popover_trigger(
@@ -182,13 +186,31 @@ impl ProjectsHeader {
             cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(HeaderEvent::Menu(HeaderMenu::Organize))),
         );
         div().relative().child(button).when(open, |d| {
-            let new = ui::menu_row("aside-new-group", "folder-plus", "New group", None).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.organize_menu = false;
-                cx.emit(HeaderEvent::NewGroup);
-            }));
-            let sort = self.frame.as_ref().map(|f| f.sort).unwrap_or_default();
+            let (sort, group_by) = self.frame.as_ref().map(|f| (f.sort, f.group_by)).unwrap_or_default();
+            let by_project = group_by == GroupBy::Project;
+            let flyout = self.group_flyout;
+            let hover_flyout = |to: bool| {
+                cx.listener(move |this: &mut Self, hovered: &bool, _, cx| {
+                    if *hovered && this.group_flyout != to {
+                        this.group_flyout = to;
+                        cx.notify();
+                    }
+                })
+            };
+            let group = ui::menu_pick("aside-group-by", icon("layers", 14., TEXT_2), "Group by", false)
+                .when(flyout, |d| d.bg(FILL_2))
+                .child(icon("chevron-right", 12., TEXT_3))
+                .on_hover(hover_flyout(true));
+            let new = by_project.then(|| {
+                ui::menu_row("aside-new-group", "folder-plus", "New group", None).on_hover(hover_flyout(false)).on_click(cx.listener(
+                    |this, _: &ClickEvent, _, cx| {
+                        this.organize_menu = false;
+                        cx.emit(HeaderEvent::NewGroup);
+                    },
+                ))
+            });
             let sorts = [(Sort::Manual, "Manual"), (Sort::Name, "Name"), (Sort::Recent, "Recent activity")].map(|(s, label)| {
-                ui::menu_pick(SharedString::from(format!("aside-sort-{label}")), div(), label, s == sort).on_click(cx.listener(
+                ui::menu_pick(SharedString::from(format!("aside-sort-{label}")), div(), label, s == sort).on_hover(hover_flyout(false)).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         this.organize_menu = false;
                         cx.emit(HeaderEvent::Sort(s));
@@ -196,36 +218,64 @@ impl ProjectsHeader {
                 ))
             });
             let fold = |id: &'static str, label: &'static str, fold: bool| {
-                ui::menu_row(id, if fold { "chevron-right" } else { "chevron-down" }, label, None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.organize_menu = false;
-                    cx.emit(HeaderEvent::FoldAll(fold));
-                }))
+                ui::menu_row(id, if fold { "chevron-right" } else { "chevron-down" }, label, None).on_hover(hover_flyout(false)).on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| {
+                        this.organize_menu = false;
+                        cx.emit(HeaderEvent::FoldAll(fold));
+                    },
+                ))
             };
+            let folds = by_project.then(|| {
+                [
+                    ui::menu_divider().into_any_element(),
+                    fold("aside-collapse-all", "Collapse all projects", true).into_any_element(),
+                    fold("aside-expand-all", "Expand all projects", false).into_any_element(),
+                ]
+            });
             let menu = ui::pop(div().id("aside-organize-menu"))
-                .w(px(220.))
+                .w(px(ORGANIZE_W))
                 .p(px(6.))
                 .flex()
                 .flex_col()
+                .child(group)
+                .child(ui::menu_divider())
+                .children(new.map(|new| div().flex().flex_col().child(new).child(ui::menu_divider())))
+                .child(ui::menu_label(if by_project { "Sort projects" } else { "Sort sessions" }))
+                .children(sorts)
+                .children(folds.into_iter().flatten());
+            let groupings = [(GroupBy::Project, "Project"), (GroupBy::Status, "Status"), (GroupBy::None, "None")].map(|(g, label)| {
+                ui::menu_choice(SharedString::from(format!("aside-group-by-{label}")), label, g == group_by).on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| {
+                        this.organize_menu = false;
+                        cx.emit(HeaderEvent::GroupBy(g));
+                    },
+                ))
+            });
+            let flyout = flyout.then(|| ui::pop(div().id("aside-group-by-menu")).w(px(124.)).p(px(6.)).flex().flex_col().children(groupings));
+            // The flyout sits inside the box that owns the out-handler, so a press on it doesn't shut the menu first.
+            let body = div()
+                .id("aside-organize-box")
+                .flex()
+                .items_start()
+                .gap(px(4.))
                 .occlude()
                 .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                     this.organize_menu = false;
                     cx.notify();
                 }))
-                .child(new)
-                .child(ui::menu_divider())
-                .child(ui::menu_label("Sort projects"))
-                .children(sorts)
-                .child(ui::menu_divider())
-                .child(fold("aside-collapse-all", "Collapse all projects", true))
-                .child(fold("aside-expand-all", "Expand all projects", false));
-            d.child(ui::dropdown_right(26., ui::menu_in("aside-organize-menu-in", menu)))
+                .child(menu)
+                .children(flyout);
+            // Hung from the menu's left edge rather than the button's right, so the flyout opens rightwards, away from the window's edge.
+            let hung = deferred(anchored().snap_to_window_with_margin(px(8.)).child(ui::menu_in("aside-organize-menu-in", body))).with_priority(1);
+            d.child(div().absolute().top(px(26.)).right_0().w(px(ORGANIZE_W)).child(hung))
         })
     }
 }
 
 impl Render for ProjectsHeader {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let labelled = || section_head().pl(px(6.)).child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(TEXT_3).child("PROJECTS"));
+        let labelled =
+            || section_head().pl(px(6.)).child(div().flex_1().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child("Sessions"));
         let header = if self.filter.open {
             section_head().child(self.filter_field(cx))
         } else {

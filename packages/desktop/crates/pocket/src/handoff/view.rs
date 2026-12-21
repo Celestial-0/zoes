@@ -225,6 +225,20 @@ pub(super) fn tray(m: &Move, retrying: bool, cx: &mut Context<Desktop>) -> Optio
         .when(waiting || m.failed(), |d| d.child(move_button(m, "cancel", "Cancel", ui::Variant::Ghost, cx)))
         .when(waiting, |d| d.child(move_button(m, "now", "Move now", ui::Variant::Secondary, cx)))
         .when(m.failed(), |d| d.child(move_button(m, "retry", "Try again", ui::Variant::Secondary, cx)));
+    let output = (m.failed() && !m.detail.is_empty()).then(|| {
+        div()
+            .id("move-output")
+            .mt(px(4.))
+            .max_h(px(120.))
+            .overflow_y_scroll()
+            .px(px(10.))
+            .py(px(8.))
+            .rounded(px(8.))
+            .bg(FILL_2)
+            .font_family(MONO)
+            .text_size(px(11.5))
+            .child(m.detail.clone())
+    });
     let held = waiting.then(|| m.held.iter()).into_iter().flatten().map(|h| {
         div()
             .min_h(px(26.))
@@ -235,7 +249,7 @@ pub(super) fn tray(m: &Move, retrying: bool, cx: &mut Context<Desktop>) -> Optio
             .child(icon("arrow-up", 12., TEXT_4))
             .child(div().flex_1().min_w_0().truncate().text_color(TEXT_2).child(h.text.clone()))
     });
-    Some(crate::chat::composer::queue::surface().py(px(6.)).text_size(px(12.5)).text_color(TEXT_2).child(head).children(held))
+    Some(crate::chat::composer::queue::surface().py(px(6.)).text_size(px(12.5)).text_color(TEXT_2).child(head).children(output).children(held))
 }
 
 #[cfg(test)]

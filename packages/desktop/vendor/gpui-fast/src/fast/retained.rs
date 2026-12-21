@@ -399,6 +399,8 @@ impl PartialEq for PaintIndex {
             scene_index,
             #[cfg(any(test, feature = "test-support"))]
             debug_bounds_index,
+            #[cfg(any(test, feature = "test-support"))]
+            element_ids_index,
             fast,
             mouse_listeners_index,
             input_handlers_index,
@@ -419,7 +421,8 @@ impl PartialEq for PaintIndex {
             && *line_layout_index == other.line_layout_index
             && {
                 #[cfg(any(test, feature = "test-support"))]
-                let same = *debug_bounds_index == other.debug_bounds_index;
+                let same = *debug_bounds_index == other.debug_bounds_index
+                    && *element_ids_index == other.element_ids_index;
                 #[cfg(not(any(test, feature = "test-support")))]
                 let same = true;
                 same
@@ -435,6 +438,9 @@ impl PaintIndex {
             #[cfg(any(test, feature = "test-support"))]
             debug_bounds_index: self.debug_bounds_index - from.debug_bounds_index
                 + to.debug_bounds_index,
+            #[cfg(any(test, feature = "test-support"))]
+            element_ids_index: self.element_ids_index - from.element_ids_index
+                + to.element_ids_index,
             fast: FastPaintIndex {
                 window_control_hitboxes: self.fast.window_control_hitboxes
                     - from.fast.window_control_hitboxes
