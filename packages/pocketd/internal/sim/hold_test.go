@@ -107,6 +107,81 @@ func TestADeviceTakenOverIsTheUsersUntilTheyGiveItBack(t *testing.T) {
 	ok(t, ask(s, "a", "device_press", home))
 }
 
+func TestADeviceTheUserTookStaysTheirsWhenItsAgentIsDoneWithIt(t *testing.T) {
+	for _, leaves := range []string{"lets it go", "has its chat closed"} {
+		t.Run(leaves, func(t *testing.T) {
+			s, _ := desk(t)
+			ok(t, ask(s, "a", "device_press", home))
+			userDoes(t, s, "U1", "use", `{"taken":true}`)
+			if leaves == "lets it go" {
+				ok(t, ask(s, "a", "device_release", `{}`))
+			} else {
+				s.Closed("a")
+			}
+			refused(t, ask(s, "b", "device_press", home), "is using this device")
+			if u, _ := s.useNow("U1"); !u.Taken {
+				t.Fatalf("the page shows %+v", u)
+			}
+			userDoes(t, s, "U1", "use", `{"taken":false}`)
+			if u, _ := s.useNow("U1"); u.Agent != nil {
+				t.Fatalf("given back, it is still %+v", u)
+			}
+			ok(t, ask(s, "b", "device_press", home))
+		})
+	}
+}
+
+func TestADeviceTakenWhileItsAgentWasLeavingStaysTheUsers(t *testing.T) {
+	s, _ := desk(t)
+	_, done, err := s.guard(context.WithValue(t.Context(), useKey{}, &use{agent: Agent{ID: "a"}}), "U1", "Turning it")
+	ok(t, err)
+	s.Closed("a")
+	taken := make(chan struct{})
+	go func() {
+		s.take(context.Background(), "U1")
+		close(taken)
+	}()
+	for u, _ := s.useNow("U1"); !u.Taken; u, _ = s.useNow("U1") {
+		time.Sleep(time.Millisecond)
+	}
+	done(nil)
+	<-taken
+	refused(t, ask(s, "b", "device_press", home), "is using this device")
+	userDoes(t, s, "U1", "use", `{"taken":false}`)
+	ok(t, ask(s, "b", "device_press", home))
+}
+
+func TestWhatAnAgentDidLeavesThePageAMomentAfterItEnded(t *testing.T) {
+	s, _ := desk(t)
+	s.doingFor = 20 * time.Millisecond
+	ok(t, ask(s, "a", "device_press", home))
+	u, news := s.useNow("U1")
+	if u.Doing != "Pressing home" {
+		t.Fatalf("right after, the page says %q", u.Doing)
+	}
+	select {
+	case <-news:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the page was never told")
+	}
+	if u, _ := s.useNow("U1"); u.Agent == nil || u.Agent.ID != "a" || u.Doing != "" {
+		t.Fatalf("%+v", u)
+	}
+}
+
+func TestWhatAnAgentIsDoingStaysOnThePageWhileItGoesOn(t *testing.T) {
+	s, _ := desk(t)
+	s.doingFor = time.Millisecond
+	ok(t, ask(s, "a", "device_press", home))
+	_, done, err := s.guard(context.WithValue(t.Context(), useKey{}, &use{agent: Agent{ID: "a"}}), "U1", "Turning it")
+	ok(t, err)
+	time.Sleep(20 * time.Millisecond)
+	if u, _ := s.useNow("U1"); u.Doing != "Turning it" {
+		t.Fatalf("the page says %q", u.Doing)
+	}
+	done(nil)
+}
+
 func TestTakingOverStopsWhatTheAgentIsDoingFirst(t *testing.T) {
 	s, _ := desk(t)
 	swiped := make(chan error, 1)

@@ -11,7 +11,7 @@ use device::wire::Input;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use logs::{Logs, LogsEvent};
+use logs::{Logs, LogsEvent, PutAway};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -110,10 +110,12 @@ pub(crate) struct Inspector {
     refused: Option<(String, String)>,
     tree: Load<Vec<api::Element>>,
     app: Load<(api::App, Option<api::Usage>)>,
-    /// The Apps tab's list of them, kept while it shows or puts one on the device.
-    apps: Option<Entity<Apps>>,
-    /// The Logs tab, read only while it shows.
+    /// The Apps tab's lists by device: the one that shows, and any still doing something or with a failure nobody read,
+    /// so that an install outlives the tab and nothing else is started on its device meanwhile.
+    apps: HashMap<String, (Entity<Apps>, Subscription)>,
+    /// The Logs tab, read only while it shows, and the crashes dismissed in it.
     logs: Option<(Entity<Logs>, Subscription)>,
+    put_away: PutAway,
     /// The open dropdown: the picker or a setting's key.
     open: Option<String>,
     /// Changes with the device shown, so an answer for a device since left is ignored.
@@ -146,8 +148,9 @@ impl Inspector {
             refused: None,
             tree: Load::Waiting,
             app: Load::Waiting,
-            apps: None,
+            apps: HashMap::new(),
             logs: None,
+            put_away: PutAway::default(),
             open: None,
             generation: 0,
             edits: Edits::default(),
@@ -157,6 +160,8 @@ impl Inspector {
 
     pub(crate) fn set_page(&mut self, page: String) {
         self.page = page;
+        // What they were doing went with the pocketd that had the old page.
+        self.apps.clear();
     }
 
     /// Shows `device`; a different one than before loads afresh.
@@ -171,7 +176,8 @@ impl Inspector {
         (self.settings, self.tree, self.app, self.refused, self.open) = (Load::Waiting, Load::Waiting, Load::Waiting, None, None);
         self.generation += 1;
         self.edits = Edits::default();
-        (self.apps, self.logs) = (None, None);
+        self.logs = None;
+        self.tidy_apps(cx);
         self.load(cx);
         cx.notify();
     }
@@ -185,11 +191,24 @@ impl Inspector {
     }
 
     fn installed(&mut self, cx: &mut Context<Self>) -> Option<Entity<Apps>> {
-        if self.apps.is_none() {
-            let (page, info) = (self.page.clone(), self.info.clone()?);
-            self.apps = Some(cx.new(|cx| Apps::new(page, info, cx)));
+        let info = self.info.clone()?;
+        if !self.apps.contains_key(&info.id) {
+            let (page, id) = (self.page.clone(), info.id.clone());
+            let apps = cx.new(|cx| Apps::new(page, info, cx));
+            // One that ended what it was doing while another tab or device showed has no more to wait for.
+            let ended = cx.observe(&apps, |_, _, cx| {
+                cx.spawn(async move |this, cx| this.update(cx, |i, cx| i.tidy_apps(cx))).detach();
+            });
+            self.apps.insert(id.clone(), (apps, ended));
+            return self.apps.get(&id).map(|(apps, _)| apps.clone());
         }
-        self.apps.clone()
+        self.apps.get(&info.id).map(|(apps, _)| apps.clone())
+    }
+
+    /// Lets go of the lists of apps that neither show nor have anything left to do or tell.
+    fn tidy_apps(&mut self, cx: &App) {
+        let shown = self.info.as_ref().filter(|_| self.tab == Tab::Apps).map(|i| i.id.clone());
+        self.apps.retain(|id, (apps, _)| Some(id) == shown.as_ref() || !apps.read(cx).rests());
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
@@ -204,9 +223,10 @@ impl Inspector {
 
     fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         if tab != self.tab {
-            (self.apps, self.logs) = (None, None);
+            self.logs = None;
         }
         (self.tab, self.open) = (tab, None);
+        self.tidy_apps(cx);
         self.load(cx);
         cx.notify();
     }
@@ -215,8 +235,12 @@ impl Inspector {
         let Some(info) = self.info.clone() else { return note("No device selected.") };
         let (page, logs) = (self.page.clone(), self.logs.take());
         let (logs, sub) = logs.unwrap_or_else(|| {
-            let logs = cx.new(|cx| Logs::new(page, info, window, cx));
-            let sub = cx.subscribe(&logs, |_, _, LogsEvent::Quote(text): &LogsEvent, cx| cx.emit(InspectorEvent::Quote(text.clone())));
+            let (device, put_away) = (info.id.clone(), self.put_away.on(&info.id));
+            let logs = cx.new(|cx| Logs::new(page, info, put_away, window, cx));
+            let sub = cx.subscribe(&logs, move |i, _, said: &LogsEvent, cx| match said {
+                LogsEvent::Quote(text) => cx.emit(InspectorEvent::Quote(text.clone())),
+                LogsEvent::PutAway(crash) => i.put_away.add(&device, crash.clone()),
+            });
             (logs, sub)
         });
         self.logs = Some((logs.clone(), sub));

@@ -22,6 +22,23 @@ const LOOK_EVERY: Duration = Duration::from_secs(3);
 pub(super) enum LogsEvent {
     /// Put this in the chat's composer.
     Quote(String),
+    /// The crash of this id was dismissed, which a log opened again must know.
+    PutAway(String),
+}
+
+/// The crashes dismissed on each device, which outlive the log they were dismissed in: the Logs tab makes its log anew
+/// each time it is opened.
+#[derive(Default)]
+pub(super) struct PutAway(HashSet<(String, String)>);
+
+impl PutAway {
+    pub(super) fn add(&mut self, device: &str, crash: String) {
+        self.0.insert((device.to_string(), crash));
+    }
+
+    pub(super) fn on(&self, device: &str) -> HashSet<String> {
+        self.0.iter().filter(|(d, _)| d == device).map(|(_, crash)| crash.clone()).collect()
+    }
 }
 
 /// Which app's log shows.
@@ -111,7 +128,8 @@ pub(super) struct Logs {
 impl EventEmitter<LogsEvent> for Logs {}
 
 impl Logs {
-    pub(super) fn new(page: String, device: api::Info, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `put_away` is the crashes of the device that were dismissed before, in a log since closed.
+    pub(super) fn new(page: String, device: api::Info, put_away: HashSet<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let _query = cx.subscribe(&query, |l, query, _: &InputEvent, cx| {
             let what = query.read(cx).value().to_string();
@@ -140,7 +158,7 @@ impl Logs {
             least: Level::Debug,
             log: Load::Waiting,
             list: ListState::new(0, ListAlignment::Bottom, px(200.)),
-            crashes: Crashes::default(),
+            crashes: Crashes { put_away, ..Crashes::default() },
             open: None,
             query,
             _query,
@@ -195,8 +213,9 @@ impl Logs {
                     self.log = Load::Failed(error);
                 }
             }
-            Some(Logged { lines, .. }) => {
+            Some(Logged { lines, dropped, .. }) => {
                 let Load::Ready(log) = &mut self.log else { return };
+                log.miss(dropped);
                 let Change { gone, new } = log.add(lines);
                 self.list.splice(0..gone, 0);
                 let end = self.list.item_count();
@@ -339,10 +358,20 @@ impl Logs {
                     .child(ui::quick_button(SharedString::from(format!("hide-{id}")), None, "Dismiss").on_click(cx.listener(
                         move |l, _: &ClickEvent, _, cx| {
                             l.crashes.put_away.insert(id.clone());
+                            cx.emit(LogsEvent::PutAway(id.clone()));
                             cx.notify();
                         },
                     ))),
             )
+    }
+}
+
+/// What the log says of lines the device wrote faster than they could be sent.
+fn missed(lines: usize) -> Option<String> {
+    match lines {
+        0 => None,
+        1 => Some("1 line came too fast to show.".into()),
+        n => Some(format!("{n} lines came too fast to show.")),
     }
 }
 
@@ -423,6 +452,11 @@ impl Render for Logs {
             .into_any_element(),
         };
         let crash = self.crashes.newest(&self.of).map(|c| self.crash(c, cx));
+        let missed = match &self.log {
+            Load::Ready(log) => missed(log.missed()),
+            _ => None,
+        };
+        let missed = missed.map(|said| div().flex_none().px(px(14.)).pb(px(6.)).text_size(px(11.)).text_color(TEXT_3).child(said));
         let search = div()
             .mx(px(12.))
             .mb(px(8.))
@@ -436,13 +470,13 @@ impl Render for Logs {
             .bg(FILL_1)
             .child(icon("search", 12., TEXT_3))
             .child(div().flex_1().min_w_0().text_color(TEXT).child(Input::new(&self.query).appearance(false).p_0().text_size(px(12.))));
-        div().size_full().flex().flex_col().child(self.bar(cx)).child(search).children(crash).child(div().flex_1().min_h_0().child(body))
+        div().size_full().flex().flex_col().child(self.bar(cx)).child(search).children(crash).children(missed).child(div().flex_1().min_h_0().child(body))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Crash, Crashes, Of, about, api};
+    use super::{Crash, Crashes, Of, PutAway, about, api, missed};
 
     fn app(id: &str) -> api::App {
         api::App { id: id.into(), name: id.to_uppercase(), home: id == "home", ..Default::default() }
@@ -474,6 +508,27 @@ mod tests {
         assert_eq!(shows(&crashes, &Of::Front(None)), None);
         crashes.put_away.insert("1".into());
         assert_eq!(shows(&crashes, &shop), None, "an older one isn't news");
+    }
+
+    #[test]
+    fn a_crash_put_away_stays_away_in_a_log_opened_again() {
+        let mut put_away = PutAway::default();
+        put_away.add("pixel", "1".into());
+        put_away.add("iphone", "7".into());
+        let shop = Of::Front(Some(app("shop")));
+        let mut again = Crashes { put_away: put_away.on("pixel"), ..Crashes::default() };
+        again.told(vec![crash("1", "shop"), crash("0", "shop")]);
+        assert!(again.newest(&shop).is_none());
+        let mut other = Crashes { put_away: put_away.on("tablet"), ..Crashes::default() };
+        other.told(vec![crash("1", "shop")]);
+        assert_eq!(other.newest(&shop).map(|c| c.id.as_str()), Some("1"), "another device's crash of the same id still shows");
+    }
+
+    #[test]
+    fn lines_that_came_too_fast_are_said_only_when_there_are_any() {
+        assert_eq!(missed(0), None);
+        assert_eq!(missed(1).as_deref(), Some("1 line came too fast to show."));
+        assert_eq!(missed(1200).as_deref(), Some("1200 lines came too fast to show."));
     }
 
     #[test]
