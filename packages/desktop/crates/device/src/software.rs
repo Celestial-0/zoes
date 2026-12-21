@@ -36,7 +36,8 @@ type Sink = Box<dyn Fn(Picture) + Send>;
 
 pub struct Decoder {
     h264: H264,
-    /// The parameter sets in Annex B, ahead of the first frame only.
+    /// The parameter sets in Annex B, ahead of each frame until one gives a picture: a first frame that can't be read
+    /// mustn't take them with it.
     head: Vec<u8>,
     length_size: usize,
     annexb: Vec<u8>,
@@ -63,12 +64,13 @@ impl Decoder {
     /// and needs a key frame.
     pub fn decode(&mut self, avcc: &[u8]) -> bool {
         self.annexb.clear();
-        self.annexb.append(&mut self.head);
+        self.annexb.extend_from_slice(&self.head);
         if !to_annexb(avcc, self.length_size, &mut self.annexb) {
             return false;
         }
         match self.h264.decode(&self.annexb) {
             Ok(Some(yuv)) => {
+                self.head.clear();
                 let (width, height) = yuv.dimensions();
                 let spare = self.made.iter_mut().find(|p| p.as_ref().is_none_or(|p| Arc::strong_count(p) == 1));
                 let mut pixels = spare.and_then(Option::take).and_then(Arc::into_inner).unwrap_or_default();
@@ -227,6 +229,17 @@ mod tests {
         let (mut decoder, seen) = decoder(&params);
         assert!(!decoder.decode(&avcc[..avcc.len() - 3]));
         assert!(seen.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_key_frame_after_a_first_frame_cut_short_still_gives_a_picture() {
+        let (params, avcc) = key_frame(64, 48, [0, 0, 200, 255]);
+        let (mut decoder, seen) = decoder(&params);
+        assert!(!decoder.decode(&avcc[..avcc.len() - 3]));
+        assert!(decoder.decode(&avcc));
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        assert!(decoder.decode(&avcc), "the parameter sets are left out once a picture came");
+        assert!(decoder.head.is_empty());
     }
 
     #[test]
