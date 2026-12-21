@@ -1,2 +1,6 @@
 # One capture per line: <name>=<steps> or a .ui-review/scenarios/*.txt script, as .ui-review/fixture/capture.sh takes them. Lines starting with # are skipped.
 # Push the commit on a ui-capture/<label> branch to run .github/workflows/ui-capture.yml.
+session=session
+.ui-review/scenarios/new-session-sent.txt
+.ui-review/scenarios/chat-sent.txt
+.ui-review/scenarios/settings-open.txt
