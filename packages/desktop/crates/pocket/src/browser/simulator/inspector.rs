@@ -11,7 +11,7 @@ use device::wire::Input;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use logs::{Logs, LogsEvent};
+use logs::{Logs, LogsEvent, PutAway};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -112,8 +112,9 @@ pub(crate) struct Inspector {
     app: Load<(api::App, Option<api::Usage>)>,
     /// The Apps tab's list of them, kept while it shows or puts one on the device.
     apps: Option<Entity<Apps>>,
-    /// The Logs tab, read only while it shows.
+    /// The Logs tab, read only while it shows, and the crashes dismissed in it.
     logs: Option<(Entity<Logs>, Subscription)>,
+    put_away: PutAway,
     /// The open dropdown: the picker or a setting's key.
     open: Option<String>,
     /// Changes with the device shown, so an answer for a device since left is ignored.
@@ -148,6 +149,7 @@ impl Inspector {
             app: Load::Waiting,
             apps: None,
             logs: None,
+            put_away: PutAway::default(),
             open: None,
             generation: 0,
             edits: Edits::default(),
@@ -215,8 +217,12 @@ impl Inspector {
         let Some(info) = self.info.clone() else { return note("No device selected.") };
         let (page, logs) = (self.page.clone(), self.logs.take());
         let (logs, sub) = logs.unwrap_or_else(|| {
-            let logs = cx.new(|cx| Logs::new(page, info, window, cx));
-            let sub = cx.subscribe(&logs, |_, _, LogsEvent::Quote(text): &LogsEvent, cx| cx.emit(InspectorEvent::Quote(text.clone())));
+            let (device, put_away) = (info.id.clone(), self.put_away.on(&info.id));
+            let logs = cx.new(|cx| Logs::new(page, info, put_away, window, cx));
+            let sub = cx.subscribe(&logs, move |i, _, said: &LogsEvent, cx| match said {
+                LogsEvent::Quote(text) => cx.emit(InspectorEvent::Quote(text.clone())),
+                LogsEvent::PutAway(crash) => i.put_away.add(&device, crash.clone()),
+            });
             (logs, sub)
         });
         self.logs = Some((logs.clone(), sub));

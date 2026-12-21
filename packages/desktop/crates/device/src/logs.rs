@@ -72,7 +72,11 @@ pub struct Logged {
 /// Follows the log of `app`, or of the whole device for "", from `least` up, until what it returns is dropped. `tell`
 /// runs on a background thread, with None where the log starts over.
 pub fn watch(page: &str, device: &str, app: &str, least: Level, tell: impl Fn(Option<Logged>) + Send + 'static) -> Events {
-    Events::open(page.to_string(), format!("api/devices/{device}/logs?app={app}&level={}", least.name()), tell)
+    Events::open(page.to_string(), route(device, app, least), None, tell)
+}
+
+fn route(device: &str, app: &str, least: Level) -> String {
+    format!("api/devices/{device}/logs?app={}&level={}", api::escaped(app), least.name())
 }
 
 /// The crashes the device still knows of, the newest first.
@@ -87,6 +91,7 @@ pub struct Log {
     all: VecDeque<Line>,
     shown: VecDeque<Line>,
     query: String,
+    missed: usize,
 }
 
 /// The most lines kept.
@@ -111,6 +116,17 @@ impl Log {
     pub fn clear(&mut self) {
         self.all.clear();
         self.shown.clear();
+        self.missed = 0;
+    }
+
+    /// Counts lines the device wrote faster than they could be sent, which the log doesn't have.
+    pub fn miss(&mut self, lines: usize) {
+        self.missed += lines;
+    }
+
+    /// How many lines the log doesn't have since it was last cleared.
+    pub fn missed(&self) -> usize {
+        self.missed
     }
 
     pub fn add(&mut self, lines: Vec<Line>) -> Change {
@@ -173,6 +189,23 @@ mod tests {
         assert_eq!(log.tail(1), "info Shop: Cart opened");
         log.look_for("shop");
         assert_eq!(log.shown().len(), 4);
+    }
+
+    #[test]
+    fn lines_that_came_too_fast_are_counted_until_the_log_is_cleared() {
+        let mut log = Log::default();
+        log.add(vec![line("Signed in")]);
+        log.miss(3);
+        log.miss(2);
+        assert_eq!(log.missed(), 5);
+        log.clear();
+        assert_eq!((log.missed(), log.is_empty()), (0, true));
+    }
+
+    #[test]
+    fn an_app_goes_into_the_logs_route_as_a_querys_value() {
+        assert_eq!(route("mac~U1", "com.shop&level=fatal #1", Level::Warn), "api/devices/mac~U1/logs?app=com.shop%26level%3Dfatal%20%231&level=warn");
+        assert_eq!(route("U1", "", Level::Debug), "api/devices/U1/logs?app=&level=debug");
     }
 
     #[test]
