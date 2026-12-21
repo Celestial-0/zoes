@@ -82,7 +82,7 @@ fn about(d: &api::Info) -> String {
     d.used_by.as_ref().map_or_else(|| kind(d).to_string(), |a| format!("Used by “{}”", a.chat()))
 }
 
-fn badge(glyph: &'static str, color: impl Into<Hsla>, dot: bool) -> Div {
+pub(super) fn badge(glyph: &'static str, color: impl Into<Hsla>, dot: bool) -> Div {
     div()
         .relative()
         .size(px(36.))
@@ -94,6 +94,21 @@ fn badge(glyph: &'static str, color: impl Into<Hsla>, dot: bool) -> Div {
         .bg(FILL_2)
         .child(icon(glyph, 18., color))
         .when(dot, |d| d.child(div().absolute().left(px(-1.)).bottom(px(-1.)).size(px(11.)).rounded(px(6.)).bg(SUCCESS).border_2().border_color(POPOVER)))
+}
+
+fn heading(title: &str, glyph: Option<&'static str>) -> Div {
+    div()
+        .px(px(8.))
+        .pt(px(14.))
+        .pb(px(6.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(TEXT_3)
+        .children(glyph.map(|g| icon(g, 12., TEXT_3)))
+        .child(div().min_w_0().truncate().child(title.to_string()))
 }
 
 /// iPhones and iPads are reached through Xcode, so only from a Mac.
@@ -114,20 +129,7 @@ impl SimCanvas {
         let filter = self.filter.read(cx).value().to_string();
         let mut body = div().flex().flex_col().px(px(8.)).pb(px(8.));
         for Section { group, title, devices, trouble } in sections(&self.list, &self.machines, &filter) {
-            body = body.child(
-                div()
-                    .px(px(8.))
-                    .pt(px(14.))
-                    .pb(px(6.))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(TEXT_3)
-                    .when(matches!(group, Group::Machine(_)), |d| d.child(icon("server", 12., TEXT_3)))
-                    .child(div().min_w_0().truncate().child(title.to_string())),
-            );
+            body = body.child(heading(title, matches!(group, Group::Machine(_)).then_some("server")));
             if let Some(why) = trouble {
                 body = body.child(div().px(px(8.)).pb(px(6.)).text_size(px(11.5)).text_color(TEXT_3).child(why.to_string()));
             }
@@ -172,7 +174,13 @@ impl SimCanvas {
                                         .text_color(TEXT)
                                         .child(d.name.clone()),
                                 )
-                                .child(div().truncate().text_size(px(11.5)).text_color(TEXT_3).child(about(d))),
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(11.5))
+                                        .text_color(TEXT_3)
+                                        .child(self.power.says(&d.id).map_or_else(|| about(d), str::to_string)),
+                                ),
                         )
                         .child(div().text_size(px(12.)).text_color(TEXT_2).child(os))
                         .on_click(cx.listener(move |s, _: &ClickEvent, _, cx| s.pick(id.clone(), cx))),
@@ -198,6 +206,10 @@ impl SimCanvas {
                         })),
                 );
             }
+        }
+        let offers = if filter.trim().is_empty() { self.offer_rows(cx) } else { Vec::new() };
+        if !offers.is_empty() {
+            body = body.child(heading("New device", None)).children(offers);
         }
         let search = div()
             .m(px(10.))

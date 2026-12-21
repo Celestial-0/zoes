@@ -6,7 +6,7 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
 	github.com/klauspost/compress v1.20.5
-	github.com/mingo023/zoes-device v0.1.5
+	github.com/mingo023/zoes-device v0.1.6
 	github.com/yuin/goldmark v1.8.8
 	github.com/zalando/go-keyring v0.2.6
 	golang.org/x/sys v0.49.0

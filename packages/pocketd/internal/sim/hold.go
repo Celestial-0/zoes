@@ -192,6 +192,22 @@ func (s *Service) release(agent, device string) {
 	}
 }
 
+// down ends the use of a device that was turned off, whoever had it.
+func (s *Service) down(device string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.holds[device]
+	if h == nil {
+		return
+	}
+	if len(h.acts) == 0 {
+		h.free()
+		return
+	}
+	// Turning it off may itself be what the agent is doing to it.
+	h.leaving = true
+}
+
 // touched is the user using device.
 func (s *Service) touched(device string) {
 	s.mu.Lock()

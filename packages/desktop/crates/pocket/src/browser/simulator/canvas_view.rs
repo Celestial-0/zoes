@@ -4,6 +4,7 @@
 
 mod device_list;
 mod holder;
+mod power;
 
 use super::canvas::{Canvas, Hit, PILL, Pt, label_mid, pt};
 use super::device_view::{DeviceEvent, DeviceView, screen_radius};
@@ -17,6 +18,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use holder::Holder;
+use power::Power;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -63,6 +65,8 @@ enum Drag {
 #[derive(Clone, Copy, PartialEq)]
 enum Menu {
     More,
+    /// More's place, asking before the selected device is erased.
+    Erase,
 }
 
 pub(crate) struct SimCanvas {
@@ -102,6 +106,7 @@ pub(crate) struct SimCanvas {
     devices_open: bool,
     devices_slide: Glide,
     filter: Entity<InputState>,
+    power: Power,
     /// Groups of the device list showing all their devices.
     expanded: HashSet<Group>,
     _filter: Subscription,
@@ -159,12 +164,14 @@ impl SimCanvas {
             devices_open: true,
             devices_slide: Glide::from(0.).response(0.4),
             filter,
+            power: Power::default(),
             expanded: HashSet::new(),
             _filter,
             _inspector,
             _poll,
         };
         canvas.refresh(cx);
+        canvas.look_for_offers(false, cx);
         canvas
     }
 
@@ -193,25 +200,37 @@ impl SimCanvas {
                 if s.page != page || asked <= s.listed {
                     return;
                 }
-                s.listed = asked;
-                match found {
-                    Ok(api::Devices { devices, problems, machines }) => {
-                        let changed = devices != s.list || problems != s.problems || machines != s.machines;
-                        (s.list, s.problems, s.machines, s.note) = (devices, problems, machines, None);
-                        if changed {
-                            s.sync(cx);
-                        }
-                    }
-                    Err(e) => s.note = Some(format!("Couldn't list devices: {e}")),
-                }
-                cx.notify();
+                s.show(found, asked, cx);
             })
         })
         .detach();
     }
 
+    /// Takes a list read outside `refresh`, newer than any asked for before.
+    fn heard(&mut self, found: Result<api::Devices, String>, cx: &mut Context<Self>) {
+        self.asked += 1;
+        self.show(found, self.asked, cx);
+    }
+
+    fn show(&mut self, found: Result<api::Devices, String>, asked: u64, cx: &mut Context<Self>) {
+        self.listed = asked;
+        match found {
+            Ok(api::Devices { devices, problems, machines }) => {
+                let changed = devices != self.list || problems != self.problems || machines != self.machines;
+                (self.list, self.problems, self.machines, self.note) = (devices, problems, machines, None);
+                if changed {
+                    self.sync(cx);
+                    self.look_for_offers(false, cx);
+                }
+            }
+            Err(e) => self.note = Some(format!("Couldn't list devices: {e}")),
+        }
+        cx.notify();
+    }
+
     fn running(&self) -> Vec<&api::Info> {
-        self.list.iter().filter(|d| on_canvas(d, &self.picked) || self.starting.contains_key(&d.id)).collect()
+        let on = |d: &&api::Info| !self.power.leaves(&d.id) && (on_canvas(d, &self.picked) || self.starting.contains_key(&d.id));
+        self.list.iter().filter(on).collect()
     }
 
     /// Puts the running devices on the canvas, opening a view for each new one and dropping the gone.
@@ -366,6 +385,9 @@ impl SimCanvas {
 
     /// A device from the list: selected when on the canvas, else put there, booting it when it's off.
     fn pick(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.power.leaves(&id) {
+            return;
+        }
         if self.canvas.get(&id).is_some() {
             self.select(Some(id), cx);
         } else {
@@ -375,6 +397,9 @@ impl SimCanvas {
 
     fn set_devices(&mut self, open: bool, cx: &mut Context<Self>) {
         self.devices_open = open;
+        if open {
+            self.look_for_offers(true, cx);
+        }
         self.resized(cx);
     }
 
@@ -623,18 +648,28 @@ impl SimCanvas {
     fn top_bar(&self, cx: &mut Context<Self>) -> Div {
         let count = self.canvas.devices.len();
         let has = self.canvas.selected.is_some();
-        let more_open = self.menu == Some(Menu::More);
+        let more_open = self.menu.is_some();
+        let asks = if self.menu == Some(Menu::Erase) { self.erase_question(cx) } else { None };
         let more = more_open.then(|| {
+            // On the menu and not its button, where a press on a row would shut it before the click.
+            let shut = cx.listener(|s, _: &MouseDownEvent, _, cx| {
+                s.menu = None;
+                cx.notify();
+            });
+            let pop = ui::pop(div().occlude().w(px(260.)).p(px(5.)).flex().flex_col()).on_mouse_down_out(shut);
+            if let Some(asks) = asks {
+                return ui::dropdown_right(32., pop.child(asks));
+            }
             ui::dropdown_right(
                 32.,
-                ui::pop(div().w(px(220.)).p(px(5.)).flex().flex_col())
-                    .child(
-                        menu_row("more-arrange", "layout-grid", "Arrange devices".into(), None).on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.arrange(cx))),
-                    )
-                    .child(menu_row("more-page", "globe", "Open web inspector".into(), None).on_click(cx.listener(|s, _: &ClickEvent, _, cx| {
-                        s.menu = None;
-                        cx.emit(ScreenEvent::Page);
-                    }))),
+                pop.child(
+                    menu_row("more-arrange", "layout-grid", "Arrange devices".into(), None).on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.arrange(cx))),
+                )
+                .child(menu_row("more-page", "globe", "Open web inspector".into(), None).on_click(cx.listener(|s, _: &ClickEvent, _, cx| {
+                    s.menu = None;
+                    cx.emit(ScreenEvent::Page);
+                })))
+                .children(self.power_rows(cx)),
             )
         });
         div()
@@ -702,18 +737,10 @@ impl SimCanvas {
             .child(
                 div()
                     .relative()
-                    .child(
-                        ui::popover_trigger(tool("sim-more", "more", "More", more_open), more_open, {
-                            let this = cx.entity().downgrade();
-                            move |_, _, cx| _ = this.update(cx, |s, cx| s.toggle_menu(Menu::More, cx))
-                        })
-                        .on_mouse_down_out(cx.listener(|s, _, _, cx| {
-                            if s.menu == Some(Menu::More) {
-                                s.menu = None;
-                                cx.notify();
-                            }
-                        })),
-                    )
+                    .child(ui::popover_trigger(tool("sim-more", "more", "More", more_open), more_open, {
+                        let this = cx.entity().downgrade();
+                        move |_, _, cx| _ = this.update(cx, |s, cx| s.toggle_menu(Menu::More, cx))
+                    }))
                     .children(more),
             )
             .child(
