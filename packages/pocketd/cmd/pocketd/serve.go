@@ -570,6 +570,12 @@ func serve(sock, handed string) error {
 		}
 		ws.BotWork, ws.AskingBot, hm.BotsWork = hm.BotWork, hm.AskingBot, botStore.Touch
 		ws.Sim.Machines = deviceHosts{hm, policy}
+		policies, _ := policy.Subscribe()
+		go func() {
+			for range policies {
+				ws.Sim.Rechecked()
+			}
+		}()
 		hm.Start(ctx)
 		go remote.watch(ctx)
 	}

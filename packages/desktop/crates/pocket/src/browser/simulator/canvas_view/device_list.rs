@@ -77,6 +77,11 @@ fn kind(d: &api::Info) -> &'static str {
     }
 }
 
+/// A device's second line: what it is, or the chat whose agent uses it.
+fn about(d: &api::Info) -> String {
+    d.used_by.as_ref().map_or_else(|| kind(d).to_string(), |a| format!("Used by “{}”", a.chat()))
+}
+
 fn badge(glyph: &'static str, color: impl Into<Hsla>, dot: bool) -> Div {
     div()
         .relative()
@@ -167,7 +172,7 @@ impl SimCanvas {
                                         .text_color(TEXT)
                                         .child(d.name.clone()),
                                 )
-                                .child(div().text_size(px(11.5)).text_color(TEXT_3).child(kind(d))),
+                                .child(div().truncate().text_size(px(11.5)).text_color(TEXT_3).child(about(d))),
                         )
                         .child(div().text_size(px(12.)).text_color(TEXT_2).child(os))
                         .on_click(cx.listener(move |s, _: &ClickEvent, _, cx| s.pick(id.clone(), cx))),
@@ -268,6 +273,7 @@ mod tests {
             booted: false,
             kind: kind.into(),
             machine: machine.into(),
+            used_by: None,
             on: machine.to_uppercase(),
         }
     }

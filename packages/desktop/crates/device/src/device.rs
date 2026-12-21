@@ -4,6 +4,7 @@ pub mod api;
 #[cfg(target_os = "macos")]
 mod decoder;
 mod feed;
+pub mod hold;
 #[cfg(target_os = "macos")]
 mod sim_display;
 #[cfg(not(target_os = "macos"))]

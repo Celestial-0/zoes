@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mingo023/zoes-device/device"
+	"github.com/mingo023/zoes-device/hub"
 )
 
 // Machine is a linked machine, whose devices show here beside this one's. Error is why they don't.
@@ -46,17 +47,18 @@ type linked struct {
 	http *http.Transport
 
 	mu      sync.Mutex
-	devices []device.Info
+	devices []placed
 	err     error
 	heard   bool
 	// asking closes when the answer being waited for is in; nil while none is.
 	asking chan struct{}
 }
 
-// placed is a device and the machine it is on, "" for this one.
+// placed is a device, the machine it is on, "" for this one, and the chat whose agent uses it.
 type placed struct {
 	device.Info
 	Machine string `json:"machine,omitempty"`
+	UsedBy  *Agent `json:"usedBy,omitempty"`
 }
 
 // deviceID names a device on machine among every machine's. Machine ids are slugs, so the first ~ ends one.
@@ -117,8 +119,8 @@ func (s *Service) elsewhere(ctx context.Context, wait time.Duration) ([]Machine,
 				m.Error = l.err.Error()
 			}
 			for _, d := range l.devices {
-				d.ID = deviceID(m.ID, d.ID)
-				devices = append(devices, placed{d, m.ID})
+				d.ID, d.Machine = deviceID(m.ID, d.ID), m.ID
+				devices = append(devices, d)
 			}
 		}
 		l.mu.Unlock()
@@ -140,7 +142,7 @@ func (s *Service) ask(machine string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), s.listWait)
 		defer cancel()
-		var got struct{ Devices []device.Info }
+		var got struct{ Devices []placed }
 		err := s.call(ctx, machine, http.MethodGet, "api/devices", nil, &got)
 		l.mu.Lock()
 		l.err, l.heard, l.asking = err, true, nil
@@ -218,6 +220,22 @@ func (s *Service) everywhere(w http.ResponseWriter, r *http.Request) {
 	s.page.ServeHTTP(w, r)
 }
 
+// here is this machine's devices, and what keeps others from showing.
+func (s *Service) here(ctx context.Context) ([]placed, []hub.Problem) {
+	list, problems := s.hub.List(ctx)
+	all := make([]placed, 0, len(list))
+	for _, d := range list {
+		u, _ := s.useNow(d.ID)
+		all = append(all, placed{Info: d, UsedBy: u.Agent})
+	}
+	return all, problems
+}
+
+func (s *Service) listHere(w http.ResponseWriter, r *http.Request) {
+	all, problems := s.here(r.Context())
+	reply(w, http.StatusOK, map[string]any{"devices": all, "problems": problems})
+}
+
 func (s *Service) listEverywhere(w http.ResponseWriter, r *http.Request) {
 	// Asked first, so the time this machine's own tools take counts towards the wait.
 	if s.Machines != nil {
@@ -225,11 +243,7 @@ func (s *Service) listEverywhere(w http.ResponseWriter, r *http.Request) {
 			s.ask(m.ID)
 		}
 	}
-	list, problems := s.hub.List(r.Context())
-	all := make([]placed, 0, len(list))
-	for _, d := range list {
-		all = append(all, placed{Info: d})
-	}
+	all, problems := s.here(r.Context())
 	machines, there := s.elsewhere(r.Context(), pageWait)
 	reply(w, http.StatusOK, map[string]any{"devices": append(all, there...), "problems": problems, "machines": machines})
 }
@@ -288,6 +302,7 @@ func (s *Service) Tunnel(c net.Conn) {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", s.page)
 	mux.HandleFunc("POST /api/tools/{name}", s.runFor)
+	mux.HandleFunc("POST /api/release", s.releaseFor)
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: time.Minute}
 	srv.Serve(l)
 }

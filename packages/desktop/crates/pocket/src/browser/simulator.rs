@@ -154,7 +154,7 @@ impl Desktop {
                 cx.notify();
             }
             canvas_view::ScreenEvent::Failed(reason) => {
-                this.fail(format!("Couldn't take a screenshot: {reason}"), cx);
+                this.fail(reason.clone(), cx);
                 cx.notify();
             }
         });
