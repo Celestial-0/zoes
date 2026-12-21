@@ -1,7 +1,7 @@
 use super::Sidebar;
 use super::aside::{AsideFrame, Body, GroupBody, PinnedItem, ProjectFrame, ScratchRow, SidebarEvent, Tail};
 use super::sections::Section;
-use crate::slide::Slide;
+use crate::slide::{SLIDE, Slide};
 use gpui_kit::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -15,7 +15,7 @@ pub(crate) enum List {
     Trees(String),
     /// The project blocks in a section.
     Projects(Section),
-    /// The Threads section's folders.
+    /// The Chats section's folders.
     Threads,
 }
 
@@ -32,7 +32,7 @@ impl List {
         let paths = |blocks: &[ProjectFrame]| blocks.iter().map(|b| b.path.clone()).collect();
         let sections = match &f.body {
             Body::Sections(s) => Some(s),
-            Body::Empty(_) => None,
+            Body::Empty(_) | Body::Sessions { .. } => None,
         };
         let pinned = || sections.and_then(|s| s.pinned.as_ref()).into_iter().flat_map(|p| &p.items);
         let groups = || sections.into_iter().flat_map(|s| &s.groups);
@@ -137,12 +137,88 @@ impl Held {
             return None;
         }
         let moving = self.slide.ease(now, reduce_motion);
+        // Kept where it's drawn, so a release here slides it home from there.
+        if let Some(o) = self.floating() {
+            self.slide.offsets[self.slide.from] = o;
+        }
         (moving || !self.slide.released).then_some(moving)
+    }
+
+    /// A project held off its section still follows the pointer: another section can take it.
+    fn floating(&self) -> Option<f32> {
+        let off = matches!(self.list, List::Projects(_)) && self.slide.away && !self.slide.released;
+        off.then(|| self.slide.float()).flatten()
+    }
+
+    /// Whether item `ix` of `list` is the project following the pointer off its section.
+    fn floats(&self, list: &List, ix: usize) -> bool {
+        self.list == *list && ix == self.slide.from && self.floating().is_some()
+    }
+
+    /// The height of the project following the pointer off its section.
+    fn floating_height(&self) -> Option<f32> {
+        self.floating().and(self.slide.size())
+    }
+
+    /// The held row's top, where the pointer holds it.
+    fn top(&self) -> f32 {
+        self.slide.pointer - self.slide.grab
     }
 
     /// Item `ix` of `list`'s offset from its slot and whether it's the held one.
     fn offset(&self, list: &List, ix: usize) -> Option<(f32, bool)> {
-        (self.list == *list).then(|| (self.slide.offsets.get(ix).copied().unwrap_or(0.), self.slide.held() == Some(ix)))
+        (self.list == *list).then(|| match self.floating().filter(|_| ix == self.slide.from) {
+            Some(o) => (o, true),
+            None => (self.slide.offsets.get(ix).copied().unwrap_or(0.), self.slide.held() == Some(ix)),
+        })
+    }
+}
+
+/// How a project dropped into another section is drawn while it slides in.
+pub(crate) enum Arriving {
+    /// Its place isn't known yet.
+    Hidden,
+    /// This far from its place.
+    At(f32),
+}
+
+/// A project dropped into another section, sliding from where it was let go to its place there.
+pub(crate) struct Arrival {
+    key: String,
+    list: List,
+    /// Its top as let go.
+    from: f32,
+    frames: u8,
+    /// How far it's drawn from its place; `None` until its place is known, and it's drawn hidden till then.
+    pub(crate) offset: Option<f32>,
+    last_frame: Option<Instant>,
+}
+
+impl Arrival {
+    fn new(key: String, list: List, from: f32) -> Self {
+        Self { key, list, from, frames: 0, offset: None, last_frame: None }
+    }
+
+    /// Steps a frame, the list now showing `keys` laid at `slots`; false once it has landed, or can't be found to land.
+    fn frame(&mut self, keys: &[String], slots: &[(f32, f32)], now: Instant, reduce_motion: bool) -> bool {
+        self.frames = self.frames.saturating_add(1);
+        let Some(offset) = self.offset else {
+            // The first frame lays the list out in its new order; its rows' places are known from the next.
+            if self.frames < 2 {
+                return true;
+            }
+            let Some(&(top, _)) = keys.iter().position(|k| *k == self.key).and_then(|ix| slots.get(ix)).filter(|_| slots.len() == keys.len()) else {
+                return false;
+            };
+            self.offset = Some(self.from - top);
+            self.last_frame = Some(now);
+            return !reduce_motion;
+        };
+        let dt = self.last_frame.map_or(0., |t| now.duration_since(t).as_secs_f32());
+        let next = offset * (-dt / SLIDE).exp();
+        self.last_frame = Some(now);
+        self.offset = Some(next);
+        next.abs() >= 0.5
     }
 }
 
@@ -151,6 +227,9 @@ impl Held {
 pub(crate) struct Reorder {
     lists: RefCell<HashMap<List, ScrollHandle>>,
     held: Option<Held>,
+    /// The section a project held off its own is over.
+    over: Option<Section>,
+    pub(super) arrival: Option<Arrival>,
     /// The scrolled areas the lists show in: the projects' and the Threads section's.
     pub(super) projects: ScrollHandle,
     pub(super) threads: ScrollHandle,
@@ -171,6 +250,7 @@ impl Sidebar {
                 this.update(cx, |this, cx| {
                     let keys = this.frame.as_ref().map(|f| list.keys(f)).unwrap_or_default();
                     this.reorder.held = Some(Held::new(list.clone(), ix, grab.y.into(), pointer, keys));
+                    this.reorder.over = None;
                     cx.notify();
                 })
                 .ok();
@@ -183,9 +263,16 @@ impl Sidebar {
     pub(super) fn placed(&self, el: AnyElement, list: &List, ix: usize) -> AnyElement {
         let Some((offset, lifted)) = self.reorder.held.as_ref().and_then(|h| h.offset(list, ix)) else { return el };
         // The slot keeps the row's place, so the list can measure where rows sit while they slide.
-        let visual = div().relative().top(px(offset)).child(el);
-        let visual =
-            if lifted { deferred(visual.rounded(px(8.)).bg(nav_fill()).shadow(ui::row_shadow())).into_any_element() } else { visual.into_any_element() };
+        let visual = div().relative().top(px(offset));
+        let visual = match (lifted, self.floats(list, ix)) {
+            (false, _) => visual.child(el).into_any_element(),
+            (true, false) => deferred(visual.rounded(px(8.)).bg(nav_fill()).shadow(ui::row_shadow()).child(el)).into_any_element(),
+            // Off its section it carries no box of its own: the sidebar's fill, or over a group the card's, so it reads as already inside.
+            (true, true) => {
+                let fill = if matches!(self.reorder.over, Some(Section::Group(_))) { FILL_1.into() } else { gpui_kit::transparent_black() };
+                deferred(visual.rounded(px(8.)).bg(nav_fill()).child(div().rounded(px(8.)).bg(fill).child(el))).into_any_element()
+            }
+        };
         div().child(visual).into_any_element()
     }
 
@@ -199,6 +286,40 @@ impl Sidebar {
         if held.point(y, e.bounds.left() <= x && x <= e.bounds.right(), seen) {
             cx.notify();
         }
+    }
+
+    pub(crate) fn scroll_projects(&self, y: f32) {
+        self.reorder.projects.set_offset(point(px(0.), px(-y)));
+    }
+
+    /// Notes whether a held project is `inside` section `s`'s drop area.
+    pub(super) fn pass_over(&mut self, s: Section, inside: bool, cx: &mut Context<Self>) {
+        let over = if inside { Some(s) } else { self.reorder.over.filter(|o| *o != s) };
+        if over != self.reorder.over {
+            self.reorder.over = over;
+            cx.notify();
+        }
+    }
+
+    /// The room section `s` makes for a project held over it from another: its height, and whether it's over `s`; `None` with no project held off its own.
+    pub(super) fn room(&self, s: Section) -> Option<(f32, bool)> {
+        let held = self.reorder.held.as_ref().filter(|h| h.list != List::Projects(s))?;
+        Some((held.floating_height()?, self.reorder.over == Some(s)))
+    }
+
+    /// Whether item `ix` of `list` is the project following the pointer off its section.
+    pub(super) fn floats(&self, list: &List, ix: usize) -> bool {
+        self.reorder.held.as_ref().is_some_and(|h| h.floats(list, ix))
+    }
+
+    /// A held project dropped into `to`, another section, so it slides there from where it was let go.
+    pub(super) fn arrive(&mut self, key: &str, to: Section) {
+        self.reorder.arrival = self.reorder.held.as_ref().map(|h| Arrival::new(key.to_string(), List::Projects(to), h.top()));
+    }
+
+    /// How project `key` is drawn while it slides in; `None` once it has landed, or for any other project.
+    pub(super) fn arriving(&self, key: &str) -> Option<Arriving> {
+        self.reorder.arrival.as_ref().filter(|a| a.key == key).map(|a| a.offset.map_or(Arriving::Hidden, Arriving::At))
     }
 
     pub(super) fn release_row(&mut self, cx: &mut Context<Self>) {
@@ -215,6 +336,13 @@ impl Sidebar {
 
     /// Steps a held row's slide a frame, asking for the next while rows move.
     pub(super) fn slide_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let (Some(a), Some(f)) = (self.reorder.arrival.as_mut(), self.frame.as_ref()) {
+            let slots = self.reorder.lists.borrow().get(&a.list).map(slots).unwrap_or_default();
+            if !a.frame(&a.list.keys(f), &slots, Instant::now(), f.reduce_motion) {
+                self.reorder.arrival = None;
+            }
+            window.request_animation_frame();
+        }
         let (Some(held), Some(f)) = (self.reorder.held.as_mut(), self.frame.as_ref()) else { return };
         let slots = self.reorder.lists.borrow().get(&held.list).map(slots).unwrap_or_default();
         match held.frame(slots, &held.list.keys(f), cx.has_active_drag(), Instant::now(), f.reduce_motion) {
@@ -235,7 +363,7 @@ fn slots(list: &ScrollHandle) -> Vec<(f32, f32)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Held, List, Section};
+    use super::{Arrival, Held, List, Section};
     use std::time::{Duration, Instant};
 
     const ROWS: [(f32, f32); 3] = [(0., 28.), (29., 28.), (58., 28.)];
@@ -302,6 +430,37 @@ mod tests {
         h.frame(ROWS.to_vec(), &keys(), true, Instant::now(), true);
         h.point(96., true, ALL);
         assert_eq!(h.release(), None);
+    }
+
+    #[test]
+    fn a_project_held_off_its_section_follows_the_pointer_and_slides_home_if_let_go_there() {
+        let mut h = Held::new(List::Projects(Section::Other), 0, 5., 10., keys());
+        h.frame(ROWS.to_vec(), &keys(), true, Instant::now(), true);
+        h.point(200., true, ALL);
+        assert_eq!(h.offset(&List::Projects(Section::Other), 0), Some((195., true)));
+        assert!(h.floats(&List::Projects(Section::Other), 0));
+        assert_eq!(h.floating_height(), Some(28.));
+        h.frame(ROWS.to_vec(), &keys(), true, Instant::now(), false);
+        assert_eq!(h.release(), None);
+        assert_eq!(h.offset(&List::Projects(Section::Other), 0), Some((195., false)));
+    }
+
+    #[test]
+    fn a_dropped_project_hides_a_frame_then_slides_from_where_it_was_let_go_to_its_place() {
+        let mut a = Arrival::new("b".into(), List::Projects(Section::Group(1)), 200.);
+        let t = Instant::now();
+        assert!(a.frame(&keys(), &ROWS, t, false));
+        assert_eq!(a.offset, None);
+        assert!(a.frame(&keys(), &ROWS, t, false));
+        assert_eq!(a.offset, Some(171.));
+        assert!(!a.frame(&keys(), &ROWS, t + Duration::from_secs(1), false));
+    }
+
+    #[test]
+    fn a_project_dropped_where_its_section_doesnt_list_it_lands_at_once() {
+        let mut a = Arrival::new("z".into(), List::Projects(Section::Group(1)), 200.);
+        a.frame(&keys(), &ROWS, Instant::now(), false);
+        assert!(!a.frame(&keys(), &ROWS, Instant::now(), false));
     }
 
     #[test]
