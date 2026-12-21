@@ -1,6 +1,6 @@
 package proto
 
-// CapSim gates sim.open: this Mac streams its iOS Simulator to a page pocketd serves.
+// CapSim gates sim.open: this machine streams its devices and simulators to a page pocketd serves.
 const CapSim = "sim.v1"
 
 var simVerbs = map[string]verbDecoder{

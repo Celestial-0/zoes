@@ -480,7 +480,7 @@ impl SimCanvas {
 
     fn key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = ev.keystroke.modifiers;
-        if ev.keystroke.key == "f" && m.platform && !m.shift && !m.alt && !m.control {
+        if ev.keystroke.key == "f" && m.secondary(cx) && m.number_of_modifiers() == 1 {
             self.filter.update(cx, |f, cx| f.focus(window, cx));
             return self.set_devices(true, cx);
         }
@@ -555,14 +555,12 @@ fn separator() -> Div {
 
 /// A capsule of buttons floating over the canvas.
 fn capsule() -> Div {
-    div()
+    ui::pop(div())
         .flex()
         .items_center()
         .gap(px(2.))
         .p(px(5.))
         .rounded(px(30.))
-        .bg(POPOVER_GLASS)
-        .backdrop_blur(px(20.))
         .shadow(vec![ui::shadow(rgba(0x00000033), 4., 18.), ui::ring(SEPARATOR, 1.)])
         .occlude()
 }

@@ -1,6 +1,7 @@
 //! One device on the Simulator's canvas: its frame and its screen as it draws. A new picture redraws only this view.
 
 use super::canvas::{BEZEL, SCREEN};
+use super::picture::Painter;
 use device::wire::{Input, Stats, stream_url};
 use device::{BITRATE, Feed, Picture, SimDisplay, api};
 use futures::StreamExt;
@@ -23,6 +24,7 @@ pub(crate) struct DeviceView {
     feed: Option<Feed>,
     /// A simulator on this Mac, read from its framebuffer rather than the stream, which then carries only input.
     display: Option<Arc<SimDisplay>>,
+    painter: Painter,
     aspect: Option<f32>,
     /// View points per canvas point, set by the canvas each time it lays this device out.
     pub unit: Rc<Cell<f32>>,
@@ -51,6 +53,7 @@ impl DeviceView {
             page,
             feed: None,
             display: None,
+            painter: Painter::default(),
             aspect: None,
             unit: Rc::new(Cell::new(1.)),
             frame: Rc::new(Cell::new(true)),
@@ -168,7 +171,7 @@ impl Render for DeviceView {
             .rounded(px(screen_r))
             .overflow_hidden()
             .bg(rgb(GLASS_BLACK))
-            .when_some(picture.clone(), |d, p| d.child(surface(p.buffer()).object_fit(ObjectFit::Fill).size_full().rounded(px(screen_r))))
+            .when_some(picture.as_ref(), |d, p| d.child(self.painter.element(p, px(screen_r))))
             .when(booting, |d| {
                 d.flex().items_center().justify_center().child(div().text_size(px(15. * u.max(0.5))).text_color(rgba(0xffffffb3)).child("Booting…"))
             })

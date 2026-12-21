@@ -201,14 +201,15 @@ fn an_upload_redraws_but_a_gpu_write_presents_the_cached_view() {
         window.needs_present.set(false);
         let scene = &window.rendered_frame.scene;
         let sprite = scene.polychrome_sprites[0];
+        assert_eq!(sprite.pad, 0, "a texture written again is not a dithered image");
         window
             .refresh_dynamic_texture(texture)
             .expect("the texture is live");
         assert!(window.needs_present.get());
         assert!(!window.invalidator.is_dirty());
         assert_eq!(
-            window.rendered_frame.scene.polychrome_sprites[0].pad,
-            sprite.pad
+            window.rendered_frame.scene.polychrome_sprites[0].tile,
+            sprite.tile
         );
     })
     .unwrap();

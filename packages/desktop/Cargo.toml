@@ -94,6 +94,8 @@ noise = { version = "0.9", default-features = false }
 # What changed on disk, so git refresh reads a tree when it changes rather than on a timer (macOS, Windows).
 notify = "8"
 objc2 = "0.6"
+# Decodes a device's H.264 where the system's decoder isn't used (Linux, Windows). Built from source; nasm speeds it up.
+openh264 = "0.9"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSApplication", "NSDockTile", "NSResponder", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
 objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
@@ -149,6 +151,7 @@ zstd = "0.13"
 # It also draws a scroll layer holding a surface into the frame, since a tile would keep the surface's old pixels.
 # It also adds `Styled::fade_bottom`, which fades each glyph and quad in a band at an element's bottom by its height there, so clipped text fades out over glass, which no overlay colour matches; upstream has no equivalent.
 # It also keeps a frame the platform couldn't present yet and presents it on a later tick (zed-industries/gpui#731); drop once upstream does.
+# It also paints a dynamic texture with rounded corners (`Window::paint_rounded_dynamic_texture`), for a device's screen off Apple; upstream has no equivalent.
 # It also adds `Window::record_element_ids`, listing each frame's elements that have an id with their shown bounds, so capture mode can click by id (`test-support` only); upstream has no equivalent.
 gpui-fast = { path = "vendor/gpui-fast" }
 # gpui-fast-macos 0.1.23 giving prompts the app icon explicitly, since macOS 26 sheet alerts drop the default one; drop once upstream does.
@@ -197,6 +200,10 @@ opt-level = 2
 
 # chat's five-thousand-item refold test takes three minutes on CI unoptimized.
 [profile.dev.package.chat]
+opt-level = 2
+
+# Turns each frame of a device's stream into pixels, which unoptimized can't keep up with it.
+[profile.dev.package.device]
 opt-level = 2
 
 # What scripts/release-mac.sh ships: smaller and slower to build than release, which stays quick for local measuring.

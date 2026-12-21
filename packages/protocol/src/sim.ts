@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-/** This Mac streams its iOS Simulator to a page pocketd serves. Only a Mac offers it. */
+/** This machine streams its devices and simulators to a page pocketd serves. */
 export const CAP_SIM = "sim.v1";
 
 export const SimClient = [Schema.Struct({ type: Schema.Literal("sim.open"), id: Schema.String })] as const;

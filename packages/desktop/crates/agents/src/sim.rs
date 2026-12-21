@@ -1,4 +1,4 @@
-//! The page pocketd serves to show and drive this Mac's iOS Simulator, from `sim.open`.
+//! The page pocketd serves to show and drive this machine's devices and simulators, from `sim.open`.
 
 use crate::Event;
 use crate::ids::{NEXT, SIM};

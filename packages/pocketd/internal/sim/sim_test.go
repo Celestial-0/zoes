@@ -1,14 +1,19 @@
 package sim
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"testing"
+
+	"pocketd/internal/mcp"
 )
 
 func TestOnlyThePathWithTheTokenServesThePage(t *testing.T) {
-	s := New(t.TempDir())
+	s := New(t.TempDir(), os.Environ)
 	t.Cleanup(func() { s.Close() })
 	for path, want := range map[string]int{
 		s.Path():                     http.StatusOK,
@@ -25,7 +30,7 @@ func TestOnlyThePathWithTheTokenServesThePage(t *testing.T) {
 }
 
 func TestThePageAsksForDevicesUnderItsOwnPath(t *testing.T) {
-	s := New(t.TempDir())
+	s := New(t.TempDir(), os.Environ)
 	t.Cleanup(func() { s.Close() })
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, s.Path()+"api/setup", nil))
@@ -35,7 +40,7 @@ func TestThePageAsksForDevicesUnderItsOwnPath(t *testing.T) {
 }
 
 func TestEveryDeviceToolIsListedForAgents(t *testing.T) {
-	s := New(t.TempDir())
+	s := New(t.TempDir(), os.Environ)
 	t.Cleanup(func() { s.Close() })
 	names := map[string]bool{}
 	for _, tool := range s.Tools() {
@@ -48,5 +53,30 @@ func TestEveryDeviceToolIsListedForAgents(t *testing.T) {
 		if !names[want] {
 			t.Errorf("missing %s", want)
 		}
+	}
+}
+
+// Against a booted device: ZOES_DEVICE_ID=<udid or serial> go test ./internal/sim -run Agent.
+func TestAnAgentsToolsReachABootedDevice(t *testing.T) {
+	id := os.Getenv("ZOES_DEVICE_ID")
+	if id == "" {
+		t.Skip("set ZOES_DEVICE_ID to a booted device")
+	}
+	s := New(t.TempDir(), os.Environ)
+	t.Cleanup(func() { s.Close() })
+	run := func(name string) any {
+		i := slices.IndexFunc(s.Tools(), func(m mcp.Tool) bool { return m.Name == name })
+		out, err := s.Tools()[i].Run(t.Context(), &mcp.Call{Args: json.RawMessage(`{"device":"` + id + `"}`)})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return out
+	}
+	shot, _ := run("device_screenshot").(map[string]string)
+	if b, err := os.ReadFile(shot["path"]); err != nil || len(b) < 1000 {
+		t.Fatalf("screenshot of %d bytes: %v", len(b), err)
+	}
+	if ui, _ := run("device_ui").(string); !strings.Contains(ui, "x=") {
+		t.Fatalf("no elements in %q", ui)
 	}
 }
