@@ -331,6 +331,20 @@ pub fn acp(output: &str) -> Vec<ListedModel> {
     switched(models)
 }
 
+/// The models Vibe's ACP server offers, each with the thinking levels it lists for that model: its session's own are
+/// only those of the model it's on.
+pub fn vibe(output: &str) -> Vec<ListedModel> {
+    let reply = reply(output, is_acp_session).unwrap_or_default();
+    let model = items(&reply["result"]["configOptions"]).iter().find(|o| o["id"] == "model");
+    let choices = model.map_or(&[][..], |o| items(&o["options"]));
+    let levels = |m: &ListedModel| {
+        let thinking_levels = choices.iter().find(|c| c["value"] == m.value)?["_meta"]["thinking_levels"].as_array()?;
+        let levels: Vec<String> = thinking_levels.iter().filter_map(Value::as_str).map(str::to_string).collect();
+        Some(if levels.len() > 1 { levels } else { Vec::new() })
+    };
+    acp(output).into_iter().map(|m| ListedModel { efforts: levels(&m).unwrap_or_else(|| m.efforts.clone()), ..m }).collect()
+}
+
 /// The models `fx models --json` lists, as ids or as objects, under `ids`, `models` or `data` or as the array itself;
 /// "id - Name" lines too, from an fx that prints no JSON. fx isn't installed where this was written, so it reads
 /// every shape MonoCode's `fxProtocol.ts` does and no other.
@@ -462,6 +476,33 @@ mod tests {
             default: "false".into(),
         };
         assert!(acp(antigravity).iter().all(|m| m.settings == [fast.clone()]), "its boolean option, as an On/Off setting");
+    }
+
+    /// Vibe 3.2.7's reply to `session/new`, cut to three models.
+    const VIBE_SESSION: &str = r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1","configOptions":[{"currentValue":"ask","options":[{"value":"ask","name":"Ask"},{"value":"auto-approve","name":"Auto Approve"}],"id":"mode","name":"Session Mode","category":"mode","type":"select"},{"currentValue":"mistral-5-0-flash","options":[{"value":"mistral-large-4-0","name":"Mistral Large 4","description":"mistral-large-4-0","_meta":{"thinking_levels":["low","medium","high"]}},{"value":"mistral-5-0-flash","name":"Mistral 5 Flash (Preview)","description":"mistral-5-0-flash","_meta":{"thinking_levels":["low","high","max"]}},{"value":"mistral-medium-3.5","name":"mistral-medium-3.5","description":"mistral-vibe-cli-latest","_meta":{"thinking_levels":["off","high"]}}],"id":"model","name":"Model","category":"model","type":"select"},{"currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"},{"value":"max","name":"Max"}],"id":"thinking","name":"Thinking","category":"thought_level","type":"select"}]}}"#;
+
+    #[test]
+    fn vibe_lists_each_model_with_its_own_thinking_levels_not_those_of_the_model_its_session_is_on() {
+        assert_eq!(
+            shown(&vibe(VIBE_SESSION)),
+            [
+                ("mistral-large-4-0", "Mistral Large 4", vec!["low", "medium", "high"]),
+                ("mistral-5-0-flash", "Mistral 5 Flash (Preview)", vec!["low", "high", "max"]),
+                ("mistral-medium-3.5", "mistral-medium-3.5", vec!["off", "high"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_vibe_that_lists_no_levels_for_a_model_offers_its_session_s() {
+        let older = VIBE_SESSION.replace("_meta", "_unknown");
+        assert!(vibe(&older).iter().all(|m| m.efforts == ["low", "high", "max"]));
+    }
+
+    #[test]
+    fn a_vibe_model_with_a_single_thinking_level_offers_no_choice_not_its_session_s() {
+        let single = VIBE_SESSION.replace(r#"["off","high"]"#, r#"["off"]"#);
+        assert_eq!(shown(&vibe(&single))[2], ("mistral-medium-3.5", "mistral-medium-3.5", vec![]));
     }
 
     /// OpenCode 2.2's reply to `session/new`, cut to three models.
