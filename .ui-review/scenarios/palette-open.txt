@@ -1,0 +1,6 @@
+# The palette opening a session.
+fixture sessions
+key cmd-k
+type fix stale terminal
+key enter
+shot palette-open

@@ -1093,6 +1093,10 @@ pub(crate) struct Frame {
     pub(crate) debug_bounds: FxHashMap<String, Bounds<Pixels>>,
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) debug_bounds_records: Vec<(String, Bounds<Pixels>)>,
+    /// Each id's bounds within its content mask, which in a scroll layer takes in the
+    /// overscan, then the part of those that shows.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) element_ids: Vec<(GlobalElementId, Bounds<Pixels>, Bounds<Pixels>)>,
     #[cfg(any(feature = "inspector", debug_assertions))]
     pub(crate) next_inspector_instance_ids: FxHashMap<Rc<crate::InspectorElementPath>, usize>,
     #[cfg(any(feature = "inspector", debug_assertions))]
@@ -1117,6 +1121,8 @@ pub(crate) struct PaintIndex {
     pub(crate) scene_index: usize,
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) debug_bounds_index: usize,
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) element_ids_index: usize,
     pub(crate) fast: crate::fast::retained::FastPaintIndex,
     pub(crate) mouse_listeners_index: usize,
     pub(crate) input_handlers_index: usize,
@@ -1157,6 +1163,8 @@ impl Frame {
             debug_bounds: FxHashMap::default(),
             #[cfg(any(test, feature = "test-support"))]
             debug_bounds_records: Vec::new(),
+            #[cfg(any(test, feature = "test-support"))]
+            element_ids: Vec::new(),
 
             #[cfg(any(feature = "inspector", debug_assertions))]
             next_inspector_instance_ids: FxHashMap::default(),
@@ -1191,6 +1199,7 @@ impl Frame {
         {
             self.debug_bounds.clear();
             self.debug_bounds_records.clear();
+            self.element_ids.clear();
         }
 
         #[cfg(any(feature = "inspector", debug_assertions))]
@@ -1670,6 +1679,8 @@ pub struct Window {
     /// The hitbox that has captured the pointer, if any.
     /// While captured, mouse events route to this hitbox regardless of hit testing.
     pub(crate) captured_hitbox: Option<HitboxId>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) record_element_ids: bool,
     #[cfg(any(feature = "inspector", debug_assertions))]
     pub(crate) inspector: Option<Entity<Inspector>>,
     #[cfg(feature = "profiler")]
@@ -2943,6 +2954,8 @@ impl Window {
             client_inset: None,
             image_cache_stack: Vec::new(),
             captured_hitbox: None,
+            #[cfg(any(test, feature = "test-support"))]
+            record_element_ids: false,
             #[cfg(any(feature = "inspector", debug_assertions))]
             inspector: None,
             #[cfg(feature = "profiler")]
@@ -3719,6 +3732,25 @@ impl Window {
     pub fn render_to_image(&self) -> anyhow::Result<image::RgbaImage> {
         self.platform_window
             .render_to_image(&self.rendered_frame.scene)
+    }
+
+    /// Makes each frame list the visible bounds of every element painted with an id, for
+    /// [`Window::element_ids`]. A cached view lists the ids it recorded when last painted.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn record_element_ids(&mut self, on: bool) {
+        self.record_element_ids = on;
+    }
+
+    /// The last frame's elements with an id, in paint order: each one's id path, outermost
+    /// first, and its bounds clipped to what shows. Empty unless [`Window::record_element_ids`].
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn element_ids(&self) -> Vec<(Vec<String>, Bounds<Pixels>)> {
+        self.rendered_frame
+            .element_ids
+            .iter()
+            .filter(|(_, _, shown)| !shown.is_empty())
+            .map(|(id, _, shown)| (id.ids.iter().map(ToString::to_string).collect(), *shown))
+            .collect()
     }
 
     /// Borrows the most recently rendered frame's scene, so benchmarks can validate their
@@ -5146,6 +5178,8 @@ impl Window {
             scene_index: self.next_frame.scene.len(),
             #[cfg(any(test, feature = "test-support"))]
             debug_bounds_index: self.next_frame.debug_bounds_records.len(),
+            #[cfg(any(test, feature = "test-support"))]
+            element_ids_index: self.next_frame.element_ids.len(),
             fast: crate::fast::retained::FastPaintIndex::new(self),
             mouse_listeners_index: self.next_frame.mouse_listeners.len(),
             input_handlers_index: self.next_frame.input_handlers.len(),
@@ -5168,6 +5202,11 @@ impl Window {
             self.next_frame
                 .record_debug_bounds(selector.clone(), *bounds);
         }
+        #[cfg(any(test, feature = "test-support"))]
+        self.next_frame.element_ids.extend_from_slice(
+            &self.rendered_frame.element_ids
+                [range.start.element_ids_index..range.end.element_ids_index],
+        );
         self.next_frame.cursor_styles.extend(
             self.rendered_frame.cursor_styles
                 [range.start.cursor_styles_index..range.end.cursor_styles_index]
