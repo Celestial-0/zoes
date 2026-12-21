@@ -138,7 +138,8 @@ func (s *Service) authorize(ctx context.Context, r proto.MachineRequest, caller 
 			err = s.db.QueryRow(`SELECT allowed_by FROM machine_policy WHERE machine_id=?`, r.MachineID).Scan(&allowedBy)
 			return access, err
 		}
-		if r.Action != "send" {
+		// A project's Always is for running there. Using the machine's devices is asked for by itself.
+		if r.Action != "send" && r.Action != "device" {
 			var who string
 			err = s.db.QueryRow(`SELECT allowed_by FROM machine_grants WHERE machine_id=? AND project_id=?`, r.MachineID, r.ProjectID).Scan(&who)
 			if err == nil {
