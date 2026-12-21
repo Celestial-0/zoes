@@ -1,0 +1,7 @@
+# A session opened from the palette, then the rail's branch icon opens its Changes panel.
+fixture sessions
+key cmd-k
+type fix stale terminal
+key enter
+click 1417 96
+shot changes-panel

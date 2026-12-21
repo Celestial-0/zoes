@@ -20,6 +20,7 @@ public struct SessionMove: Codable, Hashable, Sendable {
     public var newAgentId: String?
     public var newPath: String?
     public var reason: String?
+    public var detail: String?
     public var movedAt: Int64?
     public var summaryOnly: Bool
     public var canDelete: Bool

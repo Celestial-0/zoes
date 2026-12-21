@@ -464,3 +464,56 @@ func TestAThreadMovesIntoTheHostsScratchFoldersAndNotIntoAProject(t *testing.T) 
 		return m.Type == "registry.list" && strings.Contains(m.Raw, `"path":"`+moved.NewPath+`"`)
 	})
 }
+
+func miseWrapped(h *Harness) {
+	home := h.Home
+	for _, kv := range h.Env {
+		if v, ok := strings.CutPrefix(kv, "HOME="); ok {
+			home = v
+		}
+	}
+	bin := filepath.Join(home, "mise-bin")
+	wrapper := fmt.Sprintf("#!/bin/sh\nif [ -f mise.toml ]; then\n  echo \"mise ERROR Config files in mise.toml are not trusted.\" >&2\n  exit 1\nfi\nexec '%s' \"$@\"\n", filepath.Join(binDir, "fake", "claude"))
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(wrapper), 0o755); err != nil {
+		h.t.Fatal(err)
+	}
+	for _, name := range []string{".zshenv", ".bash_profile", ".profile"} {
+		f, err := os.OpenFile(filepath.Join(home, name), os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		fmt.Fprintf(f, "export PATH='%s':$PATH\n", bin)
+		f.Close()
+	}
+}
+
+func TestAMoveWhoseAgentCantStartOnTheHostShowsWhatTheAgentPrinted(t *testing.T) {
+	mac, host := linkedHost(t, miseWrapped)
+	for _, h := range []*Harness{mac, host} {
+		moveGit(t, h.Repo, "remote", "add", "origin", "https://example.invalid/app.git")
+	}
+	moveGit(t, mac.Repo, "checkout", "-qb", "moving")
+	if err := os.WriteFile(mac.Repo+"/mise.toml", []byte("[env]\nAPP = \"1\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	moveGit(t, mac.Repo, "add", "mise.toml")
+	moveGit(t, mac.Repo, "-c", "user.name=e2e", "-c", "user.email=e2e@x", "-c", "commit.gpgsign=false", "commit", "-qm", "mise")
+	phone, session := phoneChat(t, mac)
+	phone.Prompt(session, "hello")
+	phone.WaitFor("reply", streamOf(session, "assistant", "echo: hello"))
+	owner := mac.Owner(proto.CapSessionMove)
+	owner.Send(map[string]any{"type": "session.move", "id": "start", "requestId": "mise-move", "agentId": session, "machineId": "devbox", "now": false})
+	msg := owner.WaitFor("failed move", func(m Message) bool {
+		var f proto.SessionMoveUpdate
+		_ = json.Unmarshal([]byte(m.Raw), &f)
+		return m.Type == "session.move.update" && f.Move.State == "failed"
+	})
+	var f proto.SessionMoveUpdate
+	_ = json.Unmarshal([]byte(msg.Raw), &f)
+	if f.Move.Reason != "The agent exited 1" || !strings.Contains(f.Move.Detail, "mise ERROR Config files in mise.toml are not trusted.") {
+		t.Fatalf("%+v", f.Move)
+	}
+}

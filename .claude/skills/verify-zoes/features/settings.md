@@ -22,16 +22,16 @@ Preconditions:
 - Any scenario. Defaults: "Restore tabs and splits" on, "Open at login" off.
 - `S=.claude/skills/verify-zoes/scripts; OUT=.ui-review/shots/verify/settings-$(date +%Y%m%d-%H%M%S)`.
 
-- **Open.** Run `CAPTURE_KEYS="cmd-,;cmd-," CAPTURE_CLICKS="1146,546" $S/drive.sh sessions $OUT open=key toggled=key,click`.
-- **Open result.** `impl-open.png` shows the "General" header, "Updates, startup, quitting…", and "Restore tabs and splits" switched on (green).
-- **Toggle result.** `impl-toggled.png` shows the same page with "Restore tabs and splits" off (grey). Nothing else changed.
+- **Open.** Run `$S/drive.sh sessions $OUT .ui-review/scenarios/settings-open.txt`.
+- **Open result.** `impl-settings-open.png` shows the "General" header, "Updates, startup, quitting…", and "Restore tabs and splits" switched on (green).
+- **Toggle result.** `impl-settings-toggled.png` shows the same page with "Restore tabs and splits" off (grey). Nothing else changed.
 - **Search.** `cmd-,`, `cmd-f`, type `worktree`. Only matching settings remain (not yet run).
 - **Proof.** Cite both screenshots side by side.
 
 ## Gotchas
 
 - Capture mode never writes `desktop.json`, so a change can't be proved to survive a restart here. Report persistence as unverified.
-- Whether a toggle survives the between-spec reset isn't established. Flip a given switch in only one spec per run.
+- Whether a toggle survives a `reset` isn't established. Flip a given switch only once per run.
 - Settings is a full screen, not an overlay. Back returns to Sessions.
 - Hosts › devbox needs `TMPDIR=/tmp` for `drive.sh`: under the default `/var/folders/…` scratch dir, the fixture's `pocket/hosts/devbox.sock` path passes macOS's 104-byte socket limit, so devbox never answers and its detail stays on "Loading metrics…".
 - Add machine reaches Installing pocketd, but the fixture sends only Detect and Verify progress, never completion. Continue stays disabled; step 3 (Agents) cannot be proved through input until the fixture supplies a completed install.
