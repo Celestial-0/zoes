@@ -36,6 +36,8 @@ pub(crate) enum ScreenEvent {
     Shot(PathBuf),
     /// Text for the chat's composer.
     Quote(String),
+    /// What to tell the chat of `notes`, kept by the pocketd at `page`: the chat that gets it is theirs from then on.
+    Noted { text: String, notes: Vec<u32>, page: String },
     /// Show the page instead, with setup and the web inspector.
     Page,
     /// Something asked for didn't happen, in a sentence.
@@ -131,6 +133,7 @@ impl SimCanvas {
             InspectorEvent::Pick(id) => this.select(Some(id.clone()), cx),
             InspectorEvent::Shot => this.shoot(cx),
             InspectorEvent::Quote(text) => cx.emit(ScreenEvent::Quote(text.clone())),
+            InspectorEvent::Noted(text, n) => cx.emit(ScreenEvent::Noted { text: text.clone(), notes: vec![*n], page: this.page.clone() }),
             InspectorEvent::Pin => this.start_notes(cx),
             InspectorEvent::Failed(why) => cx.emit(ScreenEvent::Failed(why.clone())),
         });

@@ -3,7 +3,7 @@
 
 use super::*;
 use ::device::Events;
-use ::device::notes::{Note, Pin, Still, Target, freeze, next, pin, under, watch};
+use ::device::notes::{Note, Pin, Still, Target, freeze, pin, under, watch};
 use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 use gpui_kit::component::input::Input as Field;
@@ -57,6 +57,25 @@ impl Draft {
     }
 }
 
+/// What asking to pin notes on a device does.
+#[derive(Debug, PartialEq)]
+enum Asked {
+    Start,
+    /// Its screen is frozen already: what is written there stays.
+    GoOn,
+    /// Another device holds notes that aren't sent yet, which starting here would lose.
+    Refuse,
+}
+
+/// `pinning` is the device whose screen is frozen, and whether a note is written on it.
+fn asked(pinning: Option<(&str, bool)>, device: &str) -> Asked {
+    match pinning {
+        Some((on, _)) if on == device => Asked::GoOn,
+        Some((_, true)) => Asked::Refuse,
+        _ => Asked::Start,
+    }
+}
+
 /// Where a card goes for a pin whose box is at `at`, `size` on a stage `area` big: under it, or over it without room.
 fn card_at(at: Pt, size: Pt, area: Pt) -> Pt {
     let below = at.y + size.y + 10.;
@@ -78,6 +97,8 @@ struct Pinning {
 pub(super) struct Notes {
     /// Every note kept, of every device.
     list: Vec<Note>,
+    /// The highest number a note ever had, as pocketd counts it. The next note comes after it.
+    last: u32,
     pinning: Option<Pinning>,
     field: Entity<InputState>,
     _field: Subscription,
@@ -108,7 +129,7 @@ impl Notes {
             _ => {}
         });
         let (_feed, _heard) = follow(page, cx);
-        Self { list: Vec::new(), pinning: None, field, _field, _feed, _heard }
+        Self { list: Vec::new(), last: 0, pinning: None, field, _field, _feed, _heard }
     }
 
     pub(super) fn set_page(&mut self, page: &str, cx: &mut Context<SimCanvas>) {
@@ -134,10 +155,10 @@ fn follow(page: &str, cx: &mut Context<SimCanvas>) -> (Events, Task<()>) {
     let (tell, mut told) = unbounded();
     let feed = watch(page, move |notes| drop(tell.unbounded_send(notes)));
     let heard = cx.spawn(async move |this, cx| {
-        while let Some(list) = told.next().await {
+        while let Some(kept) = told.next().await {
             let heard = this.update(cx, |s, cx| {
-                s.inspector.update(cx, |i, cx| i.set_notes(list.clone(), cx));
-                s.notes.list = list;
+                s.inspector.update(cx, |i, cx| i.set_notes(kept.notes.clone(), cx));
+                (s.notes.list, s.notes.last) = (kept.notes, kept.last);
                 cx.notify();
             });
             if heard.is_err() {
@@ -154,9 +175,18 @@ impl SimCanvas {
         self.notes.pinning() && (self.focus.is_focused(window) || self.notes.field.focus_handle(cx).is_focused(window))
     }
 
-    /// Freezes the selected device's screen to pin notes on.
+    /// Freezes the selected device's screen to pin notes on. Notes written and not sent are never lost to it.
     pub(super) fn start_notes(&mut self, cx: &mut Context<Self>) {
         let Some(device) = self.canvas.selected.as_ref().and_then(|id| self.list.iter().find(|d| d.id == *id)).cloned() else { return };
+        let pinning = self.notes.pinning.as_ref().map(|p| (p.device.id.as_str(), !p.draft.pins.is_empty()));
+        match asked(pinning, &device.id) {
+            Asked::Start => {}
+            Asked::GoOn => return,
+            Asked::Refuse => {
+                let on = self.notes.pinning.as_ref().map(|p| p.device.name.clone()).unwrap_or_default();
+                return cx.emit(ScreenEvent::Failed(format!("Send or cancel the notes on {on} first.")));
+            }
+        }
         self.stop_notes(cx);
         let (page, id) = (self.page.clone(), device.id.clone());
         self.notes.pinning = Some(Pinning { device, still: None, draft: Draft::default(), aim: None, sending: false });
@@ -239,7 +269,7 @@ impl SimCanvas {
     }
 
     fn send_notes(&mut self, cx: &mut Context<Self>) {
-        let first = next(&self.notes.list);
+        let first = self.notes.last + 1;
         let Some(p) = self.notes.pinning.as_mut().filter(|p| !p.sending) else { return };
         let (pins, Some((still, _))) = (p.draft.numbered(first), p.still.clone()) else { return };
         if pins.is_empty() {
@@ -249,12 +279,13 @@ impl SimCanvas {
         p.sending = true;
         cx.notify();
         let (page, device) = (self.page.clone(), p.device.clone());
+        let notes: Vec<u32> = pins.iter().map(|p| p.n).collect();
         cx.spawn(async move |this, cx| {
             let sent = cx.background_executor().spawn(async move { pin(&page, &device, &still.picture, &pins) }).await;
             this.update(cx, |s, cx| match sent {
                 Ok(text) => {
                     s.stop_notes(cx);
-                    cx.emit(ScreenEvent::Quote(text));
+                    cx.emit(ScreenEvent::Noted { text, notes, page: s.page.clone() });
                 }
                 Err(e) => {
                     if let Some(p) = &mut s.notes.pinning {
@@ -299,7 +330,7 @@ impl SimCanvas {
         if let Some((at, size)) = p.aim.as_ref().and_then(|t| self.on_stage(&p.device.id, t)) {
             out.push(place(at, size).rounded(px(4.)).border(px(1.5)).border_color(rgb(MARK)).bg(rgba(MARK << 8 | 0x1f)).into_any_element());
         }
-        for ((on, _), n) in p.draft.pins.iter().zip(next(&self.notes.list)..) {
+        for ((on, _), n) in p.draft.pins.iter().zip(self.notes.last + 1..) {
             let Some((at, size)) = self.on_stage(&p.device.id, on) else { continue };
             out.push(place(at, size).rounded(px(4.)).border(px(2.)).border_color(rgb(MARK)).into_any_element());
             // Beside the box and not in it, whose border would run over the number.
@@ -406,7 +437,7 @@ pub(in crate::browser::simulator) fn number(n: u32) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{CARD, CARD_TALL, Draft, Target, card_at, pt};
+    use super::{Asked, CARD, CARD_TALL, Draft, Target, asked, card_at, pt};
 
     fn on(label: &str) -> Target {
         Target { label: label.into(), ..Default::default() }
@@ -436,6 +467,15 @@ mod tests {
         assert_eq!((d.open, d.pins.len()), (Some(0), 1));
         d.drop_open();
         assert_eq!(d, Draft::default());
+    }
+
+    #[test]
+    fn asking_to_pin_again_never_loses_a_note_that_is_written() {
+        assert_eq!(asked(None, "a"), Asked::Start);
+        assert_eq!(asked(Some(("a", true)), "a"), Asked::GoOn, "the same screen stays frozen with its notes");
+        assert_eq!(asked(Some(("a", false)), "a"), Asked::GoOn);
+        assert_eq!(asked(Some(("a", true)), "b"), Asked::Refuse, "another device's notes aren't sent yet");
+        assert_eq!(asked(Some(("a", false)), "b"), Asked::Start, "nothing is written there to lose");
     }
 
     #[test]

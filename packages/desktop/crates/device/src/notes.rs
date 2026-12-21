@@ -84,18 +84,22 @@ pub fn freeze(page: &str, device: &str) -> Result<Still, String> {
     Ok(Still { picture, els })
 }
 
-/// Follows every note kept until what it returns is dropped. `tell` runs on a background thread.
-pub fn watch(page: &str, tell: impl Fn(Vec<Note>) + Send + 'static) -> Events {
-    Events::open(page.to_string(), "api/notes".into(), Some(KEPT_ALIVE), move |notes| {
-        if let Some(notes) = notes {
-            tell(notes);
-        }
-    })
+/// The notes kept, and the highest number a note ever had. The next note comes after it, whatever was removed since:
+/// an agent told of note 3 must never find another note under that number.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Kept {
+    pub notes: Vec<Note>,
+    pub last: u32,
 }
 
-/// The number the next note gets.
-pub fn next(notes: &[Note]) -> u32 {
-    notes.iter().map(|n| n.n).max().unwrap_or(0) + 1
+/// Follows every note kept until what it returns is dropped. `tell` runs on a background thread.
+pub fn watch(page: &str, tell: impl Fn(Kept) + Send + 'static) -> Events {
+    Events::open(page.to_string(), "api/notes".into(), Some(KEPT_ALIVE), move |kept| {
+        if let Some(kept) = kept {
+            tell(kept);
+        }
+    })
 }
 
 /// A note about to be sent.
@@ -130,6 +134,12 @@ pub fn remove(page: &str, n: u32) -> Result<(), String> {
 /// Has a closed note open again, and returns what to tell the agent.
 pub fn reopen(page: &str, n: u32) -> Result<String, String> {
     worded(&api::call(page, "POST", &format!("api/notes/{n}/reopen"), b"")?)
+}
+
+/// Says which chat `notes` went to. Its agent alone reads and closes them from then on.
+pub fn told(page: &str, notes: &[u32], chat: &str) -> Result<(), String> {
+    let body = serde_json::json!({"notes": notes, "chat": chat}).to_string();
+    api::call(page, "POST", "api/notes/told", body.as_bytes()).map(drop)
 }
 
 const MARK: Rgba<u8> = Rgba([0xe5, 0x1c, 0x4b, 0xff]);
@@ -197,9 +207,10 @@ mod tests {
     }
 
     #[test]
-    fn a_note_is_numbered_after_the_highest_kept() {
-        let notes = [2, 5].map(|n| Note { n, ..Default::default() });
-        assert_eq!((next(&[]), next(&notes)), (1, 6));
+    fn the_notes_come_with_the_highest_number_ever_given() {
+        let kept: Kept = serde_json::from_str(r#"{"notes":[{"n":2,"text":"Blue"}],"last":5}"#).unwrap();
+        assert_eq!((kept.notes.len(), kept.notes[0].n, kept.last), (1, 2, 5), "note 5 is gone, and its number with it");
+        assert_eq!(serde_json::from_str::<Kept>(r#"{"notes":[],"last":0}"#).unwrap(), Kept::default());
     }
 
     #[test]

@@ -6,11 +6,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/mingo023/zoes-device/device"
 
+	"pocketd/internal/mcp"
+	"pocketd/internal/proto"
 	"pocketd/internal/statedb/dbtest"
 )
 
@@ -126,6 +129,80 @@ func TestNotesOutlivePocketdAndAreRemovedWithTheirPicture(t *testing.T) {
 	ok(t, last.Keep(db))
 	if len(last.notes.list) != 0 {
 		t.Errorf("%+v", last.notes.list)
+	}
+}
+
+func TestANotesNumberIsNeverGivenAgain(t *testing.T) {
+	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+	s, _ := desk(t)
+	ok(t, s.Keep(db))
+	send(s, http.MethodPost, "api/notes", screen(1, "Make it blue", "Bigger"))
+	send(s, http.MethodDelete, "api/notes/2", nil)
+	if code, text := send(s, http.MethodPost, "api/notes", screen(2, "Another")); code == http.StatusOK || !strings.Contains(text, "note 2 already") {
+		t.Fatalf("the number of a removed note was given again: %d %s", code, text)
+	}
+	if k, _ := s.notes.now(); k.(kept).Last != 2 || len(k.(kept).Notes) != 1 {
+		t.Fatalf("the page is told %+v", k)
+	}
+	again, _ := desk(t)
+	ok(t, again.Keep(db))
+	if code, text := send(again, http.MethodPost, "api/notes", screen(2, "Another")); code == http.StatusOK {
+		t.Fatalf("pocketd forgot the number as it started again: %s", text)
+	}
+	if code, text := send(again, http.MethodPost, "api/notes", screen(3, "Another")); code != http.StatusOK {
+		t.Fatalf("%d %s", code, text)
+	}
+	send(again, http.MethodDelete, "api/notes/1", nil)
+	send(again, http.MethodDelete, "api/notes/3", nil)
+	last, _ := desk(t)
+	ok(t, last.Keep(db))
+	var rows int
+	ok(t, db.QueryRow(`SELECT COUNT(*) FROM device_notes`).Scan(&rows))
+	if len(last.notes.list) != 0 || last.notes.last != 3 || rows != 1 {
+		t.Fatalf("%+v after %d, in %d rows", last.notes.list, last.notes.last, rows)
+	}
+}
+
+// reads is the open notes agent is told of, as text.
+func reads(t *testing.T, s *Service, agent string) string {
+	t.Helper()
+	list := s.Tools()
+	i := slices.IndexFunc(list, func(m mcp.Tool) bool { return m.Name == "device_notes" })
+	out, err := list[i].Run(t.Context(), &mcp.Call{Host: &agentHost{}, Args: json.RawMessage(`{}`), Caller: proto.AgentSummary{ID: agent}})
+	ok(t, err)
+	return string(asJSON(out))
+}
+
+func TestANoteIsReadAndClosedOnlyByTheAgentOfTheChatItWentTo(t *testing.T) {
+	s, _ := desk(t)
+	s.hub.List(t.Context())
+	send(s, http.MethodPost, "api/notes", screen(1, "Make it blue", "Bigger"))
+	if got := reads(t, s, "b"); !strings.Contains(got, "Make it blue") || !strings.Contains(got, "Bigger") {
+		t.Fatalf("notes no chat was told of are any agent's: %s", got)
+	}
+	if code, text := send(s, http.MethodPost, "api/notes/told", map[string]any{"notes": []int{1}, "chat": "a"}); code != http.StatusOK {
+		t.Fatalf("%d %s", code, text)
+	}
+	if got := reads(t, s, "a"); !strings.Contains(got, "Make it blue") || !strings.Contains(got, "Bigger") {
+		t.Errorf("the chat that was told reads %s", got)
+	}
+	if got := reads(t, s, "b"); strings.Contains(got, "Make it blue") || !strings.Contains(got, "Bigger") {
+		t.Errorf("another chat reads %s", got)
+	}
+	refused(t, ask(s, "b", "device_note_close", `{"note":1,"status":"fixed","reply":"Done"}`), "another chat")
+	if n := s.notes.list[0]; n.State != noteOpen {
+		t.Fatalf("another chat's agent closed it: %+v", n)
+	}
+	ok(t, ask(s, "a", "device_note_close", `{"note":1,"status":"fixed","reply":"Done"}`))
+	if _, text := send(s, http.MethodPost, "api/notes/1/reopen", nil); !strings.Contains(text, "isn't fixed yet") {
+		t.Errorf("reopened as %q", text)
+	}
+	send(s, http.MethodPost, "api/notes/told", map[string]any{"notes": []int{1}, "chat": "b"})
+	if got := reads(t, s, "b"); !strings.Contains(got, "Make it blue") {
+		t.Errorf("reopened and told to another chat, it reads %s", got)
+	}
+	if code, _ := send(s, http.MethodPost, "api/notes/told", map[string]any{"notes": []int{1}}); code == http.StatusOK {
+		t.Error("notes were given to no chat")
 	}
 }
 

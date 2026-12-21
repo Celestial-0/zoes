@@ -26,6 +26,8 @@ pub(crate) enum InspectorEvent {
     Shot,
     /// Put this in the chat's composer.
     Quote(String),
+    /// Tell the chat this of the note with that number, open again.
+    Noted(String, u32),
     /// Pin notes on the device's screen.
     Pin,
     /// Something asked for didn't happen, in a sentence.

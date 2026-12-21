@@ -210,6 +210,7 @@ func (s *Service) ownPage() http.Handler {
 	own.HandleFunc("POST /api/notes", s.pinNotes)
 	own.HandleFunc("DELETE /api/notes/{n}", s.removeNote)
 	own.HandleFunc("POST /api/notes/{n}/reopen", s.reopenNote)
+	own.HandleFunc("POST /api/notes/told", s.tellNotes)
 	own.HandleFunc("/", s.everywhere)
 	return own
 }
