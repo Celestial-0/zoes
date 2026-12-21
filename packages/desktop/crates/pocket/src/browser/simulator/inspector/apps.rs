@@ -28,12 +28,20 @@ struct Work {
     failed: Option<String>,
     /// The app whose removal waits for a second press.
     asks: Option<String>,
+    /// Why something asked for meanwhile wasn't done, said beside what is being done.
+    turned_away: Option<String>,
+    /// How the last one went has been on the screen.
+    read: bool,
 }
+
+/// What someone who asks for a second thing is told.
+const ONE_AT_A_TIME: &str = "Wait for this to end, then try again.";
 
 impl Work {
     /// Takes up one more thing; false while another is being done.
     fn start(&mut self, what: String) -> bool {
         if self.doing.is_some() {
+            self.turned_away = Some(ONE_AT_A_TIME.into());
             return false;
         }
         *self = Work { doing: Some(what), ..Default::default() };
@@ -42,6 +50,20 @@ impl Work {
 
     fn ended(&mut self, how: Result<(), String>) {
         *self = Work { failed: how.err(), ..Default::default() };
+    }
+
+    /// Says why a file can't go on the device: in place of how the last thing went, or beside what is being done.
+    fn refuse(&mut self, why: String) {
+        if self.doing.is_some() {
+            self.turned_away = Some(why);
+        } else {
+            self.ended(Err(why));
+        }
+    }
+
+    /// Whether nothing is being done and nothing is left to tell, so the list can go while it doesn't show.
+    fn rests(&self) -> bool {
+        self.doing.is_none() && (self.failed.is_none() || self.read)
     }
 }
 
@@ -66,6 +88,11 @@ fn refused(device: &api::Info, path: &Path) -> Option<String> {
 }
 
 impl Apps {
+    /// Whether it does nothing and has nothing left to tell, so it can go while it doesn't show.
+    pub(super) fn rests(&self) -> bool {
+        self.work.rests()
+    }
+
     pub(super) fn new(page: String, device: api::Info, cx: &mut Context<Self>) -> Self {
         let (at, id) = (page.clone(), device.id.clone());
         let _look = cx.spawn(async move |this, cx| {
@@ -95,7 +122,7 @@ impl Apps {
     /// Does `what` off the UI thread, then reads the apps again.
     fn run(&mut self, what: String, job: impl FnOnce(&str, &str) -> Result<(), String> + Send + 'static, cx: &mut Context<Self>) {
         if !self.work.start(what) {
-            return;
+            return cx.notify();
         }
         cx.notify();
         let (page, id) = (self.page.clone(), self.device.id.clone());
@@ -117,11 +144,8 @@ impl Apps {
 
     pub(super) fn install(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if let Some(why) = refused(&self.device, &path) {
-            if self.work.doing.is_none() {
-                self.work.ended(Err(why));
-                cx.notify();
-            }
-            return;
+            self.work.refuse(why);
+            return cx.notify();
         }
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         self.run(
@@ -208,20 +232,30 @@ impl Render for Apps {
             (None, Some(why)) => Some((why.clone(), FAILED_TEXT)),
             _ => None,
         };
+        self.work.read |= self.work.doing.is_none() && self.work.failed.is_some();
+        let turned_away = self.work.turned_away.clone();
         let busy = self.work.doing.is_some();
         div()
             .child(div().flex().items_center().child(heading("Installed")).child(div().flex_1()).child(
                 soft_button("app-install", "Install…").when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|a, _: &ClickEvent, window, cx| a.pick(window, cx))),
             ))
             .children(says.map(|(text, color)| div().px(px(4.)).pb(px(8.)).text_size(px(12.)).text_color(color).child(text)))
+            .children(turned_away.map(|why| div().px(px(4.)).pb(px(8.)).text_size(px(12.)).text_color(FAILED_TEXT).child(why)))
             .child(body)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Work, api, refused};
-    use std::path::Path;
+    use super::{ONE_AT_A_TIME, Work, api, refused};
+
+    /// An empty folder of this test's own.
+    fn folder(of: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("zoes-apps-{of}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
 
     fn device(platform: &str) -> api::Info {
         serde_json::from_value(serde_json::json!({"id": "a", "name": "Pixel 9", "platform": platform})).unwrap()
@@ -229,10 +263,59 @@ mod tests {
 
     #[test]
     fn a_device_is_sent_only_the_kind_of_app_it_takes() {
-        assert_eq!(refused(&device("android"), Path::new("/b/shop.apk")), None);
-        assert_eq!(refused(&device("ios"), Path::new("/b/Shop.app")), None);
-        assert_eq!(refused(&device("android"), Path::new("/b/Shop.app")).as_deref(), Some("Shop.app can't go on Pixel 9: it takes an .apk."));
-        assert!(refused(&device("ios"), Path::new("/b/notes.txt")).is_some());
+        let dir = folder("fits");
+        let (apk, app, notes) = (dir.join("shop.apk"), dir.join("Shop.app"), dir.join("notes.txt"));
+        std::fs::write(&apk, "zip").unwrap();
+        std::fs::create_dir(&app).unwrap();
+        std::fs::write(&notes, "text").unwrap();
+        assert_eq!(refused(&device("android"), &apk), None);
+        assert_eq!(refused(&device("ios"), &app), None);
+        assert_eq!(refused(&device("android"), &app).as_deref(), Some("Shop.app can't go on Pixel 9: it takes an .apk."));
+        assert!(refused(&device("ios"), &notes).is_some());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_folder_named_as_an_apk_and_a_file_named_as_an_app_are_refused() {
+        let dir = folder("named");
+        let (apk, app) = (dir.join("shop.apk"), dir.join("Shop.app"));
+        std::fs::create_dir(&apk).unwrap();
+        std::fs::write(&app, "x").unwrap();
+        assert!(refused(&device("android"), &apk).is_some());
+        assert!(refused(&device("ios"), &app).is_some());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn what_is_asked_for_while_another_is_done_is_refused_in_words() {
+        let mut work = Work::default();
+        assert!(work.start("Installing Shop.apk…".into()));
+        assert!(!work.start("Opening Mail…".into()));
+        assert_eq!((work.doing.as_deref(), work.turned_away.as_deref()), (Some("Installing Shop.apk…"), Some(ONE_AT_A_TIME)));
+        work.refuse("notes.txt can't go on Pixel 9: it takes an .apk.".into());
+        assert_eq!(
+            (work.doing.as_deref(), work.turned_away.as_deref()),
+            (Some("Installing Shop.apk…"), Some("notes.txt can't go on Pixel 9: it takes an .apk."))
+        );
+        work.ended(Ok(()));
+        assert_eq!((work.turned_away.as_deref(), work.failed.as_deref()), (None, None));
+        work.refuse("no".into());
+        assert_eq!(work.failed.as_deref(), Some("no"));
+    }
+
+    #[test]
+    fn a_list_stays_while_it_does_something_or_has_a_failure_nobody_read() {
+        let mut work = Work::default();
+        assert!(work.rests());
+        work.start("Installing Shop.apk…".into());
+        assert!(!work.rests(), "an install under way must outlive the tab");
+        work.ended(Err("It is installed, but didn't open".into()));
+        assert!(!work.rests(), "how it went was never on the screen");
+        work.read = true;
+        assert!(work.rests());
+        work.start("Opening Shop…".into());
+        work.ended(Ok(()));
+        assert!(work.rests());
     }
 
     #[test]

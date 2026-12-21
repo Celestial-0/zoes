@@ -30,6 +30,16 @@ impl Group {
             _ => Group::Devices,
         }
     }
+
+    /// What tells the group's own rows from another's: two machines can go by one name, never by one id.
+    fn key(&self) -> String {
+        match self {
+            Group::Devices => "devices".into(),
+            Group::Simulators => "simulators".into(),
+            Group::Emulators => "emulators".into(),
+            Group::Machine(id) => format!("machine-{id}"),
+        }
+    }
 }
 
 /// A group as the list shows it.
@@ -180,7 +190,7 @@ impl SimCanvas {
                 let label = if hidden > 0 { format!("Show {hidden} more") } else { "Show less".into() };
                 body = body.child(
                     div()
-                        .id(SharedString::from(format!("more-{title}")))
+                        .id(SharedString::from(format!("more-{}", group.key())))
                         .px(px(8.))
                         .py(px(8.))
                         .cursor_pointer()
@@ -314,6 +324,17 @@ mod tests {
         let got = sections(&[], &machines, "");
         assert_eq!(got.iter().map(|s| s.trouble).collect::<Vec<_>>(), [None, Some("Update Zoes there")]);
         assert!(sections(&[], &machines, "pixel").is_empty());
+    }
+
+    #[test]
+    fn two_machines_of_one_name_keep_their_own_rows() {
+        let machines = [
+            Machine { id: "a".into(), name: "Mac mini".into(), error: "Update Zoes there".into() },
+            Machine { id: "b".into(), name: "Mac mini".into(), error: "Update Zoes there".into() },
+        ];
+        let got = sections(&[], &machines, "");
+        assert_eq!(got.iter().map(|s| s.title).collect::<Vec<_>>(), ["Devices", "Mac mini", "Mac mini"]);
+        assert_eq!(got.iter().map(|s| s.group.key()).collect::<Vec<_>>(), ["devices", "machine-a", "machine-b"]);
     }
 
     #[test]

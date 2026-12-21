@@ -2,7 +2,7 @@
 //! device or another.
 
 use crate::api::{self, App};
-use crate::events::Events;
+use crate::events::{Events, KEPT_ALIVE};
 use crate::hold::Agent;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -89,7 +89,7 @@ impl Recorded {
 
 /// Follows the tests until what it returns is dropped. `tell` runs on a background thread.
 pub fn watch(page: &str, tell: impl Fn(Recorded) + Send + 'static) -> Events {
-    Events::open(page.to_string(), "api/tests".into(), move |all| {
+    Events::open(page.to_string(), "api/tests".into(), Some(KEPT_ALIVE), move |all| {
         if let Some(all) = all {
             tell(all);
         }

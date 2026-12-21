@@ -497,6 +497,11 @@ func TestTheUserTakingTheDeviceOverStopsARun(t *testing.T) {
 		if r := ended(s, "U1"); r.State != runStopped || r.Why == "" {
 			t.Fatalf("%+v", r)
 		}
+		// The run is over, and the device stays the user's until they give it back.
+		if u, _ := s.useNow("U1"); !u.Taken {
+			t.Errorf("the device the user took is %+v", u)
+		}
+		userDoes(t, s, "U1", "use", `{"taken":false}`)
 		if u, _ := s.useNow("U1"); u.Agent != nil {
 			t.Errorf("the device is still %+v's", u.Agent)
 		}
