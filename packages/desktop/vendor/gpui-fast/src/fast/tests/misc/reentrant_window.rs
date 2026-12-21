@@ -103,6 +103,32 @@ fn queued_input_is_delivered_on_a_later_turn(cx: &mut TestAppContext) {
 }
 
 #[crate::test]
+fn input_lands_where_the_pointer_is_in_a_zoomed_window(cx: &mut TestAppContext) {
+    let (window, events) = open(cx);
+    window
+        .update(cx, |_, window, _| window.set_zoom(1.25))
+        .unwrap();
+    let mut platform = cx.test_window(window.into());
+    platform.simulate_input(click(50.));
+    assert_eq!(*events.borrow(), ["click 40px"]);
+}
+
+#[crate::test]
+fn queued_input_lands_where_the_pointer_is_in_a_zoomed_window(cx: &mut TestAppContext) {
+    let (window, events) = open(cx);
+    window
+        .update(cx, |_, window, _| window.set_zoom(1.25))
+        .unwrap();
+    let mut platform = cx.test_window(window.into());
+    {
+        let _held = cx.app.borrow_mut();
+        platform.simulate_input(click(50.));
+    }
+    cx.run_until_parked();
+    assert_eq!(*events.borrow(), ["click 40px"]);
+}
+
+#[crate::test]
 fn resizes_during_a_borrow_are_coalesced(cx: &mut TestAppContext) {
     let (window, events) = open(cx);
     let mut platform = cx.test_window(window.into());
