@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -221,6 +222,25 @@ func TestADeviceStaysListedThroughALateAnswer(t *testing.T) {
 	}
 }
 
+func TestADeviceStaysListedThroughAnAnswerCutShort(t *testing.T) {
+	s, l, _ := here(t)
+	list(t, s, true)
+	s.listWait = 50 * time.Millisecond
+	l.dial = func(string) (net.Conn, error) {
+		here, there := net.Pipe()
+		go func() {
+			if _, err := http.ReadRequest(bufio.NewReader(there)); err == nil {
+				there.Write([]byte("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 64\r\n\r\n{\"devices\":"))
+			}
+		}()
+		return here, nil
+	}
+	s.linkedTo("mac").http.CloseIdleConnections()
+	if got := list(t, s, true); len(got.Devices) != 1 || got.Machines[0].Error != errLate.Error() {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestAnIDWithATildeOfNoLinkedMachineIsThisMachines(t *testing.T) {
 	s, _, _ := here(t)
 	if m, id := s.place("avd:My~Phone"); m != "" || id != "avd:My~Phone" {
@@ -291,6 +311,24 @@ func TestTheUserIsAskedOnceForAnAgentOnAMachineAndAgainWhenTheyChangeWhatItMay(t
 	s.Closed("a1")
 	if ui() != nil || h.asked != 3 {
 		t.Fatalf("asked %d times", h.asked)
+	}
+}
+
+func TestAMachineClosedToAgentsAndOpenedAsItWasAsksAgain(t *testing.T) {
+	s, l, _ := here(t)
+	l.agents["mac"] = "ask"
+	h := &agentHost{}
+	ui := func() error { _, err := run(t, s, h, "device_ui", `{"device":"mac~U1"}`); return err }
+	if err := ui(); err != nil || h.asked != 1 {
+		t.Fatalf("%v, asked %d times", err, h.asked)
+	}
+	l.agents["mac"] = "nothing"
+	if ui() == nil {
+		t.Fatal("used a machine closed to agents")
+	}
+	l.agents["mac"] = "ask"
+	if err := ui(); err != nil || h.asked != 2 {
+		t.Fatalf("%v, asked %d times", err, h.asked)
 	}
 }
 
