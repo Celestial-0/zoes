@@ -1,7 +1,7 @@
 //! Which agent has a device, and the user taking it over.
 
 use crate::api;
-use crate::events::Events;
+use crate::events::{Events, KEPT_ALIVE};
 use serde::Deserialize;
 
 /// A chat whose agent uses a device.
@@ -24,14 +24,14 @@ pub struct Hold {
     pub agent: Option<Agent>,
     /// The user has it to themselves until they give it back.
     pub taken: bool,
-    /// What the agent last did, as in "Tapping Save".
+    /// What the agent is doing or did a moment ago, as in "Tapping Save".
     pub doing: String,
 }
 
 /// Follows `device`'s `Hold` until what it returns is dropped. `tell` runs on a background thread with each change, the
 /// first one being how things stand.
 pub fn watch(page: &str, device: &str, tell: impl Fn(Hold) + Send + 'static) -> Events {
-    Events::open(page.to_string(), format!("api/devices/{device}/use"), move |hold| {
+    Events::open(page.to_string(), format!("api/devices/{device}/use"), Some(KEPT_ALIVE), move |hold| {
         if let Some(hold) = hold {
             tell(hold);
         }
