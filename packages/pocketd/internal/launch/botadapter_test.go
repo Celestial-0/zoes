@@ -184,7 +184,7 @@ func TestACPBotLaunchAndResumeCarryOneRunAtAsk(t *testing.T) {
 			b, s := storeBots(t)
 			bot := mustBot(t, s, botstore.Bot{Name: "Reviewer", Agent: p.ID, Access: "full"})
 			sp, run := startOn(t, b, s, p.ID, &bots.Bot{ID: bot.ID}, "full")
-			if sp.Access != "ask" || run.EffectiveMode != "ask" || botGuard(p.ID) != proto.GuardAsk || !ChatOnlyBot(p.ID) {
+			if sp.Access != "ask" || run.EffectiveMode != "ask" || botGuard(p.ID) != proto.GuardAsk || !botAdapters[p.ID].chatOnly() {
 				t.Fatalf("access %s, run %s, guard %q", sp.Access, run.EffectiveMode, botGuard(p.ID))
 			}
 			if p.ID == "opencode" && !slices.Contains(b.launchEnv(p.ID, sp.Bot, "/work").Set, `OPENCODE_PERMISSION={"*":"ask"}`) {
