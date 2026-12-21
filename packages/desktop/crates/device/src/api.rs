@@ -225,14 +225,31 @@ fn unanswered(e: std::io::Error) -> String {
 }
 
 pub(crate) fn call(page: &str, method: &str, route: &str, payload: &[u8]) -> Result<Vec<u8>, String> {
+    send(page, method, route, JSON, &mut &payload[..], payload.len() as u64, PATIENCE)
+}
+
+/// What a body of ours is, but for a file.
+pub(crate) const JSON: &str = "application/json";
+
+/// Sends `size` bytes of `payload`, said to be of `kind` unless that is empty, and waits up to `patience` for the answer
+/// once they are all sent.
+pub(crate) fn send(page: &str, method: &str, route: &str, kind: &str, payload: &mut impl Read, size: u64, patience: Duration) -> Result<Vec<u8>, String> {
     let (host, path) = split(page).ok_or("Not a loopback page")?;
     let mut tcp = TcpStream::connect(host).map_err(|e| e.to_string())?;
-    let _ = tcp.set_read_timeout(Some(PATIENCE));
-    let kind = if payload.is_empty() { "" } else { "Content-Type: application/json\r\n" };
-    write!(tcp, "{method} {path}{route} HTTP/1.0\r\nHost: {host}\r\n{kind}Content-Length: {}\r\n\r\n", payload.len()).map_err(|e| e.to_string())?;
-    tcp.write_all(payload).map_err(|e| e.to_string())?;
+    let _ = tcp.set_read_timeout(Some(patience));
+    let kind = if kind.is_empty() || size == 0 { String::new() } else { format!("Content-Type: {kind}\r\n") };
+    write!(tcp, "{method} {path}{route} HTTP/1.0\r\nHost: {host}\r\n{kind}Content-Length: {size}\r\n\r\n").map_err(|e| e.to_string())?;
+    let sent = std::io::copy(&mut payload.by_ref().take(size), &mut tcp);
+    if matches!(sent, Ok(n) if n < size) {
+        return Err("It changed while it was being sent".into());
+    }
     let mut reply = Vec::new();
-    tcp.read_to_end(&mut reply).map_err(unanswered)?;
+    let heard = tcp.read_to_end(&mut reply);
+    // One that refuses early stops reading, so its answer counts for more than the failed send.
+    if reply.is_empty() {
+        sent.map_err(|e| e.to_string())?;
+        heard.map_err(unanswered)?;
+    }
     body(&reply)
 }
 
@@ -282,6 +299,27 @@ mod tests {
         let mut tcp = TcpStream::connect(silent.local_addr().unwrap()).unwrap();
         tcp.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
         assert_eq!(unanswered(tcp.read(&mut [0]).unwrap_err()), "It took too long to answer");
+    }
+
+    #[test]
+    fn a_body_is_said_to_be_json_and_a_call_without_one_says_nothing_of_it() {
+        for (payload, says) in [(&b"{\"taken\":true}"[..], true), (&b""[..], false)] {
+            let pocketd = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let page = format!("http://{}/sim/t/", pocketd.local_addr().unwrap());
+            let asked = std::thread::spawn(move || {
+                let (mut tcp, _) = pocketd.accept().unwrap();
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    let mut b = [0];
+                    tcp.read_exact(&mut b).unwrap();
+                    head.push(b[0]);
+                }
+                tcp.write_all(b"HTTP/1.0 200 OK\r\n\r\n{}").unwrap();
+                String::from_utf8(head).unwrap()
+            });
+            assert_eq!(call(&page, "POST", "api/devices/e/use", payload), Ok(b"{}".to_vec()));
+            assert_eq!(asked.join().unwrap().contains("Content-Type: application/json\r\n"), says);
+        }
     }
 
     #[test]

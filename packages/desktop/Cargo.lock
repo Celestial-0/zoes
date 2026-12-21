@@ -1768,6 +1768,8 @@ dependencies = [
  "openh264",
  "serde",
  "serde_json",
+ "tar",
+ "tempfile",
  "tungstenite",
 ]
 

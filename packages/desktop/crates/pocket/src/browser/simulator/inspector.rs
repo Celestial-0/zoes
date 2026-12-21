@@ -1,9 +1,11 @@
 //! The Simulator's floating Inspector: the selected device's settings, details, app in front, accessibility tree and
 //! buttons. It shows only what zoes-device can read or change.
 
+mod apps;
 mod logs;
 
 use super::device_view::DeviceView;
+use apps::Apps;
 use device::api;
 use device::wire::Input;
 use gpui_kit::component::tooltip::Tooltip;
@@ -11,6 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use logs::{Logs, LogsEvent, PutAway};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::Duration;
 use theme::*;
 
@@ -107,6 +110,9 @@ pub(crate) struct Inspector {
     refused: Option<(String, String)>,
     tree: Load<Vec<api::Element>>,
     app: Load<(api::App, Option<api::Usage>)>,
+    /// The Apps tab's lists by device: the one that shows, and any still doing something or with a failure nobody read,
+    /// so that an install outlives the tab and nothing else is started on its device meanwhile.
+    apps: HashMap<String, (Entity<Apps>, Subscription)>,
     /// The Logs tab, read only while it shows, and the crashes dismissed in it.
     logs: Option<(Entity<Logs>, Subscription)>,
     put_away: PutAway,
@@ -142,6 +148,7 @@ impl Inspector {
             refused: None,
             tree: Load::Waiting,
             app: Load::Waiting,
+            apps: HashMap::new(),
             logs: None,
             put_away: PutAway::default(),
             open: None,
@@ -153,6 +160,8 @@ impl Inspector {
 
     pub(crate) fn set_page(&mut self, page: String) {
         self.page = page;
+        // What they were doing went with the pocketd that had the old page.
+        self.apps.clear();
     }
 
     /// Shows `device`; a different one than before loads afresh.
@@ -168,8 +177,38 @@ impl Inspector {
         self.generation += 1;
         self.edits = Edits::default();
         self.logs = None;
+        self.tidy_apps(cx);
         self.load(cx);
         cx.notify();
+    }
+
+    /// Puts the app at `path` on the device shown, in its Apps tab.
+    pub(crate) fn install(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.set_tab(Tab::Apps, cx);
+        if let Some(apps) = self.installed(cx) {
+            apps.update(cx, |a, cx| a.install(path, cx));
+        }
+    }
+
+    fn installed(&mut self, cx: &mut Context<Self>) -> Option<Entity<Apps>> {
+        let info = self.info.clone()?;
+        if !self.apps.contains_key(&info.id) {
+            let (page, id) = (self.page.clone(), info.id.clone());
+            let apps = cx.new(|cx| Apps::new(page, info, cx));
+            // One that ended what it was doing while another tab or device showed has no more to wait for.
+            let ended = cx.observe(&apps, |_, _, cx| {
+                cx.spawn(async move |this, cx| this.update(cx, |i, cx| i.tidy_apps(cx))).detach();
+            });
+            self.apps.insert(id.clone(), (apps, ended));
+            return self.apps.get(&id).map(|(apps, _)| apps.clone());
+        }
+        self.apps.get(&info.id).map(|(apps, _)| apps.clone())
+    }
+
+    /// Lets go of the lists of apps that neither show nor have anything left to do or tell.
+    fn tidy_apps(&mut self, cx: &App) {
+        let shown = self.info.as_ref().filter(|_| self.tab == Tab::Apps).map(|i| i.id.clone());
+        self.apps.retain(|id, (apps, _)| Some(id) == shown.as_ref() || !apps.read(cx).rests());
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
@@ -183,9 +222,11 @@ impl Inspector {
     }
 
     fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        self.tab = tab;
-        self.open = None;
-        self.logs = None;
+        if tab != self.tab {
+            self.logs = None;
+        }
+        (self.tab, self.open) = (tab, None);
+        self.tidy_apps(cx);
         self.load(cx);
         cx.notify();
     }
@@ -737,7 +778,7 @@ impl Render for Inspector {
         let content = match self.tab {
             Tab::Settings => self.settings_tab(cx),
             Tab::Info => self.info_tab(cx),
-            Tab::Apps => div().child(heading("App in front")).child(self.app_card()).into_any_element(),
+            Tab::Apps => div().child(heading("App in front")).child(self.app_card()).children(self.installed(cx)).into_any_element(),
             Tab::Logs => self.logs_tab(window, cx),
             Tab::Accessibility => self.tree_tab(cx),
             Tab::Actions => self.actions_tab(cx),
