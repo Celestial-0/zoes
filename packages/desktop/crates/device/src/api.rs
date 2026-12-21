@@ -236,6 +236,11 @@ pub(crate) fn call(page: &str, method: &str, route: &str, payload: &[u8]) -> Res
     body(&reply)
 }
 
+/// `value` as a query's value.
+pub(crate) fn escaped(value: &str) -> String {
+    value.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
 /// `http://host:port/path/` into `host:port` and `/path/`, with the path ending in a slash.
 pub(crate) fn split(page: &str) -> Option<(&str, String)> {
     let rest = page.strip_prefix("http://")?;
