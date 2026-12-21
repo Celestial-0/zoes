@@ -555,6 +555,7 @@ mod tests {
             machine: String::new(),
             used_by: None,
             on: String::new(),
+            steady: String::new(),
         };
         let mut c = crash("1", "shop");
         assert_eq!(about(&c, &device), "shop crashed on Pixel 9 (Android 16): divide by zero\n\n");

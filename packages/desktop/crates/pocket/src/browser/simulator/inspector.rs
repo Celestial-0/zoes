@@ -3,10 +3,12 @@
 
 mod apps;
 mod logs;
+mod notes;
 
 use super::device_view::DeviceView;
 use apps::Apps;
 use device::api;
+use device::notes::Note;
 use device::wire::Input;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -24,6 +26,12 @@ pub(crate) enum InspectorEvent {
     Shot,
     /// Put this in the chat's composer.
     Quote(String),
+    /// Tell the chat this of the note with that number, open again.
+    Noted(String, u32),
+    /// Pin notes on the device's screen.
+    Pin,
+    /// Something asked for didn't happen, in a sentence.
+    Failed(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -32,12 +40,13 @@ pub(crate) enum Tab {
     Info,
     Apps,
     Logs,
+    Notes,
     Accessibility,
     Actions,
 }
 
 impl Tab {
-    pub(crate) const ALL: [Tab; 6] = [Tab::Settings, Tab::Info, Tab::Apps, Tab::Logs, Tab::Accessibility, Tab::Actions];
+    pub(crate) const ALL: [Tab; 7] = [Tab::Settings, Tab::Info, Tab::Apps, Tab::Logs, Tab::Notes, Tab::Accessibility, Tab::Actions];
 
     fn name(self) -> &'static str {
         match self {
@@ -45,6 +54,7 @@ impl Tab {
             Tab::Info => "Info",
             Tab::Apps => "Apps",
             Tab::Logs => "Logs",
+            Tab::Notes => "Notes",
             Tab::Accessibility => "Accessibility",
             Tab::Actions => "Actions",
         }
@@ -56,6 +66,7 @@ impl Tab {
             Tab::Info => "info",
             Tab::Apps => "layout-grid",
             Tab::Logs => "terminal",
+            Tab::Notes => "pin",
             Tab::Accessibility => "eye",
             Tab::Actions => "bolt",
         }
@@ -115,6 +126,8 @@ pub(crate) struct Inspector {
     apps: HashMap<String, (Entity<Apps>, Subscription)>,
     /// The Logs tab, read only while it shows, and the crashes dismissed in it.
     logs: Option<(Entity<Logs>, Subscription)>,
+    /// Every note pinned, of every device.
+    notes: Vec<Note>,
     put_away: PutAway,
     /// The open dropdown: the picker or a setting's key.
     open: Option<String>,
@@ -150,6 +163,7 @@ impl Inspector {
             app: Load::Waiting,
             apps: HashMap::new(),
             logs: None,
+            notes: Vec::new(),
             put_away: PutAway::default(),
             open: None,
             generation: 0,
@@ -217,7 +231,7 @@ impl Inspector {
             Tab::Info | Tab::Apps => self.load_app(cx),
             Tab::Accessibility => self.load_tree(cx),
             // Made as it is drawn, since its search box needs the window.
-            Tab::Logs | Tab::Actions => {}
+            Tab::Logs | Tab::Notes | Tab::Actions => {}
         }
     }
 
@@ -780,6 +794,7 @@ impl Render for Inspector {
             Tab::Info => self.info_tab(cx),
             Tab::Apps => div().child(heading("App in front")).child(self.app_card()).children(self.installed(cx)).into_any_element(),
             Tab::Logs => self.logs_tab(window, cx),
+            Tab::Notes => self.notes_tab(cx),
             Tab::Accessibility => self.tree_tab(cx),
             Tab::Actions => self.actions_tab(cx),
         };

@@ -280,17 +280,22 @@ func (s *Service) useNow(device string) (Use, <-chan struct{}) {
 	return Use{Agent: &a, Taken: h.taken, Doing: h.doing}, h.news
 }
 
-// watchUse streams a device's Use as server-sent events. It looks each minute too, so an agent gone quiet is let go
-// when nothing else happens.
+// watchUse streams a device's Use.
 func (s *Service) watchUse(w http.ResponseWriter, r *http.Request) {
+	feed(w, r, func() (any, <-chan struct{}) { return s.useNow(r.PathValue("id")) })
+}
+
+// feed streams what now returns as server-sent events, again each time its channel closes. It looks each minute too, so
+// an agent gone quiet is let go when nothing else happens.
+func feed(w http.ResponseWriter, r *http.Request, now func() (any, <-chan struct{})) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	out := http.NewResponseController(w)
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
 	for last := ""; ; {
-		u, news := s.useNow(r.PathValue("id"))
-		b, _ := json.Marshal(u)
+		v, news := now()
+		b, _ := json.Marshal(v)
 		line := ":\n\n"
 		if string(b) != last {
 			last, line = string(b), "data: "+string(b)+"\n\n"

@@ -49,7 +49,7 @@ func TestEveryDeviceToolIsListedForAgents(t *testing.T) {
 			t.Errorf("%s isn't runnable", tool.Name)
 		}
 	}
-	for _, want := range []string{"device_list", "device_screenshot", "device_tap", "device_settings", "device_logs", "device_crashes", "device_apps", "device_install", "device_open_app", "device_close_app", "device_shutdown"} {
+	for _, want := range []string{"device_list", "device_screenshot", "device_tap", "device_settings", "device_logs", "device_crashes", "device_apps", "device_install", "device_open_app", "device_close_app", "device_shutdown", "device_notes", "device_note_close"} {
 		if !names[want] {
 			t.Errorf("missing %s", want)
 		}

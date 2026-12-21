@@ -31,7 +31,8 @@ type Service struct {
 	token, ownToken string
 	hub             *hub.Hub
 	tools           []tools.Tool
-	page            http.Handler
+	// page shows this machine's devices, and own those of its linked machines too.
+	page, own http.Handler
 	// Machines is the linked machines; nil is none. Set before serving.
 	Machines Machines
 	listWait time.Duration
@@ -44,6 +45,8 @@ type Service struct {
 	holds     map[string]*hold
 	idleAfter time.Duration
 	doingFor  time.Duration
+
+	notes notes
 }
 
 // New serves the devices this machine can reach. env is the environment Android's tools are found and run with.
@@ -58,7 +61,7 @@ func New(dir string, env func() []string) *Service {
 
 func serve(dir string, h *hub.Hub) *Service {
 	s := &Service{dir: dir, token: secret(), ownToken: secret(), hub: h, listWait: listWait, linked: map[string]*linked{}, allowed: map[string]string{},
-		holds: map[string]*hold{}, idleAfter: idleAfter, doingFor: doingFor}
+		holds: map[string]*hold{}, idleAfter: idleAfter, doingFor: doingFor, notes: notes{news: make(chan struct{})}}
 	h.OnDown = s.down
 	s.tools = tools.Guarded(h, s.guard)
 	page := http.NewServeMux()
@@ -66,7 +69,7 @@ func serve(dir string, h *hub.Hub) *Service {
 	page.HandleFunc("GET /api/devices/{id}/use", s.watchUse)
 	page.HandleFunc("POST /api/devices/{id}/use", s.setUse)
 	page.Handle("/", server.New(h, server.Options{ShotsDir: s.shots(), OnInput: s.touched}))
-	s.page = page
+	s.page, s.own = page, s.ownPage()
 	return s
 }
 
@@ -92,7 +95,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		page := s.page
 		if own {
-			page = http.HandlerFunc(s.everywhere)
+			page = s.own
 		}
 		http.StripPrefix(strings.TrimSuffix(s.Path(own), "/"), page).ServeHTTP(w, r)
 		return

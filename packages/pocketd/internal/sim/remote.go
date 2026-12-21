@@ -59,6 +59,8 @@ type placed struct {
 	device.Info
 	Machine string `json:"machine,omitempty"`
 	UsedBy  *Agent `json:"usedBy,omitempty"`
+	// Steady is the name notes on it go by.
+	Steady string `json:"steady,omitempty"`
 }
 
 // deviceID names a device on machine among every machine's. Machine ids are slugs, so the first ~ ends one.
@@ -120,6 +122,7 @@ func (s *Service) elsewhere(ctx context.Context, wait time.Duration) ([]Machine,
 			}
 			for _, d := range l.devices {
 				d.ID, d.Machine = deviceID(m.ID, d.ID), m.ID
+				d.Steady = steady(d)
 				devices = append(devices, d)
 			}
 		}
@@ -200,7 +203,18 @@ func why(err error) error {
 	return err
 }
 
-// everywhere is the page with every linked machine's devices among this one's.
+// ownPage is the page of this machine's owner: every linked machine's devices among this one's, and the notes on them.
+func (s *Service) ownPage() http.Handler {
+	own := http.NewServeMux()
+	own.HandleFunc("GET /api/notes", s.watchNotes)
+	own.HandleFunc("POST /api/notes", s.pinNotes)
+	own.HandleFunc("DELETE /api/notes/{n}", s.removeNote)
+	own.HandleFunc("POST /api/notes/{n}/reopen", s.reopenNote)
+	own.HandleFunc("POST /api/notes/told", s.tellNotes)
+	own.HandleFunc("/", s.everywhere)
+	return own
+}
+
 func (s *Service) everywhere(w http.ResponseWriter, r *http.Request) {
 	const devices = "/api/devices"
 	path := r.URL.EscapedPath()
@@ -234,7 +248,9 @@ func (s *Service) here(ctx context.Context) ([]placed, []hub.Problem) {
 	all := make([]placed, 0, len(list))
 	for _, d := range list {
 		u, _ := s.useNow(d.ID)
-		all = append(all, placed{Info: d, UsedBy: u.Agent})
+		p := placed{Info: d, UsedBy: u.Agent}
+		p.Steady = steady(p)
+		all = append(all, p)
 	}
 	return all, problems
 }

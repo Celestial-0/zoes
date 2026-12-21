@@ -287,6 +287,7 @@ mod tests {
             machine: machine.into(),
             used_by: None,
             on: machine.to_uppercase(),
+            steady: String::new(),
         }
     }
 

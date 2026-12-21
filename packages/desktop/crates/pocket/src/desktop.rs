@@ -642,9 +642,10 @@ impl Desktop {
         self.place(cx)
     }
 
-    /// Esc gives an expanded pane back only on the panes themselves: a dialog, another screen or a terminal keeps it.
-    fn escape_unzooms(&self, window: &Window) -> bool {
-        self.screen == Screen::Sessions && self.overlay.is_none() && !self.terminal.focus.is_focused(window)
+    /// Esc gives an expanded pane back only on the panes themselves: a dialog, another screen, a terminal or a device's
+    /// notes being pinned keeps it.
+    fn escape_unzooms(&self, window: &Window, cx: &App) -> bool {
+        self.screen == Screen::Sessions && self.overlay.is_none() && !self.terminal.focus.is_focused(window) && !self.sim_takes_escape(window, cx)
     }
 
     /// A git project's main checkout on screen with nothing open in it, once the saved layouts are back: the new session page stands in for its empty panes.
@@ -952,7 +953,7 @@ impl Render for Desktop {
                     || this.chat_close_find(window, cx)
                     || this.session_panel_escape(window, cx)
                     || this.delegated_escape(window, cx)
-                    || this.escape_unzooms(window) && this.panels.update(cx, |p, cx| p.unzoom(cx))
+                    || this.escape_unzooms(window, cx) && this.panels.update(cx, |p, cx| p.unzoom(cx))
                 {
                     cx.notify();
                 } else if this.overlay.as_ref().is_some_and(|o| *o != Overlay::Palette) {

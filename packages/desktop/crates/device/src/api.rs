@@ -1,7 +1,7 @@
 //! The few calls the native view makes to zoes-device's HTTP API. pocketd serves it on loopback over plain HTTP.
 
 use crate::hold::Agent;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
@@ -26,6 +26,9 @@ pub struct Info {
     /// The chat whose agent uses it.
     #[serde(default, rename = "usedBy")]
     pub used_by: Option<Agent>,
+    /// The name notes on it go by, the same from one boot to the next.
+    #[serde(default)]
+    pub steady: String,
     /// That machine's name.
     #[serde(skip)]
     pub on: String,
@@ -129,7 +132,7 @@ pub fn set_setting(page: &str, device: &str, key: &str, value: &str) -> Result<(
     call(page, "POST", &format!("api/devices/{device}/settings"), body.as_bytes()).map(drop)
 }
 
-/// One element of the screen's accessibility tree; `frame` is in device points.
+/// One element of the screen's accessibility tree; `frame` is in fractions of the screen.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Element {
@@ -141,7 +144,7 @@ pub struct Element {
     pub frame: Rect,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rect {
     pub x: f32,

@@ -124,6 +124,11 @@ impl Desktop {
         self.browsers.screens.get(&id).map(|(_, focus, _)| focus.clone())
     }
 
+    /// Whether Esc is for the Simulator's own: notes being pinned there with the keys on them.
+    pub(crate) fn sim_takes_escape(&self, window: &Window, cx: &App) -> bool {
+        self.browsers.screens.values().any(|(s, _, _)| s.read(cx).pins_with_keys(window, cx))
+    }
+
     /// Gives the keys to web tab `id`: its native screen when it has one, else the browser's.
     pub(crate) fn focus_web_tab(&self, id: u64, window: &mut Window, cx: &mut App) {
         match self.sim_screen_focus(id) {
@@ -143,7 +148,18 @@ impl Desktop {
         let screen = cx.new(|cx| canvas_view::SimCanvas::new(url, window, cx));
         let sub = cx.subscribe_in(&screen, window, move |this, _, ev: &canvas_view::ScreenEvent, window, cx| match ev {
             canvas_view::ScreenEvent::Shot(path) => this.sim_to_chat(Ask::Attach(path.clone()), cx),
-            canvas_view::ScreenEvent::Quote(text) => this.sim_quote(text, window, cx),
+            canvas_view::ScreenEvent::Quote(text) => drop(this.sim_quote(text, window, cx)),
+            canvas_view::ScreenEvent::Noted { text, notes, page } => {
+                let Some(chat) = this.sim_quote(text, window, cx) else { return };
+                let (page, notes) = (page.clone(), notes.clone());
+                // Left untold, the notes stay any agent's to read and close.
+                let told = async move {
+                    if let Err(e) = device::notes::told(&page, &notes, &chat) {
+                        eprintln!("simulator: the notes' chat wasn't kept: {e}");
+                    }
+                };
+                cx.background_executor().spawn(told).detach();
+            }
             canvas_view::ScreenEvent::Page => {
                 if let Some(b) = this.browsers.tabs.get_mut(&id) {
                     b.inspect = true;
@@ -211,18 +227,22 @@ impl Desktop {
     }
 
     /// Puts what a device logged in that agent's input, for the user to say what to do with it, or sends it where the
-    /// user has quotes sent at once.
-    fn sim_quote(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((agent, terminal, provider)) = self.sim_chat(cx) else { return };
+    /// user has quotes sent at once. Returns the agent that got it.
+    fn sim_quote(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+        let (agent, terminal, provider) = self.sim_chat(cx)?;
         match (self.route(&terminal, cx), self.store.agents.send_now) {
             (Route::Chat, true) => self.chat_command(&agent, chat::Command::Send(text.into()), cx),
             (Route::Chat, false) => self.chats.composer.update(cx, |c, cx| c.add_text(&agent, text, window, cx)),
             (Route::Paste, true) => self.sim_paste_and_send(terminal, text, cx),
             (Route::Paste, false) => self.send_input(&terminal, &term::paste_bytes(text, true), cx),
-            (Route::Blocked, _) => return self.sim_blocked(cx),
+            (Route::Blocked, _) => {
+                self.sim_blocked(cx);
+                return None;
+            }
         }
         self.flash_added(provider, cx);
         cx.notify();
+        Some(agent)
     }
 
     fn sim_paste_and_send(&mut self, terminal: String, text: &str, cx: &mut Context<Self>) {

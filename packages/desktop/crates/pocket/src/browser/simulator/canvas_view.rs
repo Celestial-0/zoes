@@ -4,7 +4,10 @@
 
 mod device_list;
 mod holder;
+mod notes;
 mod power;
+
+pub(super) use notes::number;
 
 use super::canvas::{Canvas, Hit, PILL, Pt, label_mid, pt};
 use super::device_view::{DeviceEvent, DeviceView, screen_radius};
@@ -18,6 +21,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use holder::Holder;
+use notes::Notes;
 use power::Power;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -32,6 +36,8 @@ pub(crate) enum ScreenEvent {
     Shot(PathBuf),
     /// Text for the chat's composer.
     Quote(String),
+    /// What to tell the chat of `notes`, kept by the pocketd at `page`: the chat that gets it is theirs from then on.
+    Noted { text: String, notes: Vec<u32>, page: String },
     /// Show the page instead, with setup and the web inspector.
     Page,
     /// Something asked for didn't happen, in a sentence.
@@ -107,6 +113,7 @@ pub(crate) struct SimCanvas {
     devices_slide: Glide,
     filter: Entity<InputState>,
     power: Power,
+    notes: Notes,
     /// Groups of the device list showing all their devices.
     expanded: HashSet<Group>,
     _filter: Subscription,
@@ -126,7 +133,11 @@ impl SimCanvas {
             InspectorEvent::Pick(id) => this.select(Some(id.clone()), cx),
             InspectorEvent::Shot => this.shoot(cx),
             InspectorEvent::Quote(text) => cx.emit(ScreenEvent::Quote(text.clone())),
+            InspectorEvent::Noted(text, n) => cx.emit(ScreenEvent::Noted { text: text.clone(), notes: vec![*n], page: this.page.clone() }),
+            InspectorEvent::Pin => this.start_notes(cx),
+            InspectorEvent::Failed(why) => cx.emit(ScreenEvent::Failed(why.clone())),
         });
+        let notes = Notes::new(&page, window, cx);
         // Devices booted or connected later show up by themselves.
         let _poll = cx.spawn(async move |this, cx| {
             loop {
@@ -165,6 +176,7 @@ impl SimCanvas {
             devices_slide: Glide::from(0.).response(0.4),
             filter,
             power: Power::default(),
+            notes,
             expanded: HashSet::new(),
             _filter,
             _inspector,
@@ -184,6 +196,7 @@ impl SimCanvas {
         if page != self.page {
             self.page = page.clone();
             self.shown.clear();
+            self.notes.set_page(&self.page, cx);
             self.inspector.update(cx, |i, _| i.set_page(page));
             self.sync(cx);
             self.refresh(cx);
@@ -247,6 +260,9 @@ impl SimCanvas {
         self.canvas.sync(&on);
         let canvas = &self.canvas;
         self.shown.retain(|id, _| canvas.get(id).is_some());
+        if self.notes.pinning() && !canvas.devices.iter().any(|d| self.notes.freezes(&d.id)) {
+            self.stop_notes(cx);
+        }
         let new: Vec<api::Info> = self.running().into_iter().filter(|d| self.canvas.get(&d.id).is_some() && !self.shown.contains_key(&d.id)).cloned().collect();
         for info in new {
             let (key, id) = (info.id.clone(), info.id.clone());
@@ -469,6 +485,12 @@ impl SimCanvas {
         self.menu = None;
         let v = self.local(at);
         self.drag = match self.canvas.hit(v) {
+            Some((id, Hit::Screen(..))) if self.notes.freezes(&id) => {
+                self.select(Some(id), cx);
+                // Or the stage takes the keys back from the note's field.
+                window.prevent_default();
+                return self.press_note(v, window, cx);
+            }
             Some((id, Hit::Screen(x, y))) => {
                 self.select(Some(id.clone()), cx);
                 self.send_to(&id, Input::Touch { phase: Phase::Down, x, y }, cx);
@@ -507,7 +529,7 @@ impl SimCanvas {
                 }
                 return;
             }
-            None => return,
+            None => return self.aim_note(v, cx),
         }
         cx.notify();
     }
@@ -542,12 +564,19 @@ impl SimCanvas {
         }
         if ev.keystroke.key == "escape" {
             if self.menu.take().is_some() {
+            } else if self.notes.pinning() {
+                if !self.notes.written() {
+                    self.stop_notes(cx);
+                }
             } else if self.drawer {
                 self.set_drawer(false, cx);
             } else if self.devices_open {
                 return self.set_devices(false, cx);
             }
             return cx.notify();
+        }
+        if self.notes.pinning() {
+            return;
         }
         let Some(code) = dom_code(&ev.keystroke.key) else {
             if let Some(text) = typed(&ev.keystroke.key, ev.keystroke.key_char.as_deref(), m.control || m.platform) {
@@ -765,27 +794,24 @@ impl SimCanvas {
 
     fn dock(&self, cx: &mut Context<Self>) -> Div {
         let android = self.canvas.selected.as_ref().and_then(|id| self.list.iter().find(|d| d.id == *id)).is_some_and(|d| d.platform == "android");
-        div()
-            .absolute()
-            .left(px(self.covered_left()))
-            .right(px(self.covered()))
-            .bottom(px(16.))
-            .flex()
-            .justify_center()
-            .gap(px(8.))
-            .child(
-                capsule()
-                    .child(round_tool("sim-add", "plus", "Add device").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.set_devices(!s.devices_open, cx))))
-                    .child(round_tool("sim-layout", "split-right", "Arrange devices").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.arrange(cx)))),
-            )
-            .child(
-                capsule()
-                    .child(round_tool("sim-home", "layout-grid", "Home").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.send(Input::Press("home"), cx))))
-                    .child(round_tool("sim-shot", "image", "Screenshot").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.shoot(cx)))),
-            )
-            .when(android, |d| {
-                d.child(capsule().child(round_tool("sim-rotate", "reload", "Rotate").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.rotate(cx)))))
-            })
+        let dock = div().absolute().left(px(self.covered_left())).right(px(self.covered())).bottom(px(16.)).flex().justify_center().gap(px(8.));
+        if let Some(bar) = self.notes_bar(cx) {
+            return dock.child(bar);
+        }
+        dock.child(
+            capsule()
+                .child(round_tool("sim-add", "plus", "Add device").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.set_devices(!s.devices_open, cx))))
+                .child(round_tool("sim-layout", "split-right", "Arrange devices").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.arrange(cx)))),
+        )
+        .child(
+            capsule()
+                .child(round_tool("sim-home", "layout-grid", "Home").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.send(Input::Press("home"), cx))))
+                .child(round_tool("sim-shot", "image", "Screenshot").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.shoot(cx))))
+                .child(round_tool("sim-note", "pin", "Pin notes for the agent").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.start_notes(cx)))),
+        )
+        .when(android, |d| {
+            d.child(capsule().child(round_tool("sim-rotate", "reload", "Rotate").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.rotate(cx)))))
+        })
     }
 
     /// The name, selection ring, close button and resize handle around each device.
@@ -991,6 +1017,7 @@ impl Render for SimCanvas {
                 cx.notify();
             }))
             .children(devices)
+            .children(self.still())
             .children(self.marks(cx))
             .children(self.holders(cx));
         let drawer = (t > 0.01).then(|| {
@@ -1012,6 +1039,7 @@ impl Render for SimCanvas {
         let shown = self.devices_slide.at();
         let devices_drawer = if shown > 0.01 { Some(self.device_drawer(shown, cx)) } else { None };
         let empty = self.canvas.devices.is_empty();
+        let card = self.note_card(cx);
         div().size_full().flex().flex_col().bg(PAGE).child(self.top_bar(cx)).child(
             div()
                 .flex_1()
@@ -1020,7 +1048,8 @@ impl Render for SimCanvas {
                 .child(watch)
                 .child(field)
                 .when(empty, |d| d.child(self.empty(cx)))
-                .when(!empty && !self.compact, |d| d.child(self.dock(cx)))
+                .children(card)
+                .when(!empty && (!self.compact || self.notes.pinning()), |d| d.child(self.dock(cx)))
                 .children(drawer)
                 .children(devices_drawer),
         )
@@ -1145,6 +1174,7 @@ mod tests {
             machine,
             used_by: None,
             on: String::new(),
+            steady: String::new(),
         }
     }
 
