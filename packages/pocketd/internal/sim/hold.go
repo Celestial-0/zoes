@@ -15,6 +15,10 @@ import (
 // idleAfter lets a device go when its agent has been quiet that long, so one that never says it's done doesn't keep it.
 const idleAfter = 10 * time.Minute
 
+// doingFor is how long the page still says what an agent did once it has ended: long enough to read a tap, and not
+// for as long as the agent then thinks.
+const doingFor = 3 * time.Second
+
 // Agent is a chat whose agent uses a device.
 type Agent struct {
 	ID    string `json:"id"`
@@ -32,8 +36,10 @@ type hold struct {
 	// touches counts those uses, to tell one that came while the agent was looking.
 	stepped bool
 	touches int
-	// acts are the calls doing something to the device now. leaving is the agent being done with it once they end.
+	// acts are the calls doing something to the device now, and acted counts them. leaving is the agent being done
+	// with it once they end and the user, if they took it, has given it back.
 	acts    map[*act]struct{}
+	acted   int
 	leaving bool
 	// news closes when the page has something new to show.
 	news chan struct{}
@@ -127,6 +133,7 @@ func (s *Service) guard(ctx context.Context, device, does string) (context.Conte
 	ctx, stop := context.WithCancelCause(ctx)
 	a := &act{stop, make(chan struct{})}
 	h.acts[a] = struct{}{}
+	h.acted++
 	h.tell()
 	return ctx, func(err error) {
 		s.mu.Lock()
@@ -138,14 +145,35 @@ func (s *Service) guard(ctx context.Context, device, does string) (context.Conte
 		close(a.over)
 		delete(h.acts, a)
 		h.at = time.Now()
-		if h.leaving && len(h.acts) == 0 {
-			h.free()
+		if len(h.acts) != 0 {
+			return
 		}
+		if h.leaving && !h.taken {
+			h.free()
+			return
+		}
+		s.rest(h)
 	}, nil
 }
 
+// rest takes what the agent was doing off the page once nothing has been done to the device for doingFor. s.mu is held.
+func (s *Service) rest(h *hold) {
+	if h.doing == "" {
+		return
+	}
+	acted := h.acted
+	time.AfterFunc(s.doingFor, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if h.acted == acted && len(h.acts) == 0 && h.doing != "" {
+			h.doing = ""
+			h.tell()
+		}
+	})
+}
+
 // release ends agent's use of device, or of every device for "". What it was doing is stopped, and the device goes
-// free when that has ended.
+// free when that has ended. One the user took stays theirs until they give it back, and goes free then.
 func (s *Service) release(agent, device string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -153,7 +181,7 @@ func (s *Service) release(agent, device string) {
 		if agent == "" || h.agent.ID != agent || device != "" && id != device {
 			continue
 		}
-		if len(h.acts) == 0 {
+		if len(h.acts) == 0 && !h.taken {
 			h.free()
 			continue
 		}
@@ -201,14 +229,20 @@ func (s *Service) take(ctx context.Context, device string) error {
 	return nil
 }
 
-// give hands device back to its agent.
+// give hands device back to its agent, or to anyone once that agent is done with it.
 func (s *Service) give(device string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if h := s.held(device); h.taken {
-		h.taken, h.at = false, time.Now()
-		h.tell()
+	h := s.held(device)
+	if !h.taken {
+		return
 	}
+	h.taken, h.at = false, time.Now()
+	if h.leaving && len(h.acts) == 0 {
+		h.free()
+		return
+	}
+	h.tell()
 }
 
 // Use is who uses a device, as its page shows it.
