@@ -1,0 +1,8 @@
+# New session: the typed prompt, then Enter starts a chat (agent.create).
+fixture sessions
+key cmd-n
+click #new-session-body #input-state
+type Fix the parser test
+key enter
+wait 900
+shot sent

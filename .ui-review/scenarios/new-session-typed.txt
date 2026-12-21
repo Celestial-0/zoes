@@ -1,0 +1,6 @@
+# New session: Cmd+N, click the composer, type the prompt. Nothing is sent yet.
+fixture sessions
+key cmd-n
+click #new-session-body #input-state
+type Fix the parser test
+shot typed

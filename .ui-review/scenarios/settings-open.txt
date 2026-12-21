@@ -1,0 +1,8 @@
+# Settings opened, then "Restore tabs and splits" switched off.
+fixture sessions
+key cmd-,
+shot open
+reset
+key cmd-,
+click 1146 546
+shot toggled

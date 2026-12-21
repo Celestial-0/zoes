@@ -1,0 +1,5 @@
+# The palette searching sessions.
+fixture sessions
+key cmd-k
+type crash on resume
+shot query
