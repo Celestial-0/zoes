@@ -16,8 +16,8 @@ func TestOnlyThePathWithTheTokenServesThePage(t *testing.T) {
 	s := New(t.TempDir(), os.Environ)
 	t.Cleanup(func() { s.Close() })
 	for path, want := range map[string]int{
-		s.Path():                     http.StatusOK,
-		s.Path() + "app.js":          http.StatusOK,
+		s.Path(false):                http.StatusOK,
+		s.Path(false) + "app.js":     http.StatusOK,
 		Prefix + "wrong/":            http.StatusNotFound,
 		Prefix + "wrong/api/devices": http.StatusNotFound,
 	} {
@@ -33,7 +33,7 @@ func TestThePageAsksForDevicesUnderItsOwnPath(t *testing.T) {
 	s := New(t.TempDir(), os.Environ)
 	t.Cleanup(func() { s.Close() })
 	w := httptest.NewRecorder()
-	s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, s.Path()+"api/setup", nil))
+	s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, s.Path(false)+"api/setup", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "requirements") {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}

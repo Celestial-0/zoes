@@ -69,13 +69,13 @@ func TestSimOpenWhereNoSimulatorIsServedIsMalformed(t *testing.T) {
 func TestTheSimulatorPageIsServedOnlyOverPlainHTTPNeverOnTheTLSListeners(t *testing.T) {
 	s := &Server{}
 	withSim(s)
-	plain := httptest.NewRequest(http.MethodGet, s.Sim.Path(), nil)
+	plain := httptest.NewRequest(http.MethodGet, s.Sim.Path(false), nil)
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, plain)
 	if w.Code != http.StatusOK {
 		t.Fatalf("plain http: %d", w.Code)
 	}
-	overTLS := httptest.NewRequest(http.MethodGet, s.Sim.Path(), nil)
+	overTLS := httptest.NewRequest(http.MethodGet, s.Sim.Path(false), nil)
 	overTLS.TLS = &tls.ConnectionState{}
 	w = httptest.NewRecorder()
 	s.ServeHTTP(w, overTLS)
@@ -97,7 +97,7 @@ func TestABootedDeviceStreamsThroughTheServersOwnHandler(t *testing.T) {
 	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+s.Sim.Path()+"api/devices/"+id+"/stream", nil)
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+s.Sim.Path(false)+"api/devices/"+id+"/stream", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestABootedDeviceStreamsThroughTheServersOwnHandler(t *testing.T) {
 	}
 	shotCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(shotCtx, http.MethodPost, srv.URL+s.Sim.Path()+"api/devices/"+id+"/screenshot", nil)
+	req, err := http.NewRequestWithContext(shotCtx, http.MethodPost, srv.URL+s.Sim.Path(false)+"api/devices/"+id+"/screenshot", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

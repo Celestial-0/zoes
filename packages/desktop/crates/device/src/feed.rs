@@ -12,6 +12,8 @@ use tungstenite::{Message as Ws, WebSocket};
 
 /// Loopback carries 60 fps at full resolution; zoes-device still backs off if the link can't.
 pub const BITRATE: u32 = 12_000_000;
+/// What a linked machine's device starts at: its stream crosses a network of unknown speed, and grows to fit it.
+pub const REMOTE_BITRATE: u32 = 3_000_000;
 const ACK_EVERY: Duration = Duration::from_millis(100);
 const RETRY_AFTER: Duration = Duration::from_secs(1);
 const CONNECT_WITHIN: Duration = Duration::from_secs(5);

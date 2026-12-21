@@ -83,6 +83,7 @@ impl ComposerState {
         let machine_verb = machine.map(|m| match m.action.as_str() {
             "link" => format!("Add {}", m.machine_name),
             "unlink" => format!("Remove {}", m.machine_name),
+            "device" => format!("On {}", m.machine_name),
             _ => format!("Run on {}", m.machine_name),
         });
         let (glyph, verb, what) = match machine {

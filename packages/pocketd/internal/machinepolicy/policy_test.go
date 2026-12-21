@@ -91,6 +91,43 @@ func TestDenyAndAllowOnceDoNotGrantTheProjectAndAlwaysDoes(t *testing.T) {
 	}
 }
 
+func TestAProjectsAlwaysToRunDoesNotLetItsAgentsUseTheMachinesDevices(t *testing.T) {
+	s := fixture(t)
+	stop := s.Client()
+	defer stop()
+	if _, err := s.db.Exec(`INSERT INTO machine_grants(machine_id,project_id,allowed_by) VALUES('vps','p','owner')`); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(action string) chan error {
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.Authorize(context.Background(), proto.MachineRequest{MachineID: "vps", MachineName: "vps", Action: action, ProjectID: "p", ProjectName: "P", Access: "full"}, "a")
+			done <- err
+		}()
+		return done
+	}
+	if err := <-ask("run"); err != nil || len(s.broker.Open()) != 0 {
+		t.Fatalf("a granted run asked: %v", err)
+	}
+	done := ask("device")
+	for len(s.broker.Open()) == 0 {
+		select {
+		case err := <-done:
+			t.Fatalf("the devices were used with no card: %v", err)
+		default:
+			runtime.Gosched()
+		}
+	}
+	r := s.broker.Open()[0]
+	if len(r.Options) != 0 {
+		t.Fatalf("the card offers %+v", r.Options)
+	}
+	s.broker.Resolve(r.RequestID, broker.Answer{Decision: "allow", Who: "owner"})
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLinkAndUnlinkAlwaysAskEvenWhenTasksRunOrNothingIsVisible(t *testing.T) {
 	for _, policy := range []string{"run", "nothing"} {
 		for _, action := range []string{"link", "unlink"} {

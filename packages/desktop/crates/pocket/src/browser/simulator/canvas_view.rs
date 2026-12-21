@@ -64,6 +64,8 @@ pub(crate) struct SimCanvas {
     list: Vec<api::Info>,
     /// What keeps a device from showing, such as a tool not installed.
     problems: Vec<String>,
+    /// The linked machines, whose devices are in `list` too.
+    machines: Vec<api::Machine>,
     note: Option<String>,
     canvas: Canvas,
     aspects: HashMap<String, f32>,
@@ -73,8 +75,10 @@ pub(crate) struct SimCanvas {
     /// How many device lists were asked for, and the newest one kept: a slow answer never replaces a newer.
     asked: u64,
     listed: u64,
-    /// Devices asked for while off, by id and name, which boot as their stream opens.
-    starting: HashMap<String, String>,
+    /// Devices asked for while off, by id, which boot as their stream opens.
+    starting: HashMap<String, api::Info>,
+    /// Devices of linked machines put on the canvas. Unlike this machine's, one that runs isn't there until asked for.
+    picked: HashSet<String>,
     /// Android devices turned to landscape.
     turned: HashSet<String>,
     stage: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -124,6 +128,7 @@ impl SimCanvas {
             page,
             list: Vec::new(),
             problems: Vec::new(),
+            machines: Vec::new(),
             note: Some("Looking for devices…".into()),
             canvas: Canvas::default(),
             aspects: HashMap::new(),
@@ -132,6 +137,7 @@ impl SimCanvas {
             asked: 0,
             listed: 0,
             starting: HashMap::new(),
+            picked: HashSet::new(),
             turned: HashSet::new(),
             stage: Rc::default(),
             drag: None,
@@ -182,9 +188,9 @@ impl SimCanvas {
                 }
                 s.listed = asked;
                 match found {
-                    Ok(api::Devices { devices, problems }) => {
-                        let changed = devices != s.list || problems != s.problems;
-                        (s.list, s.problems, s.note) = (devices, problems, None);
+                    Ok(api::Devices { devices, problems, machines }) => {
+                        let changed = devices != s.list || problems != s.problems || machines != s.machines;
+                        (s.list, s.problems, s.machines, s.note) = (devices, problems, machines, None);
                         if changed {
                             s.sync(cx);
                         }
@@ -198,13 +204,16 @@ impl SimCanvas {
     }
 
     fn running(&self) -> Vec<&api::Info> {
-        self.list.iter().filter(|d| d.booted || self.starting.contains_key(&d.id)).collect()
+        self.list.iter().filter(|d| on_canvas(d, &self.picked) || self.starting.contains_key(&d.id)).collect()
     }
 
     /// Puts the running devices on the canvas, opening a view for each new one and dropping the gone.
     fn sync(&mut self, cx: &mut Context<Self>) {
         for (from, to) in booted_as(&self.starting, &self.list) {
             self.canvas.rename(&from, &to);
+            if self.picked.remove(&from) {
+                self.picked.insert(to);
+            }
         }
         let list = &self.list;
         self.starting.retain(|id, _| list.iter().any(|d| d.id == *id && !d.booted));
@@ -285,7 +294,7 @@ impl SimCanvas {
 
     fn tell_inspector(&mut self, cx: &mut Context<Self>) {
         let selected = self.canvas.selected.as_ref().and_then(|id| Some((self.list.iter().find(|d| d.id == *id)?.clone(), self.shown.get(id)?.view.clone())));
-        let devices = self.canvas.devices.iter().filter_map(|p| self.list.iter().find(|d| d.id == p.id)).map(|d| (d.id.clone(), d.name.clone())).collect();
+        let devices = self.canvas.devices.iter().filter_map(|p| self.list.iter().find(|d| d.id == p.id)).map(|d| (d.id.clone(), d.label())).collect();
         self.inspector.update(cx, |i, cx| i.show(selected, devices, cx));
     }
 
@@ -356,8 +365,13 @@ impl SimCanvas {
     fn add(&mut self, id: String, cx: &mut Context<Self>) {
         self.menu = None;
         self.canvas.add(&id);
-        if let Some(d) = self.list.iter().find(|d| d.id == id && !d.booted) {
-            self.starting.insert(id.clone(), d.name.clone());
+        if let Some(d) = self.list.iter().find(|d| d.id == id) {
+            if !d.booted {
+                self.starting.insert(id.clone(), d.clone());
+            }
+            if !d.machine.is_empty() {
+                self.picked.insert(id.clone());
+            }
         }
         self.canvas.selected = Some(id);
         self.fitted = true;
@@ -366,6 +380,7 @@ impl SimCanvas {
 
     fn remove(&mut self, id: &str, cx: &mut Context<Self>) {
         self.canvas.remove(id);
+        self.picked.remove(id);
         self.sync(cx);
     }
 
@@ -521,6 +536,11 @@ impl SimCanvas {
         self.menu = if self.menu == Some(menu) { None } else { Some(menu) };
         cx.notify();
     }
+}
+
+/// Whether `d` belongs on the canvas: a device of this machine's as long as it runs, a linked machine's once picked.
+fn on_canvas(d: &api::Info, picked: &HashSet<String>) -> bool {
+    d.booted && (d.machine.is_empty() || picked.contains(&d.id))
 }
 
 /// A screen's width over its height before its first picture says.
@@ -760,7 +780,7 @@ impl SimCanvas {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(if selected { ON_PRIMARY } else { TEXT_2 })
                             .whitespace_nowrap()
-                            .child(info.name.clone())
+                            .child(info.label())
                             .when(selected, |pill| {
                                 let id = d.id.clone();
                                 pill.child(
@@ -1039,49 +1059,60 @@ fn typed(key: &str, key_char: Option<&str>, chorded: bool) -> Option<String> {
 
 /// The emulators started from an AVD that have since booted, which leaves the list and comes back under its adb
 /// serial: each as the id it was started under and its serial.
-fn booted_as(starting: &HashMap<String, String>, list: &[api::Info]) -> Vec<(String, String)> {
+fn booted_as(starting: &HashMap<String, api::Info>, list: &[api::Info]) -> Vec<(String, String)> {
     starting
         .iter()
         .filter(|(id, _)| !list.iter().any(|d| d.id == **id))
-        .filter_map(|(id, name)| list.iter().find(|d| d.booted && d.kind == "emulator" && d.name == *name).map(|d| (id.clone(), d.id.clone())))
+        .filter_map(|(id, was)| {
+            let now = list.iter().find(|d| d.booted && d.kind == "emulator" && d.name == was.name && d.machine == was.machine)?;
+            Some((id.clone(), now.id.clone()))
+        })
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{booted_as, dom_code, typed};
+    use super::{booted_as, dom_code, on_canvas, typed};
     use device::api::Info;
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
+
+    fn info(id: &str, name: &str, kind: &str, booted: bool) -> Info {
+        let machine = id.split_once('~').map_or("", |(m, _)| m).into();
+        Info { id: id.into(), name: name.into(), platform: "android".into(), os: String::new(), booted, kind: kind.into(), machine, on: String::new() }
+    }
+
+    fn starting(list: &[Info]) -> HashMap<String, Info> {
+        list.iter().map(|d| (d.id.clone(), d.clone())).collect()
+    }
 
     #[test]
     fn an_emulator_that_booted_is_found_under_its_serial_by_name() {
-        let info = |id: &str, name: &str, booted: bool| Info {
-            id: id.into(),
-            name: name.into(),
-            platform: "android".into(),
-            os: String::new(),
-            booted,
-            kind: "emulator".into(),
-        };
-        let starting = HashMap::from([("avd:Pixel_8".to_string(), "Pixel 8".to_string()), ("avd:Tab".to_string(), "Tab".to_string())]);
-        let list = [info("emulator-5554", "Pixel 8", true), info("avd:Tab", "Tab", false)];
-        assert_eq!(booted_as(&starting, &list), vec![("avd:Pixel_8".to_string(), "emulator-5554".to_string())]);
+        let asked = starting(&[info("avd:Pixel_8", "Pixel 8", "emulator", false), info("avd:Tab", "Tab", "emulator", false)]);
+        let list = [info("emulator-5554", "Pixel 8", "emulator", true), info("avd:Tab", "Tab", "emulator", false)];
+        assert_eq!(booted_as(&asked, &list), vec![("avd:Pixel_8".to_string(), "emulator-5554".to_string())]);
     }
 
     #[test]
     fn a_phone_named_like_a_starting_emulator_is_not_it() {
-        let info = |id: &str, kind: &str| Info {
-            id: id.into(),
-            name: "Pixel 8".into(),
-            platform: "android".into(),
-            os: String::new(),
-            booted: true,
-            kind: kind.into(),
-        };
-        let starting = HashMap::from([("avd:Pixel_8".to_string(), "Pixel 8".to_string())]);
-        let list = [info("R5CT1234", "device"), info("emulator-5554", "emulator")];
-        assert_eq!(booted_as(&starting, &list), vec![("avd:Pixel_8".to_string(), "emulator-5554".to_string())]);
-        assert!(booted_as(&starting, &list[..1]).is_empty());
+        let asked = starting(&[info("avd:Pixel_8", "Pixel 8", "emulator", false)]);
+        let list = [info("R5CT1234", "Pixel 8", "physical", true), info("emulator-5554", "Pixel 8", "emulator", true)];
+        assert_eq!(booted_as(&asked, &list), vec![("avd:Pixel_8".to_string(), "emulator-5554".to_string())]);
+        assert!(booted_as(&asked, &list[..1]).is_empty());
+    }
+
+    #[test]
+    fn an_emulator_that_booted_is_looked_for_on_its_own_machine() {
+        let asked = starting(&[info("mac~avd:Pixel_8", "Pixel 8", "emulator", false)]);
+        let list = [info("emulator-5554", "Pixel 8", "emulator", true), info("mac~emulator-5554", "Pixel 8", "emulator", true)];
+        assert_eq!(booted_as(&asked, &list), vec![("mac~avd:Pixel_8".to_string(), "mac~emulator-5554".to_string())]);
+    }
+
+    #[test]
+    fn a_linked_machines_running_device_waits_to_be_picked() {
+        let (here, there) = (info("a", "Pixel 8", "emulator", true), info("mac~b", "Pixel 8", "emulator", true));
+        assert!(on_canvas(&here, &HashSet::new()));
+        assert!(!on_canvas(&there, &HashSet::new()));
+        assert!(on_canvas(&there, &HashSet::from(["mac~b".to_string()])));
     }
 
     #[test]

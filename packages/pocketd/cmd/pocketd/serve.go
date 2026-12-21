@@ -569,6 +569,7 @@ func serve(sock, handed string) error {
 			hm.TaskLinked(call, p.MachineID)
 		}
 		ws.BotWork, ws.AskingBot, hm.BotsWork = hm.BotWork, hm.AskingBot, botStore.Touch
+		ws.Sim.Machines = deviceHosts{hm, policy}
 		hm.Start(ctx)
 		go remote.watch(ctx)
 	}
@@ -589,6 +590,7 @@ func serve(sock, handed string) error {
 	o.engine.OnClosed = func(id string) {
 		closed(id)
 		ws.DropLent(id)
+		ws.Sim.Closed(id)
 		if row, _ := o.store.Session(id); row != nil {
 			go ws.AgentClosed(id, row.Cwd, row.Terminal)
 		}
@@ -844,6 +846,7 @@ func serve(sock, handed string) error {
 		// A desktop that deletes a worktree here itself asks which its subagents left too.
 		SubagentWorktrees: ws.SubagentWorktrees,
 		Ports:             ws.Ports,
+		SimTunnel:         ws.Sim.Tunnel,
 		Own: func() []int {
 			own := []int{phonePort(), listenPort(ownerLn), listenPort(o.ln)}
 			for _, addr := range slices.Concat(direct.Bound(), lan.Bound()) {
