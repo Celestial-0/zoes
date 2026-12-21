@@ -6,7 +6,7 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
 	github.com/klauspost/compress v1.20.5
-	github.com/mingo023/zoes-device v0.1.1
+	github.com/mingo023/zoes-device v0.1.3
 	github.com/yuin/goldmark v1.8.8
 	github.com/zalando/go-keyring v0.2.6
 	golang.org/x/sys v0.49.0
@@ -34,5 +34,3 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
-
-replace github.com/mingo023/zoes-device => github.com/fabiojansenbr/zoes-device v0.1.2-0.20261220154202-6c7cb9a0128f
