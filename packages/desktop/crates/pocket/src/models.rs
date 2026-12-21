@@ -1,8 +1,9 @@
 use crate::desktop::Desktop;
 use crate::modals::form::home;
-use agents::providers;
+use agents::providers::{self, Catalog};
 use agents::{ListedModel, ModelSetting};
 use gpui_kit::*;
+use std::path::Path;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
@@ -209,14 +210,25 @@ pub(crate) fn listed_agents(offered: &[&'static str], current: &[&str]) -> Vec<&
 /// How long a server gets to list its models before it's stopped.
 const ANSWER_WITHIN: Duration = Duration::from_secs(45);
 
-/// What `argv` printed, run where a session would be with `input` on stdin; a server is stopped at its `answer`. It
-/// runs on the `PATH` pocketd found the agent on, as an installer may add its folder only in `.zshrc`.
-fn list_models(argv: &[String], input: &str, answer: Option<fn(&str) -> bool>) -> Result<String, String> {
+/// What `catalog`'s `argv` printed, run where a session would be; a server is stopped at its answer. It runs on the
+/// `PATH` pocketd found the agent on, as an installer may add its folder only in `.zshrc`.
+fn list_models(catalog: &Catalog, mut argv: Vec<String>) -> Result<String, String> {
+    let path = daemon::pocketd_login_path();
+    argv[0] = lister(catalog, &argv[0], path.as_deref());
     let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-    let path: Vec<_> = daemon::pocketd_login_path().map(|p| ("PATH".to_string(), p)).into_iter().collect();
-    match answer {
-        Some(answer) => daemon::run_login_until_env(&argv, &home(), input, path, answer, ANSWER_WITHIN),
-        None => daemon::run_login_env(&argv, &home(), input, path),
+    let (input, env) = (catalog.input_in(&home()), path.map(|p| ("PATH".to_string(), p)).into_iter().collect());
+    match catalog.answer {
+        Some(answer) => daemon::run_login_until_env(&argv, &home(), &input, env, answer, ANSWER_WITHIN),
+        None => daemon::run_login_env(&argv, &home(), &input, env),
+    }
+}
+
+/// The program that lists `catalog` for the agent `command` runs: the command itself, or the server beside where it's
+/// found on `path`, which is the one pocketd starts for a chat.
+fn lister(catalog: &Catalog, command: &str, path: Option<&str>) -> String {
+    match catalog.server {
+        Some(server) => Path::new(&daemon::found(command, path)).with_file_name(server).to_string_lossy().into_owned(),
+        None => command.to_string(),
     }
 }
 
@@ -253,10 +265,9 @@ impl Desktop {
         let Some(provider) = self.offered().into_iter().find(|p| *p == provider).filter(|_| !self.capturing) else { return };
         let Some(asked) = self.models.ask(provider) else { return };
         let catalog = &providers::known(provider).models;
-        let (argv, input) = (self.store.agents.catalog_argv(provider), catalog.input_in(&home()));
+        let argv = self.store.agents.catalog_argv(provider);
         cx.spawn(async move |this, cx| {
-            let read =
-                cx.background_executor().spawn(async move { list_models(&argv, &input, catalog.answer).and_then(|printed| catalog.read(&printed)) }).await;
+            let read = cx.background_executor().spawn(async move { list_models(catalog, argv).and_then(|printed| catalog.read(&printed)) }).await;
             this.update(cx, |d, cx| {
                 if d.models.answer(provider, asked, read) {
                     cx.notify();
@@ -302,7 +313,40 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{ListedModel, Models, by_upstream, couldnt_list, effort_label, listed_agents, model_options, model_or_default, not_found};
+    use super::{ListedModel, Models, by_upstream, couldnt_list, effort_label, listed_agents, lister, model_options, model_or_default, not_found};
+    use agents::providers;
+
+    #[test]
+    #[cfg(unix)]
+    fn an_agent_s_server_comes_from_the_install_its_command_is_found_in_not_the_first_on_the_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("pocket-lister-{}", std::process::id()));
+        let program = |install: &str, name: &str| {
+            let file = root.join(install).join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            file.to_string_lossy().into_owned()
+        };
+        program("stray", "vibe-acp");
+        let vibe = program("vibe", "vibe");
+        let server = program("vibe", "vibe-acp");
+        let path = format!("{}:{}", root.join("stray").display(), root.join("vibe").display());
+        let models = &providers::known("vibe").models;
+        let listers = [lister(models, "vibe", Some(&path)), lister(models, &vibe, Some(&path)), lister(models, &vibe, None)];
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(listers, [server.as_str(); 3]);
+    }
+
+    #[test]
+    fn an_agent_s_server_is_left_to_the_shell_when_its_command_isn_t_found() {
+        assert_eq!(lister(&providers::known("vibe").models, "vibe", None), "vibe-acp");
+    }
+
+    #[test]
+    fn an_agent_with_no_server_of_its_own_is_listed_by_its_command() {
+        assert_eq!(lister(&providers::known("pi").models, "pi", Some("/usr/bin")), "pi");
+    }
 
     #[test]
     fn a_list_that_names_nobody_has_no_groups() {

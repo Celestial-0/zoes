@@ -76,6 +76,9 @@ fn main() {
     if let Some(code) = web::subprocess() {
         std::process::exit(code);
     }
+    if let Some(code) = capture::ctl() {
+        std::process::exit(code);
+    }
     if channel::is_release() {
         std::thread::spawn(daemon::service::register_if_needed);
         #[cfg(not(target_os = "macos"))]

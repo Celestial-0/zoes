@@ -5,6 +5,7 @@ pub(crate) mod inspector;
 mod picture;
 
 use crate::add_to_chat::default_target;
+use crate::browser::Browser;
 use crate::chat::Route;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
@@ -42,7 +43,21 @@ fn trusted(at: Option<&str>, home: Option<&str>) -> bool {
     matches!((at, home), (Some(at), Some(home)) if at.starts_with(home))
 }
 
+/// Whether pocketd, connected again, must give the Simulator's page again: a restart changes its token, which leaves a
+/// tab still showing the Simulator on a dead page. `offered` is whether the pocketd that came back has a Simulator,
+/// which the one before it says nothing of.
+fn asks_again<'a>(offered: bool, tabs: impl IntoIterator<Item = &'a Browser>) -> bool {
+    offered && tabs.into_iter().any(|b| b.sim)
+}
+
 impl Desktop {
+    /// Asks pocketd for the Simulator's page again once it is back, so an open Simulator tab loads the new one.
+    pub(crate) fn sim_reconnected(&mut self) {
+        if asks_again(self.agents.sim_offered(), self.browsers.tabs.values()) {
+            self.outbox.local.sim_open();
+        }
+    }
+
     /// The Simulator's tab: shown where it is, else opened at `place`.
     pub(crate) fn open_simulator(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         if !self.agents.sim_offered() {
@@ -252,7 +267,29 @@ enum Ask {
 
 #[cfg(test)]
 mod tests {
-    use super::{Post, page_url, post, trusted};
+    use super::{Post, asks_again, page_url, post, trusted};
+    use crate::browser::Browser;
+    use agents::{Agents, Event};
+
+    #[test]
+    fn a_pocketd_back_gives_the_page_again_only_while_a_simulator_tab_is_open() {
+        let page = Browser::default();
+        let sim = Browser { sim: true, ..Browser::default() };
+        assert!(asks_again(true, [&page, &sim]));
+        assert!(!asks_again(true, [&page]));
+        assert!(!asks_again(true, []));
+    }
+
+    #[test]
+    fn a_pocketd_that_came_back_without_a_simulator_is_not_asked_for_its_page() {
+        let sim = Browser { sim: true, ..Browser::default() };
+        let connected = |caps: &[&str]| Event::Connected { scopes: Vec::new(), caps: caps.iter().map(|c| c.to_string()).collect(), version: String::new() };
+        let mut agents = Agents::default();
+        agents.apply_from(None, connected(&["sim.v1"]));
+        assert!(asks_again(agents.sim_offered(), [&sim]));
+        agents.apply_from(None, connected(&[]));
+        assert!(!asks_again(agents.sim_offered(), [&sim]), "what the pocketd before offered says nothing of this one");
+    }
 
     #[test]
     fn the_page_follows_the_apps_appearance() {

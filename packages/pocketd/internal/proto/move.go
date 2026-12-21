@@ -28,6 +28,7 @@ type SessionMove struct {
 	NewAgentID    string     `json:"newAgentId,omitempty"`
 	NewPath       string     `json:"newPath,omitempty"`
 	Reason        string     `json:"reason,omitempty"`
+	Detail        string     `json:"detail,omitempty"`
 	MovedAt       int64      `json:"movedAt,omitempty"`
 	SummaryOnly   bool       `json:"summaryOnly"`
 	CanDelete     bool       `json:"canDelete"`

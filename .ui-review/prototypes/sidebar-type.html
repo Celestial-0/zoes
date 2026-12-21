@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sidebar: type levels + New session (prototype)</title>
+<style>
+:root{
+  /* Graphite Dark, crates/theme/src/theme.rs */
+  --window:#121212;--surface:#141414;--popover:#232323;
+  --text:#ebebeb;--body:#bcbcbc;--t2:#a1a1a1;--t3:#818181;--t4:#6c6c6c;--t5:#616161;
+  --f1:#ebebeb0d;--f2:#ebebeb14;--f3:#ebebeb1a;--f4:#ebebeb1f;--sep:#ebebeb14;
+  --ok-t:#3dd68c;--fail:#e5484d;--wait:#ffb224;--work:#f76b15;
+  --mono:"Geist Mono","SF Mono",ui-monospace,Menlo,monospace;
+  --side-w:260px;
+}
+/* Type levels. `cur` mirrors the code today; `new` is the proposal. */
+body.cur{
+  --new-s:13px;--new-w:400;--new-c:var(--t2);--new-i:var(--t3);
+  --l1-s:11px;--l1-w:700;--l1-c:var(--t3);--l1-tr:0;--l1-h:36px;--l1-gap:0px;
+  --l2-s:12px;--l2-w:600;--l2-c:var(--t3);--l2-h:28px;--l2-n:var(--t3);
+  --pin-s:14px;--pin-w:600;--pin-c:var(--text);
+  --l3-s:13px;--l3-w:400;--l3-c:var(--text);
+  --l4-s:13px;--l4-w:400;--l4-c:var(--body);
+  --sub-s:12px;--sub-c:var(--t3);
+}
+body.new{
+  --new-s:13px;--new-w:500;--new-c:var(--text);--new-i:var(--t2);
+  --l1-s:12px;--l1-w:600;--l1-c:var(--t2);--l1-tr:.01em;--l1-h:32px;--l1-gap:10px;
+  --l2-s:11.5px;--l2-w:500;--l2-c:var(--t4);--l2-h:26px;--l2-n:var(--t5);
+  --pin-s:11.5px;--pin-w:500;--pin-c:var(--t4);
+  --l3-s:13px;--l3-w:500;--l3-c:var(--text);
+  --l4-s:13px;--l4-w:400;--l4-c:var(--body);
+  --sub-s:12px;--sub-c:var(--t4);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:#000;color:var(--text);font:13px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+button:focus-visible{outline:2px solid #ebebeb66;outline-offset:1px}
+svg{flex:none;display:block}
+
+/* harness chrome: not part of the design */
+.bar{position:fixed;left:50%;transform:translateX(-50%);z-index:20;display:flex;gap:10px;align-items:center;font:12px system-ui;white-space:nowrap}
+.bar.top{top:14px}.bar.bot{bottom:14px}
+.seg{display:flex;gap:2px;padding:3px;border-radius:999px;background:#2a2a2a}
+.seg span{color:#8a8a8a;padding:0 6px 0 8px;align-self:center}
+.seg button{height:24px;padding:0 10px;border-radius:999px;color:#9a9a9a}
+.seg button:hover{color:#ddd}
+.seg button.on{background:#f2f2f2;color:#111}
+
+#stage{position:fixed;inset:58px 0 58px 0;display:flex;align-items:center;justify-content:center;gap:28px}
+.win{height:min(720px,100%);width:calc(44px + var(--side-w) + 360px);background:var(--window);border-radius:12px;overflow:hidden;display:grid;grid-template-columns:44px var(--side-w) 1fr;box-shadow:0 0 0 .5px #ffffff26,0 30px 80px #000;position:relative}
+.win.z2{zoom:1.5}
+.lights{position:absolute;left:14px;top:14px;display:flex;gap:8px}
+.lights i{width:12px;height:12px;border-radius:50%;background:#3a3a3a}
+.rail{display:flex;flex-direction:column;align-items:center;gap:6px;padding:52px 0 12px}
+.rb{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--t2)}
+.main{background:var(--surface);margin:8px 8px 8px 0;border-radius:10px;box-shadow:0 0 0 .5px #ffffff14;display:grid;place-items:center;color:var(--t4);font-size:12px}
+
+/* sidebar */
+.side{display:flex;flex-direction:column;min-width:0;min-height:0;padding:0 8px}
+.strip{height:40px;flex:none;display:flex;align-items:center;gap:6px;padding-left:66px}
+.strip .mach{display:flex;align-items:center;gap:4px;font-weight:600;font-size:13px;min-width:0}
+.strip .mach b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.strip .sp{flex:1}
+.scroll{flex:1;min-height:0;overflow:auto;padding-bottom:10px;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+
+.row{height:32px;display:flex;align-items:center;gap:7px;padding:0 6px;border-radius:8px;width:100%;font-size:var(--l4-s);font-weight:var(--l4-w);color:var(--l4-c);position:relative;min-width:0}
+.row:hover{background:var(--f2)}
+.row:active{background:var(--f3)}
+.row.sel{background:var(--f4);color:var(--text)}
+.mark{width:20px;display:flex;justify-content:center;flex:none;color:var(--t4)}
+.label{flex:1;min-width:0;display:flex;align-items:center;gap:6px;overflow:hidden}
+.label .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.label .sub{flex:none;font-size:var(--sub-s);color:var(--sub-c);white-space:nowrap}
+.diff{flex:none;display:flex;gap:6px;font:11px var(--mono);font-variant-numeric:tabular-nums}
+.diff .a{color:var(--ok-t)}.diff .r{color:var(--fail)}
+.tree{padding-left:16px}
+
+.new{height:32px;margin:2px 0 4px;display:flex;align-items:center;gap:7px;padding:0 6px;border-radius:8px;width:100%;font-size:var(--new-s);font-weight:var(--new-w);color:var(--new-c)}
+.new .mark{color:var(--new-i)}
+.new:hover{background:var(--f2)}
+.new:active{background:var(--f3)}
+.new kbd{margin-left:auto;font:11px system-ui;color:var(--t4);opacity:0}
+.new:hover kbd,.new:focus-visible kbd{opacity:1}
+
+.sec{height:var(--l1-h);margin-top:var(--l1-gap);display:flex;align-items:center;gap:2px;padding:0 4px 0 6px;flex:none}
+.sec .name{flex:1;min-width:0;font-size:var(--l1-s);font-weight:var(--l1-w);color:var(--l1-c);letter-spacing:var(--l1-tr);display:flex;align-items:center;gap:4px;cursor:pointer}
+.ib{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:var(--t3)}
+.ib:hover{background:var(--f2);color:var(--text)}
+
+.l2{height:var(--l2-h);display:flex;align-items:center;gap:8px;padding:0 10px;font-size:var(--l2-s);font-weight:var(--l2-w);color:var(--l2-c);flex:none}
+.l2 .n{color:var(--l2-n);font-weight:500;font-variant-numeric:tabular-nums}
+button.l2{width:100%;border-radius:8px;gap:6px}
+button.l2:hover{color:var(--t2)}
+.l2 .chev{display:flex;color:var(--t4);opacity:0}
+.l2:hover .chev,.l2.shut .chev,.l2:focus-visible .chev{opacity:1}
+body.new .l2{padding-top:4px}
+.pinhead{width:100%;border-radius:8px;height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;font-size:var(--pin-s);font-weight:var(--pin-w);color:var(--pin-c)}
+body.cur .pinbox{background:var(--f1);border-radius:10px;padding:4px;margin-bottom:8px}
+.l2 .lead{display:flex;color:var(--t4);font-size:12px;line-height:1}
+.l2 .gname,.pinhead .gname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.l2 .chev{flex:none}
+.l2.editing{gap:6px}
+.rename{flex:1;min-width:0;font:inherit;color:var(--text);background:var(--f2);border:0;border-radius:5px;padding:2px 6px;outline:1px solid #ebebeb33}
+/* project groups */
+.grp{margin:2px 0}
+.ghead{height:32px;width:100%;display:flex;align-items:center;gap:7px;padding:0 6px;border-radius:8px;font-size:13px;font-weight:600;color:var(--t2)}
+.ghead:hover{background:var(--f2)}
+.ghead .gname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ghead .chev{display:flex;color:var(--t4);opacity:0}
+.ghead:hover .chev,.grp.shut .chev{opacity:1}
+.gmark{width:20px;height:20px;display:grid;place-items:center;flex:none;color:var(--t3)}
+.gmark.emo{font-size:14px}
+.grp.card{background:#ebebeb0f;border-radius:12px;box-shadow:inset 0 0 0 .5px #ebebeb24,0 1px 2px #0000004d;padding:4px;margin:6px 0 8px}
+.grp.card .ghead{height:34px;font-size:13.5px;color:var(--text);justify-content:flex-start}
+.grp.card .ghead .gname{flex:0 1 auto}
+.grp.card .ghead .chev{opacity:1;color:var(--t3)}
+.grp.card .ghead:hover{background:none}
+.grp.card .ghead:hover .gname{color:#fff}
+.grp.card.shut{background:none;box-shadow:none;margin:2px 0}
+.grp.card.shut .ghead:hover{background:var(--f2)}
+.grp.card .gbody{padding-left:12px}
+.grp.card .gbody .hint{padding-left:33px}
+.hint{height:32px;display:flex;align-items:center;padding:0 10px 0 33px;font-size:12.5px;color:var(--t4)}
+
+.proj{font-size:var(--l3-s);font-weight:var(--l3-w);color:var(--l3-c)}
+.tile{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font-size:10px;font-weight:600;color:var(--t2);background:#ebebeb1a;box-shadow:inset 0 0 0 .5px #ebebeb24;flex:none}
+.tile.emo{background:none;box-shadow:none;font-size:15px}
+.empty{padding:12px 10px;font-size:12.5px;color:var(--t3)}
+
+/* status glyphs (dot matrix / spinner stand-ins) */
+.st{width:11px;height:11px;border-radius:3px;flex:none}
+.st.working{border:1.5px solid var(--work);border-right-color:transparent;border-radius:50%;transform:rotate(45deg)}
+.st.needs{background:radial-gradient(circle,var(--wait) 1px,transparent 1.2px) 0 0/4px 4px}
+.st.failed{background:radial-gradient(circle,var(--fail) 1px,transparent 1.2px) 0 0/4px 4px}
+
+/* spec card */
+.spec{width:330px;flex:none;background:#151515;border-radius:12px;box-shadow:0 0 0 .5px #ffffff1f;padding:16px;font-size:12px;color:#bbb;max-height:min(720px,100%);overflow:auto}
+.spec h3{font-size:12px;font-weight:600;color:#eee;margin-bottom:10px}
+.spec table{width:100%;border-collapse:collapse}
+.spec td{padding:6px 4px;border-top:1px solid #ffffff10;vertical-align:top}
+.spec td:first-child{color:#eee;white-space:nowrap}
+.spec .ch{color:#ffca16}
+.spec p{margin-top:12px;line-height:1.5;color:#999}
+</style>
+</head>
+<body class="new">
+<div class="bar top">
+  <div class="seg" id="type"><span>Type</span><button data-v="cur">Current</button><button data-v="new">Proposed</button></div>
+  <div class="seg" id="group"><span>Group by</span><button data-v="project">Project</button><button data-v="status">Status</button><button data-v="none">None</button></div>
+  <div class="seg" id="width"><span>Width</span><button data-v="220">220</button><button data-v="260">260</button><button data-v="360">360</button></div>
+  <div class="seg" id="zoom"><span>Zoom</span><button data-v="1">100%</button><button data-v="2">150%</button></div>
+</div>
+<div class="bar bot">
+  <div class="seg" id="data"><button data-v="demo">Demo data</button><button data-v="worst">Worst case</button><button data-v="empty">Empty</button><button data-v="one">One</button><button data-v="huge">1,000 rows</button></div>
+</div>
+
+<div id="stage">
+  <div class="win" id="win">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="rail">
+      <div class="rb" data-i="target"></div><div class="rb" data-i="board"></div><div class="rb" data-i="bolt"></div>
+    </div>
+    <div class="side">
+      <div class="strip"><span class="ib" data-i="sidebar"></span><span class="mach"><b id="machine"></b><span data-i="chev-d" style="color:var(--t3)"></span></span><span class="sp"></span><span class="ib" data-i="inbox"></span></div>
+      <button class="new" id="newSession" title="New session (⌘N)"><span class="mark" data-i="compose15"></span><span>New session</span><kbd>⌘N</kbd></button>
+      <div class="scroll" id="list"></div>
+    </div>
+    <div class="main" id="main">⌘N or “New session” opens the composer here</div>
+  </div>
+  <div class="spec" id="spec"></div>
+</div>
+
+<script>
+const P = {
+  compose:'<path d="M12 3H6C4.34 3 3 4.34 3 6V18C3 19.66 4.34 21 6 21H18C19.66 21 21 19.66 21 18V12M10.5 13.5L14.62 11.85L20.49 5.99C21.17 5.3 21.17 4.2 20.49 3.51C19.8 2.83 18.7 2.83 18.01 3.51L12.15 9.38Z"/>',
+  search:'<path d="M17 10C17 13.87 13.87 17 10 17C6.13 17 3 13.87 3 10C3 6.13 6.13 3 10 3C13.87 3 17 6.13 17 10ZM15 15L21 21"/>',
+  sort:'<path d="M6 6V18M2 14L5.65 17.65C5.84 17.84 6.16 17.84 6.35 17.65L10 14M14 6H22M14 10H20M14 14H18M14 18H16"/>',
+  folderPlus:'<path d="M10 20L6 20C4.34 20 3 18.66 3 17L3 7C3 5.34 4.34 4 6 4L8.67 4C9.2 4 9.71 4.21 10.09 4.59L11.41 5.91C11.79 6.29 12.3 6.5 12.83 6.5L18 6.5C19.66 6.5 21 7.84 21 9.5L21 10M18 14V20M15 17H21"/>',
+  plus:'<path d="M5 12H19M12 19V5"/>',
+  folder:'<path d="M3 7C3 5.34 4.34 4 6 4L8.67 4C9.2 4 9.71 4.21 10.09 4.59L11.41 5.91C11.79 6.29 12.3 6.5 12.83 6.5L18 6.5C19.66 6.5 21 7.84 21 9.5L21 17C21 18.66 19.66 20 18 20L6 20C4.34 20 3 18.66 3 17Z"/>',
+  laptop:'<path d="M4 16V6C4 4.9 4.9 4 6 4H18C19.1 4 20 4.9 20 6V16M2.5 16H21.5C21.78 16 22 16.22 22 16.5V18C22 19.1 21.1 20 20 20H4C2.9 20 2 19.1 2 18V16.5C2 16.22 2.22 16 2.5 16Z"/>',
+  worktree:'<path d="M6 9V15C6 13.34 7.34 12 9 12H15C16.66 12 18 10.66 18 9M6 3C7.66 3 9 4.34 9 6C9 7.66 7.66 9 6 9C4.34 9 3 7.66 3 6C3 4.34 4.34 3 6 3ZM18 3C19.66 3 21 4.34 21 6C21 7.66 19.66 9 18 9C16.34 9 15 7.66 15 6C15 4.34 16.34 3 18 3ZM6 15C7.66 15 9 16.34 9 18C9 19.66 7.66 21 6 21C4.34 21 3 19.66 3 18C3 16.34 4.34 15 6 15Z"/>',
+  server:'<path d="M6 2H18C19.1 2 20 2.9 20 4V8C20 9.1 19.1 10 18 10H6C4.9 10 4 9.1 4 8V4C4 2.9 4.9 2 6 2ZM6 14H18C19.1 14 20 14.9 20 16V20C20 21.1 19.1 22 18 22H6C4.9 22 4 21.1 4 20V16C4 14.9 4.9 14 6 14Z"/>',
+  chevD:'<path d="M6 9L12 15L18 9"/>', chevR:'<path d="M9 6L15 12L9 18"/>',
+  pin:'<path d="M13.7336 3.293C13.9211 3.1054 14.1754 3.0001 14.4407 3.0001C14.7059 3.0001 14.9602 3.1054 15.1478 3.293L20.707 8.8522C20.8946 9.0398 20.9999 9.2941 20.9999 9.5593C20.9999 9.8246 20.8946 10.0789 20.707 10.2664L19.3319 11.6416C19.1443 11.8292 18.89 11.9345 18.6248 11.9345C18.3595 11.9345 18.1052 11.8292 17.9176 11.6416L16.8814 10.6054L14.5233 12.9635C14.3358 13.151 14.2304 13.4053 14.2304 13.6706C14.2304 13.7692 14.245 13.8672 14.2737 13.9616C14.8295 15.7886 15.1207 17.6858 15.1385 19.5954C15.1386 19.5985 15.1386 19.6017 15.1386 19.6048C15.1386 19.87 15.0332 20.1243 14.8457 20.3119L14.4504 20.7072C14.2629 20.8947 14.0085 21.0001 13.7433 21.0001C13.4781 21.0001 13.2237 20.8947 13.0362 20.7072L3.2928 10.9638C3.1053 10.7763 2.9999 10.5219 2.9999 10.2567C2.9999 9.9915 3.1053 9.7371 3.2928 9.5496L3.6881 9.1543C3.8757 8.9668 4.13 8.8614 4.3952 8.8614C4.3983 8.8614 4.4015 8.8614 4.4046 8.8615C6.3142 8.8793 8.2114 9.1705 10.0384 9.7263C10.1328 9.755 10.2308 9.7696 10.3294 9.7696C10.5947 9.7696 10.849 9.6642 11.0365 9.4767L13.3946 7.1186L12.3584 6.0824C12.1708 5.8948 12.0655 5.6405 12.0655 5.3752C12.0655 5.11 12.1708 4.8557 12.3584 4.6681L13.7336 3.293ZM8.1645 15.8355L3.9804 20.0196"/>',
+  sidebar:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>',
+  inbox:'<path d="M3 13h5l1.5 3h5l1.5-3h5M5 6h14l2 7v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/>',
+  target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>',
+  board:'<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/>',
+  bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+};
+const svg = (k, s = 14, c = 'currentColor') => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${P[k]}</svg>`;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+document.querySelectorAll('[data-i]').forEach(el => {
+  const k = el.dataset.i;
+  el.innerHTML = k === 'compose15' ? svg('compose', 15) : k === 'chev-d' ? svg('chevD', 12) : svg(k, k === 'sidebar' || k === 'inbox' ? 17 : 16);
+});
+
+/* ---------- fixtures, shaped like the frames sidebar.rs builds ---------- */
+// state: working | needs | failed | idle. kind: worktree | local | remote.
+const S = (title, state = 'idle', kind = 'worktree', diff = null) => ({ title, state, kind, diff });
+const DEMO = {
+  machine: 'All machines',
+  chats: ['ample-kittiwake', 'savvy-crane', 'terrific-snail'],
+  pinned: [{ project: 'zoes', s: S('add-session-group-by', 'working', 'worktree', [298, 57]) }],
+  projects: [
+    { name: 'zoes', mark: '🎨', sessions: [S('explain-zoes-engineer-lea', 'idle', 'worktree', [1045, 1766]), S('nuphos-landing-video', 'needs', 'worktree', [499, 827]), S('add-session-group-by', 'working', 'worktree', [298, 57])] },
+    { name: 'dealoi', mark: 'D', sessions: [S('greeting-no-task-2', 'idle', 'remote'), S('Greeting, no task stated', 'idle', 'local'), S('Generate HTML from README', 'failed', 'worktree')] },
+    { name: 'employer-backend', mark: '💎', sessions: [] },
+    { name: 'lionpub-voice-agent', mark: '💻', sessions: [] },
+  ],
+  groups: [{ name: 'Client work', icon: '💼', projects: ['dealoi', 'employer-backend'] }],
+};
+// Realistic worst case. Mixed across rows the way real data is.
+const WORST = {
+  machine: 'aleksandras-mac-studio-m4-ultra.local',
+  chats: ['regulatory-intelligence-weekly-digest-draft-v12-final', 'x', 'Tóm tắt cuộc họp với đội ngũ pháp lý', '🧪 experiments'],
+  pinned: [{ project: 'northwind-industries-holdings-platform', s: S('feature/REG-17371-eu-sentry-alerts-for-checklist-promoting', 'needs', 'worktree', [12480, 9917]) }],
+  projects: [
+    { name: 'northwind-industries-holdings-platform-monorepo', mark: 'N', sessions: [
+      S('Sửa lỗi đồng bộ trạng thái phiên khi pocketd khởi động lại giữa chừng', 'working', 'worktree', [12480, 9917]),
+      S('a', 'idle', 'worktree', [1, 0]),
+      S('Fix 🐛 in 👩‍💻 onboarding flow', 'failed', 'remote'),
+      S('feature/REG-17371-eu-sentry-alerts-for-checklist-promoting', 'needs', 'worktree', [104233, 88012]),
+    ]},
+    { name: 'x', mark: 'X', sessions: [S('Greeting, no task stated', 'idle', 'local')] },
+    { name: 'регуляторная-аналитика', mark: '📊', sessions: Array.from({ length: 6 }, (_, i) => S(`claude-session-${i + 1}`, i % 2 ? 'idle' : 'working', 'worktree', [(i + 1) * 37, (i + 1) * 11])) },
+    { name: 'empty-project-with-no-sessions-yet', mark: 'E', sessions: [] },
+  ],
+  groups: [
+    { name: 'Regulatory intelligence & compliance automation (EU + APAC)', icon: '🇪🇺', projects: ['northwind-industries-holdings-platform-monorepo'] },
+    { name: 'Q', icon: '', projects: [] },
+  ],
+};
+const ONE = { machine: 'This Mac', chats: ['savvy-crane'], pinned: [], projects: [{ name: 'zoes', mark: '🎨', sessions: [S('add-session-group-by', 'needs', 'worktree', [1, 1])] }] };
+const EMPTY = { machine: 'This Mac', chats: [], pinned: [], projects: [] };
+const HUGE = { machine: 'All machines', chats: DEMO.chats, pinned: [], projects: Array.from({ length: 40 }, (_, p) => ({
+  name: `service-${String(p + 1).padStart(2, '0')}`, mark: String.fromCharCode(65 + p % 26),
+  sessions: Array.from({ length: 25 }, (_, i) => S(`ticket-${p * 25 + i + 1}-refactor-module`, ['idle', 'idle', 'working', 'needs', 'failed'][i % 5], 'worktree', [i * 13, i * 7])),
+}))};
+const SETS = { demo: DEMO, worst: WORST, one: ONE, empty: EMPTY, huge: HUGE };
+
+/* ---------- state ---------- */
+const q = new URLSearchParams(location.search);
+const st = { type: q.get('type') || 'new', group: q.get('group') || 'project', width: q.get('width') || '260', zoom: q.get('zoom') || '1', data: q.get('data') || 'demo', sel: null, folded: new Set(), chatsOpen: true };
+
+/* ---------- render ---------- */
+const glyph = (s, sel) => {
+  if (s.state === 'working') return '<span class="st working"></span>';
+  if (s.state === 'needs') return '<span class="st needs"></span>';
+  if (s.state === 'failed') return '<span class="st failed"></span>';
+  return svg(s.kind === 'local' ? 'laptop' : s.kind === 'remote' ? 'server' : 'worktree', 13, sel ? 'var(--t2)' : 'var(--t4)');
+};
+// Mirrors ui::meta_diff today: raw integers, no grouping.
+const diff = d => d ? `<span class="diff"><span class="a">+${d[0]}</span><span class="r">−${d[1]}</span></span>` : '';
+const session = (s, key, sub) => {
+  const sel = st.sel === key;
+  const label = `<span class="t" title="${esc(s.title)}">${esc(s.title)}</span>${sub ? `<span class="sub" title="${esc(sub)}">${esc(sub)}</span>` : ''}`;
+  return `<button class="row tree${sel ? ' sel' : ''}" data-sel="${esc(key)}"><span class="mark">${glyph(s, sel)}</span><span class="label">${label}</span>${diff(s.diff)}</button>`;
+};
+const tile = m => /\p{Extended_Pictographic}/u.test(m) ? `<span class="tile emo">${m}</span>` : `<span class="tile">${esc(m)}</span>`;
+// An L2 head that folds what's under it; `lead` is an icon or emoji before the name.
+const head = (key, lead, name, open) =>
+  `<button class="l2${open ? '' : ' shut'}" data-fold="${esc(key)}" aria-expanded="${open}">${lead ? `<span class="lead">${lead}</span>` : ''}<span class="gname">${esc(name)}</span><span class="chev">${svg(open ? 'chevD' : 'chevR', 11)}</span></button>`;
+// Today's group head: 14 / 600 / text in a filled box.
+const boxHead = (key, lead, name) => `<button class="pinhead" data-fold="${esc(key)}">${lead}<span class="gname">${esc(name)}</span></button>`;
+
+function sessionsBody(d) {
+  const all = d.projects.flatMap(p => p.sessions.map((s, i) => ({ s, key: `${p.name}/${i}`, project: p.name })));
+  if (!all.length && st.group !== 'project') return `<div class="empty">No sessions yet.</div>`;
+  if (st.group === 'project') {
+    if (!d.projects.length) return `<div class="empty">No projects on this machine yet.</div>`;
+    let out = '';
+    const block = inner => `<div class="pinbox">${inner}</div>`;
+    const projectRows = p => {
+      const open = !st.folded.has(p.name);
+      return `<button class="row proj" data-fold="${esc(p.name)}">${tile(p.mark)}<span class="label"><span class="t" title="${esc(p.name)}">${esc(p.name)}</span></span></button>` +
+        (open ? p.sessions.map((s, i) => session(s, `${p.name}/${i}`)).join('') : '');
+    };
+    const section = (key, lead, curLead, name, body) => {
+      const open = !st.folded.has(key);
+      const h = st.type === 'cur' ? boxHead(key, curLead, name) : head(key, lead, name, open);
+      return block(h + (open ? body : ''));
+    };
+    if (d.pinned.length)
+      out += section('pinned', svg('pin', 12), svg('pin', 14, 'var(--text)'), 'Pinned', d.pinned.map((p, i) => session(p.s, `pin/${i}`)).join(''));
+    const groups = d.groups || [];
+    const grouped = new Set(groups.flatMap(g => g.projects));
+    groups.forEach((g, gi) => {
+      const body = g.projects.length
+        ? g.projects.map(n => d.projects.find(p => p.name === n)).filter(Boolean).map(projectRows).join('')
+        : `<div class="hint">Drag projects here</div>`;
+      const key = `group:${gi}`, open = !st.folded.has(key);
+      const name = st.renaming === gi
+        ? `<input class="rename" data-group="${gi}" value="${esc(g.name)}" spellcheck="false">`
+        : `<span class="gname" title="${esc(g.name)}">${esc(g.name)}</span>`;
+      if (st.type === 'cur') { out += st.renaming === gi ? block(`<div class="pinhead">${g.icon}${name}</div>` + body) : section(key, g.icon, g.icon, g.name, body); return; }
+      // A group is a container of projects, so it reads as one: its own mark column, then its projects inside it.
+      const mark = g.icon ? `<span class="gmark emo">${g.icon}</span>` : `<span class="gmark">${svg('folder', 14)}</span>`;
+      const tag = st.renaming === gi ? 'div' : 'button';
+      out += `<div class="grp card${open ? '' : ' shut'}"><${tag} class="ghead" data-fold="${key}" aria-expanded="${open}">${mark}${name}<span class="chev">${svg(open ? 'chevD' : 'chevR', 11)}</span></${tag}>` +
+        (open ? `<div class="gbody">${body}</div>` : '') + `</div>`;
+    });
+    const rest = d.projects.filter(p => !grouped.has(p.name));
+    // Today "Other" is a plain list head (aside.rs list_head), not a box.
+    if (groups.length && rest.length) out += st.type === 'cur'
+      ? `<div class="l2">Other</div>` + rest.map(projectRows).join('')
+      : section('other', '', '', 'Other', rest.map(projectRows).join(''));
+    else out += rest.map(projectRows).join('');
+    return out;
+  }
+  if (st.group === 'status') {
+    const lanes = [['working', 'Working'], ['needs', 'Needs you'], ['failed', 'Failed'], ['idle', 'Idle']];
+    return lanes.map(([k, name]) => {
+      const rows = all.filter(r => r.s.state === k);
+      if (!rows.length) return '';
+      const open = !st.folded.has('lane:' + k);
+      return head('lane:' + k, '', name, open) + (open ? rows.map(r => session(r.s, r.key, r.project)).join('') : '');
+    }).join('');
+  }
+  return all.map(r => session(r.s, r.key, r.project)).join('');
+}
+
+function render() {
+  const d = SETS[st.data];
+  document.body.className = st.type;
+  document.documentElement.style.setProperty('--side-w', st.width + 'px');
+  document.getElementById('win').classList.toggle('z2', st.zoom === '2');
+  document.getElementById('machine').textContent = d.machine;
+  const chats = st.chatsOpen ? d.chats.map((c, i) => `<button class="row${st.sel === 'chat/' + i ? ' sel' : ''}" data-sel="chat/${i}"><span class="mark">${svg('folder', 14, 'var(--t3)')}</span><span class="label"><span class="t" title="${esc(c)}">${esc(c)}</span></span></button>`).join('') : '';
+  document.getElementById('list').innerHTML =
+    `<div class="sec"><span class="name" data-act="chats">Chats</span><button class="ib" title="New chat">${svg('plus', 15)}</button></div>` + chats +
+    `<div class="sec"><span class="name">Sessions</span><button class="ib" title="Filter">${svg('search', 15)}</button><button class="ib" title="Organize">${svg('sort', 15)}</button><button class="ib" title="New group" data-act="group">${svg('folderPlus', 15)}</button></div>` +
+    sessionsBody(d);
+  renderSpec();
+  for (const id of ['type', 'group', 'width', 'zoom', 'data'])
+    document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle('on', b.dataset.v === st[id]));
+  const u = new URLSearchParams({ type: st.type, group: st.group, width: st.width, zoom: st.zoom, data: st.data });
+  history.replaceState(null, '', '?' + u);
+}
+
+const SPEC = [
+  ['New session', '13 / 400 / text-2, icon text-3', '13 / 500 / text, icon text-2'],
+  ['L1 Section (Chats, Sessions)', '11 / 700 / text-3, 36 tall', '12 / 600 / text-2, +0.01em, 32 tall, 10 above'],
+  ['L2 Group (Working, Idle, Other)', '12 / 600 / text-3, count text-3', '11.5 / 500 / text-4, no count, folds'],
+  ['Pinned, your groups', '14 / 600 / text in a filled box', 'L2 with pin or emoji first, no box, folds'],
+  ['L3 Project row', '13 / 400 / text', '13 / 500 / text'],
+  ['L4 Session row', '13 / 400 / text-body', 'unchanged'],
+  ['Sub (project in Status/None)', '12 / text-3', '12 / text-4'],
+];
+function renderSpec() {
+  const on = st.type === 'new';
+  document.getElementById('spec').innerHTML = `<h3>Type levels · ${on ? 'Proposed' : 'Current'}</h3><table>` +
+    SPEC.map(([k, a, b]) => `<tr><td>${k}</td><td class="${on && b !== 'unchanged' && a !== b ? 'ch' : ''}">${on ? b : a}</td></tr>`).join('') +
+    `</table><p>size px / weight / color token. Today L1 (11px) is smaller than the L2 under it (12px) and Pinned (14px), so “Sessions” reads below “Idle”. The proposal orders the levels by color and weight: L1 brightest of the labels, L2 quietest, rows in between.</p>`;
+}
+
+/* ---------- events ---------- */
+document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  st[seg.id] = b.dataset.v; render();
+}));
+document.getElementById('list').addEventListener('click', e => {
+  const sel = e.target.closest('[data-sel]'), fold = e.target.closest('[data-fold]'), act = e.target.closest('[data-act]');
+  if (sel) st.sel = sel.dataset.sel;
+  else if (fold) { const n = fold.dataset.fold; st.folded.has(n) ? st.folded.delete(n) : st.folded.add(n); }
+  else if (act?.dataset.act === 'chats') st.chatsOpen = !st.chatsOpen;
+  else if (act?.dataset.act === 'group') {
+    const d = SETS[st.data];
+    if (st.group !== 'project') st.group = 'project';
+    (d.groups ||= []).push({ name: 'New group', icon: '', projects: [] });
+    st.renaming = d.groups.length - 1;
+    render();
+    const input = document.querySelector('.rename');
+    input.focus(); input.select();
+    return;
+  }
+  render();
+});
+const commitRename = input => {
+  const g = SETS[st.data].groups[+input.dataset.group];
+  g.name = input.value.trim() || 'New group';
+  st.renaming = null; render();
+};
+document.getElementById('list').addEventListener('keydown', e => {
+  if (e.target.matches('.rename') && (e.key === 'Enter' || e.key === 'Escape')) commitRename(e.target);
+});
+document.getElementById('list').addEventListener('focusout', e => { if (e.target.matches('.rename') && st.renaming != null) commitRename(e.target); });
+const startSession = () => { st.sel = null; render(); const m = document.getElementById('main'); m.textContent = 'What should we build next?'; m.style.color = 'var(--text)'; m.style.fontSize = '20px'; m.style.fontWeight = '600'; };
+document.getElementById('newSession').addEventListener('click', startSession);
+addEventListener('keydown', e => { if (e.metaKey && e.key === 'n') { e.preventDefault(); startSession(); } });
+render();
+</script>
+</body>
+</html>

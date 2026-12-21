@@ -1,0 +1,69 @@
+# The fixture a capture runs against, for a screen whose script names none: <name glob> <scenario> [VAR=value …].
+# The first line whose glob matches the screen's name wins.
+# Settings' Projects and Machines pages need projects on devbox (online) and 10.0.4.12 (offline), next to this Mac's.
+host-links-on* sessions FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=run FIXTURE_HOST_LINKS=on
+host-links-off* sessions FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=run FIXTURE_HOST_LINKS=off
+share-settings* sessions FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=ask
+share-large* chat FIXTURE_ONE_SIDEBAR=1 FIXTURE_SHARE_LARGE=1
+share-* chat FIXTURE_ONE_SIDEBAR=1 FIXTURE_SHARE_WORK=1
+move-from-host* chat FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=from-host
+move-picker* chat FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=picker
+move-choice* chat FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=choice
+move-waiting* chat FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=waiting
+move-moving* chat FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=sending
+move-moved* chat FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=moved
+move-failed* chat FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=failed
+chat-machine-* chat FIXTURE_ONE_SIDEBAR=1
+machine-policy-ask* sessions FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=ask
+machine-policy-run* sessions FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=run
+machine-policy-nothing* sessions FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=nothing
+cloud-session-signin* sessions FIXTURE_ONE_SIDEBAR=1 FIXTURE_CLOUD_SESSIONS=1 FIXTURE_REGISTRY=1 FIXTURE_CLOUD_SIGNED_OUT=1
+cloud-session-access* sessions FIXTURE_ONE_SIDEBAR=1 FIXTURE_CLOUD_SESSIONS=1 FIXTURE_REGISTRY=1 FIXTURE_SETUP=deny
+cloud-session-old* sessions FIXTURE_ONE_SIDEBAR=1 FIXTURE_CLOUD_SESSIONS=1 FIXTURE_REGISTRY=1 FIXTURE_CLOUD_OLD=1
+cloud-session* sessions FIXTURE_ONE_SIDEBAR=1 FIXTURE_CLOUD_SESSIONS=1 FIXTURE_REGISTRY=1
+one-no-access* sessions FIXTURE_ONE_SIDEBAR=1 FIXTURE_SETUP=deny
+one-setup* sessions FIXTURE_ONE_SIDEBAR=1 FIXTURE_SETUP=steps
+one-reconnect* sessions FIXTURE_ONE_SIDEBAR=1 FIXTURE_RECONNECT=timed_out
+one-* sessions FIXTURE_ONE_SIDEBAR=1
+settings-machines* sessions FIXTURE_HOST_FILES=1 FIXTURE_CLOUD=in
+machines* sessions FIXTURE_CLOUD=in FIXTURE_MACHINES=1
+settings-projects* sessions FIXTURE_HOST_FILES=1
+settings-hosts* sessions FIXTURE_HOST_FILES=1
+settings-accounts* sessions FIXTURE_HOST_FILES=1
+automations-empty* sessions FIXTURE_NO_AUTOMATIONS=1
+botlist-empty* sessions FIXTURE_BOTS_V2=1
+botlist-stale* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_FILE_STALE=1
+botlist-first* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_FIRST_RUN=1
+botlist-handoff* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_HANDOFF=1
+botlist-host* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_HOST=1
+botlist-p4* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_P4=1
+botproto-messages-* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1 FIXTURE_BOT_P5=1
+botproto-cards-* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1 FIXTURE_BOT_P6=1 FIXTURE_BOT_P7=1
+botproto-welcome* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1 FIXTURE_BOT_LIST=alone
+botproto-wait-* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1 FIXTURE_BOT_LIST=loading
+botproto-goal-* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1 FIXTURE_GOAL=1
+botproto* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1
+botlist-chat* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_CHAT=1 FIXTURE_CHAT=long-markdown
+botlist* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1
+bots-empty* sessions FIXTURE_BOTS_V2=1
+bots* sessions FIXTURE_BOTS=1
+settings-cloud-signed-in* sessions FIXTURE_CLOUD=in
+sign-in* sessions FIXTURE_CLOUD=out
+settings-cloud-failed* sessions FIXTURE_CLOUD=failed
+settings-cloud-kicked* sessions FIXTURE_CLOUD=kicked
+settings-phone-signed-in* sessions FIXTURE_CLOUD=in
+compact-sidebar-open worktrees
+repositories-worktrees worktrees
+restore-* restored
+agents-chat* agents-chat
+agents* agents
+conversation-context* chat FIXTURE_CONVERSATION=high FIXTURE_CHAT=workflow-long
+conversation-popover* chat FIXTURE_CONVERSATION=popover FIXTURE_CHAT=workflow-long
+conversation-list* chat FIXTURE_CONVERSATION=many FIXTURE_CHAT=workflow-long
+conversation-search* chat FIXTURE_CONVERSATION=many FIXTURE_CHAT=workflow-long
+conversation-* chat FIXTURE_CONVERSATION=few FIXTURE_CHAT=workflow-long
+chat* chat
+delegate* chat
+card activity
+drawer activity
+* sessions
