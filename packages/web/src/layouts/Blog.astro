@@ -20,7 +20,7 @@ const more = post ? related(post.slug) : [];
 <!doctype html>
 <html lang="en">
 <head>
-	<Head {...Astro.props} rss themeColor="#0a0a0a">
+	<Head {...Astro.props} cover={figure?.cover} rss themeColor="#0a0a0a">
 		<link rel="stylesheet" href="/ui/kit.css">
 		<link rel="stylesheet" href="/ui/examples.css">
 		<link rel="stylesheet" href="/site.css">
