@@ -295,17 +295,19 @@ func (s *Service) step(ctx context.Context, id string, st Step, did bool, at tim
 	}
 	r.turn.Lock()
 	defer r.turn.Unlock()
-	st.On = nil
+	st.On, st.Secret = nil, false
 	if st.Do == "tap" || st.Do == "hold" || st.Do == "see" {
+		var els []device.Element
 		if did {
 			k.mu.Lock()
-			st.On = under(r.as(at), st.X, st.Y)
+			els = r.as(at)
 			k.mu.Unlock()
 		} else {
 			wait, stop := context.WithTimeout(ctx, knownWait)
-			st.On = under(k.known(wait, r), st.X, st.Y)
+			els = k.known(wait, r)
 			stop()
 		}
+		st.On, st.Secret = under(els, st.X, st.Y), st.Do == "tap" && hides(els, st.X, st.Y)
 		if st.Do == "see" && st.On == nil {
 			return 0, errors.New("There's nothing there to look for. Click a text or a button")
 		}
@@ -369,24 +371,30 @@ func (s *Service) byHand(ctx context.Context, id string, st Step) error {
 		} else {
 			st.X2, st.Y2 = st.X, st.Y
 		}
-		touch := func(phase string, f float64) error {
+		touch := func(ctx context.Context, phase string, f float64) error {
 			return s.input(ctx, id, live.ClientMessage{Type: "touch", Phase: phase, X: st.X + (st.X2-st.X)*f, Y: st.Y + (st.Y2-st.Y)*f})
 		}
-		err := touch("down", 0)
+		err := touch(ctx, "down", 0)
 		began := time.Now()
 		for i := 1; i <= moves && err == nil; i++ {
 			f := float64(i) / float64(moves)
 			if err = pause(ctx, time.Until(began.Add(time.Duration(f*float64(took))))); err == nil {
-				err = touch("move", f)
+				err = touch(ctx, "move", f)
 			}
 		}
 		if moves == 0 {
 			err = errors.Join(err, pause(ctx, took))
 		}
-		return errors.Join(err, touch("up", 1))
+		// A step stopped halfway, as by Take over, still lifts the finger: one left down holds the screen for good.
+		lift, done := context.WithTimeout(context.WithoutCancel(ctx), liftWithin)
+		defer done()
+		return errors.Join(err, touch(lift, "up", 1))
 	}
 	return errors.New("Not something a finger does")
 }
+
+// liftWithin is how long a finger has to come up once its step has ended or was stopped.
+const liftWithin = 5 * time.Second
 
 // took is how long the finger of a step stays down.
 func (st Step) took() time.Duration {
@@ -469,13 +477,19 @@ func (k *tests) discard(id string) {
 	}
 }
 
-// left ends what an agent whose chat closed was recording.
+// left ends what an agent whose chat closed was recording, and the tests it had running: no one is left to ask how
+// they went.
 func (k *tests) left(agent string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	for _, r := range k.recs {
 		if r != nil && r.by.ID == agent {
 			k.end(r)
+		}
+	}
+	for _, r := range k.runs {
+		if agent != "" && r.by.ID == agent && r.State == runGoing {
+			r.stop()
 		}
 	}
 }

@@ -10,8 +10,8 @@ github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
-github.com/fabiojansenbr/zoes-device v0.1.2-0.20261220175341-1d4c479e79eb h1:rr28eBJiFTeIYBEkRXBj7P1ELdtWwPVLRtGHfn2C6xw=
-github.com/fabiojansenbr/zoes-device v0.1.2-0.20261220175341-1d4c479e79eb/go.mod h1:rklBgSrUGNVti/bazHjmjmpeWETw92kMfhB4FJy8650=
+github.com/fabiojansenbr/zoes-device v0.1.2-0.20261221020111-2a9ef9afec47 h1:WIWwHfmqhplerfEt8JPX13flBrw+tquQV5dtHa0h9LI=
+github.com/fabiojansenbr/zoes-device v0.1.2-0.20261221020111-2a9ef9afec47/go.mod h1:rklBgSrUGNVti/bazHjmjmpeWETw92kMfhB4FJy8650=
 github.com/go-quicktest/qt v1.102.0 h1:HSQxCeh5YZH3EL3W39ixjtyaEhcWSXQHtHnMBzSs474=
 github.com/go-quicktest/qt v1.102.0/go.mod h1:p4lGIVX+8Wa6ZPNDvqcxq36XpUDLh42FLetFU7odllI=
 github.com/godbus/dbus/v5 v5.1.0 h1:4KLkAxT3aOY8Li4FRJe/KvhoNFFxo0m6fNuFUO8QJUk=

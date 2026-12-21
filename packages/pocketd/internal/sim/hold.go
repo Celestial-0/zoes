@@ -23,6 +23,8 @@ const doingFor = 3 * time.Second
 type Agent struct {
 	ID    string `json:"id"`
 	Title string `json:"title,omitempty"`
+	// Test is Zoes doing a test the user runs, which may go on a device they took over.
+	Test bool `json:"test,omitempty"`
 }
 
 // hold is one agent's use of a device. The machine the device is on keeps it, so agents of two machines meet there too.
@@ -124,7 +126,7 @@ func (s *Service) guard(ctx context.Context, device, does string) (context.Conte
 		}, nil
 	}
 	// The user took it from its agent, which stays the one to get it back, and must look again as after any use of theirs.
-	theirs := h.taken && !mine && u.agent.users()
+	theirs := h.taken && !mine && u.agent.Test
 	if theirs {
 		h.touches++
 	}

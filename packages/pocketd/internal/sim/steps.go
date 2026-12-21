@@ -28,6 +28,8 @@ type Step struct {
 	Text string `json:"text,omitempty"`
 	// Keys are held together.
 	Keys []string `json:"keys,omitempty"`
+	// Secret is a tap on a field that hides what is typed in it, or the typing there, which is then told to no one.
+	Secret bool `json:"secret,omitempty"`
 	// Say is the step in words.
 	Say string `json:"say"`
 }
@@ -38,10 +40,21 @@ func (t Target) short() string {
 	return clip(cmp.Or(strings.TrimSpace(t.Label), strings.TrimSpace(t.Value), id))
 }
 
-// secret is whether what is typed in t isn't to be told.
+// secret is whether what is typed in t isn't to be told, by what t is called. It is all there is to go by for a field
+// the device doesn't say hides its text, and for a test recorded before devices said so.
 func (t Target) secret() bool {
 	says := strings.ToLower(t.Type + " " + t.Label + " " + t.ID + " " + t.Value)
 	return strings.Contains(says, "secure") || strings.Contains(says, "passw") || strings.Contains(says, "senha")
+}
+
+// hides is whether a finger at x, y is on a field that hides what is typed in it, as the device says or by its name.
+// A field with no name at all, as many a PIN's, is found here and not by under.
+func hides(els []device.Element, x, y float64) bool {
+	return slices.ContainsFunc(els, func(e device.Element) bool {
+		f := e.Frame
+		in := x >= f.X && x <= f.X+f.W && y >= f.Y && y <= f.Y+f.H && f.W*f.H <= wholePage
+		return in && (e.Secure || targetOf(e).secret())
+	})
 }
 
 func clip(v string) string {
@@ -66,7 +79,7 @@ func (st Step) words() string {
 	case "see":
 		return "See " + on
 	case "type":
-		if st.On != nil && st.On.secret() {
+		if st.Secret || st.On != nil && st.On.secret() {
 			return "Type a secret"
 		}
 		return "Type “" + clip(st.Text) + "”"
@@ -211,7 +224,7 @@ func add(steps []Step, st Step) []Step {
 		// The field is the last thing tapped.
 		for _, p := range slices.Backward(steps) {
 			if p.Do == "tap" {
-				st.On = p.On
+				st.On, st.Secret = p.On, p.Secret
 				break
 			}
 		}
@@ -242,11 +255,11 @@ func stepOf(tool string, args json.RawMessage, els []device.Element) (Step, bool
 			if a.X == nil || a.Y == nil {
 				return Step{}, false
 			}
-			return Step{Do: "tap", X: *a.X, Y: *a.Y, On: under(els, *a.X, *a.Y)}, true
+			return Step{Do: "tap", X: *a.X, Y: *a.Y, On: under(els, *a.X, *a.Y), Secret: hides(els, *a.X, *a.Y)}, true
 		}
 		st := Step{Do: "tap", On: &Target{Label: a.Label, ID: a.ID}}
 		if e, ok := called(els, a.Label, a.ID); ok {
-			st.On, st.X, st.Y = targetOf(e), e.Frame.X+e.Frame.W/2, e.Frame.Y+e.Frame.H/2
+			st.On, st.X, st.Y, st.Secret = targetOf(e), e.Frame.X+e.Frame.W/2, e.Frame.Y+e.Frame.H/2, e.Secure
 		}
 		return st, true
 	case "device_swipe":
