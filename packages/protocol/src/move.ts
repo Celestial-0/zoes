@@ -20,6 +20,7 @@ export const SessionMove = Schema.Struct({
   newAgentId: Schema.optional(Schema.String),
   newPath: Schema.optional(Schema.String),
   reason: Schema.optional(Schema.String),
+  detail: Schema.optional(Schema.String),
   movedAt: Schema.optional(Schema.Int),
   summaryOnly: Schema.Boolean,
   canDelete: Schema.Boolean,

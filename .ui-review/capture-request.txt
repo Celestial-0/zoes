@@ -1,2 +1,2 @@
-# One capture per line: <name>=<steps>, as .ui-review/fixture/capture.sh takes them. Lines starting with # are skipped.
+# One capture per line: <name>=<steps> or a .ui-review/scenarios/*.txt script, as .ui-review/fixture/capture.sh takes them. Lines starting with # are skipped.
 # Push the commit on a ui-capture/<label> branch to run .github/workflows/ui-capture.yml.

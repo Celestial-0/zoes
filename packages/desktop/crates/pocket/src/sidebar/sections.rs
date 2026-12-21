@@ -1,6 +1,8 @@
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
-use crate::sidebar::aside::{Body, GroupBody, GroupFrame, PinnedFrame, PinnedItem, ProjectFrame, SectionsFrame, SidebarEvent, Tail, TreeFrame};
+use crate::sidebar::aside::{
+    Body, Bucket, GroupBody, GroupFrame, PinnedFrame, PinnedItem, ProjectFrame, RowMark, SectionsFrame, SidebarEvent, Tail, TreeFrame,
+};
 use crate::sidebar::filter::FIELD_H;
 use crate::sidebar::fold::Fold;
 use crate::sidebar::header::{HeaderFrame, ProjectsHeader};
@@ -10,7 +12,7 @@ use crate::status::{Card, Status};
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 use std::time::Instant;
-use store::sections::{Pin, Sort};
+use store::sections::{GroupBy, Lane, Pin, Sort};
 
 #[derive(Default)]
 pub(crate) struct Organize {
@@ -87,13 +89,46 @@ fn shown(query: &str, name: &str, trees: &[(String, String)]) -> Option<Vec<Stri
     (all || !keys.is_empty()).then_some(keys)
 }
 
-/// `recent` is a project's last activity.
-fn sort_projects(projects: &mut [String], sort: Sort, name: impl Fn(&str) -> String, recent: impl Fn(&str) -> i64) {
+/// `recent` is an item's last activity.
+fn sort_listed<T>(items: &mut [T], sort: Sort, name: impl Fn(&T) -> String, recent: impl Fn(&T) -> i64) {
     match sort {
         Sort::Manual => {}
-        Sort::Name => projects.sort_by_cached_key(|p| name(p).to_lowercase()),
-        Sort::Recent => projects.sort_by_cached_key(|p| std::cmp::Reverse(recent(p))),
+        Sort::Name => items.sort_by_cached_key(|p| name(p).to_lowercase()),
+        Sort::Recent => items.sort_by_cached_key(|p| std::cmp::Reverse(recent(p))),
     }
+}
+
+/// The status a session row is listed under when the sidebar groups by status.
+pub(super) fn lane_of(state: Option<ui::State>, mark: &RowMark) -> Lane {
+    match (mark, state) {
+        (RowMark::Failed, _) | (_, Some(ui::State::Failed)) => Lane::Failed,
+        (RowMark::Setting, _) | (_, Some(ui::State::Working | ui::State::Sent | ui::State::Moving)) => Lane::Working,
+        (_, Some(ui::State::NeedsYou)) => Lane::NeedsYou,
+        _ => Lane::Idle,
+    }
+}
+
+pub(crate) fn lane_name(lane: Lane) -> &'static str {
+    match lane {
+        Lane::Working => "Working",
+        Lane::NeedsYou => "Needs you",
+        Lane::Failed => "Failed",
+        Lane::Idle => "Idle",
+    }
+}
+
+/// `rows` split by lane, in lane order, keeping their order within each; empty lanes are left out.
+pub(super) fn by_lane<T>(rows: Vec<T>, lane: impl Fn(&T) -> Lane) -> Vec<(Lane, Vec<T>)> {
+    let mut lanes: Vec<(Lane, Vec<T>)> = Vec::new();
+    for row in rows {
+        let l = lane(&row);
+        match lanes.iter_mut().find(|(at, _)| *at == l) {
+            Some((_, rows)) => rows.push(row),
+            None => lanes.push((l, vec![row])),
+        }
+    }
+    lanes.sort_by_key(|(l, _)| *l);
+    lanes
 }
 
 pub(crate) fn emoji_mark(e: String) -> Div {
@@ -171,7 +206,7 @@ impl Desktop {
         let mut projects: Vec<String> =
             self.aside.merges.projects().iter().filter(|m| m.checkouts.iter().any(|c| filter.admits_key(c))).map(|m| m.id.clone()).collect();
         let sections = &self.store.sections;
-        sort_projects(&mut projects, sections.sort, |p| self.repo_name(p), |p| self.project_cards(p, cx).iter().map(|c| c.at).max().unwrap_or(0));
+        sort_listed(&mut projects, sections.sort, |p| self.repo_name(p), |p| self.project_cards(p, cx).iter().map(|c| c.at).max().unwrap_or(0));
         let arranged = self.aside.merges.arrange(sections, &projects, |p| self.store.projects.iter().any(|k| k == p));
         let block = |ix: usize| {
             let p = &projects[ix];
@@ -208,7 +243,8 @@ impl Desktop {
     }
 
     pub(super) fn projects_header(&self, cx: &mut Context<Self>) -> Entity<ProjectsHeader> {
-        let frame = HeaderFrame { sort: self.store.sections.sort, host: self.space_host_name(&self.filtered_machine()) };
+        let sections = &self.store.sections;
+        let frame = HeaderFrame { sort: sections.sort, group_by: sections.group_by, host: self.space_host_name(&self.filtered_machine()) };
         let header = self.sidebar.read(cx).header.clone();
         header.update(cx, |h, cx| h.set(frame, cx));
         header
@@ -243,6 +279,68 @@ impl Desktop {
         self.store.save();
     }
 
+    /// The session rows `listed` shows, out of their projects, as (checkout, row), sorted as the sidebar sorts.
+    pub(super) fn session_rows(&self, listed: &Listed, cx: &App) -> Vec<(String, TreeRow)> {
+        let block = |b: &Block| {
+            self.project_rows(&b.project, cx)
+                .into_iter()
+                .filter(|(c, r)| b.only.as_ref().is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key))
+                .collect::<Vec<_>>()
+        };
+        let pinned = listed.pinned.iter().flat_map(|item| match item {
+            Item::Project(b) => block(b),
+            Item::Tree { project, key } => {
+                let trees = self.trees_shown(project, cx).unwrap_or_default();
+                self.tree_rows(project, &trees, cx).into_iter().filter(|r| &r.key == key).map(|r| (project.clone(), r)).collect::<Vec<_>>()
+            }
+        });
+        let blocks = listed.groups.iter().flat_map(|(_, bs)| bs.iter()).chain(listed.other.iter()).flat_map(block);
+        let mut rows: Vec<(String, TreeRow)> = pinned.chain(blocks).collect();
+        sort_listed(
+            &mut rows,
+            self.store.sections.sort,
+            // A checkout's own row shows its repository's name, so it sorts by that.
+            |(c, r)| if r.kind == Kind::Own { self.repo_name(c) } else { r.label.clone() },
+            |(c, r)| self.tree_cards(c, &r.key, cx).iter().map(|c| c.at).max().unwrap_or(0),
+        );
+        rows
+    }
+
+    /// A row for each of the sidebar's sessions, each naming its project.
+    pub(super) fn session_frames(&self, listed: &Listed, cx: &App) -> Vec<TreeFrame> {
+        let setups = self.creates.read(cx).setups(&self.terminals.read(cx).setups);
+        self.session_rows(listed, cx)
+            .iter()
+            .map(|(c, row)| {
+                let current = self.place(cx).filter(|_| self.screen == Screen::Sessions && self.project.as_deref() == Some(c.as_str()));
+                self.tree_frame(c, row, current.as_deref(), &setups, Some(self.repo_name(c)), cx)
+            })
+            .collect()
+    }
+
+    /// The sidebar's sessions, flat or by status.
+    fn sessions_frame(&self, listed: &Listed, query: &str, cx: &App) -> Body {
+        let frames = self.session_frames(listed, cx);
+        let empty = frames.is_empty().then(|| match query.is_empty() {
+            true => "No sessions yet.".to_string(),
+            false => format!("No sessions match “{}”.", self.sidebar.read(cx).header.read(cx).filter.input.read(cx).value().trim()),
+        });
+        let closing = &self.sidebar.read(cx).closing;
+        let buckets = match self.store.sections.group_by {
+            GroupBy::Status => by_lane(frames, |f| lane_of(f.state, &f.mark))
+                .into_iter()
+                .map(|(lane, rows)| {
+                    let open = !query.is_empty() || !self.store.sections.lane_folded(lane);
+                    let rows = if closing.drawn(&Fold::Lane(lane), open) { rows } else { vec![] };
+                    Bucket { lane: Some(lane), open, rows }
+                })
+                .collect(),
+            _ if frames.is_empty() => vec![],
+            _ => vec![Bucket { lane: None, open: true, rows: frames }],
+        };
+        Body::Sessions { buckets, empty }
+    }
+
     pub(super) fn body_frame(&self, query: &str, cx: &mut Context<Self>) -> Body {
         let filtering = !query.is_empty();
         let listed = self.listed(query, cx);
@@ -250,6 +348,9 @@ impl Desktop {
         let nothing = listed.pinned.is_empty() && listed.other.is_empty() && listed.groups.iter().all(|(_, blocks)| blocks.is_empty());
         if !filtering && nothing {
             return Body::Empty(self.space_name(&self.filtered_machine()));
+        }
+        if sections.group_by != GroupBy::Project {
+            return self.sessions_frame(&listed, query, cx);
         }
         let pinned_open = filtering || !sections.pins_folded;
         let pinned = (!listed.pinned.is_empty()).then(|| {
@@ -287,8 +388,13 @@ impl Desktop {
         let tail = if filtering && listed.other.is_empty() {
             if above { Tail::None } else { Tail::NoMatch(self.sidebar.read(cx).header.read(cx).filter.input.read(cx).value().trim().to_string()) }
         } else {
-            let blocks = listed.other.iter().map(|b| self.project_frame(b.ix, &b.project, b.only.as_deref(), Section::Other, cx)).collect();
-            Tail::Other { blocks, headed: above || !listed.groups.is_empty() }
+            let headed = above || !listed.groups.is_empty();
+            let open = !headed || filtering || listed.other.is_empty() || !sections.other_folded;
+            let blocks = match self.sidebar.read(cx).closing.drawn(&Fold::Other, open) {
+                true => listed.other.iter().map(|b| self.project_frame(b.ix, &b.project, b.only.as_deref(), Section::Other, cx)).collect(),
+                false => vec![],
+            };
+            Tail::Other { blocks, headed, open }
         };
         Body::Sections(SectionsFrame { pinned_open, pinned, groups, tail })
     }
@@ -373,8 +479,9 @@ impl Sidebar {
 
 #[cfg(test)]
 mod tests {
-    use super::{shown, sort_projects};
-    use store::sections::Sort;
+    use super::{by_lane, lane_of, shown, sort_listed};
+    use crate::sidebar::aside::RowMark;
+    use store::sections::{Lane, Sort};
 
     fn trees() -> Vec<(String, String)> {
         [("/p", "Local"), ("/wt/a", "fix-login"), ("/wt/b", "feat-search")].map(|(k, l)| (k.to_string(), l.to_string())).to_vec()
@@ -396,16 +503,37 @@ mod tests {
     #[test]
     fn sorting_by_name_ignores_case_and_by_recent_puts_the_latest_first() {
         let mut ps = vec!["/b".to_string(), "/a".into(), "/c".into()];
-        let name = |p: &str| match p {
+        let name = |p: &String| match p.as_str() {
             "/a" => "beta".to_string(),
             "/b" => "Alpha".into(),
             _ => "gamma".into(),
         };
-        sort_projects(&mut ps, Sort::Name, name, |_| 0);
+        sort_listed(&mut ps, Sort::Name, name, |_| 0);
         assert_eq!(ps, ["/b", "/a", "/c"]);
-        sort_projects(&mut ps, Sort::Recent, name, |p| if p == "/c" { 9 } else { 1 });
+        sort_listed(&mut ps, Sort::Recent, name, |p| if p == "/c" { 9 } else { 1 });
         assert_eq!(ps, ["/c", "/b", "/a"]);
-        sort_projects(&mut ps, Sort::Manual, name, |_| 0);
+        sort_listed(&mut ps, Sort::Manual, name, |_| 0);
         assert_eq!(ps, ["/c", "/b", "/a"]);
+    }
+
+    #[test]
+    fn a_session_is_listed_under_its_status_and_everything_finished_or_unstarted_counts_as_idle() {
+        let lane = |state, mark| lane_of(state, &mark);
+        assert_eq!(lane(Some(ui::State::Working), RowMark::Status), Lane::Working);
+        assert_eq!(lane(Some(ui::State::Sent), RowMark::Status), Lane::Working);
+        assert_eq!(lane(None, RowMark::Setting), Lane::Working);
+        assert_eq!(lane(Some(ui::State::NeedsYou), RowMark::Status), Lane::NeedsYou);
+        assert_eq!(lane(Some(ui::State::Failed), RowMark::Status), Lane::Failed);
+        assert_eq!(lane(None, RowMark::Failed), Lane::Failed);
+        assert_eq!(lane(Some(ui::State::Done(0, 0)), RowMark::Status), Lane::Idle);
+        assert_eq!(lane(Some(ui::State::Idle(0, 0)), RowMark::Status), Lane::Idle);
+        assert_eq!(lane(None, RowMark::Status), Lane::Idle);
+    }
+
+    #[test]
+    fn lanes_come_in_status_order_keep_their_rows_order_and_drop_when_empty() {
+        let rows = vec![("a", Lane::Idle), ("b", Lane::Working), ("c", Lane::Idle), ("d", Lane::NeedsYou)];
+        let lanes: Vec<(Lane, Vec<&str>)> = by_lane(rows, |r| r.1).into_iter().map(|(l, rs)| (l, rs.into_iter().map(|r| r.0).collect())).collect();
+        assert_eq!(lanes, [(Lane::Working, vec!["b"]), (Lane::NeedsYou, vec!["d"]), (Lane::Idle, vec!["a", "c"])]);
     }
 }

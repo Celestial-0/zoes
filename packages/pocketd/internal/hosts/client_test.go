@@ -3,6 +3,7 @@ package hosts
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -132,4 +133,23 @@ func socketBase() string {
 		return ""
 	}
 	return "/tmp"
+}
+
+func TestAnErrorReplyKeepsTheAgentsLastOutput(t *testing.T) {
+	socket := fakePocketd(t, func(read func() map[string]any, send func(any)) {
+		m := read()
+		send(proto.NewCodedError(m["id"].(string), "spawn_failed", "The agent exited 1", "mise ERROR Config files in /w/mise.toml are not trusted."))
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, err := Dial(ctx, socket, "", func(string, []byte) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_, err = c.Call(ctx, "agent.created", map[string]any{"type": "agent.create"})
+	e, ok := errors.AsType[*proto.Error](err)
+	if !ok || err.Error() != "The agent exited 1" || e.Detail != "mise ERROR Config files in /w/mise.toml are not trusted." {
+		t.Fatalf("%#v", err)
+	}
 }

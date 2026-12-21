@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"pocketd/internal/proto"
 	"pocketd/internal/statedb/dbtest"
@@ -363,5 +364,47 @@ func TestAThreadMovesIntoANewScratchFolderAndNeverIntoAProject(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(taken); len(entries) != 2 {
 		t.Fatal("another thread's folder touched")
+	}
+}
+
+type refusedRuntime struct{ retryRuntime }
+
+func (refusedRuntime) Guard(context.Context, string, string, string) ([]proto.MoveHeld, error) {
+	return nil, &proto.Error{Message: "The agent exited 1", Detail: "mise ERROR Config files in /w/mise.toml are not trusted."}
+}
+
+func TestAFailedMoveShowsWhatTheAgentLastPrinted(t *testing.T) {
+	m, err := Open(dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db")), refusedRuntime{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updates, stop := m.Subscribe()
+	defer stop()
+	if err = m.Start(t.Context(), "m1", "a1", "destination", "", "", false); err != nil {
+		t.Fatal(err)
+	}
+	go m.Run(t.Context())
+	timeout := time.After(5 * time.Second)
+	for m.snapshot("m1").View.State != "failed" {
+		select {
+		case <-updates:
+		case <-timeout:
+			t.Fatal("the move never failed")
+		}
+	}
+	v := m.snapshot("m1").View
+	if v.Reason != "The agent exited 1" || v.Detail != "mise ERROR Config files in /w/mise.toml are not trusted." {
+		t.Fatalf("%+v", v)
+	}
+}
+
+func TestRetryingAFailedMoveClearsWhatTheAgentLastPrinted(t *testing.T) {
+	m, j := savedManager(t)
+	j.View.State, j.View.Reason, j.View.Detail = "failed", "The agent exited 1", "mise ERROR not trusted"
+	if err := m.Change("m1", "retry"); err != nil {
+		t.Fatal(err)
+	}
+	if v := m.snapshot("m1").View; v.Reason != "" || v.Detail != "" {
+		t.Fatalf("%+v", v)
 	}
 }

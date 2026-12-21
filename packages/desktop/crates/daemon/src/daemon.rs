@@ -415,8 +415,8 @@ fn login_command(_shell: &str, argv: &[&str], env: &[(String, String)]) -> Comma
     cmd
 }
 
-/// `program` looked up on `path` by PATHEXT, as `Command` alone only tries `.exe` and npm installs a CLI as a `.cmd`.
-#[cfg(windows)]
+/// `program` looked up on `path`, or as given when it isn't there. On Windows PATHEXT counts too, as `Command` alone only
+/// tries `.exe` and npm installs a CLI as a `.cmd`.
 pub fn found(program: &str, path: Option<&str>) -> std::ffi::OsString {
     which::which_in(program, path, ".").map_or_else(|_| program.into(), |p| p.into_os_string())
 }

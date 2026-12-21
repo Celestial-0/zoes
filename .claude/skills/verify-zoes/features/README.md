@@ -5,16 +5,16 @@ The maintained source for verifying what a user can do in the Zoes desktop app. 
 ## Baseline preconditions
 
 - `../scripts/doctor.sh` exits 0.
-- Every run goes through `../scripts/drive.sh <scenario> <out-dir> <specs…>`, which starts its own fake pocketd and scratch `HOME`. Never point the app at the user's pocketd, `~/.anywhere` or `~/.coding-pocket*`.
+- Every run goes through `../scripts/drive.sh [--serve] <scenario> <out-dir> <specs…>`, which starts its own fake pocketd and scratch `HOME`. Never point the app at the user's pocketd, `~/.anywhere` or `~/.coding-pocket*`.
 - Evidence goes to `.ui-review/shots/verify/<feature-id>-<YYYYmmdd-HHMMSS>/`, with `before/` and `after/` subdirs when a journey needs two runs.
 - The app launches on the Sessions screen at 1440×900 points, light theme, with no session selected. The main pane shows the New session page ("What should we build next?").
 
 ## Driving conventions
 
 - Start every recipe from launch; each spec is reset before it runs.
-- Prefer key bindings and the Cmd+K palette over clicks. Clicks are in window points (screenshot px ÷ 2), measured from the screenshots named in each recipe; re-measure if the layout changed.
+- Prefer key bindings and the Cmd+K palette over clicks. Click by element id (`click #new-session-body #input-state`) from a shot's `impl-<name>.layout.json`; fall back to window points (screenshot px ÷ 2) only where nothing there has an id, and re-measure those if the layout changed.
 - Click a text input before `type`, except the palette, which focuses itself.
-- Keep commands literal. `CAPTURE_*` arguments are consumed in order across all specs of one run.
+- Keep commands literal. A journey with arguments is a script in `.ui-review/scenarios/`; `every_checked_in_scenario_parses` keeps them parsing.
 
 ## Proof and skip reporting
 
