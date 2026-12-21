@@ -318,9 +318,11 @@ impl Window {
             .map(|view| view.id)
     }
 
-    /// The native view that a mouse event at this position reaches, which is
-    /// the one whose hitbox is hovered there, as [`Hitbox::is_hovered`] has it.
+    /// The native view that a mouse event at this position, in the platform's
+    /// pixels, reaches. It is the one whose hitbox is hovered there, as
+    /// [`Hitbox::is_hovered`] has it.
     pub(super) fn hit_test_native_view(&self, position: Point<Pixels>) -> Option<NativeViewId> {
+        let position = position.map(|v| v / self.zoom);
         let hit_test = self.rendered_frame.hit_test(position);
         let hovered = hit_test.ids.get(..hit_test.hover_hitbox_count)?;
         crate::fast::rounded_clip::hit_native_view(
@@ -565,6 +567,24 @@ mod tests {
             platform_window.hit_test_native_view(blocked_except_scroll),
             None
         );
+    }
+
+    #[gpui::test]
+    fn mouse_reaches_a_native_view_where_a_zoomed_window_shows_it(cx: &mut TestAppContext) {
+        let window = open_window(cx);
+        let platform_window = cx.test_window(window.into());
+        let id = window
+            .update(cx, |view, window, _| {
+                window.set_zoom(1.25);
+                view.native_view.0.id
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        let uncovered = point(px(75.), px(75.)).map(|v| v * 1.25);
+        let covered = point(px(45.), px(45.)).map(|v| v * 1.25);
+        assert_eq!(platform_window.hit_test_native_view(uncovered), Some(id));
+        assert_eq!(platform_window.hit_test_native_view(covered), None);
     }
 
     #[gpui::test]

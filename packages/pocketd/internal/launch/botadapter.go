@@ -71,12 +71,6 @@ func botGuard(provider string) string {
 // CanRunBots says provider has a bot adapter.
 func CanRunBots(provider string) bool { return botAdapters[provider] != nil }
 
-// ChatOnlyBot says only a chat carries a bot on provider.
-func ChatOnlyBot(provider string) bool {
-	a := botAdapters[provider]
-	return a != nil && a.chatOnly()
-}
-
 // botAccess is access capped at ask on a harness whose runs the guard can't reach, so the owner approves every call.
 func botAccess(provider, access string) string {
 	if a := botAdapters[provider]; a != nil && a.guard() == proto.GuardAsk {

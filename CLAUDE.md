@@ -28,7 +28,7 @@ Follow `docs/adr/0003-desktop-code-layout.md` (Zed's split); its map says where 
 
 UI follows the interaction rules in `docs/DESIGN.md` (a popover's trigger shuts it on a second press; a scroll area inside a scrolling page keeps the wheel until its end, via `ui::nested_scroll`).
 
-Before committing, from `packages/desktop`: `cargo fmt --all`, `cargo build --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`. A lint the code must break carries `#[expect(lint, reason = "…")]`, never `#[allow]`. CI also runs gofmt, `go vet` and staticcheck on pocketd, the pushrelay Worker's typecheck and tests, the protocol package's golden tests, and `swift test` on the iOS kit. For view changes, capture screens before and after with `.ui-review/fixture/capture.sh <dir> <name>=<steps>…` and compare.
+Before committing, from `packages/desktop`: `cargo fmt --all`, `cargo build --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`. A lint the code must break carries `#[expect(lint, reason = "…")]`, never `#[allow]`. CI also runs gofmt, `go vet` and staticcheck on pocketd, the pushrelay Worker's typecheck and tests, the protocol package's golden tests, and `swift test` on the iOS kit. For view changes, capture screens before and after with `.ui-review/fixture/capture.sh <dir> <spec>…` (a `.ui-review/scenarios/*.txt` script or `<name>=<steps>`) and compare.
 
 ## Filing issues
 

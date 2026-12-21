@@ -33,6 +33,17 @@ pub(crate) fn input() -> PlatformInput {
     })
 }
 
+/// The press in `event` if it is the one [`input`] gives. Its position is a
+/// marker, not a place: a zoomed window must not convert it.
+pub(crate) fn find(event: &PlatformInput) -> Option<&MouseDownEvent> {
+    match event {
+        PlatformInput::MouseDown(press) if press.position == point(px(POSITION), px(POSITION)) => {
+            Some(press)
+        }
+        _ => None,
+    }
+}
+
 /// Dispatches `event` to the popups' mouse listeners if it is the press
 /// [`input`] gives, and returns what came of it; any other event is left to
 /// the window's dispatch (`None`).
@@ -41,12 +52,7 @@ pub(crate) fn dispatch(
     event: &PlatformInput,
     cx: &mut App,
 ) -> Option<DispatchEventResult> {
-    let PlatformInput::MouseDown(press) = event else {
-        return None;
-    };
-    if press.position != point(px(POSITION), px(POSITION)) {
-        return None;
-    }
+    let press = find(event)?;
     let listeners = &window.rendered_frame.mouse_listeners;
     let ranges: Vec<_> = window
         .rendered_frame

@@ -702,6 +702,35 @@ fn a_press_the_window_cannot_see_reaches_only_the_popups(cx: &mut TestAppContext
 }
 
 #[crate::test]
+fn a_press_the_window_cannot_see_reaches_only_the_popups_of_a_zoomed_window(
+    cx: &mut TestAppContext,
+) {
+    let fixture = fixture(cx, true, Placement::Beyond, Nested::No);
+    fixture.set_open(cx, true);
+    cx.update_window(fixture.window, |_, window, _| window.set_zoom(1.25))
+        .unwrap();
+    let pointer = fixture.read(cx, |window| window.mouse_position());
+    let mut platform = cx.test_window(fixture.window);
+
+    platform.simulate_input(crate::PopupFrame::outside_press());
+    assert_eq!(fixture.menu_downs_out.get(), 1);
+
+    {
+        let _held = cx.app.borrow_mut();
+        platform.simulate_input(crate::PopupFrame::outside_press());
+    }
+    cx.run_until_parked();
+    assert_eq!(fixture.menu_downs_out.get(), 2);
+
+    assert_eq!(fixture.field_downs_out.get(), 0);
+    assert_eq!(fixture.window_downs.get(), 0);
+    assert_eq!(
+        fixture.read(cx, |window| window.mouse_position()),
+        pointer
+    );
+}
+
+#[crate::test]
 fn a_press_the_window_cannot_see_leaves_a_click_in_progress(cx: &mut TestAppContext) {
     let fixture = fixture(cx, true, Placement::Beyond, Nested::No);
     fixture.set_open(cx, true);

@@ -214,7 +214,8 @@ impl Agents {
         Some(self.provider(provider).command).filter(|c| !c.is_empty()).unwrap_or_else(|| providers::get(provider).map_or(provider, |b| b.command).into())
     }
 
-    /// What lists `provider`'s models: its command and the catalog's args.
+    /// What lists `provider`'s models: its command and the catalog's args. A catalog with a `server` runs that one, beside
+    /// where the command is found, in its place.
     pub fn catalog_argv(&self, provider: &str) -> Vec<String> {
         let models = &providers::known(provider).models;
         std::iter::once(self.command(provider)).chain(models.args.iter().map(|a| a.to_string())).collect()
