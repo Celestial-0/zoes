@@ -143,6 +143,7 @@ impl Desktop {
         let screen = cx.new(|cx| canvas_view::SimCanvas::new(url, window, cx));
         let sub = cx.subscribe_in(&screen, window, move |this, _, ev: &canvas_view::ScreenEvent, window, cx| match ev {
             canvas_view::ScreenEvent::Shot(path) => this.sim_to_chat(Ask::Attach(path.clone()), cx),
+            canvas_view::ScreenEvent::Quote(text) => this.sim_quote(text, window, cx),
             canvas_view::ScreenEvent::Page => {
                 if let Some(b) = this.browsers.tabs.get_mut(&id) {
                     b.inspect = true;
@@ -180,35 +181,61 @@ impl Desktop {
         }
     }
 
-    /// Hands the page's ask to the chat a quote would go to; a TUI agent has it pasted.
-    fn sim_to_chat(&mut self, ask: Ask, cx: &mut Context<Self>) {
+    /// The agent a quote would go to, with its terminal and provider.
+    fn sim_chat(&mut self, cx: &mut Context<Self>) -> Option<(String, String, String)> {
         if self.agents.observe_only() {
-            return;
+            return None;
         }
         let choices = self.chat_choices(cx);
         let target = self.chat_target(&choices, cx).or_else(|| default_target(None, self.session(), &choices));
-        let Some((agent, terminal, provider)) = target.and_then(|t| self.agents.get(&t).map(|a| (t.clone(), a.terminal_id.clone(), a.provider.clone()))) else {
+        let chat = target.and_then(|t| self.agents.get(&t).map(|a| (t.clone(), a.terminal_id.clone(), a.provider.clone())));
+        if chat.is_none() {
             self.fail("No agent here to send it to. Start a session first.", cx);
-            return cx.notify();
-        };
+            cx.notify();
+        }
+        chat
+    }
+
+    /// Hands the page's ask to that agent; a TUI one has it pasted.
+    fn sim_to_chat(&mut self, ask: Ask, cx: &mut Context<Self>) {
+        let Some((agent, terminal, provider)) = self.sim_chat(cx) else { return };
         match (self.route(&terminal, cx), ask) {
             (Route::Chat, Ask::Attach(path)) => self.chat_draft_edit(&agent, cx, |d| d.drop_files(&[path])),
             (Route::Chat, Ask::Prompt(text)) => self.chat_command(&agent, chat::Command::Send(text), cx),
             (Route::Paste, Ask::Attach(path)) => self.send_input(&terminal, &term::paste_bytes(&path.to_string_lossy(), true), cx),
-            (Route::Paste, Ask::Prompt(text)) => {
-                self.send_input(&terminal, &term::paste_bytes(&text, true), cx);
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(crate::add_to_chat::SEND_AFTER).await;
-                    this.update(cx, |d, cx| d.send_input(&terminal, b"\r", cx))
-                })
-                .detach();
-            }
-            (Route::Blocked, _) => {
-                self.fail("This agent can't take pasted text right now.", cx);
-                return cx.notify();
-            }
+            (Route::Paste, Ask::Prompt(text)) => self.sim_paste_and_send(terminal, &text, cx),
+            (Route::Blocked, _) => return self.sim_blocked(cx),
         }
         self.flash_added(provider, cx);
+        cx.notify();
+    }
+
+    /// Puts what a device logged in that agent's input, for the user to say what to do with it, or sends it where the
+    /// user has quotes sent at once.
+    fn sim_quote(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((agent, terminal, provider)) = self.sim_chat(cx) else { return };
+        match (self.route(&terminal, cx), self.store.agents.send_now) {
+            (Route::Chat, true) => self.chat_command(&agent, chat::Command::Send(text.into()), cx),
+            (Route::Chat, false) => self.chats.composer.update(cx, |c, cx| c.add_text(&agent, text, window, cx)),
+            (Route::Paste, true) => self.sim_paste_and_send(terminal, text, cx),
+            (Route::Paste, false) => self.send_input(&terminal, &term::paste_bytes(text, true), cx),
+            (Route::Blocked, _) => return self.sim_blocked(cx),
+        }
+        self.flash_added(provider, cx);
+        cx.notify();
+    }
+
+    fn sim_paste_and_send(&mut self, terminal: String, text: &str, cx: &mut Context<Self>) {
+        self.send_input(&terminal, &term::paste_bytes(text, true), cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(crate::add_to_chat::SEND_AFTER).await;
+            this.update(cx, |d, cx| d.send_input(&terminal, b"\r", cx))
+        })
+        .detach();
+    }
+
+    fn sim_blocked(&mut self, cx: &mut Context<Self>) {
+        self.fail("This agent can't take pasted text right now.", cx);
         cx.notify();
     }
 }
