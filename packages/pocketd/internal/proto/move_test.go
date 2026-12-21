@@ -23,7 +23,7 @@ func TestMoveFramesMatchTheSharedGoldenContract(t *testing.T) {
 			w.MovedAt = 14800000
 		}
 		if state == "failed" {
-			w.Reason = "The connection closed"
+			w.Reason, w.Detail = "The agent exited 1", "mise ERROR Config files in /home/dev/app/feat/mise.toml are not trusted."
 		}
 		frames["session_move_"+state] = NewSessionMoveUpdate(w)
 	}

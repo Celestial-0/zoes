@@ -38,6 +38,7 @@ pub struct Move {
     pub new_agent_id: String,
     pub new_path: String,
     pub reason: String,
+    pub detail: String,
     pub moved_at: i64,
     pub summary_only: bool,
     pub can_delete: bool,
@@ -117,5 +118,17 @@ mod tests {
         assert!(agents.moves.is_empty());
         agents.apply(crate::event::registry_event(&frame, raw).unwrap());
         assert_eq!(agents.moves.len(), 1);
+    }
+
+    #[test]
+    fn a_failed_move_keeps_what_the_agent_last_printed() {
+        let raw = include_str!("../../../../pocketd/internal/proto/testdata/golden/server/session_move_failed.json");
+        let frame: crate::event::Frame = serde_json::from_str(raw).unwrap();
+        let mut agents = crate::Agents::default();
+        agents.apply(crate::event::registry_event(&frame, raw).unwrap());
+        let failed = &agents.moves["move-1"];
+        assert!(failed.failed());
+        assert_eq!(failed.reason, "The agent exited 1");
+        assert!(failed.detail.contains("are not trusted"));
     }
 }

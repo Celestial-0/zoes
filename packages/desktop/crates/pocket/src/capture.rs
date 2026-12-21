@@ -31,6 +31,12 @@ use std::time::{Duration, Instant};
 use workspace::{Doc, Tab};
 
 mod bots;
+mod script;
+mod serve;
+
+use script::{Action, Pan, Press, Target};
+pub use serve::ctl;
+use serve::serve;
 
 type Step = fn(&mut Desktop, &mut Window, &mut Context<Desktop>);
 
@@ -526,6 +532,23 @@ const STEPS: &[(&str, Step)] = &[
     }),
     ("add-menu", |d, _, cx| d.sidebar.read(cx).header.clone().update(cx, |h, cx| h.show(HeaderMenu::Add, cx))),
     ("organize-menu", |d, _, cx| d.sidebar.read(cx).header.clone().update(cx, |h, cx| h.show(HeaderMenu::Organize, cx))),
+    ("group-by-menu", |d, _, cx| {
+        d.sidebar.read(cx).header.clone().update(cx, |h, cx| {
+            h.show(HeaderMenu::Organize, cx);
+            h.group_flyout = true;
+        })
+    }),
+    ("group-by-status", |d, _, _| d.store.sections.group_by = store::sections::GroupBy::Status),
+    ("group-by-none", |d, _, _| d.store.sections.group_by = store::sections::GroupBy::None),
+    ("sidebar-scrolled", |d, _, cx| d.sidebar.read(cx).scroll_projects(84.)),
+    ("folds", |d, _, _| {
+        let sections = &mut d.store.sections;
+        sections.lanes_folded = vec![store::sections::Lane::Idle, store::sections::Lane::Failed];
+        (sections.other_folded, sections.pins_folded) = (true, true);
+        if let Some(work) = sections.groups.first().map(|g| g.id) {
+            sections.toggle_group(work);
+        }
+    }),
     ("sections", |d, _, cx| {
         let projects = d.projects(cx);
         let sections = &mut d.store.sections;
@@ -1537,11 +1560,6 @@ const STEPS: &[(&str, Step)] = &[
     ("dark", |d, window, cx| d.set_appearance(WindowAppearance::Dark, window, cx)),
     ("glass", |_, _, _| theme::set_glass(60)),
     ("opaque", |_, _, _| theme::set_glass(100)),
-    // `CAPTURE_BACKGROUND` is the picture's path.
-    ("background", |d, _, cx| {
-        d.store.appearance.background = next_arg("CAPTURE_BACKGROUND", ';');
-        crate::settings::show_background(d.store.appearance.background.as_deref(), cx);
-    }),
     ("syntax-github", |d, _, cx| syntax(d, store::SyntaxTheme::Github, cx)),
     ("syntax-one", |d, _, cx| syntax(d, store::SyntaxTheme::One, cx)),
     ("syntax-solarized", |d, _, cx| syntax(d, store::SyntaxTheme::Solarized, cx)),
@@ -1983,6 +2001,7 @@ const STEPS: &[(&str, Step)] = &[
         d.select_tree(project, Some("local-review".into()), cx);
     }),
     ("local-menu", |d, _, _| d.row_menu = d.project.clone().map(|project| RowMenu::Local { project, local: "local-review".into() })),
+    ("sidebar-menu", |d, window, cx| d.on_menu_event(crate::sidebar::row_menu::MenuEvent::Context(RowMenu::Sidebar, point(px(250.), px(420.))), window, cx)),
     ("rename-local", |d, window, cx| d.start_rename("local-review".into(), window, cx)),
     ("delete-local", |d, _, cx| d.ask_delete_local("local-review".into(), cx)),
     ("form-checkout", |d, _, cx| d.new_form.update(cx, |f, cx| f.toggle_picker(Picker::Checkout, cx))),
@@ -2009,42 +2028,8 @@ const STEPS: &[(&str, Step)] = &[
     }),
 ];
 
-/// Steps that drive real input through the window, each taking its next argument from the environment:
-/// `key` from `CAPTURE_KEYS` ("enter;cmd-shift-l"), `type` from `CAPTURE_TYPE` ("text|text"), `click` from
-/// `CAPTURE_CLICKS` ("x,y;x,y" in window points), `move` from `CAPTURE_MOVES` (the same), `drop` from `CAPTURE_DROPS` ("x,y,file;…"), `drag` from `CAPTURE_DRAGS` (the same), `paste-image` from `CAPTURE_PASTE` (a PNG),
-/// `pan` from `CAPTURE_PANS` ("x,y,dx,dy;…", a left-button drag), `pinch` from `CAPTURE_PINCHES` ("x,y,delta;…"),
-/// `import-theme` from `CAPTURE_THEMES` ("file;file"), `right-click` from `CAPTURE_CLICKS`; `clipboard` prints the clipboard's text.
+/// Steps that drive the window and take no argument; input that needs one is a script command (`script::Action`).
 const INPUT_STEPS: &[(&str, Step)] = &[
-    ("key", |_, window, cx| {
-        let Some(k) = next_arg("CAPTURE_KEYS", ';').and_then(|k| Keystroke::parse_with_os(&k, keys::OS).ok()) else { return };
-        window.defer(cx, move |window, cx| {
-            window.dispatch_keystroke(k.clone(), cx);
-            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: k }), cx);
-        });
-    }),
-    ("type", |_, window, cx| {
-        let Some(text) = next_arg("CAPTURE_TYPE", '|') else { return };
-        window.defer(cx, move |window, cx| {
-            for c in text.chars() {
-                let key = if c == ' ' { "space".to_string() } else { c.to_string() };
-                if let Ok(k) = Keystroke::parse_with_os(&key, keys::OS) {
-                    window.dispatch_keystroke(k, cx);
-                }
-            }
-        });
-    }),
-    ("click", |_, window, cx| {
-        let Some(at) = next_arg("CAPTURE_CLICKS", ';').and_then(|a| point_arg(&a)) else { return };
-        window.defer(cx, move |window, cx| {
-            let modifiers = Modifiers::default();
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
-            window.dispatch_event(
-                PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers, click_count: 1, first_mouse: false }),
-                cx,
-            );
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers, click_count: 1 }), cx);
-        });
-    }),
     // Prints the store as one `[store]` line, which `save_soon` doesn't write in capture mode.
     ("dump-store", |d, _, _| eprintln!("[store] {}", serde_json::to_string(&d.store).unwrap_or_default())),
     // Times 60 whole-window frames, each after a notify as the daemon poll and git refresh send, and prints their spread.
@@ -2065,149 +2050,8 @@ const INPUT_STEPS: &[(&str, Step)] = &[
             eprintln!("[bench] frames={frames} p50={:.2}ms p90={:.2}ms max={:.2}ms", ms(took[frames / 2]), ms(took[frames * 9 / 10]), ms(took[frames - 1]));
         });
     }),
-    ("right-click", |_, window, cx| {
-        let Some(at) = next_arg("CAPTURE_CLICKS", ';').and_then(|a| point_arg(&a)) else { return };
-        window.defer(cx, move |window, cx| {
-            let modifiers = Modifiers::default();
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
-            window.dispatch_event(
-                PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position: at, modifiers, click_count: 1, first_mouse: false }),
-                cx,
-            );
-            draw(window, cx);
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position: at, modifiers, click_count: 1 }), cx);
-        });
-    }),
     ("clipboard", |_, _, cx| eprintln!("[clipboard] {:?}", cx.read_from_clipboard().and_then(|c| c.text()))),
-    ("bench-scroll", |_, window, cx| {
-        let Some(arg) = next_arg("CAPTURE_SCROLLS", ';') else { return };
-        let Some((at, by)) = arg.match_indices(',').nth(1).and_then(|(i, _)| Some((point_arg(&arg[..i])?, point_arg(&arg[i + 1..])?))) else { return };
-        window.defer(cx, move |window, cx| {
-            let frames = 300usize;
-            let modifiers = Modifiers::default();
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
-            let mut took: Vec<Duration> = (0..frames)
-                .map(|_| {
-                    let t = Instant::now();
-                    let phases = [TouchPhase::Started, TouchPhase::Moved, TouchPhase::Ended];
-                    for (i, touch_phase) in phases.into_iter().enumerate() {
-                        let delta = if i == 2 { point(px(0.), px(0.)) } else { by };
-                        window.dispatch_event(
-                            PlatformInput::Scroll(ScrollEvent {
-                                position: at,
-                                delta: ScrollDelta::Pixels(delta),
-                                modifiers,
-                                touch_phase,
-                                source: ScrollSource::Pointer,
-                            }),
-                            cx,
-                        );
-                    }
-                    draw(window, cx);
-                    t.elapsed()
-                })
-                .collect();
-            took.sort();
-            let over = took.iter().filter(|d| d.as_secs_f64() * 1e3 > 8.3).count();
-            let ms = |d: Duration| d.as_secs_f64() * 1e3;
-            eprintln!(
-                "[bench-scroll] frames={frames} p50={:.2}ms p90={:.2}ms max={:.2}ms over8.3={over}",
-                ms(took[frames / 2]),
-                ms(took[frames * 9 / 10]),
-                ms(took[frames - 1])
-            );
-        });
-    }),
-    // A click with a frame drawn while the button is down, as a hand's gets: what the press changed shows before the release lands.
-    ("hand-click", |_, window, cx| {
-        let Some(at) = next_arg("CAPTURE_CLICKS", ';').and_then(|a| point_arg(&a)) else { return };
-        window.defer(cx, move |window, cx| {
-            let modifiers = Modifiers::default();
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
-            window.dispatch_event(
-                PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers, click_count: 1, first_mouse: false }),
-                cx,
-            );
-            draw(window, cx);
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers, click_count: 1 }), cx);
-        });
-    }),
-    // A click whose pointer shifts 2pt while the button is down, as a hand's does.
-    ("jiggle-click", |_, window, cx| {
-        let Some(at) = next_arg("CAPTURE_CLICKS", ';').and_then(|a| point_arg(&a)) else { return };
-        window.defer(cx, move |window, cx| {
-            let (modifiers, to) = (Modifiers::default(), at + point(px(2.), px(1.)));
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
-            window.dispatch_event(
-                PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers, click_count: 1, first_mouse: false }),
-                cx,
-            );
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: to, pressed_button: Some(MouseButton::Left), modifiers }), cx);
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: to, modifiers, click_count: 1 }), cx);
-        });
-    }),
-    // A pointer over the window for hover. AppKit drops mouse moves posted to an inactive window, since GPUI's window
-    // takes them only through its tracking area, which follows the real cursor.
-    ("move", |_, window, cx| {
-        let Some(at) = next_arg("CAPTURE_MOVES", ';').and_then(|a| point_arg(&a)) else { return };
-        window.defer(cx, move |window, cx| {
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
-        });
-    }),
-    // A Finder drop, but ending in a plain mouse up: the platform's Submit would activate the app.
-    ("drop", |_, window, cx| {
-        let Some(arg) = next_arg("CAPTURE_DROPS", ';') else { return };
-        let Some((at, file)) = arg.rsplit_once(',').and_then(|(at, file)| Some((point_arg(at)?, PathBuf::from(file)))) else { return };
-        window.defer(cx, move |window, cx| {
-            window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Entered { position: at, paths: ExternalPaths(vec![file].into()) }), cx);
-            window.dispatch_event(
-                PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }),
-                cx,
-            );
-        });
-    }),
-    // A Finder drag held over a point, not yet dropped.
-    ("drag", |_, window, cx| {
-        let Some(arg) = next_arg("CAPTURE_DRAGS", ';') else { return };
-        let Some((at, file)) = arg.rsplit_once(',').and_then(|(at, file)| Some((point_arg(at)?, PathBuf::from(file)))) else { return };
-        window.defer(cx, move |window, cx| {
-            _ = window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Entered { position: at, paths: ExternalPaths(vec![file].into()) }), cx)
-        });
-    }),
-    // Pastes the PNG with cmd-v, then puts back what the clipboard held.
-    ("paste-image", |_, window, cx| {
-        let Some(bytes) = next_arg("CAPTURE_PASTE", ';').and_then(|p| std::fs::read(p).ok()) else { return };
-        let held = cx.read_from_clipboard();
-        cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, bytes)));
-        window.defer(cx, move |window, cx| {
-            if let Ok(k) = Keystroke::parse("cmd-v") {
-                window.dispatch_keystroke(k, cx);
-            }
-            if let Some(held) = held {
-                cx.write_to_clipboard(held);
-            }
-        });
-    }),
-    ("pan", |_, window, cx| {
-        let Some(arg) = next_arg("CAPTURE_PANS", ';') else { return };
-        let Some((from, by)) = arg.match_indices(',').nth(1).and_then(|(i, _)| Some((point_arg(&arg[..i])?, point_arg(&arg[i + 1..])?))) else { return };
-        window.defer(cx, move |window, cx| {
-            let (modifiers, left) = (Modifiers::default(), Some(MouseButton::Left));
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: from, pressed_button: None, modifiers }), cx);
-            window.dispatch_event(
-                PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: from, modifiers, click_count: 1, first_mouse: false }),
-                cx,
-            );
-            for step in 1..=4 {
-                let position = from + by * (step as f32 / 4.);
-                window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: left, modifiers }), cx);
-            }
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: from + by, modifiers, click_count: 1 }), cx);
-        });
-    }),
-    // `pan` with a frame drawn after the press and each move, so what the press picks up is laid out before it moves; `hand-hold` stops before the release and `hand-release` lets go where the pointer is.
-    ("hand-pan", |_, window, cx| hand_drag(window, cx, true)),
-    ("hand-hold", |_, window, cx| hand_drag(window, cx, false)),
+    // Lets go of a `hand-hold` where the pointer is.
     ("hand-release", |_, window, cx| {
         window.defer(cx, |window, cx| {
             let position = window.mouse_position();
@@ -2216,43 +2060,6 @@ const INPUT_STEPS: &[(&str, Step)] = &[
                 cx,
             );
         });
-    }),
-    // A two-finger trackpad scroll: touch down, four moves of a quarter `dx`, `dy` each, then lift.
-    ("scroll", |_, window, cx| {
-        let Some(arg) = next_arg("CAPTURE_SCROLLS", ';') else { return };
-        let Some((at, by)) = arg.match_indices(',').nth(1).and_then(|(i, _)| Some((point_arg(&arg[..i])?, point_arg(&arg[i + 1..])?))) else { return };
-        window.defer(cx, move |window, cx| {
-            let modifiers = Modifiers::default();
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
-            let phases = [TouchPhase::Started, TouchPhase::Moved, TouchPhase::Moved, TouchPhase::Moved, TouchPhase::Ended];
-            for (i, touch_phase) in phases.into_iter().enumerate() {
-                let delta = if i == 4 { point(px(0.), px(0.)) } else { by * 0.25 };
-                window.dispatch_event(
-                    PlatformInput::Scroll(ScrollEvent {
-                        position: at,
-                        delta: ScrollDelta::Pixels(delta),
-                        modifiers,
-                        touch_phase,
-                        source: ScrollSource::Pointer,
-                    }),
-                    cx,
-                );
-            }
-        });
-    }),
-    ("pinch", |_, window, cx| {
-        let Some(arg) = next_arg("CAPTURE_PINCHES", ';') else { return };
-        let Some((at, delta)) = arg.rsplit_once(',').and_then(|(at, d)| Some((point_arg(at)?, d.trim().parse::<f32>().ok()?))) else { return };
-        window.defer(cx, move |window, cx| {
-            let modifiers = Modifiers::default();
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
-            window.dispatch_event(PlatformInput::Pinch(PinchEvent { position: at, delta, modifiers, phase: TouchPhase::Moved }), cx);
-        });
-    }),
-    // What Import does once its file picker, which no step can drive, hands back a file.
-    ("import-theme", |d, _, cx| {
-        let Some(file) = next_arg("CAPTURE_THEMES", ';') else { return };
-        d.import_theme(PathBuf::from(file), cx);
     }),
     // What the window coming to the front does, which a capture window never does.
     ("reload-themes", |d, _, cx| d.reload_themes(cx)),
@@ -2279,11 +2086,215 @@ const INPUT_STEPS: &[(&str, Step)] = &[
     }),
 ];
 
-thread_local! {
-    static TAKEN: std::cell::RefCell<std::collections::HashMap<&'static str, usize>> = Default::default();
+/// Does `command`, other than the runner's own `wait`, `shot` and `quit`.
+fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) -> Result<(), String> {
+    let modifiers = Modifiers::default();
+    match command {
+        Action::Step(name) => step(name).ok_or_else(|| format!("no step `{name}`"))?(d, window, cx),
+        Action::Reset => reset(d, window, cx),
+        Action::Key(combo) => {
+            let k = Keystroke::parse_with_os(combo, keys::OS).map_err(|e| format!("key {combo}: {e}"))?;
+            window.defer(cx, move |window, cx| {
+                window.dispatch_keystroke(k.clone(), cx);
+                window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: k }), cx);
+            });
+        }
+        Action::Type(text) => {
+            let text = text.clone();
+            window.defer(cx, move |window, cx| {
+                for c in text.chars() {
+                    let key = if c == ' ' { "space".to_string() } else { c.to_string() };
+                    if let Ok(k) = Keystroke::parse_with_os(&key, keys::OS) {
+                        window.dispatch_keystroke(k, cx);
+                    }
+                }
+            });
+        }
+        Action::Press(press, target) => {
+            let (at, press) = (locate(window, target)?, *press);
+            let button = if press == Press::Right { MouseButton::Right } else { MouseButton::Left };
+            let to = if press == Press::Jiggle { at + point(px(2.), px(1.)) } else { at };
+            window.defer(cx, move |window, cx| {
+                window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
+                window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position: at, modifiers, click_count: 1, first_mouse: false }), cx);
+                match press {
+                    Press::Right | Press::Hand => draw(window, cx),
+                    Press::Jiggle => {
+                        window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: to, pressed_button: Some(button), modifiers }), cx);
+                    }
+                    Press::Click => {}
+                }
+                window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position: to, modifiers, click_count: 1 }), cx);
+            });
+        }
+        // A pointer over the window for hover. AppKit drops mouse moves posted to an inactive window, since GPUI's window
+        // takes them only through its tracking area, which follows the real cursor.
+        Action::Move(target) => {
+            let at = locate(window, target)?;
+            window.defer(cx, move |window, cx| {
+                window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
+            });
+        }
+        // A Finder drag held over a point; a drop ends in a plain mouse up, since the platform's Submit would activate the app.
+        Action::File { at, file, drop } => {
+            let (at, file, drop) = (locate(window, at)?, file.clone(), *drop);
+            window.defer(cx, move |window, cx| {
+                window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Entered { position: at, paths: ExternalPaths(vec![file].into()) }), cx);
+                if drop {
+                    window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers, click_count: 1 }), cx);
+                }
+            });
+        }
+        // Pastes the PNG with cmd-v, then puts back what the clipboard held.
+        Action::PasteImage(png) => {
+            let bytes = std::fs::read(png).map_err(|e| format!("paste-image {}: {e}", png.display()))?;
+            let held = cx.read_from_clipboard();
+            cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, bytes)));
+            window.defer(cx, move |window, cx| {
+                if let Ok(k) = Keystroke::parse("cmd-v") {
+                    window.dispatch_keystroke(k, cx);
+                }
+                if let Some(held) = held {
+                    cx.write_to_clipboard(held);
+                }
+            });
+        }
+        // What Import does once its file picker, which no step can drive, hands back a file.
+        Action::ImportTheme(file) => d.import_theme(file.clone(), cx),
+        Action::Background(picture) => {
+            d.store.appearance.background = Some(picture.to_string_lossy().into_owned());
+            crate::settings::show_background(d.store.appearance.background.as_deref(), cx);
+        }
+        Action::Pan(pan, target, (dx, dy)) => {
+            let (from, by) = (locate(window, target)?, point(px(*dx), px(*dy)));
+            match pan {
+                Pan::Hand | Pan::Hold => hand_drag(window, cx, (from, by), *pan == Pan::Hand),
+                Pan::Drag => window.defer(cx, move |window, cx| {
+                    let left = Some(MouseButton::Left);
+                    window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: from, pressed_button: None, modifiers }), cx);
+                    window.dispatch_event(
+                        PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: from, modifiers, click_count: 1, first_mouse: false }),
+                        cx,
+                    );
+                    for step in 1..=4 {
+                        let position = from + by * (step as f32 / 4.);
+                        window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: left, modifiers }), cx);
+                    }
+                    window
+                        .dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: from + by, modifiers, click_count: 1 }), cx);
+                }),
+            }
+        }
+        Action::Scroll { at, by: (dx, dy), bench } => {
+            let (at, by) = (locate(window, at)?, point(px(*dx), px(*dy)));
+            if *bench {
+                window.defer(cx, move |window, cx| bench_scroll(window, cx, at, by));
+            } else {
+                // A two-finger trackpad scroll: touch down, four moves of a quarter `dx`, `dy` each, then lift.
+                window.defer(cx, move |window, cx| {
+                    window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
+                    let phases = [TouchPhase::Started, TouchPhase::Moved, TouchPhase::Moved, TouchPhase::Moved, TouchPhase::Ended];
+                    for (i, touch_phase) in phases.into_iter().enumerate() {
+                        let delta = if i == 4 { point(px(0.), px(0.)) } else { by * 0.25 };
+                        window.dispatch_event(
+                            PlatformInput::Scroll(ScrollEvent {
+                                position: at,
+                                delta: ScrollDelta::Pixels(delta),
+                                modifiers,
+                                touch_phase,
+                                source: ScrollSource::Pointer,
+                            }),
+                            cx,
+                        );
+                    }
+                });
+            }
+        }
+        Action::Pinch(target, delta) => {
+            let (at, delta) = (locate(window, target)?, *delta);
+            window.defer(cx, move |window, cx| {
+                window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
+                window.dispatch_event(PlatformInput::Pinch(PinchEvent { position: at, delta, modifiers, phase: TouchPhase::Moved }), cx);
+            });
+        }
+        Action::Wait(_) | Action::Shot(_) | Action::Quit => {}
+    }
+    Ok(())
 }
 
-/// The next of `var`'s `sep`-separated arguments.
+/// Scrolls by `by` 300 times, a frame each, and prints the frames' spread.
+fn bench_scroll(window: &mut Window, cx: &mut App, at: Point<Pixels>, by: Point<Pixels>) {
+    let frames = 300usize;
+    let modifiers = Modifiers::default();
+    window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
+    let mut took: Vec<Duration> = (0..frames)
+        .map(|_| {
+            let t = Instant::now();
+            let phases = [TouchPhase::Started, TouchPhase::Moved, TouchPhase::Ended];
+            for (i, touch_phase) in phases.into_iter().enumerate() {
+                let delta = if i == 2 { point(px(0.), px(0.)) } else { by };
+                window.dispatch_event(
+                    PlatformInput::Scroll(ScrollEvent {
+                        position: at,
+                        delta: ScrollDelta::Pixels(delta),
+                        modifiers,
+                        touch_phase,
+                        source: ScrollSource::Pointer,
+                    }),
+                    cx,
+                );
+            }
+            draw(window, cx);
+            t.elapsed()
+        })
+        .collect();
+    took.sort();
+    let over = took.iter().filter(|d| d.as_secs_f64() * 1e3 > 8.3).count();
+    let ms = |d: Duration| d.as_secs_f64() * 1e3;
+    eprintln!(
+        "[bench-scroll] frames={frames} p50={:.2}ms p90={:.2}ms max={:.2}ms over8.3={over}",
+        ms(took[frames / 2]),
+        ms(took[frames * 9 / 10]),
+        ms(took[frames - 1])
+    );
+}
+
+fn locate(window: &Window, target: &Target) -> Result<Point<Pixels>, String> {
+    match target {
+        Target::At(x, y) => Ok(point(px(*x), px(*y))),
+        Target::Id(ids) => find(&element_ids(window), ids).map(|b| b.center()).ok_or_else(|| {
+            let hint = if cfg!(feature = "capture") { "" } else { " (ids need --features capture)" };
+            format!("no element #{} on screen{hint}", ids.join(" #"))
+        }),
+    }
+}
+
+/// The bounds of the topmost element whose own id matches the last of `ids`, inside elements matching the others in
+/// order: `[body, input-state]` is an `input-state` anywhere inside a `body`.
+fn find(elements: &[(Vec<String>, Bounds<Pixels>)], ids: &[String]) -> Option<Bounds<Pixels>> {
+    let (leaf, outer) = ids.split_last()?;
+    let holds = |path: &[String]| {
+        let Some((own, ancestors)) = path.split_last() else { return false };
+        let mut ancestors = ancestors.iter();
+        glob(leaf, own) && outer.iter().all(|w| ancestors.any(|a| glob(w, a)))
+    };
+    elements.iter().rev().find(|(path, _)| holds(path)).map(|(_, b)| *b)
+}
+
+/// Whether `text` matches `pattern`, where each `*` stands for any text.
+fn glob(pattern: &str, text: &str) -> bool {
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or_default();
+    let Some(mut rest) = text.strip_prefix(first) else { return false };
+    let parts: Vec<&str> = parts.collect();
+    let Some((last, middle)) = parts.split_last() else { return rest.is_empty() };
+    for part in middle {
+        let Some(at) = rest.find(part) else { return false };
+        rest = &rest[at + part.len()..];
+    }
+    rest.len() >= last.len() && rest.ends_with(last)
+}
+
 /// Every named step: the screens', the input ones and the bots.v2 screens'.
 fn steps() -> impl Iterator<Item = &'static (&'static str, Step)> {
     STEPS.iter().chain(INPUT_STEPS).chain(bots::STEPS)
@@ -2293,20 +2304,9 @@ fn step_names() -> impl Iterator<Item = &'static str> {
     steps().map(|(n, _)| *n)
 }
 
-fn next_arg(var: &'static str, sep: char) -> Option<String> {
-    let all = std::env::var(var).ok()?;
-    let n = TAKEN.with(|t| {
-        let mut t = t.borrow_mut();
-        let n = t.entry(var).or_default();
-        *n += 1;
-        *n - 1
-    });
-    all.split(sep).nth(n).map(str::to_string)
-}
-
-fn point_arg(s: &str) -> Option<Point<Pixels>> {
-    let (x, y) = s.split_once(',')?;
-    Some(point(px(x.trim().parse().ok()?), px(y.trim().parse().ok()?)))
+/// The named step, including the per-agent `settings-<agent>`, `model-<agent>` and `default-<agent>`.
+fn step(name: &str) -> Option<Step> {
+    steps().find(|(n, _)| *n == name).map(|(_, f)| *f).or_else(|| provider_step(name))
 }
 
 /// Lists `entry`'s models in whichever model panel is open, its tab in the rail's view.
@@ -2562,11 +2562,12 @@ fn fixture(d: &mut Desktop, scenario: &str) {
     }
 }
 
-/// `pocket-desktop --capture <dir> <name>=<step>,<step> …` renders each screen in an off-screen,
-/// unfocused window, writes `<dir>/impl-<name>.png` and quits.
+/// `pocket-desktop --capture <dir> [--serve <socket>] <spec> …` runs each spec (see `script`) in an off-screen,
+/// unfocused window, then quits, or with `--serve` runs what `<socket>` is sent until `quit`.
 pub struct Capture {
     dir: PathBuf,
-    screens: Vec<(String, Vec<Step>)>,
+    specs: Vec<Vec<Action>>,
+    serve: Option<PathBuf>,
 }
 
 /// Two Claude Code accounts on this Mac, one at its limit, and a Codex login nobody signed in to.
@@ -2635,21 +2636,28 @@ impl Capture {
         if flag != "--capture" {
             return None;
         }
-        let Some((dir, specs)) = rest.split_first() else { fail("usage: --capture <dir> <name>=<step>,<step> …") };
-        let screens = specs
+        let Some((dir, mut specs)) = rest.split_first() else { fail("usage: --capture <dir> [--serve <socket>] <spec> …") };
+        let mut serve = None;
+        if specs.first().is_some_and(|flag| flag == "--serve") {
+            let Some(socket) = specs.get(1) else { fail("--serve takes a socket path") };
+            (serve, specs) = (Some(PathBuf::from(socket)), &specs[2..]);
+        }
+        let known = |name: &str| step(name).is_some();
+        let specs = specs
             .iter()
             .map(|spec| {
-                let (name, list) = spec.split_once('=').unwrap_or((spec, ""));
-                let steps = list.split(',').filter(|s| !s.is_empty()).map(|s| {
-                    steps().find(|(n, _)| *n == s).map(|(_, f)| *f).or_else(|| provider_step(s)).unwrap_or_else(|| {
-                        let known: Vec<&str> = step_names().collect();
-                        fail(&format!("unknown step '{s}' in {spec}; known: {}, settings-<agent>, model-<agent>", known.join(", ")))
-                    })
-                });
-                (name.to_string(), steps.collect())
+                let parsed = if spec.ends_with(".txt") && !spec.contains('=') {
+                    std::fs::read_to_string(spec).map_err(|e| e.to_string()).and_then(|text| script::parse_script(&text, known))
+                } else {
+                    script::parse_spec(spec, known)
+                };
+                parsed.unwrap_or_else(|e| {
+                    let names: Vec<&str> = step_names().collect();
+                    fail(&format!("{spec}: {e}; known steps: {}, settings-<agent>, model-<agent>", names.join(", ")))
+                })
             })
             .collect();
-        Some(Self { dir: dir.into(), screens })
+        Some(Self { dir: dir.into(), specs, serve })
     }
 
     /// Never ordered on screen; parked far away too, so the real cursor can't trigger hover styles.
@@ -2673,35 +2681,97 @@ impl Capture {
             d.capturing = true;
             d.agents.bots_enabled = true;
         });
+        window.update(cx, |_, window, _| record_element_ids(window)).ok();
         cx.spawn(async move |cx| {
             settle(cx, window, &desktop, 1500).await;
-            // CAPTURE_KEEP=1 resets only before the first screen, so later ones photograph one journey as it goes on.
+            // CAPTURE_KEEP=1 resets only before the first spec, so later ones photograph one journey as it goes on.
             let keep = std::env::var_os("CAPTURE_KEEP").is_some();
-            for (i, (name, steps)) in self.screens.iter().enumerate() {
-                let first = (!keep || i == 0).then_some(reset as Step);
-                for step in first.into_iter().chain(steps.iter().copied()) {
-                    cx.update_window(window, |_, window, cx| desktop.update(cx, |d, cx| step(d, window, cx))).ok();
-                    settle(cx, window, &desktop, 300).await;
-                }
-                settle(cx, window, &desktop, 300).await;
-                // CAPTURE_PAUSE_MS holds each screen that long, for someone watching the held window.
-                if let Some(ms) = std::env::var("CAPTURE_PAUSE_MS").ok().and_then(|ms| ms.parse().ok()) {
-                    settle(cx, window, &desktop, ms).await;
-                }
-                let path = self.dir.join(format!("impl-{name}.png"));
-                match cx.update_window(window, |_, window, cx| shoot(window, cx, &path)) {
-                    #[expect(clippy::print_stdout, reason = "drive.sh reads each screenshot path from stdout")]
-                    Ok(Ok(())) => println!("{}", path.display()),
-                    Ok(Err(e)) => eprintln!("{name}: {e}"),
-                    Err(e) => eprintln!("{name}: {e}"),
+            for (i, commands) in self.specs.iter().enumerate() {
+                let first = (!keep || i == 0).then_some(&Action::Reset);
+                for command in first.into_iter().chain(commands) {
+                    match exec(cx, window, &desktop, &self.dir, command).await {
+                        Ok(Done::Quit) => return cx.update(|cx| cx.quit()),
+                        #[expect(clippy::print_stdout, reason = "drive.sh reads each screenshot path from stdout")]
+                        Ok(Done::Shot(Shot { png: Ok(png), .. })) => println!("{}", png.display()),
+                        // A shot the platform can't save leaves its layout; drive.sh sees the missing picture.
+                        Ok(Done::Shot(Shot { name, png: Err(e), .. })) => eprintln!("{name}: {e}"),
+                        Ok(Done::Ran) => {}
+                        Err(e) => {
+                            eprintln!("pocket-desktop: {e}");
+                            std::process::exit(1)
+                        }
+                    }
                 }
             }
-            if !holding() {
+            if let Some(socket) = &self.serve {
+                // Served lines start from the reset every spec starts from, past the first run's welcome.
+                if self.specs.is_empty() {
+                    exec(cx, window, &desktop, &self.dir, &Action::Reset).await.ok();
+                }
+                serve(cx, window, &desktop, &self.dir, socket).await;
+            } else if !holding() {
                 cx.update(|cx| cx.quit());
             }
         })
         .detach();
     }
+}
+
+enum Done {
+    Ran,
+    Shot(Shot),
+    Quit,
+}
+
+struct Shot {
+    name: String,
+    png: Result<PathBuf, String>,
+    layout: PathBuf,
+}
+
+/// Runs one command, then lets the window settle.
+async fn exec(cx: &mut AsyncApp, window: AnyWindowHandle, desktop: &Entity<Desktop>, dir: &Path, command: &Action) -> Result<Done, String> {
+    match command {
+        Action::Quit => Ok(Done::Quit),
+        Action::Wait(ms) => {
+            settle(cx, window, desktop, *ms).await;
+            Ok(Done::Ran)
+        }
+        Action::Shot(name) => {
+            settle(cx, window, desktop, 300).await;
+            // CAPTURE_PAUSE_MS holds each screen that long, for someone watching the held window.
+            if let Some(ms) = std::env::var("CAPTURE_PAUSE_MS").ok().and_then(|ms| ms.parse().ok()) {
+                settle(cx, window, desktop, ms).await;
+            }
+            let (png, layout) = (dir.join(format!("impl-{name}.png")), dir.join(format!("impl-{name}.layout.json")));
+            let png = cx
+                .update_window(window, |_, window, cx| {
+                    draw(window, cx);
+                    std::fs::write(&layout, layout_json(&element_ids(window))).map_err(|e| format!("{}: {e}", layout.display()))?;
+                    Ok::<_, String>(save(window, &png).map(|()| png.clone()))
+                })
+                .map_err(|e| e.to_string())??;
+            Ok(Done::Shot(Shot { name: name.clone(), png, layout }))
+        }
+        command => {
+            cx.update_window(window, |_, window, cx| desktop.update(cx, |d, cx| perform(command, d, window, cx))).map_err(|e| e.to_string())??;
+            settle(cx, window, desktop, 300).await;
+            Ok(Done::Ran)
+        }
+    }
+}
+
+/// Elements as `impl-<name>.layout.json` lists them, in paint order: own id, the path of ids from the outermost, and
+/// shown bounds in window points.
+fn layout_json(elements: &[(Vec<String>, Bounds<Pixels>)]) -> String {
+    let rows: Vec<serde_json::Value> = elements
+        .iter()
+        .map(|(path, b)| {
+            let (x, y, w, h) = (f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height));
+            json!({ "id": path.last(), "path": path, "x": x, "y": y, "w": w, "h": h })
+        })
+        .collect();
+    serde_json::to_string_pretty(&rows).unwrap_or_default()
 }
 
 /// Scrolls the shown chat to `rows` rows after its `n`th prompt (before, if negative). By row, not by pixels: the list
@@ -2813,9 +2883,7 @@ async fn settle(cx: &mut AsyncApp, window: AnyWindowHandle, desktop: &Entity<Des
 }
 
 /// Each step is its own deferred call, so what the one before emitted is handled first, as between a hand's events.
-fn hand_drag(window: &mut Window, cx: &mut App, release: bool) {
-    let Some(arg) = next_arg("CAPTURE_PANS", ';') else { return };
-    let Some((from, by)) = arg.match_indices(',').nth(1).and_then(|(i, _)| Some((point_arg(&arg[..i])?, point_arg(&arg[i + 1..])?))) else { return };
+fn hand_drag(window: &mut Window, cx: &mut App, (from, by): (Point<Pixels>, Point<Pixels>), release: bool) {
     window.defer(cx, move |window, cx| {
         let modifiers = Modifiers::default();
         window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: from, pressed_button: None, modifiers }), cx);
@@ -2857,11 +2925,6 @@ fn draw(window: &mut Window, cx: &mut App) {
     window.draw(cx).clear(cx);
 }
 
-fn shoot(window: &mut Window, cx: &mut App, path: &Path) -> Result<(), String> {
-    draw(window, cx);
-    save(window, path)
-}
-
 #[cfg(feature = "capture")]
 fn save(window: &Window, path: &Path) -> Result<(), String> {
     let image = window.render_to_image().map_err(|e| e.to_string())?;
@@ -2871,6 +2934,24 @@ fn save(window: &Window, path: &Path) -> Result<(), String> {
 #[cfg(not(feature = "capture"))]
 fn save(_: &Window, _: &Path) -> Result<(), String> {
     Err("rebuild with --features capture".into())
+}
+
+#[cfg(feature = "capture")]
+fn record_element_ids(window: &mut Window) {
+    window.record_element_ids(true);
+}
+
+#[cfg(not(feature = "capture"))]
+fn record_element_ids(_: &mut Window) {}
+
+#[cfg(feature = "capture")]
+fn element_ids(window: &Window) -> Vec<(Vec<String>, Bounds<Pixels>)> {
+    window.element_ids()
+}
+
+#[cfg(not(feature = "capture"))]
+fn element_ids(_: &Window) -> Vec<(Vec<String>, Bounds<Pixels>)> {
+    Vec::new()
 }
 
 fn syntax(d: &mut Desktop, palette: store::SyntaxTheme, cx: &mut Context<Desktop>) {
@@ -3010,7 +3091,8 @@ fn capture_one_form(d: &mut Desktop, name: &str, machine: &str, window: &mut Win
 
 #[cfg(test)]
 mod tests {
-    use super::{step_names, steps};
+    use super::{find, layout_json, step_names, steps};
+    use gpui_kit::{Bounds, Pixels, point, px, size};
     use std::collections::HashSet;
 
     #[test]
@@ -3023,7 +3105,100 @@ mod tests {
     #[test]
     fn the_bots_table_is_searched_with_the_others() {
         assert!(steps().any(|(n, _)| *n == "session"));
-        assert!(steps().any(|(n, _)| *n == "key"));
-        assert!(steps().count() >= 435);
+        assert!(steps().any(|(n, _)| *n == "dump-store"));
+        assert!(steps().count() >= 418);
+    }
+
+    #[test]
+    fn no_step_hides_a_script_command() {
+        let commands = [
+            "key",
+            "type",
+            "click",
+            "right-click",
+            "hand-click",
+            "jiggle-click",
+            "move",
+            "drag",
+            "drop",
+            "paste-image",
+            "import-theme",
+            "background",
+            "pan",
+            "hand-pan",
+            "hand-hold",
+            "scroll",
+            "bench-scroll",
+            "pinch",
+            "shot",
+            "reset",
+            "quit",
+            "fixture",
+            "env",
+        ];
+        let hidden: Vec<&str> = commands.into_iter().filter(|c| steps().any(|(n, _)| n == c)).collect();
+        assert!(hidden.is_empty(), "steps named like commands: {hidden:?}");
+    }
+
+    fn at(x: f32) -> Bounds<Pixels> {
+        Bounds { origin: point(px(x), px(0.)), size: size(px(10.), px(10.)) }
+    }
+
+    fn ids(path: &str) -> Vec<String> {
+        path.split(' ').map(str::to_string).collect()
+    }
+
+    #[test]
+    fn an_id_finds_the_topmost_element_it_names_inside_the_ones_named_before_it() {
+        let elements =
+            [(ids("root sidebar list row"), at(0.)), (ids("root rows"), at(20.)), (ids("root menu row"), at(40.)), (ids("root menu row icon"), at(60.))];
+        assert_eq!(find(&elements, &ids("row")), Some(at(40.)));
+        assert_eq!(find(&elements, &ids("sidebar row")), Some(at(0.)));
+        assert_eq!(find(&elements, &ids("root sidebar list row")), Some(at(0.)));
+        assert_eq!(find(&elements, &ids("ows")), None);
+        assert_eq!(find(&elements, &ids("menu sidebar row")), None);
+        assert_eq!(find(&elements, &ids("list sidebar row")), None);
+    }
+
+    #[test]
+    fn an_id_holding_a_path_is_one_id_and_a_star_stands_for_any_text() {
+        let row = "aside-tree:/tmp/verify-zoes.x/home/code/app-android.worktrees/fix-ota-resume".to_string();
+        let delete = "aside-delete:/tmp/verify-zoes.x/home/code/app-android.worktrees/fix-ota-resume".to_string();
+        let elements = [(vec!["rows".into(), row.clone()], at(0.)), (vec!["rows".into(), row.clone(), delete], at(40.))];
+        assert_eq!(find(&elements, std::slice::from_ref(&row)), Some(at(0.)));
+        assert_eq!(find(&elements, &ids("aside-tree:*/fix-ota-resume")), Some(at(0.)));
+        assert_eq!(find(&elements, &ids("aside-delete:*")), Some(at(40.)));
+        assert_eq!(find(&elements, &ids("fix-ota-resume")), None);
+        assert_eq!(find(&elements, &ids("*fix-ota")), None);
+    }
+
+    #[test]
+    fn every_checked_in_scenario_parses() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../.ui-review/scenarios");
+        let scripts: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "txt")).collect();
+        assert!(!scripts.is_empty());
+        for path in scripts {
+            let text = std::fs::read_to_string(&path).unwrap();
+            if let Err(e) = super::script::parse_script(&text, |name| super::step(name).is_some()) {
+                panic!("{}: {e}", path.display());
+            }
+        }
+    }
+
+    #[test]
+    fn a_layout_lists_each_element_in_window_points() {
+        let b = Bounds { origin: point(px(1.5), px(2.)), size: size(px(30.), px(4.)) };
+        let rows: serde_json::Value = serde_json::from_str(&layout_json(&[(ids("a b:/c"), b)])).unwrap();
+        assert_eq!(rows, serde_json::json!([{ "id": "b:/c", "path": ["a", "b:/c"], "x": 1.5, "y": 2.0, "w": 30.0, "h": 4.0 }]));
+    }
+
+    #[test]
+    fn every_step_ui_review_names_is_still_that_step() {
+        let config = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../.ui-review/config.json");
+        let config: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(config).unwrap()).unwrap();
+        let named = config["screens"].as_object().unwrap().values().filter_map(|s| s["capture"].as_array()).flatten().filter_map(|s| s.as_str());
+        let gone: std::collections::BTreeSet<&str> = named.filter(|n| super::step(n).is_none()).collect();
+        // config.json named these before scripts existed; no step has had them since.
+        assert_eq!(gone, ["comment", "rail"].into());
     }
 }
