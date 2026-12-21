@@ -1,0 +1,10 @@
+# A chat started from New session, with a follow-up typed in its composer.
+fixture sessions
+key cmd-n
+click #new-session-body #input-state
+type Start
+key enter
+wait 900
+click #pane:0 #input-state
+type Now add a test
+shot chat-typed

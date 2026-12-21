@@ -58,6 +58,7 @@
 // FIXTURE_BOAT_DELETE=fail refuses host.remove of a Boat machine, as Boat does while it can't delete the sandbox.
 // FIXTURE_MOVE_RUN=1 carries a session.move to devbox through packing, sending and opening to moved, as pocketd does: while it
 // opens, devbox lists the worktree /home/dev/.zoes/worktrees/app-android/move-<id>, and once moved starts "moved" there.
+// FIXTURE_MOVE_DETAIL=<output> (with FIXTURE_MOVE=failed) fails the move as an agent that exited 1 after printing <output>, or leaves it out when empty.
 // FIXTURE_MOVE_REFUSE=<reason> refuses every session.move with that reason, as pocketd does when it can't find the session.
 // FIXTURE_HOST_STATUS_FAILS=n refuses devbox's first n status asks, as a pocketd still starting does.
 // This Mac and devbox answer `stats` with readings a second apart however fast they're asked: devbox runs hot (CPU near 90%, memory
@@ -1884,13 +1885,14 @@ const hostLinksList = () => JSON.stringify({type:"host.links.list",links:[...hos
 const machineClients = new WeakSet<Ws>();
 const moveClients = new WeakSet<Ws>();
 const MOVE = process.env.FIXTURE_MOVE;
+const MOVE_DETAIL = process.env.FIXTURE_MOVE_DETAIL;
 if (MOVE) {const host=hosts.find(h=>h.id==="devbox");if(host)host.name="vps";}
 const sourceMove = () => summaries.find(a => a.id === "parser") ?? summaries[0];
 const moveStates = new Map<string, any>();
 if (MOVE && MOVE !== "picker" && MOVE !== "choice") {
   const a=sourceMove();
   const state=MOVE === "from-host" ? "moved" : MOVE;
-  moveStates.set("move-fixture", {requestId:"move-fixture",agentId:MOVE === "from-host" ? "devbox/old-parser" : a.id,machineId:MOVE === "from-host" ? "" : "devbox",machineName:MOVE === "from-host" ? "this Mac" : "vps",sourceMachine:MOVE === "from-host" ? "devbox" : "",sourceName:MOVE === "from-host" ? "vps" : "this Mac",sourcePath:MOVE === "from-host" ? "/home/dev/code/app-android-old" : a.cwd,provider:"claude",state,step:state === "failed" ? "sending" : state === "moved" ? "opening" : state === "waiting" ? "packing" : "sending",commits:3,files:4,bytes:217088,newAgentId:state === "moved" ? (MOVE === "from-host" ? a.id : "devbox/search") : undefined,newPath:state === "moved" ? (MOVE === "from-host" ? a.cwd : "/home/dev/code/app-android-search") : undefined,reason:state === "failed" ? "The connection to vps closed." : undefined,movedAt:state === "moved" ? new Date().setHours(14,32,0,0) : undefined,summaryOnly:false,canDelete:MOVE !== "from-host",oldDeleted:false,needsConfirm:false,held:state === "waiting" ? [{id:"held-fixture",text:"Run the tests before you continue."}] : [],askedBy:"owner:fixture",allowedBy:"owner:fixture"});
+  moveStates.set("move-fixture", {requestId:"move-fixture",agentId:MOVE === "from-host" ? "devbox/old-parser" : a.id,machineId:MOVE === "from-host" ? "" : "devbox",machineName:MOVE === "from-host" ? "this Mac" : "vps",sourceMachine:MOVE === "from-host" ? "devbox" : "",sourceName:MOVE === "from-host" ? "vps" : "this Mac",sourcePath:MOVE === "from-host" ? "/home/dev/code/app-android-old" : a.cwd,provider:"claude",state,step:state === "failed" ? "sending" : state === "moved" ? "opening" : state === "waiting" ? "packing" : "sending",commits:3,files:4,bytes:217088,newAgentId:state === "moved" ? (MOVE === "from-host" ? a.id : "devbox/search") : undefined,newPath:state === "moved" ? (MOVE === "from-host" ? a.cwd : "/home/dev/code/app-android-search") : undefined,reason:state === "failed" ? (MOVE_DETAIL === undefined ? "The connection to vps closed." : "The agent exited 1") : undefined,detail:state === "failed" ? MOVE_DETAIL || undefined : undefined,movedAt:state === "moved" ? new Date().setHours(14,32,0,0) : undefined,summaryOnly:false,canDelete:MOVE !== "from-host",oldDeleted:false,needsConfirm:false,held:state === "waiting" ? [{id:"held-fixture",text:"Run the tests before you continue."}] : [],askedBy:"owner:fixture",allowedBy:"owner:fixture"});
   if (state === "waiting") a.status="working";
 }
 // Steps a move through to moved, a phase every FIXTURE_MOVE_RUN_MS (default 900ms), listing devbox's staging worktree while it opens.
