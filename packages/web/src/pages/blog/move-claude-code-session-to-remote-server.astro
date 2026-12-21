@@ -1,7 +1,7 @@
 ---
 import Blog from "../../layouts/Blog.astro";
 ---
-<Blog title="Move a Claude Code session to a remote server – Zoes, coding agent workspace" description="Move a running Claude Code or Codex session from your Mac to a Linux box over SSH, with the branch, uncommitted files and conversation. DIY and Zoes." path="/blog/move-claude-code-session-to-remote-server" article={{author: "Minh Ngo", published: "2026-11-23", modified: "2026-12-17"}}>
+<Blog title="Move a Claude Code session to a remote server – Zoes, coding agent workspace" description="Move a running Claude Code or Codex session from your Mac to a Linux box over SSH, with the branch, uncommitted files and conversation. DIY and Zoes." path="/blog/move-claude-code-session-to-remote-server" article={{author: "Minh Ngo", published: "2026-11-23", modified: "2026-12-19"}}>
 	<script is:inline slot="head" type="application/ld+json">
 {
 	"@context": "https://schema.org",
@@ -12,7 +12,7 @@ import Blog from "../../layouts/Blog.astro";
 			"headline": "How to move a Claude Code session to a remote server, conversation included",
 			"description": "Move a running Claude Code or Codex session from your Mac to a Linux box over SSH, with the branch, uncommitted files and conversation. DIY and Zoes.",
 			"datePublished": "2026-11-23",
-			"dateModified": "2026-12-17",
+			"dateModified": "2026-12-19",
 			"inLanguage": "en",
 			"keywords": "move claude code session to another machine, transfer claude code conversation to another computer, continue claude code session on remote server, run claude code on remote server from mac, hand off codex session to remote machine, claude --resume another machine",
 			"author": { "@type": "Person", "name": "Minh Ngo" },
@@ -25,8 +25,8 @@ import Blog from "../../layouts/Blog.astro";
 			"@type": "FAQPage",
 			"mainEntity": [
 				{ "@type": "Question", "name": "Can I move a Claude Code session to another folder on the same machine?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Run /cd <path> inside the session to move it to a new working directory while keeping the conversation. Or run claude --resume <session-id> from the new directory; for a transcript at a known path, claude --resume <transcript-path> opens it." } },
-				{ "@type": "Question", "name": "Does claude --resume work after copying the transcript?", "acceptedAnswer": { "@type": "Answer", "text": "Yes, if the transcript sits in the project folder Claude Code expects for the directory you run it in, and the paths inside it point at that directory. Run claude --resume <session-id> from the project folder on the new machine." } },
-				{ "@type": "Question", "name": "Do I need to commit before moving a session?", "acceptedAnswer": { "@type": "Answer", "text": "Not with Zoes. It packs uncommitted and untracked files into a temporary commit, and lays them back on the host as uncommitted changes. Files your .gitignore excludes stay behind. By hand, you need some way to carry them: a WIP commit you undo on the server, or a copy of the files." } },
+				{ "@type": "Question", "name": "Does claude --resume work after copying the transcript?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. From the checkout on the new machine, run claude --resume with the copied .jsonl file's absolute path, such as /home/me/.claude-transfer/<session-id>.jsonl. The file doesn't have to sit in a Claude Code project folder, and you don't edit it. The old machine's paths stay in the history, so check the checkout and paths before the agent edits more files." } },
+				{ "@type": "Question", "name": "Do I need to commit before moving a session?", "acceptedAnswer": { "@type": "Answer", "text": "Not with Zoes. It packs uncommitted and untracked files into a temporary commit, and lays them back on the host as uncommitted changes. Files your .gitignore excludes stay behind. By hand, you need some way to carry them: a WIP commit on the branch, or a copy of the files." } },
 				{ "@type": "Question", "name": "Does it work for Codex?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Codex keeps each conversation as a rollout JSONL file under ~/.codex/sessions. Zoes carries Claude Code and Codex conversations. For other agents it moves the code and starts a fresh session from a summary." } },
 				{ "@type": "Question", "name": "Is the session on my Mac deleted?", "acceptedAnswer": { "@type": "Answer", "text": "No. Zoes never closes the Mac session. Once the handoff is done, the host has its own copy of the conversation, and the Mac session reads as before. If a step fails, the Mac session is still there." } },
 				{ "@type": "Question", "name": "What OS can the host run?", "acceptedAnswer": { "@type": "Answer", "text": "Zoes hosts can run macOS, Linux or Windows, on arm64 or amd64. The handoff runs git and sh on the host and builds Unix paths, so use a macOS or Linux host for it." } }
@@ -43,7 +43,7 @@ import Blog from "../../layouts/Blog.astro";
 	]
 }
 	</script>
-	<p class="lede">Claude Code keeps each conversation as a JSONL transcript under <code>~/.claude/projects/&lt;path-slug&gt;/</code>. Moving a session means moving the code (the branch and its uncommitted files) and that transcript, fixing the absolute paths inside it, then running <code>claude --resume</code> on the other machine. You can do it by hand or with a script. Zoes does it from a menu, <strong>Hand off to a host…</strong>, for the Claude Code and Codex sessions it started.</p>
+	<p class="lede">To continue a Claude Code session on another computer, move the code separately (the branch and its uncommitted changes), copy the session's <code>.jsonl</code> transcript to a folder on that computer, and sign in to Claude Code there. Then, from the checkout on that computer, run <code>claude --resume</code> with the transcript's absolute path (<a href="https://code.claude.com/docs/en/sessions#resume-a-session">sessions docs</a>). Claude Code keeps transcripts under <code>~/.claude/projects/&lt;path-slug&gt;/</code>, but a copy you resume by path can sit anywhere. Zoes does the move from a menu, <strong>Hand off to a host…</strong>, for the Claude Code and Codex sessions it started, once the other computer is a host (<a href="/docs/hosts">Run agents on another machine over SSH</a>).</p>
 	<p>This guide covers both ways, what each one needs on the server, and when you are better off starting on the server in the first place.</p>
 
 	<h2 id="another-folder">Another folder, another screen, or another computer?</h2>
@@ -70,51 +70,51 @@ import Blog from "../../layouts/Blog.astro";
 	<ul>
 		<li>Transcripts are JSONL files at <code>~/.claude/projects/&lt;project&gt;/&lt;session-id&gt;.jsonl</code>.</li>
 		<li><code>&lt;project&gt;</code> is the working directory's path with every non-alphanumeric character replaced by <code>-</code>. <code>/Users/me/code/app</code> becomes <code>-Users-me-code-app</code>. A converted name over 200 characters is cut to 200 with a hash of the full path appended.</li>
-		<li><code>claude --resume &lt;session-id&gt;</code> resumes that session. <code>claude --continue</code> reopens the newest session in the current directory.</li>
+		<li><code>claude --resume &lt;session-id&gt;</code> resumes that session, and <code>claude --resume &lt;transcript-path&gt;</code> resumes the <code>.jsonl</code> at that absolute path. <code>claude --continue</code> reopens the newest session in the current directory.</li>
 		<li><code>CLAUDE_CONFIG_DIR</code> moves the whole store off <code>~/.claude</code>.</li>
 	</ul>
 	<p>The same page warns that the entry format is internal to Claude Code and changes between versions. Anything that edits these files, a script or a tool, can break on a new release.</p>
-	<p>The transcript records absolute paths: the working directory, and every file the agent read or edited. On a server whose checkout lives at <code>/home/me/code/app</code>, those Mac paths point nowhere. That is why a plain copy is not enough.</p>
+	<p>The transcript records absolute paths: the working directory, and every file the agent read or edited. A copied transcript resumed by path reopens the history, but those paths stay in it as they were. On a server whose checkout lives at <code>/home/me/code/app</code>, the conversation still names the Mac's <code>/Users/me/code/app</code>, so check the checkout and paths before the agent edits anything more.</p>
+	<p>The transcript is also plain text, and it can hold whatever the agent's tools printed, such as file contents or command output with secrets in it (see the <a href="https://code.claude.com/docs/en/claude-directory">.claude directory</a> and <a href="https://code.claude.com/docs/en/data-usage">data usage</a> docs). Copy it only to a machine you trust. If you'd rather not copy the full transcript, start a fresh session there from a summary you've read over.</p>
 
 	<h2 id="by-hand">How do you move it by hand?</h2>
 	<p>The example moves a session on branch <code>fix-auth</code> from <code>/Users/me/code/app</code> on a Mac to <code>/home/me/code/app</code> on a host called <code>devbox</code>, which already has a clone of the repository.</p>
 	<ol>
 		<li>Carry the uncommitted files in a WIP commit, and push the branch:
 			<pre><code>cd ~/code/app
-git add -A
+git status --short   # list what changed
+git add -- 'path/you/reviewed' 'another/reviewed/path'
+git diff --cached    # check exactly what is staged
 git commit -m "WIP: move to devbox"
 git push -u origin fix-auth</code></pre>
+			<p>Replace the quoted paths with the files you reviewed, and read <code>git diff --cached</code> before you commit. <code>git add -A</code> also works, but it picks up every untracked file your <code>.gitignore</code> doesn't exclude, and the push puts all of it on the remote, so unstage anything secret and push the WIP only to a remote you trust.</p>
 			<p>Without a shared remote, bundle the branch and copy the file instead: <code>git bundle create fix-auth.bundle main..fix-auth</code>, then <code>scp</code> it and <code>git fetch ./fix-auth.bundle fix-auth:fix-auth</code> on the server.</p>
 		</li>
-		<li>Find the transcript. It is usually the newest file in the project's folder:
-			<pre><code is:raw>OLD=/Users/me/code/app
-NEW=/home/me/code/app
-OLD_SLUG=$(printf %s "$OLD" | sed 's/[^A-Za-z0-9]/-/g')
-NEW_SLUG=$(printf %s "$NEW" | sed 's/[^A-Za-z0-9]/-/g')
-ls -t ~/.claude/projects/$OLD_SLUG | head -1   # &lt;session-id&gt;.jsonl</code></pre>
-			<p>This slug doesn't handle paths long enough to be cut and hashed.</p>
+		<li>Find the transcript by its session ID, not by guessing. Run <code>/status</code> in the session you're moving; it shows the session ID (<a href="https://code.claude.com/docs/en/sessions">sessions docs</a>). The transcript is the file with that ID in the project's folder, <code>-Users-me-code-app</code> for <code>/Users/me/code/app</code>. Check that it is there:
+			<pre><code is:raw>SID='&lt;session-id from /status&gt;'
+ls ~/.claude/projects/-Users-me-code-app/$SID.jsonl</code></pre>
+			<p>Replace the quoted placeholder with your session ID, keeping the quotes.</p>
 		</li>
-		<li>Copy it to the server under the new folder name, with the paths rewritten:
-			<pre><code is:raw>SID=&lt;session-id&gt;
-ssh devbox "mkdir -p ~/.claude/projects/$NEW_SLUG"
-sed "s#$OLD#$NEW#g" ~/.claude/projects/$OLD_SLUG/$SID.jsonl \
-  | ssh devbox "cat &gt; ~/.claude/projects/$NEW_SLUG/$SID.jsonl"</code></pre>
-			<p><code>sed</code> also rewrites lookalikes such as <code>/Users/me/code/app2</code>. Check the result if you have sibling folders with names like that.</p>
+		<li>Copy that one file, unchanged, to a private folder on the server:
+			<pre><code is:raw>ssh devbox 'mkdir -p ~/.claude-transfer &amp;&amp; chmod 700 ~/.claude-transfer'
+scp ~/.claude/projects/-Users-me-code-app/$SID.jsonl devbox:.claude-transfer/</code></pre>
 		</li>
-		<li>On the server, sign in once, check out the branch and undo the WIP commit, so the files are uncommitted again:
+		<li>On the server, sign in once and check out the branch, WIP commit included:
 			<pre><code>ssh devbox
 claude auth login
 cd ~/code/app
 git fetch origin
-git switch fix-auth
-git reset HEAD~</code></pre>
+git switch fix-auth</code></pre>
 		</li>
-		<li>Resume inside that directory, ideally in <code>tmux</code> so it survives your SSH connection:
-			<pre><code>tmux new -s fix-auth
-claude --resume &lt;session-id&gt;</code></pre>
+		<li>Resume from that checkout by the transcript's absolute path, ideally in <code>tmux</code> so it survives your SSH connection. Set <code>SID</code> again here, since this shell is on the server, and replace the quoted placeholder with the same session ID:
+			<pre><code is:raw>tmux new -s fix-auth
+cd ~/code/app
+SID='&lt;session-id&gt;'
+claude --resume "$HOME/.claude-transfer/$SID.jsonl"</code></pre>
+			<p>The history still names <code>/Users/me/code/app</code>. Before the agent edits more files, check that it is working in <code>/home/me/code/app</code> on <code>fix-auth</code>, and tell it the new path if it reaches for the old one.</p>
 		</li>
 	</ol>
-	<p>Codex works the same way with different paths. It keeps each conversation as a <code>rollout-…-&lt;id&gt;.jsonl</code> file under <code>~/.codex/sessions/</code>, in dated folders. Copy it to the same relative path under the server's <code>~/.codex/sessions</code>, rewrite the paths, sign in with <code>codex login</code>, and run <code>codex resume &lt;id&gt;</code> (see the <a href="https://developers.openai.com/codex/cli/features">Codex CLI features page</a>).</p>
+	<p>Codex needs its own recipe. It keeps each conversation as a <code>rollout-…-&lt;id&gt;.jsonl</code> file under <code>~/.codex/sessions/</code>, in dated folders. Copy it to the same relative path under the server's <code>~/.codex/sessions</code>, rewrite the paths, sign in with <code>codex login</code>, and run <code>codex resume &lt;id&gt;</code> (see the <a href="https://developers.openai.com/codex/cli/features">Codex CLI features page</a>).</p>
 	<p>People have scripted this. <a href="https://github.com/SeiduTakizawa/Claude-hop">claude-hop</a> is one open-source tool for syncing Claude Code sessions between machines; read its README for what it covers and how. And if you only need the gist, not the full history, <code>/export</code> the conversation and paste the parts that matter into a fresh session on the server.</p>
 
 	<h2 id="in-anywhere">How does Zoes hand off a session?</h2>
@@ -170,16 +170,16 @@ claude --resume &lt;session-id&gt;</code></pre>
 	<div class="table-wrap wide">
 	<table>
 		<thead>
-			<tr><th></th><th>By hand</th><th>ssh + tmux from the start</th><th>Zoes hand off</th></tr>
+			<tr><th></th><th>By hand (Claude Code)</th><th>ssh + tmux from the start</th><th>Zoes hand off</th></tr>
 		</thead>
 		<tbody>
 			<tr><td>Moves code, uncommitted files included</td><td>Yes, with a WIP commit or a copy</td><td>Nothing to move</td><td>Yes, untracked files included, ignored files left out</td></tr>
 			<tr><td>Moves the conversation</td><td>Yes, you copy the JSONL</td><td>Nothing to move</td><td>Claude Code and Codex sessions it started</td></tr>
-			<tr><td>Rewrites paths</td><td>Yes, with <code>sed</code>; also hits lookalike paths</td><td>Not needed</td><td>Yes, whole paths only</td></tr>
-			<tr><td>Agents covered</td><td>Any whose transcript you can find and fix</td><td>Any CLI agent</td><td>Claude Code and Codex with the conversation; others start from a summary</td></tr>
+			<tr><td>Rewrites paths</td><td>No; old paths stay in the history, so check the checkout and paths before editing</td><td>Not needed</td><td>Yes, whole paths only</td></tr>
+			<tr><td>Agents covered</td><td>Claude Code; Codex needs its own steps</td><td>Any CLI agent</td><td>Claude Code and Codex with the conversation; others start from a summary</td></tr>
 			<tr><td>Needs on the other machine</td><td>Clone, agent signed in, SSH</td><td>Clone, agent signed in, SSH, tmux</td><td>Clone, agent signed in, pocketd (installed over SSH)</td></tr>
 			<tr><td>GUI</td><td>No</td><td>No</td><td>Yes, Mac app</td></tr>
-			<tr><td>Breaks when the transcript format changes</td><td>Can</td><td>No</td><td>Can, like any tool that edits it</td></tr>
+			<tr><td>Breaks when the transcript format changes</td><td>Not by editing it: the file is copied unchanged and resumed by path</td><td>No</td><td>Can, like any tool that edits it</td></tr>
 		</tbody>
 	</table>
 	</div>
@@ -200,9 +200,9 @@ claude --resume &lt;session-id&gt;</code></pre>
 		<h3>Can I move a Claude Code session to another folder on the same machine?</h3>
 		<p>Yes. Run <code>/cd &lt;path&gt;</code> inside the session to move it to a new working directory while keeping the conversation. Or run <code>claude --resume &lt;session-id&gt;</code> from the new directory; for a transcript at a known path, <code>claude --resume &lt;transcript-path&gt;</code> opens it.</p>
 		<h3>Does claude --resume work after copying the transcript?</h3>
-		<p>Yes, if the transcript sits in the project folder Claude Code expects for the directory you run it in, and the paths inside it point at that directory. Run claude --resume &lt;session-id&gt; from the project folder on the new machine.</p>
+		<p>Yes. From the checkout on the new machine, run claude --resume with the copied .jsonl file's absolute path, such as /home/me/.claude-transfer/&lt;session-id&gt;.jsonl. The file doesn't have to sit in a Claude Code project folder, and you don't edit it. The old machine's paths stay in the history, so check the checkout and paths before the agent edits more files.</p>
 		<h3>Do I need to commit before moving a session?</h3>
-		<p>Not with Zoes. It packs uncommitted and untracked files into a temporary commit, and lays them back on the host as uncommitted changes. Files your .gitignore excludes stay behind. By hand, you need some way to carry them: a WIP commit you undo on the server, or a copy of the files.</p>
+		<p>Not with Zoes. It packs uncommitted and untracked files into a temporary commit, and lays them back on the host as uncommitted changes. Files your .gitignore excludes stay behind. By hand, you need some way to carry them: a WIP commit on the branch, or a copy of the files.</p>
 		<h3>Does it work for Codex?</h3>
 		<p>Yes. Codex keeps each conversation as a rollout JSONL file under ~/.codex/sessions. Zoes carries Claude Code and Codex conversations. For other agents it moves the code and starts a fresh session from a summary.</p>
 		<h3>Is the session on my Mac deleted?</h3>
