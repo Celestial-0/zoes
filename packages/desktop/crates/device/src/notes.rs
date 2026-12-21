@@ -1,7 +1,7 @@
 //! What the user pins on a device's frozen screen for an agent to fix. pocketd keeps the notes; the agent closes them.
 
 use crate::api::{self, Element, Info, Rect};
-use crate::events::Events;
+use crate::events::{Events, KEPT_ALIVE};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use image::{ImageFormat, Rgba, RgbaImage};
@@ -86,7 +86,7 @@ pub fn freeze(page: &str, device: &str) -> Result<Still, String> {
 
 /// Follows every note kept until what it returns is dropped. `tell` runs on a background thread.
 pub fn watch(page: &str, tell: impl Fn(Vec<Note>) + Send + 'static) -> Events {
-    Events::open(page.to_string(), "api/notes".into(), move |notes| {
+    Events::open(page.to_string(), "api/notes".into(), Some(KEPT_ALIVE), move |notes| {
         if let Some(notes) = notes {
             tell(notes);
         }

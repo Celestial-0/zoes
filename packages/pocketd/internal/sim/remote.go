@@ -179,7 +179,7 @@ func (s *Service) fetch(ctx context.Context, machine, method, route string, body
 	defer res.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(res.Body, maxReply))
 	if err != nil {
-		return nil, err
+		return nil, why(err)
 	}
 	if res.StatusCode != http.StatusOK {
 		var v struct{ Error string }

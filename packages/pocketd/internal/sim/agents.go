@@ -192,6 +192,10 @@ func (s *Service) listFor(ctx context.Context, _ *mcp.Call) (any, error) {
 func (s *Service) allow(ctx context.Context, c *mcp.Call, machine string) error {
 	may, key := s.Machines.Agents(machine), c.Caller.ID+" "+machine
 	if may == "nothing" || may == "" {
+		// What was allowed before ended here: put back as it was, the machine asks again.
+		s.mu.Lock()
+		delete(s.allowed, key)
+		s.mu.Unlock()
 		return &orch.Failure{Code: orch.CodeForbidden, Message: "That machine isn't available to agents"}
 	}
 	s.mu.Lock()

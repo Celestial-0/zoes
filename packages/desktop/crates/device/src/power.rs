@@ -6,6 +6,8 @@ use std::time::Duration;
 
 /// An emulator saves its state as it goes off, which a slow disk makes long.
 const PATIENCE: Duration = Duration::from_secs(150);
+/// How long a machine has to say what it can make. One that takes longer offers nothing until it is asked again.
+const OFFERS_IN: Duration = Duration::from_secs(30);
 /// How long a list that comes from a linked machine may take to have a device made there.
 const LISTED_IN: usize = 10;
 
@@ -27,7 +29,7 @@ pub struct Offer {
 }
 
 fn call(page: &str, method: &str, route: &str, body: &str) -> Result<Vec<u8>, String> {
-    api::send(page, method, route, &mut body.as_bytes(), body.len() as u64, PATIENCE)
+    api::send(page, method, route, api::JSON, &mut body.as_bytes(), body.len() as u64, PATIENCE)
 }
 
 pub fn shut_down(page: &str, device: &Info) -> Result<(), String> {
@@ -46,17 +48,28 @@ pub fn erase(page: &str, device: &Info) -> Result<String, String> {
 
 /// What this machine and the linked ones can make. Another machine's that it can't make isn't an offer.
 pub fn offers(page: &str, machines: &[Machine]) -> Vec<Offer> {
+    offers_within(page, machines, OFFERS_IN)
+}
+
+/// Each machine is asked on a thread of its own and has `wait` to answer, so one that hangs holds no other back.
+fn offers_within(page: &str, machines: &[Machine], wait: Duration) -> Vec<Offer> {
     let here = (String::new(), String::new());
-    let all = std::iter::once(here).chain(machines.iter().filter(|m| m.error.is_empty()).map(|m| (m.id.clone(), m.name.clone())));
-    all.flat_map(|(machine, on)| {
-        let found = call(page, "GET", &route(&machine), "").map(|b| offered(&b)).unwrap_or_default();
-        found
-            .into_iter()
-            .filter(|o| machine.is_empty() || o.missing.is_empty())
-            .map(|o| Offer { machine: machine.clone(), on: on.clone(), ..o })
-            .collect::<Vec<_>>()
+    let all: Vec<_> = std::iter::once(here).chain(machines.iter().filter(|m| m.error.is_empty()).map(|m| (m.id.clone(), m.name.clone()))).collect();
+    std::thread::scope(|threads| {
+        let asked: Vec<_> = all.iter().map(|(machine, on)| threads.spawn(move || offers_of(page, machine, on, wait))).collect();
+        asked.into_iter().flat_map(|found| found.join().unwrap_or_default()).collect()
     })
-    .collect()
+}
+
+fn offers_of(page: &str, machine: &str, on: &str, wait: Duration) -> Vec<Offer> {
+    let found = match api::send(page, "GET", &route(machine), "", &mut std::io::empty(), 0, wait) {
+        Ok(body) => offered(&body),
+        Err(why) => {
+            eprintln!("simulator: {} didn't say what it can make: {why}", if on.is_empty() { "this machine" } else { on });
+            Vec::new()
+        }
+    };
+    found.into_iter().filter(|o| machine.is_empty() || o.missing.is_empty()).map(|o| Offer { machine: machine.into(), on: on.into(), ..o }).collect()
 }
 
 fn offered(body: &[u8]) -> Vec<Offer> {
@@ -98,7 +111,43 @@ fn there(machine: &str, id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{offered, route, there};
+    use super::{Machine, offered, offers_within, route, there};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_machine_that_never_answers_holds_no_other_back() {
+        let pocketd = TcpListener::bind("127.0.0.1:0").unwrap();
+        let page = format!("http://{}/sim/t/", pocketd.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut silent = Vec::new();
+            for tcp in pocketd.incoming() {
+                let mut tcp = tcp.unwrap();
+                // The request comes in pieces, so it is read to the end of its head.
+                let mut asked = Vec::new();
+                while !asked.ends_with(b"\r\n\r\n") {
+                    let mut b = [0];
+                    tcp.read_exact(&mut b).unwrap();
+                    asked.push(b[0]);
+                }
+                let asked = String::from_utf8_lossy(&asked).to_string();
+                if asked.contains("machine=slow") {
+                    silent.push(tcp);
+                } else {
+                    let name = if asked.contains("machine=mac") { "iPhone 17" } else { "Pixel 9" };
+                    tcp.write_all(format!("HTTP/1.0 200 OK\r\n\r\n{{\"offers\":[{{\"platform\":\"x\",\"name\":\"{name}\"}}]}}").as_bytes()).unwrap();
+                }
+            }
+        });
+        let machine = |id: &str| Machine { id: id.into(), name: id.to_uppercase(), error: String::new() };
+        let began = Instant::now();
+        // Asked one after the other, the three that hang would take three seconds between them.
+        let got = offers_within(&page, &[machine("slow1"), machine("slow2"), machine("mac"), machine("slow3")], Duration::from_secs(1));
+        assert!(began.elapsed() < Duration::from_millis(2500), "waited {:?}", began.elapsed());
+        let named: Vec<_> = got.iter().map(|o| (o.name.as_str(), o.on.as_str())).collect();
+        assert_eq!(named, [("Pixel 9", ""), ("iPhone 17", "MAC")]);
+    }
 
     #[test]
     fn a_linked_machines_device_is_named_with_it() {
