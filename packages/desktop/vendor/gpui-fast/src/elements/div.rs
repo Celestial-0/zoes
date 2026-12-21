@@ -2695,6 +2695,16 @@ impl Interactivity {
                         .record_debug_bounds(debug_selector.clone(), bounds);
                 }
 
+                #[cfg(any(test, feature = "test-support"))]
+                if window.record_element_ids
+                    && let Some(global_id) = global_id
+                {
+                    let shown = bounds.intersect(&window.content_mask().bounds);
+                    if !shown.is_empty() {
+                        window.next_frame.element_ids.push((global_id.clone(), shown));
+                    }
+                }
+
                 self.paint_hover_group_handler(window, cx);
 
                 if style.visibility == Visibility::Hidden {
