@@ -1,7 +1,7 @@
 ---
 import Blog from "../../layouts/Blog.astro";
 ---
-<Blog title="Best parallel coding agent apps (2026) – Zoes, coding agent workspace" description="Eight desktop apps for running coding agents in parallel, compared: Zoes, Conductor, Paradev, Synara, Orca, Zeron, MonoCode and T3 Code." path="/blog/best-tools-run-multiple-coding-agents" article={{author: "Minh Ngo", published: "2026-11-18", modified: "2026-12-18"}}>
+<Blog title="Best parallel coding agent apps (2026) – Zoes, coding agent workspace" description="Eight desktop apps for running coding agents in parallel, compared: Zoes, Conductor, Paradev, Synara, Orca, Zeron, MonoCode and T3 Code." path="/blog/best-tools-run-multiple-coding-agents" article={{author: "Minh Ngo", published: "2026-11-18", modified: "2026-12-20"}}>
 	<script is:inline slot="head" type="application/ld+json">
 {
 	"@context": "https://schema.org",
@@ -12,7 +12,7 @@ import Blog from "../../layouts/Blog.astro";
 			"headline": "Best tools to run multiple coding agents in parallel on Mac (2026), compared fairly",
 			"description": "Eight desktop apps for running coding agents in parallel, compared: Zoes, Conductor, Paradev, Synara, Orca, Zeron, MonoCode and T3 Code.",
 			"datePublished": "2026-11-18",
-			"dateModified": "2026-12-18",
+			"dateModified": "2026-12-20",
 			"inLanguage": "en",
 			"keywords": "run multiple coding agents in parallel, parallel coding agents mac, best tools to run multiple coding agents, AI coding agent manager, coding agent manager, claude code and codex in one window",
 			"author": { "@type": "Person", "name": "Minh Ngo" },
@@ -48,10 +48,11 @@ import Blog from "../../layouts/Blog.astro";
 	</div>
 
 	<h2 id="cli-or-workspace">Do you need a workspace app, or just your CLI?</h2>
-	<p><strong>Short answer:</strong> use the worktrees built into your agent CLI when you only need separate checkouts for a few tasks and are happy switching terminals. Add a desktop workspace when you want to manage sessions across CLIs and review each worktree's changes in one place.</p>
+	<p><strong>Short answer:</strong> use the worktrees built into your agent CLI when you only need separate checkouts for a few tasks and are happy switching terminals. If you want every agent in one terminal view, even with different CLIs, pair Git worktrees with tmux. Add a desktop workspace when you want to manage sessions across CLIs and review each worktree's changes in one place.</p>
 	<ul>
 		<li><strong>The CLI alone.</strong> Say you are building a feature while a second agent chases a flaky test. Run <code>claude --worktree &lt;name&gt;</code> to <a href="https://code.claude.com/docs/en/worktrees#start-claude-in-a-worktree">start Claude Code in its own worktree</a>, or <code>codex --worktree</code> to start <a href="https://learn.chatgpt.com/docs/cli/reference">Codex CLI</a> in a new local managed Git worktree. Each task gets its own checkout and its own terminal.</li>
-		<li><strong>A workspace app.</strong> Worth adding once you are juggling several sessions, or Claude Code and Codex side by side, and want to see each worktree's diff without hunting for the right terminal. In Zoes, see <a href="/docs/worktrees">worktrees</a> and <a href="/docs/review">reviewing changes</a>.</li>
+		<li><strong>Git worktrees and tmux.</strong> If you would rather see every agent in one terminal, even when you mix Claude Code, Codex and other CLIs, create one Git worktree per independent task. Open a tmux window or pane in each checkout and start the CLI you chose there. <a href="https://git-scm.com/docs/git-worktree">Git worktrees</a> create the separate checkouts. <a href="https://github.com/tmux/tmux/wiki/Getting-Started">tmux</a> groups the terminals and lets you reattach to them later, but it doesn't create or isolate checkouts.</li>
+		<li><strong>A workspace app.</strong> Worth adding once you are juggling several sessions, or Claude Code and Codex side by side, and want to see each worktree's diff without hunting for the right terminal. In Zoes, <a href="/docs/worktrees#start-a-session-in-a-new-worktree">start a session in a new worktree</a>, then see <a href="/docs/review">reviewing changes</a>.</li>
 		<li><strong>What a workspace doesn't replace.</strong> Zoes runs the supported agent CLIs you have installed and signed in to. It doesn't install them or sign in for you. The <a href="/docs/install#install-an-agent">install guide</a> covers what you need first.</li>
 	</ul>
 	<p>Either way, separate checkouts stop two agents from writing to the same working files at the same time. They don't stop both agents from changing the same code, so those changes can still conflict when you merge the branches.</p>
