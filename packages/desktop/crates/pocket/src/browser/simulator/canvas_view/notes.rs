@@ -170,9 +170,10 @@ fn follow(page: &str, cx: &mut Context<SimCanvas>) -> (Events, Task<()>) {
 }
 
 impl SimCanvas {
-    /// Whether notes are being pinned and the keys go to them.
-    pub(crate) fn pins_with_keys(&self, window: &Window, cx: &App) -> bool {
-        self.notes.pinning() && (self.focus.is_focused(window) || self.notes.field.focus_handle(cx).is_focused(window))
+    /// Whether Esc is for what is being done on a device: its notes, or the test being recorded there.
+    pub(crate) fn takes_escape(&self, window: &Window, cx: &App) -> bool {
+        let keys = |field: &Entity<InputState>| self.focus.is_focused(window) || field.focus_handle(cx).is_focused(window);
+        self.notes.pinning() && keys(&self.notes.field) || self.recorder.asks() && keys(&self.recorder.field)
     }
 
     /// Freezes the selected device's screen to pin notes on. Notes written and not sent are never lost to it.

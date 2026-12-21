@@ -6,6 +6,7 @@ mod device_list;
 mod holder;
 mod notes;
 mod power;
+mod recorder;
 
 pub(super) use notes::number;
 
@@ -14,6 +15,7 @@ use super::device_view::{DeviceEvent, DeviceView, screen_radius};
 use super::inspector::{Inspector, InspectorEvent};
 use crate::glide::Glide;
 use device::api;
+use device::recorded::Step;
 use device::wire::{Input, Phase};
 use device_list::Group;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -23,6 +25,7 @@ use gpui_kit::*;
 use holder::Holder;
 use notes::Notes;
 use power::Power;
+use recorder::Recorder;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -62,10 +65,28 @@ struct Shown {
 }
 
 enum Drag {
-    Pan { from: Pt, pan: Pt },
-    Move { id: String, from: Pt, at: Pt },
-    Resize { id: String, from: Pt, scale: f32, tall: f32 },
-    Touch { id: String },
+    Pan {
+        from: Pt,
+        pan: Pt,
+    },
+    Move {
+        id: String,
+        from: Pt,
+        at: Pt,
+    },
+    Resize {
+        id: String,
+        from: Pt,
+        scale: f32,
+        tall: f32,
+    },
+    /// A finger down since `at`. `live` is the device getting it as it moves.
+    Touch {
+        id: String,
+        live: bool,
+        from: (f32, f32),
+        at: Instant,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -114,6 +135,7 @@ pub(crate) struct SimCanvas {
     filter: Entity<InputState>,
     power: Power,
     notes: Notes,
+    recorder: Recorder,
     /// Groups of the device list showing all their devices.
     expanded: HashSet<Group>,
     _filter: Subscription,
@@ -135,9 +157,11 @@ impl SimCanvas {
             InspectorEvent::Quote(text) => cx.emit(ScreenEvent::Quote(text.clone())),
             InspectorEvent::Noted(text, n) => cx.emit(ScreenEvent::Noted { text: text.clone(), notes: vec![*n], page: this.page.clone() }),
             InspectorEvent::Pin => this.start_notes(cx),
+            InspectorEvent::Record(app) => this.record(app.clone(), cx),
             InspectorEvent::Failed(why) => cx.emit(ScreenEvent::Failed(why.clone())),
         });
         let notes = Notes::new(&page, window, cx);
+        let recorder = Recorder::new(&page, window, cx);
         // Devices booted or connected later show up by themselves.
         let _poll = cx.spawn(async move |this, cx| {
             loop {
@@ -177,6 +201,7 @@ impl SimCanvas {
             filter,
             power: Power::default(),
             notes,
+            recorder,
             expanded: HashSet::new(),
             _filter,
             _inspector,
@@ -197,6 +222,7 @@ impl SimCanvas {
             self.page = page.clone();
             self.shown.clear();
             self.notes.set_page(&self.page, cx);
+            self.recorder.set_page(&self.page, cx);
             self.inspector.update(cx, |i, _| i.set_page(page));
             self.sync(cx);
             self.refresh(cx);
@@ -356,14 +382,14 @@ impl SimCanvas {
         cx.notify();
     }
 
-    fn selected(&self) -> Option<&Entity<DeviceView>> {
-        self.canvas.selected.as_ref().and_then(|id| self.shown.get(id)).map(|s| &s.view)
-    }
-
-    fn send(&self, input: Input, cx: &App) {
-        if let Some(view) = self.selected() {
-            view.read(cx).send(input);
+    /// Has the selected device do `inputs`, which a test being recorded there takes as `step`.
+    fn does(&mut self, step: Step, inputs: impl IntoIterator<Item = Input>, cx: &App) {
+        let Some(id) = self.canvas.selected.clone() else { return };
+        let live = self.recorder.types(&id);
+        if live {
+            inputs.into_iter().for_each(|input| self.send_to(&id, input, cx));
         }
+        self.recorder.add(&id, step, live.then(Instant::now));
     }
 
     fn send_to(&self, id: &str, input: Input, cx: &App) {
@@ -378,7 +404,8 @@ impl SimCanvas {
         if turned {
             self.turned.insert(id);
         }
-        self.send(Input::Rotate(if turned { "landscape_left" } else { "portrait" }), cx);
+        let way = if turned { "landscape_left" } else { "portrait" };
+        self.does(Step::Rotate(way), [Input::Rotate(way)], cx);
     }
 
     fn shoot(&mut self, cx: &mut Context<Self>) {
@@ -493,8 +520,14 @@ impl SimCanvas {
             }
             Some((id, Hit::Screen(x, y))) => {
                 self.select(Some(id.clone()), cx);
-                self.send_to(&id, Input::Touch { phase: Phase::Down, x, y }, cx);
-                Some(Drag::Touch { id })
+                if self.pick_check(&id, x, y, cx) {
+                    return;
+                }
+                let live = self.recorder.touches(&id);
+                if live {
+                    self.send_to(&id, Input::Touch { phase: Phase::Down, x, y }, cx);
+                }
+                Some(Drag::Touch { id, live, from: (x, y), at: Instant::now() })
             }
             Some((id, Hit::Frame)) => {
                 self.select(Some(id.clone()), cx);
@@ -523,8 +556,8 @@ impl SimCanvas {
                 let to = scale * (tall + v.y - from.y) / tall.max(1.);
                 self.canvas.resize(&id.clone(), to);
             }
-            Some(Drag::Touch { id }) => {
-                if let Some((x, y)) = self.canvas.touch_at(id, v) {
+            Some(Drag::Touch { id, live, .. }) => {
+                if let (true, Some((x, y))) = (live, self.canvas.touch_at(id, v)) {
                     self.send_to(id, Input::Touch { phase: Phase::Move, x: x.clamp(0., 1.), y: y.clamp(0., 1.) }, cx);
                 }
                 return;
@@ -535,10 +568,14 @@ impl SimCanvas {
     }
 
     fn up(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        if let Some(Drag::Touch { id }) = self.drag.take()
+        if let Some(Drag::Touch { id, live, from, at: since }) = self.drag.take()
             && let Some((x, y)) = self.canvas.touch_at(&id, self.local(at))
         {
-            self.send_to(&id, Input::Touch { phase: Phase::Up, x: x.clamp(0., 1.), y: y.clamp(0., 1.) }, cx);
+            let (x, y) = (x.clamp(0., 1.), y.clamp(0., 1.));
+            if live {
+                self.send_to(&id, Input::Touch { phase: Phase::Up, x, y }, cx);
+            }
+            self.recorder.add(&id, Step::finger(from, (x, y), since.elapsed()), live.then_some(since));
         }
         self.settle(cx);
     }
@@ -568,6 +605,7 @@ impl SimCanvas {
                 if !self.notes.written() {
                     self.stop_notes(cx);
                 }
+            } else if self.recorder.escapes() {
             } else if self.drawer {
                 self.set_drawer(false, cx);
             } else if self.devices_open {
@@ -578,20 +616,8 @@ impl SimCanvas {
         if self.notes.pinning() {
             return;
         }
-        let Some(code) = dom_code(&ev.keystroke.key) else {
-            if let Some(text) = typed(&ev.keystroke.key, ev.keystroke.key_char.as_deref(), m.control || m.platform) {
-                self.send(Input::Text(text), cx);
-            }
-            return;
-        };
-        let mods: Vec<&str> = [(m.shift, "ShiftLeft"), (m.control, "ControlLeft"), (m.alt, "AltLeft"), (m.platform, "MetaLeft")]
-            .into_iter()
-            .filter(|(on, _)| *on)
-            .map(|(_, c)| c)
-            .collect();
-        for (code, down) in mods.iter().map(|c| (*c, true)).chain([(code, true), (code, false)]).chain(mods.iter().rev().map(|c| (*c, false))) {
-            self.send(Input::Key { code: code.to_string(), down }, cx);
-        }
+        let Some((step, inputs)) = pressed(&ev.keystroke.key, ev.keystroke.key_char.as_deref(), m) else { return };
+        self.does(step, inputs, cx);
     }
 
     fn dot_tile(&mut self, window: &Window) -> Arc<RenderImage> {
@@ -798,6 +824,13 @@ impl SimCanvas {
         if let Some(bar) = self.notes_bar(cx) {
             return dock.child(bar);
         }
+        let home = round_tool("sim-home", "layout-grid", "Home")
+            .on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.does(Step::Press("home"), [Input::Press("home")], cx)));
+        let turn =
+            android.then(|| capsule().child(round_tool("sim-rotate", "reload", "Rotate").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.rotate(cx)))));
+        if let Some(bar) = self.recorder_bar(cx) {
+            return dock.child(bar).child(capsule().child(home)).children(turn);
+        }
         dock.child(
             capsule()
                 .child(round_tool("sim-add", "plus", "Add device").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.set_devices(!s.devices_open, cx))))
@@ -805,13 +838,11 @@ impl SimCanvas {
         )
         .child(
             capsule()
-                .child(round_tool("sim-home", "layout-grid", "Home").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.send(Input::Press("home"), cx))))
+                .child(home)
                 .child(round_tool("sim-shot", "image", "Screenshot").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.shoot(cx))))
                 .child(round_tool("sim-note", "pin", "Pin notes for the agent").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.start_notes(cx)))),
         )
-        .when(android, |d| {
-            d.child(capsule().child(round_tool("sim-rotate", "reload", "Rotate").on_click(cx.listener(|s, _: &ClickEvent, _, cx| s.rotate(cx)))))
-        })
+        .children(turn)
     }
 
     /// The name, selection ring, close button and resize handle around each device.
@@ -1049,7 +1080,7 @@ impl Render for SimCanvas {
                 .child(field)
                 .when(empty, |d| d.child(self.empty(cx)))
                 .children(card)
-                .when(!empty && (!self.compact || self.notes.pinning()), |d| d.child(self.dock(cx)))
+                .when(!empty && (!self.compact || self.notes.pinning() || self.recorder.busy()), |d| d.child(self.dock(cx)))
                 .children(drawer)
                 .children(devices_drawer),
         )
@@ -1143,6 +1174,32 @@ fn typed(key: &str, key_char: Option<&str>, chorded: bool) -> Option<String> {
     key_char.filter(|t| !chorded && dom_code(key).is_none() && !t.chars().any(char::is_control)).filter(|t| !t.is_empty()).map(str::to_string)
 }
 
+/// What a key is in a test, and what the device gets for it. A test keeps what is typed as text, which goes on any
+/// device's keyboard.
+fn pressed(key: &str, key_char: Option<&str>, m: Modifiers) -> Option<(Step, Vec<Input>)> {
+    let chorded = m.control || m.platform;
+    let Some(code) = dom_code(key) else {
+        return typed(key, key_char, chorded).map(|text| (Step::Type(text.clone()), vec![Input::Text(text)]));
+    };
+    let mods: Vec<&str> = [(m.shift, "ShiftLeft"), (m.control, "ControlLeft"), (m.alt, "AltLeft"), (m.platform, "MetaLeft")]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, c)| c)
+        .collect();
+    let keys = mods.iter().map(|c| (*c, true)).chain([(code, true), (code, false)]).chain(mods.iter().rev().map(|c| (*c, false)));
+    let inputs = keys.map(|(code, down)| Input::Key { code: code.to_string(), down }).collect();
+    let text = match key {
+        "space" | " " => Some(" ".to_string()),
+        _ if key.chars().count() == 1 => key_char.map(str::to_string).or_else(|| Some(if m.shift { key.to_uppercase() } else { key.to_string() })),
+        _ => None,
+    };
+    let step = match text.filter(|_| !chorded && !m.alt) {
+        Some(text) => Step::Type(text),
+        None => Step::Key(mods.into_iter().chain([code]).map(str::to_string).collect()),
+    };
+    Some((step, inputs))
+}
+
 /// The emulators started from an AVD that have since booted, which leaves the list and comes back under its adb
 /// serial: each as the id it was started under and its serial.
 fn booted_as(starting: &HashMap<String, api::Info>, list: &[api::Info]) -> Vec<(String, String)> {
@@ -1158,8 +1215,10 @@ fn booted_as(starting: &HashMap<String, api::Info>, list: &[api::Info]) -> Vec<(
 
 #[cfg(test)]
 mod tests {
-    use super::{booted_as, dom_code, on_canvas, typed};
+    use super::{booted_as, dom_code, on_canvas, pressed, typed};
     use device::api::Info;
+    use device::recorded::Step;
+    use gpui_kit::Modifiers;
     use std::collections::{HashMap, HashSet};
 
     fn info(id: &str, name: &str, kind: &str, booted: bool) -> Info {
@@ -1220,6 +1279,19 @@ mod tests {
         assert_eq!(typed("left", None, false), None);
         assert_eq!(typed("@", Some("@"), true), None, "a shortcut isn't text");
         assert_eq!(typed("escape", Some("\u{1b}"), false), None);
+    }
+
+    #[test]
+    fn a_test_keeps_what_is_typed_as_text_and_other_keys_by_their_codes() {
+        let step = |key, char, m| pressed(key, char, m).map(|(step, inputs)| (step, inputs.len()));
+        let shift = Modifiers { shift: true, ..Default::default() };
+        let control = Modifiers { control: true, ..Default::default() };
+        assert_eq!(step("a", Some("A"), shift), Some((Step::Type("A".into()), 4)), "Shift goes down and up around it");
+        assert_eq!(step("space", None, Modifiers::default()), Some((Step::Type(" ".into()), 2)));
+        assert_eq!(step("@", Some("@"), Modifiers::default()), Some((Step::Type("@".into()), 1)));
+        assert_eq!(step("enter", Some("\n"), Modifiers::default()), Some((Step::Key(vec!["Enter".into()]), 2)));
+        assert_eq!(step("a", None, control), Some((Step::Key(vec!["ControlLeft".into(), "KeyA".into()]), 4)));
+        assert_eq!(step("f13", None, Modifiers::default()), None);
     }
 
     #[test]

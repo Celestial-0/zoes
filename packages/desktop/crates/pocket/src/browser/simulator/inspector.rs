@@ -4,6 +4,7 @@
 mod apps;
 mod logs;
 mod notes;
+mod recorded;
 
 use super::device_view::DeviceView;
 use apps::Apps;
@@ -14,6 +15,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use logs::{Logs, LogsEvent, PutAway};
+use recorded::Tests;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -30,6 +32,8 @@ pub(crate) enum InspectorEvent {
     Noted(String, u32),
     /// Pin notes on the device's screen.
     Pin,
+    /// Record a test that starts by opening this app anew, or at the home screen.
+    Record(Option<api::App>),
     /// Something asked for didn't happen, in a sentence.
     Failed(String),
 }
@@ -41,12 +45,13 @@ pub(crate) enum Tab {
     Apps,
     Logs,
     Notes,
+    Tests,
     Accessibility,
     Actions,
 }
 
 impl Tab {
-    pub(crate) const ALL: [Tab; 7] = [Tab::Settings, Tab::Info, Tab::Apps, Tab::Logs, Tab::Notes, Tab::Accessibility, Tab::Actions];
+    pub(crate) const ALL: [Tab; 8] = [Tab::Settings, Tab::Info, Tab::Apps, Tab::Logs, Tab::Notes, Tab::Tests, Tab::Accessibility, Tab::Actions];
 
     fn name(self) -> &'static str {
         match self {
@@ -55,6 +60,7 @@ impl Tab {
             Tab::Apps => "Apps",
             Tab::Logs => "Logs",
             Tab::Notes => "Notes",
+            Tab::Tests => "Tests",
             Tab::Accessibility => "Accessibility",
             Tab::Actions => "Actions",
         }
@@ -67,6 +73,7 @@ impl Tab {
             Tab::Apps => "layout-grid",
             Tab::Logs => "terminal",
             Tab::Notes => "pin",
+            Tab::Tests => "flask",
             Tab::Accessibility => "eye",
             Tab::Actions => "bolt",
         }
@@ -128,6 +135,7 @@ pub(crate) struct Inspector {
     logs: Option<(Entity<Logs>, Subscription)>,
     /// Every note pinned, of every device.
     notes: Vec<Note>,
+    tests: Tests,
     put_away: PutAway,
     /// The open dropdown: the picker or a setting's key.
     open: Option<String>,
@@ -146,7 +154,7 @@ impl Inspector {
             loop {
                 cx.background_executor().timer(Duration::from_secs(2)).await;
                 let Ok(tab) = this.update(cx, |i, _| i.tab) else { break };
-                if matches!(tab, Tab::Info | Tab::Apps) {
+                if matches!(tab, Tab::Info | Tab::Apps | Tab::Tests) {
                     let _ = this.update(cx, |i, cx| i.load_app(cx));
                 }
             }
@@ -164,6 +172,7 @@ impl Inspector {
             apps: HashMap::new(),
             logs: None,
             notes: Vec::new(),
+            tests: Tests::default(),
             put_away: PutAway::default(),
             open: None,
             generation: 0,
@@ -228,7 +237,7 @@ impl Inspector {
     fn load(&mut self, cx: &mut Context<Self>) {
         match self.tab {
             Tab::Settings => self.load_settings(cx),
-            Tab::Info | Tab::Apps => self.load_app(cx),
+            Tab::Info | Tab::Apps | Tab::Tests => self.load_app(cx),
             Tab::Accessibility => self.load_tree(cx),
             // Made as it is drawn, since its search box needs the window.
             Tab::Logs | Tab::Notes | Tab::Actions => {}
@@ -795,6 +804,7 @@ impl Render for Inspector {
             Tab::Apps => div().child(heading("App in front")).child(self.app_card()).children(self.installed(cx)).into_any_element(),
             Tab::Logs => self.logs_tab(window, cx),
             Tab::Notes => self.notes_tab(cx),
+            Tab::Tests => self.tests_tab(cx),
             Tab::Accessibility => self.tree_tab(cx),
             Tab::Actions => self.actions_tab(cx),
         };

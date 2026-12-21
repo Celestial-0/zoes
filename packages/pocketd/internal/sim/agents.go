@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"path/filepath"
@@ -29,7 +30,7 @@ func (s *Service) Tools() []mcp.Tool {
 		}
 		list = append(list, mcp.Tool{Name: t.Name, Group: "C", Description: about, Schema: t.Schema, Run: run})
 	}
-	return append(append(list, s.noteTools()...), mcp.Tool{Name: "device_release", Group: "C", Schema: releaseSchema, Run: s.releaseTool,
+	return append(slices.Concat(list, s.noteTools(), s.testTools()), mcp.Tool{Name: "device_release", Group: "C", Schema: releaseSchema, Run: s.releaseTool,
 		Description: "Let other agents use a device you're done with, or every one you use when no device is passed. Acting on a device makes it yours until then, until this chat closes, or until you leave it alone for 10 minutes."})
 }
 
@@ -83,39 +84,70 @@ func (s *Service) releaseFor(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// onDevice runs t where the device it names is.
+// onDevice runs t for an agent where the device it names is. What it does there goes into the test being recorded.
 func (s *Service) onDevice(t tools.Tool) func(context.Context, *mcp.Call) (any, error) {
 	return func(ctx context.Context, c *mcp.Call) (any, error) {
-		var args map[string]json.RawMessage
-		var id string
-		if json.Unmarshal(c.Args, &args) == nil {
-			json.Unmarshal(args["device"], &id)
+		var args struct{ Device string }
+		json.Unmarshal(c.Args, &args)
+		if machine, _ := s.place(args.Device); machine != "" {
+			if err := s.allow(ctx, c, machine); err != nil {
+				return nil, err
+			}
 		}
-		machine, local := s.place(id)
-		if machine == "" {
-			return s.answer(as(ctx, agentOf(c), t, c.Args))
+		if _, does := stepOf(t.Name, c.Args, nil); !does {
+			return s.on(ctx, agentOf(c), "", t, args.Device, c.Args)
 		}
-		if err := s.allow(ctx, c, machine); err != nil {
-			return nil, err
+		rec, els := s.watched(ctx, args.Device)
+		out, err := s.on(ctx, agentOf(c), "", t, args.Device, c.Args)
+		if st, _ := stepOf(t.Name, c.Args, els); rec != nil && err == nil {
+			s.tests.took(rec, st)
 		}
-		args["device"], _ = json.Marshal(local)
-		here, err := json.Marshal(args)
-		if err != nil {
-			return nil, err
-		}
-		body, err := json.Marshal(asked{agentOf(c), here})
-		if err != nil {
-			return nil, err
-		}
-		var out ran
-		if err := s.call(ctx, machine, http.MethodPost, "api/tools/"+t.Name, bytes.NewReader(body), &out); err != nil {
-			return nil, err
-		}
-		if out.Image != nil {
-			return s.answer(tools.Image{Data: out.Image, MimeType: out.MimeType}, nil)
-		}
-		return out.Result, nil
+		return out, err
 	}
+}
+
+// on runs t for a where device id is, given args that name it.
+func (s *Service) on(ctx context.Context, a Agent, says string, t tools.Tool, id string, args json.RawMessage) (any, error) {
+	machine, local := s.place(id)
+	if machine == "" {
+		return s.answer(as(ctx, a, says, t, args))
+	}
+	var there map[string]json.RawMessage
+	if err := json.Unmarshal(args, &there); err != nil {
+		return nil, err
+	}
+	there["device"], _ = json.Marshal(local)
+	args, err := json.Marshal(there)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(asked{a, says, args})
+	if err != nil {
+		return nil, err
+	}
+	var out ran
+	if err := s.call(ctx, machine, http.MethodPost, "api/tools/"+t.Name, bytes.NewReader(body), &out); err != nil {
+		return nil, err
+	}
+	if out.Image != nil {
+		return s.answer(tools.Image{Data: out.Image, MimeType: out.MimeType}, nil)
+	}
+	return out.Result, nil
+}
+
+// act runs the tool called name on device id for a, shown as what says.
+func (s *Service) act(ctx context.Context, a Agent, says, name, id string, args map[string]any) (any, error) {
+	i := slices.IndexFunc(s.tools, func(t tools.Tool) bool { return t.Name == name })
+	if i < 0 {
+		return nil, errors.New("There is no " + name)
+	}
+	all := map[string]any{"device": id}
+	maps.Copy(all, args)
+	body, err := json.Marshal(all)
+	if err != nil {
+		return nil, err
+	}
+	return s.on(ctx, a, says, s.tools[i], id, body)
 }
 
 // answer is a tool's result as text can carry it.
@@ -143,6 +175,7 @@ func agentOf(c *mcp.Call) Agent {
 // asked is a tool's call as it crosses machines.
 type asked struct {
 	Agent Agent           `json:"agent"`
+	Says  string          `json:"says,omitempty"`
 	Args  json.RawMessage `json:"args"`
 }
 
@@ -165,7 +198,7 @@ func (s *Service) runFor(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusBadRequest, err)
 		return
 	}
-	out, err := as(r.Context(), a.Agent, s.tools[i], a.Args)
+	out, err := as(r.Context(), a.Agent, a.Says, s.tools[i], a.Args)
 	if err != nil {
 		reply(w, http.StatusUnprocessableEntity, err)
 		return
@@ -221,6 +254,7 @@ func (s *Service) allow(ctx context.Context, c *mcp.Call, machine string) error 
 
 // Closed ends what agent was allowed and the devices it used.
 func (s *Service) Closed(agent string) {
+	s.tests.left(agent)
 	s.release(agent, "")
 	for _, m := range s.usedBy(agent) {
 		s.forget(agent, m)

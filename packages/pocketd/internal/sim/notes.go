@@ -110,8 +110,10 @@ type notes struct {
 	news chan struct{}
 }
 
-// Keep reads the notes from db and writes what changes there. Without it none outlives pocketd.
-func (s *Service) Keep(db *sql.DB) error {
+// Keep reads the notes and the tests from db and writes what changes there. Without it none outlives pocketd.
+func (s *Service) Keep(db *sql.DB) error { return errors.Join(s.notes.load(db), s.tests.load(db)) }
+
+func (k *notes) load(db *sql.DB) error {
 	rows, err := db.Query(`SELECT note FROM device_notes ORDER BY n`)
 	if err != nil {
 		return err
@@ -135,9 +137,9 @@ func (s *Service) Keep(db *sql.DB) error {
 		}
 		list = append(list, n)
 	}
-	s.notes.mu.Lock()
-	defer s.notes.mu.Unlock()
-	s.notes.db, s.notes.list, s.notes.last, s.notes.held = db, list, last, held
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.db, k.list, k.last, k.held = db, list, last, held
 	return rows.Err()
 }
 
@@ -321,9 +323,7 @@ func (s *Service) reopen(ctx context.Context, n int) (string, error) {
 
 // idNow is the id the device tools take for a device's steady name, which is its own while it is off.
 func (s *Service) idNow(ctx context.Context, name string) string {
-	here, _ := s.here(ctx)
-	_, there := s.elsewhere(ctx, pageWait)
-	for _, d := range append(here, there...) {
+	for _, d := range s.listed(ctx) {
 		if d.Steady == name {
 			return d.ID
 		}
