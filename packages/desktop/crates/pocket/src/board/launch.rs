@@ -96,7 +96,7 @@ pub(super) struct Launch {
 
 impl Launch {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Board>) -> (Self, Subscription) {
-        let message = cx.new(|cx| TextareaState::new(window, cx).placeholder("Add a message, or send…").auto_grow(2, 10));
+        let message = cx.new(|cx| TextareaState::new(window, cx).placeholder(i18n::t("Add a message, or send…")).auto_grow(2, 10));
         let search = cx.new(|cx| InputState::new(window, cx));
         let search_sub = cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify());
         let sub = cx.subscribe(&message, |_, _, _: &InputEvent, cx| cx.notify());
@@ -174,15 +174,15 @@ impl Launch {
             && !branch.contains("..")
             && branch != "HEAD";
         if !valid {
-            return Some("Use letters, digits, - _ or .");
+            return Some(i18n::t("Use letters, digits, - _ or ."));
         }
         if self.project() == Some(attachment.draft.folder.as_str()) && self.side.taken.contains(branch.as_ref()) {
-            return Some("A worktree or branch with this name already exists");
+            return Some(i18n::t("A worktree or branch with this name already exists"));
         }
         self.attachments
             .iter()
             .any(|other| other.branch != attachment.branch && other.draft.folder == attachment.draft.folder && other.branch.read(cx).value() == branch)
-            .then_some("Two tickets in this batch use the same branch name")
+            .then_some(i18n::t("Two tickets in this batch use the same branch name"))
     }
 
     fn ready(&self, cx: &App) -> bool {
@@ -304,9 +304,9 @@ impl Board {
         let key = ticket.and_then(|t| self.extra(t).key.clone());
         let branch_error = self.launch.branch_error(item, cx);
         let branch = if self.launch.choices.local {
-            div().text_color(TEXT_3).child("Local · shares the project's checkout")
+            div().text_color(TEXT_3).child(i18n::t("Local · shares the project's checkout"))
         } else if item.reused {
-            div().text_color(TEXT_3).child("Existing worktree")
+            div().text_color(TEXT_3).child(i18n::t("Existing worktree"))
         } else {
             div()
                 .flex()
@@ -350,9 +350,9 @@ impl Board {
             .children(ticket.filter(|t| t.state != State::Todo).map(|t| {
                 let col = column(t);
                 div().flex().items_center().gap(px(4.)).child(status_glyph(col, t.status)).child(match t.status {
-                    Status::Failed => "Failed",
-                    Status::Stopped => "Stopped",
-                    _ => col.name(),
+                    Status::Failed => i18n::t("Failed"),
+                    Status::Stopped => i18n::t("Stopped"),
+                    _ => i18n::t(col.name()),
                 })
             }))
             .child(project_mark(self.repo_name(&draft.folder)))
@@ -371,10 +371,10 @@ impl Board {
                 .flex()
                 .flex_col()
                 .gap(px(6.))
-                .child(div().text_size(px(11.5)).text_color(TEXT_3).child("Sent to the agent"))
+                .child(div().text_size(px(11.5)).text_color(TEXT_3).child(i18n::t("Sent to the agent")))
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(draft.title.clone()))
                 .child(if description.is_empty() {
-                    div().text_color(TEXT_3).child("No description. The agent gets the title alone.")
+                    div().text_color(TEXT_3).child(i18n::t("No description. The agent gets the title alone."))
                 } else {
                     div().text_color(TEXT_BODY).child(description.to_string())
                 })
@@ -409,12 +409,12 @@ impl Board {
                 .as_deref()
                 .and_then(|id| self.ticket(id))
                 .and_then(|t| self.extra(t).key.as_ref())
-                .map_or_else(|| "New session".to_string(), |key| format!("Start {key}")),
-            _ => format!("Start {count} tickets"),
+                .map_or_else(|| i18n::t("New session").to_string(), |key| i18n::tf("Start {}", &[key])),
+            _ => i18n::tf("Start {} tickets", &[&count.to_string()]),
         };
         let shown = if launch.show_all { count } else { count.min(ATTACHMENTS_SHOWN) };
         let more = (count > ATTACHMENTS_SHOWN).then(|| {
-            let label = if launch.show_all { "Show fewer".to_string() } else { format!("+{} more", count - ATTACHMENTS_SHOWN) };
+            let label = if launch.show_all { i18n::t("Show fewer").to_string() } else { i18n::tf("+{} more", &[&(count - ATTACHMENTS_SHOWN).to_string()]) };
             ui::button("board-launch-more", Variant::Secondary, None, label).h(px(24.)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.launch.show_all = !this.launch.show_all;
                 cx.notify();
@@ -426,19 +426,22 @@ impl Board {
         let queue = if count <= room {
             None
         } else if count == 1 {
-            Some(format!("{} of {} working, so it will wait in Queued", self.busy, self.tickets.limit))
+            Some(i18n::tf("{} of {} working, so it will wait in Queued", &[&self.busy.to_string(), &self.tickets.limit.to_string()]))
         } else if room == 0 {
-            Some(format!("{} of {} working, so all {count} will wait in Queued", self.busy, self.tickets.limit))
+            Some(i18n::tf("{} of {} working, so all {} will wait in Queued", &[&self.busy.to_string(), &self.tickets.limit.to_string(), &count.to_string()]))
         } else {
-            Some(format!("{room} start now, {} will wait in Queued · {} of {} working", count - room, self.busy, self.tickets.limit))
+            Some(i18n::tf(
+                "{} start now, {} will wait in Queued · {} of {} working",
+                &[&room.to_string(), &(count - room).to_string(), &self.busy.to_string(), &self.tickets.limit.to_string()],
+            ))
         };
         let detached = launch.detached.last().and_then(|a| {
             let id = a.draft.id.as_deref()?;
             let key = self.ticket(id).and_then(|t| self.extra(t).key.clone())?;
             let id = id.to_string();
             Some(
-                div().flex().items_center().gap(px(4.)).child(format!("{key} detached ·")).child(
-                    ui::button("board-launch-reattach", Variant::Ghost, None, "Attach again")
+                div().flex().items_center().gap(px(4.)).child(i18n::tf("{} detached ·", &[&key])).child(
+                    ui::button("board-launch-reattach", Variant::Ghost, None, i18n::t("Attach again"))
                         .h(px(21.))
                         .p_0()
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.attach_launch_ticket(&id, window, cx))),
@@ -477,8 +480,8 @@ impl Board {
                     .text_color(TEXT_2)
                     .children(queue)
                     .children(detached)
-                    .children(launch.pending.is_some().then_some("Adding the ticket to To do…"))
-                    .children((!launch.side.enabled).then_some("Update pocketd to choose how Board tickets run.")),
+                    .children(launch.pending.is_some().then_some(i18n::t("Adding the ticket to To do…")))
+                    .children((!launch.side.enabled).then_some(i18n::t("Update pocketd to choose how Board tickets run."))),
             );
         Some(
             div()
@@ -680,7 +683,7 @@ impl Desktop {
             return;
         }
         if !self.can_open_detached_session(cx) {
-            self.fail("Finish or clear your other New session draft before moving this draft there.", cx);
+            self.fail(i18n::t("Finish or clear your other New session draft before moving this draft there."), cx);
             return;
         }
         let project = item.draft.folder.clone();

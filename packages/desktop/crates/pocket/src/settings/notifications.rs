@@ -7,6 +7,7 @@ use crate::desktop::Desktop;
 use crate::desktop::sounds::sound_name;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::t;
 use store::prefs::terminal::Bell;
 use store::{DockBadge, Store};
 use theme::*;
@@ -99,7 +100,7 @@ impl Settings {
     /// The two master switches, then one row per event with a Banner and a Sound toggle, then the on-screen switch.
     fn alerts_group(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         let (banners, sounds, on_screen) = (setting("banners")?, setting("sounds")?, setting("on-screen")?);
-        let heading = div().px(px(14.)).py(px(8.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child("When an agent\u{2026}");
+        let heading = div().px(px(14.)).py(px(8.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(t("When an agent\u{2026}"));
         let mut rows = vec![self.setting_row(banners, cx), self.setting_row(sounds, cx), heading];
         for event in EVENTS {
             rows.push(self.event_row(event, cx));
@@ -115,14 +116,14 @@ impl Settings {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(self.toggle_pill(banner, "bell", "Banner", banner_on, banner_free, cx))
-            .child(self.toggle_pill(sound, "volume", "Sound", sound_on, sound_free, cx));
+            .child(self.toggle_pill(banner, "bell", t("Banner"), banner_on, banner_free, cx))
+            .child(self.toggle_pill(sound, "volume", t("Sound"), sound_on, sound_free, cx));
         let found = self.found.is_some_and(|f| f == event.banner || f == event.sound);
         if let Some(failed) = [banner, sound].into_iter().find(|s| self.saves.error(s.id).is_some()) {
             let hint = self.decor(failed, cx).hint;
             DECOR.with_borrow_mut(|d| *d = Some(Decor { hint, ..Decor::default() }));
         }
-        row(banner.label, banner.hint, pills).relative().when(found, |d| d.bg(ACCENT_TINT))
+        row(t(banner.label), banner.hint, pills).relative().when(found, |d| d.bg(ACCENT_TINT))
     }
 
     /// A labelled toggle: filled while on, and taking no press or focus while its master switch is off.
@@ -189,7 +190,7 @@ fn toggles(store: &Store, event: Event) -> [(bool, bool); 2] {
 }
 
 fn denied_banner() -> Div {
-    let open = action("settings-open-notifications", "Open System Settings").on_click(|_, _, cx| {
+    let open = action("settings-open-notifications", t("Open System Settings")).on_click(|_, _, cx| {
         if let Some(id) = permission::bundle_id() {
             cx.open_url(&permission::settings_url(&id));
         }
@@ -200,13 +201,13 @@ fn denied_banner() -> Div {
         .flex()
         .flex_col()
         .gap(px(2.))
-        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child("Notifications are off for Zoes in macOS"))
+        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(t("Notifications are off for Zoes in macOS")))
         .child(
             div()
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .text_color(TEXT_3)
-                .child("Banners below won\u{2019}t appear until you allow them. Sounds and the Dock badge still work."),
+                .child(t("Banners below won\u{2019}t appear until you allow them. Sounds and the Dock badge still work.")),
         );
     div().px(px(14.)).py(px(12.)).flex().items_center().gap(px(12.)).rounded(px(12.)).bg(WAITING_BG).child(icon("bell", 16., WAITING)).child(text).child(open)
 }

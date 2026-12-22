@@ -248,7 +248,7 @@ impl Inbox {
     }
 
     fn decide(&mut self, request: &str, decision: Decision, cx: &mut Context<Self>) {
-        let line = if decision == Decision::Allow { "Allowed once · agent resumed" } else { "Denied · agent stopped that step" };
+        let line = i18n::t(if decision == Decision::Allow { "Allowed once · agent resumed" } else { "Denied · agent stopped that step" });
         if self.answers.send(request, line.into()) {
             cx.emit(InboxEvent::Decide { request: request.to_string(), decision });
         }
@@ -257,7 +257,7 @@ impl Inbox {
 
     fn retry(&mut self, agent: &str, cx: &mut Context<Self>) {
         let Some(turn) = self.card(agent).map(Card::turn) else { return };
-        if self.answers.send(&turn, "Retrying · back to Working".into()) {
+        if self.answers.send(&turn, i18n::t("Retrying · back to Working").into()) {
             cx.emit(InboxEvent::Retry(agent.to_string()));
         }
         cx.notify();
@@ -294,7 +294,7 @@ impl Inbox {
         self.reply.update(cx, |s, cx| s.set_value("", window, cx));
         match replying {
             Replying::Deny(request) => {
-                if self.answers.send(&request, "Denied with your note".into()) {
+                if self.answers.send(&request, i18n::t("Denied with your note").into()) {
                     cx.emit(InboxEvent::Reply { request, text });
                 }
             }
@@ -307,7 +307,7 @@ impl Inbox {
             }
             Replying::Prompt(agent) => {
                 let Some(card) = self.card(&agent) else { return };
-                let (turn, line) = (card.turn(), format!("Sent to {}", card.agent_name));
+                let (turn, line) = (card.turn(), i18n::tf("Sent to {}", &[&card.agent_name]));
                 if self.answers.send(&turn, line) {
                     cx.emit(InboxEvent::Prompt { agent, text });
                 }
@@ -409,7 +409,7 @@ impl Desktop {
                     Origin::Bot(info) => {
                         title = alert_title(&Origin::Bot(info), status, title);
                         bot = Some(Face::decode(&info.avatar));
-                        project = if project.is_empty() { "Bot chat".to_string() } else { project };
+                        project = if project.is_empty() { i18n::t("Bot chat").to_string() } else { project };
                     }
                     Origin::Plain => {}
                 }

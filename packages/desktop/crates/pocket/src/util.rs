@@ -163,6 +163,13 @@ pub fn run_login(argv: &[&str], cwd: &str, input: &str) -> Result<String, String
     Err(Some(text(&out.stderr)).filter(|e| !e.is_empty()).unwrap_or_else(|| text(&out.stdout)))
 }
 
+/// Whether the labels' language changed since `seen`, which then follows it: an input sets its placeholder once, so its
+/// owner sets it again then.
+pub(crate) fn language_changed(seen: &mut i18n::Locale) -> bool {
+    let now = i18n::current();
+    std::mem::replace(seen, now) != now
+}
+
 pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
@@ -171,20 +178,24 @@ pub fn ago(ms: i64, now: i64) -> String {
     if ms <= 0 {
         return String::new();
     }
-    match (now - ms).max(0) / 60_000 {
-        0 => "now".into(),
-        m if m < 60 => format!("{m}m"),
-        m if m < 24 * 60 => format!("{}h", m / 60),
-        m if m < 48 * 60 => "yesterday".into(),
-        m => format!("{}d", m / (24 * 60)),
+    match minutes_ago(ms, now) {
+        0 => i18n::t("now").into(),
+        m if m < 60 => i18n::tf("{}m", &[&m.to_string()]),
+        m if m < 24 * 60 => i18n::tf("{}h", &[&(m / 60).to_string()]),
+        m if m < 48 * 60 => i18n::t("yesterday").into(),
+        m => i18n::tf("{}d", &[&(m / (24 * 60)).to_string()]),
     }
+}
+
+fn minutes_ago(ms: i64, now: i64) -> i64 {
+    (now - ms).max(0) / 60_000
 }
 
 /// "12m ago", but "now" and "yesterday" as they are.
 pub fn ago_long(ms: i64, now: i64) -> String {
-    match ago(ms, now) {
-        a if a.is_empty() || a == "now" || a == "yesterday" => a,
-        a => format!("{a} ago"),
+    match (ago(ms, now), minutes_ago(ms, now)) {
+        (a, m) if a.is_empty() || m == 0 || (24 * 60..48 * 60).contains(&m) => a,
+        (a, _) => i18n::tf("{} ago", &[&a]),
     }
 }
 

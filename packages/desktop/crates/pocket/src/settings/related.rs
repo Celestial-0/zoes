@@ -1,5 +1,6 @@
 use super::{Section, Settings, hint_link};
 use gpui_kit::*;
+use i18n::t;
 use theme::*;
 
 /// A pointer from the foot of a group to the page that sets what the group leaves out.
@@ -26,7 +27,7 @@ impl Settings {
     /// "Terminal shortcuts are in Keyboard", the last word a link to that page.
     pub(super) fn related_line(&self, related: &'static Related, cx: &mut Context<Self>) -> Div {
         let to = related.to;
-        let link = hint_link(SharedString::from(format!("related-{}", related.label)), related.label)
+        let link = hint_link(SharedString::from(format!("related-{}", related.label)), t(related.label))
             .text_color(TEXT)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_section(to, cx)));
         div()
@@ -39,7 +40,7 @@ impl Settings {
             .text_size(px(12.))
             .text_color(TEXT_3)
             .child(icon("info", 12., TEXT_3))
-            .child(related.lead)
+            .child(t(related.lead))
             .child(link)
     }
 }

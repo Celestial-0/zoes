@@ -62,7 +62,7 @@ fn settings_shown(pick: &LaunchPick, settings: &[ModelSetting]) -> Vec<String> {
         let (_, label) = s.choices.iter().find(|(v, _)| v == value)?;
         Some(match value.as_str() {
             "true" => s.name.clone(),
-            "false" => format!("{} off", s.name),
+            "false" => i18n::tf("{} off", &[&s.name]),
             _ => label.clone(),
         })
     };
@@ -169,7 +169,16 @@ pub(crate) fn model_list<V: 'static>(
 
 /// What the models under it share, small and in capitals.
 fn header(name: &str) -> Div {
-    div().h(px(ROW)).px(px(10.)).pb(px(5.)).flex().items_end().text_size(px(10.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_4).child(name.to_string())
+    div()
+        .h(px(ROW))
+        .px(px(10.))
+        .pb(px(5.))
+        .flex()
+        .items_end()
+        .text_size(px(10.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(TEXT_4)
+        .child(i18n::t(name).to_string())
 }
 
 /// A model's row, checked if it's the one in use, its star showing if set, on the row in use, or under the pointer.
@@ -278,10 +287,10 @@ fn favorite_lines(favorites: Vec<Entry>, recent: Vec<Entry>) -> Vec<Line<Entry>>
 /// What `viewed`, named `name`, says with nothing to list.
 fn empty_note(viewed: &str, name: &str, searching: bool, installed: bool, loading: bool) -> String {
     match viewed {
-        FAVORITES if !searching => "No favorite or recent models".into(),
+        FAVORITES if !searching => i18n::t("No favorite or recent models").into(),
         agent if agent != FAVORITES && !installed => not_found(agent),
-        _ if searching => "No matching models".into(),
-        _ if loading => format!("Loading {name} models\u{2026}"),
+        _ if searching => i18n::t("No matching models").into(),
+        _ if loading => i18n::tf("Loading {} models\u{2026}", &[name]),
         _ => couldnt_list(name, ""),
     }
 }
@@ -461,7 +470,7 @@ pub(crate) fn model_rail<V: 'static>(viewed: &str, tabs: &[RailTab], scroll: &Sc
             }))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| click(this, id, cx)))
     };
-    let favorites = tab(FAVORITES, icon("star", 16., TEXT_2).into_any_element(), "Favorites and recent".into(), cx);
+    let favorites = tab(FAVORITES, icon("star", 16., TEXT_2).into_any_element(), i18n::t("Favorites and recent").into(), cx);
     let agents: Vec<_> = tabs.iter().map(|t| tab(t.id, provider_icon(t.id, 16., TEXT), t.name.clone(), cx).when(t.dim, |d| d.opacity(0.4))).collect();
     let extent = rail_extent(agents.len() + 1);
     // The rail's height is fixed, so how far it scrolls is known before its first layout.

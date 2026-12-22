@@ -18,7 +18,7 @@ fn field_lead(action: Action) -> AnyElement {
 }
 
 fn bulk_button(id: impl Into<ElementId>, lead: impl IntoElement, label: &'static str) -> Stateful<Div> {
-    bar_button(id, Variant::Ghost, None, div().flex().items_center().gap(px(6.)).child(lead).child(label))
+    bar_button(id, Variant::Ghost, None, div().flex().items_center().gap(px(6.)).child(lead).child(i18n::t(label)))
 }
 
 impl Board {
@@ -93,7 +93,7 @@ impl Board {
             .bg(POPOVER)
             .shadow(vec![ui::ring(SEPARATOR_STRONG, 1.), ui::shadow(rgba(0x00000073), 14., 34.)])
             .text_size(px(12.5))
-            .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT).mr(px(2.)).child(format!("{} selected", picked.len())))
+            .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT).mr(px(2.)).child(i18n::tf("{} selected", &[&picked.len().to_string()])))
             .child(clear)
             .child(divider)
             .children(fields)

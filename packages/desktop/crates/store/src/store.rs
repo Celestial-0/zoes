@@ -1023,6 +1023,19 @@ mod tests {
     }
 
     #[test]
+    fn the_picked_language_survives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("pocket-store-language-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = Store::load(&dir, |_| None);
+        assert_eq!(s.general.language, i18n::Language::System);
+        s.general.language = i18n::Language::ChineseSimplified;
+        s.save();
+        let back = Store::load(&dir, |_| None);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(back.general.language, i18n::Language::ChineseSimplified);
+    }
+
+    #[test]
     fn scratch_folders_stay_projects_and_list_newest_first() {
         let mut s = Store::default();
         s.add("/p");

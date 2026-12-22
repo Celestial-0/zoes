@@ -8,6 +8,7 @@ use crate::settings::toasts::{Toast, Undo};
 use crate::settings::{Settings, SettingsEvent, action, deferred::with_window, group, row};
 use crate::util::TrashItem;
 use gpui_kit::*;
+use i18n::{t, tf};
 use std::path::{Path, PathBuf};
 use store::{Sound, Sounds, Store};
 use theme::*;
@@ -37,10 +38,10 @@ fn menu(sounds: &Sounds) -> Vec<Row> {
     let built = BUILT_IN.len();
     let mut rows = picks(list.iter().take(built).enumerate().map(|(i, c)| (i.to_string(), c.name.clone())).collect());
     if list.len() > built {
-        rows.push(Row::Heading("Custom".into()));
+        rows.push(Row::Heading(i18n::t("Custom").into()));
         rows.extend(picks(list.iter().enumerate().skip(built).map(|(i, c)| (i.to_string(), c.name.clone())).collect()));
     }
-    rows.push(Row::Pick(Pick { value: ADD.into(), label: "Add custom audio\u{2026}".into() }));
+    rows.push(Row::Pick(Pick { value: ADD.into(), label: i18n::t("Add custom audio\u{2026}").into() }));
     rows
 }
 
@@ -86,8 +87,8 @@ fn copy_into(dir: &Path, files: Vec<PathBuf>) -> Vec<Result<String, String>> {
 
 /// What to tell the user about files that weren't added.
 fn not_added(skipped: &[String], failed: &[String]) -> Option<String> {
-    let skipped = (!skipped.is_empty()).then(|| format!("{} isn\u{2019}t .mp3, .wav or .ogg", skipped.join(", ")));
-    let failed = (!failed.is_empty()).then(|| format!("Couldn\u{2019}t add {}", failed.join(", ")));
+    let skipped = (!skipped.is_empty()).then(|| tf("{} isn\u{2019}t .mp3, .wav or .ogg", &[&skipped.join(", ")]));
+    let failed = (!failed.is_empty()).then(|| tf("Couldn\u{2019}t add {}", &[&failed.join(", ")]));
     let parts: Vec<String> = skipped.into_iter().chain(failed).collect();
     (!parts.is_empty()).then(|| parts.join(". "))
 }
@@ -121,7 +122,7 @@ impl Settings {
         );
         let preview = self.store.sounds.sound.clone();
         let listen = preview_button("sound-play", 0, preview, cx);
-        row(setting.label, setting.hint, div().flex().items_center().gap(px(8.)).child(menu).child(listen))
+        row(t(setting.label), setting.hint, div().flex().items_center().gap(px(8.)).child(menu).child(listen))
     }
 
     /// The sound and the volume.
@@ -144,7 +145,7 @@ impl Settings {
     fn custom_row(&mut self, i: usize, path: String, cx: &mut Context<Self>) -> Div {
         let name = sound_name(&Sound::Custom(path.clone()));
         let remove = ui::icon_button_sized(("sound-remove", i), "trash", 24., TEXT_3)
-            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Move to the Trash").build(window, cx));
+            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(t("Move to the Trash")).build(window, cx));
         let remove = remove.on_click(cx.listener({
             let path = path.clone();
             move |this, _: &ClickEvent, _, cx| this.remove_sound(&path, cx)
@@ -190,10 +191,10 @@ impl Settings {
             let moved = cx.background_executor().spawn(async move { trash_file(&dir, &file) }).await;
             this.update(cx, |s, cx| {
                 let name = sound_name(&Sound::Custom(path.clone()));
-                let Ok(landed) = moved else { return cx.emit(SettingsEvent::Error(format!("Couldn\u{2019}t move {name} to the Trash"))) };
+                let Ok(landed) = moved else { return cx.emit(SettingsEvent::Error(tf("Couldn\u{2019}t move {} to the Trash", &[&name]))) };
                 let gone = path.clone();
                 s.write(None, cx, move |s, _| s.sounds.remove(&gone));
-                let message = if landed.is_some() { format!("Moved {name} to the Trash") } else { format!("Removed {name} from custom audio") };
+                let message = if landed.is_some() { tf("Moved {} to the Trash", &[&name]) } else { tf("Removed {} from custom audio", &[&name]) };
                 let undo = Undo::new(move |d, _, cx| d.restore_sound(path.clone(), landed.clone(), held, cx));
                 s.toast(Toast::undo(message, undo), cx);
             })

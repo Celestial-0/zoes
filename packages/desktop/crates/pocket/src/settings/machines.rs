@@ -13,6 +13,7 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use hosts::stats::Level;
+use i18n::{t, tf};
 use theme::*;
 
 /// The table's columns past the machine's own: CPU, Memory, Access, and its ⋯.
@@ -81,15 +82,15 @@ impl Counts {
 
     /// "4 ready · 1 connecting · 1 asleep · 1 can't connect", leaving out what's none.
     pub fn line(self) -> String {
-        let mut line = format!("{} ready", self.ready);
+        let mut line = tf("{} ready", &[&self.ready.to_string()]);
         if self.connecting > 0 {
-            line += &format!(" \u{b7} {} connecting", self.connecting);
+            line += &tf(" \u{b7} {} connecting", &[&self.connecting.to_string()]);
         }
         if self.asleep > 0 {
-            line += &format!(" \u{b7} {} asleep", self.asleep);
+            line += &tf(" \u{b7} {} asleep", &[&self.asleep.to_string()]);
         }
         if self.failed > 0 {
-            line += &format!(" \u{b7} {} can\u{2019}t connect", self.failed);
+            line += &tf(" \u{b7} {} can\u{2019}t connect", &[&self.failed.to_string()]);
         }
         line
     }
@@ -198,7 +199,7 @@ fn no_meters() -> Div {
 
 /// "Here": the chip This Mac's Access column leads with.
 pub(super) fn chip(label: &'static str) -> AnyElement {
-    ui::tag(label).into_any_element()
+    ui::tag(t(label)).into_any_element()
 }
 
 /// "On your network", for a machine reached directly.
@@ -213,7 +214,7 @@ pub(super) fn on_your_network() -> AnyElement {
         .text_size(px(13.))
         .text_color(TEXT_2)
         .child(icon("machine-wifi", 14., TEXT_2))
-        .child("On your network")
+        .child(t("On your network"))
         .into_any_element()
 }
 
@@ -259,8 +260,8 @@ pub(super) fn block(row: Stateful<Div>, under: Vec<AnyElement>, form: bool, last
 /// The column names over the rows.
 fn columns() -> Div {
     let head = |label: &'static str, w: Option<f32>| match w {
-        Some(w) => div().w(px(w)).flex_none().child(label),
-        None => div().flex_1().min_w_0().child(label),
+        Some(w) => div().w(px(w)).flex_none().child(t(label)),
+        None => div().flex_1().min_w_0().child(t(label)),
     };
     div()
         .px(px(12.))
@@ -289,7 +290,7 @@ fn group_head(label: &'static str) -> Div {
         .items_center()
         .border_b_1()
         .border_color(SEPARATOR)
-        .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(label))
+        .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(t(label)))
 }
 
 /// The rounded panel a table sits on, its columns named on top.
@@ -299,7 +300,7 @@ fn surface() -> Div {
 
 /// A table's line when it has no rows.
 pub(super) fn empty_note(text: &'static str) -> Div {
-    div().px(px(12.)).py(px(32.)).flex().justify_center().text_size(px(13.)).text_color(TEXT_2).child(text)
+    div().px(px(12.)).py(px(32.)).flex().justify_center().text_size(px(13.)).text_color(TEXT_2).child(t(text))
 }
 
 /// The machines table: This Mac, then Other machines.
@@ -358,7 +359,7 @@ pub(super) fn more(i: usize, owner: String, name: &str, items: Vec<Item>, s: &Se
         .hover(|d| d.bg(FILL_3))
         .child(icon("machine-more", 12., if open { TEXT } else { TEXT_2 }))
         .tooltip({
-            let label = format!("Actions for {name}");
+            let label = tf("Actions for {}", &[name]);
             move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
         });
     let button = super::focus_ring(button);
@@ -387,7 +388,7 @@ pub(super) fn more(i: usize, owner: String, name: &str, items: Vec<Item>, s: &Se
                     } else {
                         TEXT
                     })
-                    .child(item.label)
+                    .child(t(&item.label).to_string())
                     .when(item.enabled, |d| {
                         d.cursor_pointer().hover(|d| d.bg(FILL_3)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.menu = None;
@@ -475,7 +476,7 @@ impl Settings {
 
     /// The bar's Add machine, which opens the SSH sheet.
     pub(super) fn add_machine_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        ui::button("machines-add", ui::Variant::Primary, Some("machine-plus"), "Add machine")
+        ui::button("machines-add", ui::Variant::Primary, Some("machine-plus"), t("Add machine"))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(super::HostsAct::OpenAdd))))
             .into_any_element()
     }
@@ -497,18 +498,18 @@ impl Settings {
         let selected = &self.monitor.watch.selected;
         let machine = if selected == crate::handoff::THIS_MAC { "" } else { selected.as_str() };
         let policy = self.side.machine_policies.get(machine)?;
-        let name = if machine.is_empty() { "This Mac" } else { self.side.hosts.rows.iter().find(|h| h.host.id == machine).map(|h| h.host.name.as_str())? };
+        let name = if machine.is_empty() { t("This Mac") } else { self.side.hosts.rows.iter().find(|h| h.host.id == machine).map(|h| h.host.name.as_str())? };
         let values = ["ask", "run", "nothing"];
         let choice = values.iter().position(|v| *v == policy.agents_from_others).unwrap_or(0);
         let hint = match policy.agents_from_others.as_str() {
-            "run" => "Agents start tasks here without asking.",
-            "nothing" => "Agents don't see this machine. You can still use it yourself.",
-            _ => "A card asks you each time, unless you said \"Always\" for that project.",
+            "run" => t("Agents start tasks here without asking."),
+            "nothing" => t("Agents don't see this machine. You can still use it yourself."),
+            _ => t("A card asks you each time, unless you said \"Always\" for that project."),
         };
         let current = policy.clone();
         let agents = super::segmented_control(
             "machine-policy-agents",
-            ["Ask me first", "Run tasks", "Nothing"].into_iter().map(SharedString::from).collect(),
+            ["Ask me first", "Run tasks", "Nothing"].into_iter().map(|l| SharedString::from(t(l))).collect(),
             choice,
             move |_, i, cx| {
                 let mut policy = current.clone();
@@ -523,7 +524,7 @@ impl Settings {
         let disabled = policy.agents_from_others == "nothing";
         let access = super::segmented_control(
             "machine-policy-access",
-            ["Ask", "Edits", "Auto", "Full"].into_iter().map(SharedString::from).collect(),
+            ["Ask", "Edits", "Auto", "Full"].into_iter().map(|l| SharedString::from(t(l))).collect(),
             choice,
             move |_, i, cx| {
                 if disabled {
@@ -547,7 +548,7 @@ impl Settings {
                 let enabled = (1..=32).contains(&next);
                 stepper = stepper.child(
                     ui::button(if delta < 0 { "machine-tasks-less" } else { "machine-tasks-more" }, ui::Variant::Ghost, None, label)
-                        .aria_label(if delta < 0 { "Fewer agents at once" } else { "More agents at once" })
+                        .aria_label(t(if delta < 0 { "Fewer agents at once" } else { "More agents at once" }))
                         .when(!enabled, |d| d.opacity(0.42))
                         .on_click(cx.listener(move |_, _, _, cx| {
                             if enabled {
@@ -558,14 +559,14 @@ impl Settings {
                         })),
                 );
             }
-            super::row("Agents at once", Some("More than this wait in a queue."), stepper)
+            super::row(t("Agents at once"), Some("More than this wait in a queue."), stepper)
         });
         let bridge = tasks.filter(|_| !machine.is_empty()).map(|settings| {
             let on = settings.through_mac;
             let control = div()
                 .id("machine-tasks-through-mac")
                 .role(Role::Switch)
-                .aria_label(format!("Agents on {name} can use other machines"))
+                .aria_label(tf("Agents on {} can use other machines", &[name]))
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
                 .cursor_pointer()
                 .child(ui::toggle("machine-tasks-through-mac-toggle", on))
@@ -575,8 +576,8 @@ impl Settings {
                     cx.emit(SettingsEvent::Hosts(super::HostsAct::Tasks(settings)));
                 }));
             let mut card = div().rounded(px(PANEL_RADIUS)).bg(SURFACE).px(px(16.)).child(super::row(
-                format!("Agents on {name} can use other machines"),
-                Some(&format!("Through this Mac, while it's awake. {name} gets no key to it.")),
+                tf("Agents on {} can use other machines", &[name]),
+                Some(&tf("Through this Mac, while it's awake. {} gets no key to it.", &[name])),
                 control,
             ));
             if let Some(links) = &self.side.host_links {
@@ -584,7 +585,7 @@ impl Settings {
                     let source = machine.to_string();
                     let target = host.host.id.clone();
                     let on = links.iter().any(|link| link.source_id == source && link.target_id == target && link.enabled);
-                    let label = format!("{name} can run tasks on {}", host.host.name);
+                    let label = tf("{} can run tasks on {}", &[name, &host.host.name]);
                     let control = div()
                         .id(SharedString::from(format!("machine-link-{target}")))
                         .role(Role::Switch)
@@ -622,9 +623,9 @@ impl Settings {
                         .rounded(px(PANEL_RADIUS))
                         .bg(SURFACE)
                         .px(px(16.))
-                        .child(super::row("Agents on other machines can", Some(hint), agents))
+                        .child(super::row(t("Agents on other machines can"), Some(hint), agents))
                         .child(div().when(disabled, |d| d.opacity(0.42)).child(super::row(
-                            "Highest access for their tasks",
+                            t("Highest access for their tasks"),
                             Some("A task never gets more than this, or more than the agent that sent it."),
                             access,
                         )))

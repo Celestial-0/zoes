@@ -86,7 +86,7 @@ impl Panels {
     /// The + menu's search box, emptied and focused as the menu opens; Enter in it opens the first row.
     fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.search.is_none() {
-            let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+            let search = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("Search")));
             self._subs.push(cx.subscribe(&search, |this, _, e: &InputEvent, cx| {
                 if let InputEvent::PressEnter { .. } = e {
                     this.pick_first(cx);
@@ -117,7 +117,7 @@ impl Panels {
             .active(|s| s.bg(FILL_3))
             .group("pane-plus")
             .child(icon("plus", 14., if open { TEXT } else { TEXT_2 }).group_hover("pane-plus", |s| s.text_color(TEXT)))
-            .when(!open, |d| d.tooltip(|window, cx| Tooltip::new("Open in this pane").build(window, cx)));
+            .when(!open, |d| d.tooltip(|window, cx| Tooltip::new(i18n::t("Open in this pane")).build(window, cx)));
         let plus = ui::popover_trigger(
             plus,
             open,

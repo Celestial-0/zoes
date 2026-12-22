@@ -4027,6 +4027,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "i18n"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sys-locale",
+]
+
+[[package]]
 name = "iana-time-zone"
 version = "0.1.65"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6301,6 +6310,7 @@ dependencies = [
  "handoff",
  "hosts",
  "html5ever 0.27.0",
+ "i18n",
  "ignore",
  "image",
  "keys",
@@ -7903,6 +7913,7 @@ version = "0.0.0"
 dependencies = [
  "agents",
  "hosts",
+ "i18n",
  "project",
  "serde",
  "serde_json",
@@ -9035,6 +9046,7 @@ name = "ui"
 version = "0.0.0"
 dependencies = [
  "gpui-kit",
+ "i18n",
  "image",
  "theme",
 ]

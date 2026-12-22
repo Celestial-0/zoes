@@ -9,6 +9,7 @@ use daemon::Device;
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use theme::*;
 
 pub(super) const ROWS: &[Setting] = &[
@@ -37,16 +38,16 @@ pub(super) const ROWS: &[Setting] = &[
 fn device_line(d: &Device, now: i64) -> (bool, String) {
     let (connected, seen) = phone_line(d.last_seen_at, now);
     let platform = (!d.platform.is_empty()).then_some(d.platform.as_str());
-    (connected, [seen.as_str()].into_iter().chain(platform).chain([concat!(channel::this_machine!(lower), " only")]).collect::<Vec<_>>().join(" \u{b7} "))
+    let only = tf("{} only", &[t(channel::this_machine!(lower))]);
+    (connected, [seen.as_str()].into_iter().chain(platform).chain([only.as_str()]).collect::<Vec<_>>().join(" \u{b7} "))
 }
 
 impl Settings {
     pub(super) fn phone_page(&mut self, cx: &mut Context<Self>) -> Div {
         let phones = self.setting_group(Section::Phone, "Phones", cx);
-        let foot = footnote(concat!(
-            "A phone signed in to Zoes Cloud reaches each machine the way you chose for it in Machines.\nA QR-paired phone reaches ",
-            channel::this_machine!(lower),
-            " only."
+        let foot = footnote(tf(
+            "A phone signed in to Zoes Cloud reaches each machine the way you chose for it in Machines.\nA QR-paired phone reaches {} only.",
+            &[t(channel::this_machine!(lower))],
         ));
         let network = self.setting_group(Section::Phone, "Network", cx);
         div().flex().flex_col().gap(px(22.)).children(phones).child(foot).children(network)
@@ -54,12 +55,12 @@ impl Settings {
 
     fn pair_row(&mut self, setting: &'static Setting, cx: &mut Context<Self>) -> Div {
         let pair = self.side.can_pair.then(|| {
-            ui::button("settings-pair-phone", ui::Variant::Primary, Some("qr-code"), "Show QR code")
+            ui::button("settings-pair-phone", ui::Variant::Primary, Some("qr-code"), t("Show QR code"))
                 .h(px(28.))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::PairPhone)))
         });
-        let hint = self.cloud.holder().map(|h| format!("Sign in on the phone with @{}, or pair it with a QR code", h.login));
-        row(setting.label, hint.as_deref().or(setting.hint), div().children(pair))
+        let hint = self.cloud.holder().map(|h| tf("Sign in on the phone with @{}, or pair it with a QR code", &[&h.login]));
+        row(t(setting.label), hint.as_deref().or(setting.hint), div().children(pair))
     }
 
     /// The phones signed in to the account, each with its Sign out.
@@ -73,10 +74,10 @@ impl Settings {
             .map(|(i, d)| {
                 let (connected, line) = phone_line(d.last_seen_at, now);
                 let sign_out = if revoking == Some(d.id.as_str()) {
-                    div().text_size(px(12.)).text_color(TEXT_3).child("Signing out\u{2026}").into_any_element()
+                    div().text_size(px(12.)).text_color(TEXT_3).child(t("Signing out\u{2026}")).into_any_element()
                 } else {
                     let id = d.id.clone();
-                    ui::button(("settings-cloud-phone-out", i), ui::Variant::Secondary, None, "Sign out")
+                    ui::button(("settings-cloud-phone-out", i), ui::Variant::Secondary, None, t("Sign out"))
                         .h(px(28.))
                         .when(revoking.is_some(), |b| b.opacity(0.45).cursor_default())
                         .when(revoking.is_none(), |b| b.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::CloudRevoke(id.clone())))))
@@ -86,7 +87,7 @@ impl Settings {
                     icon_tile("phone"),
                     d.name.clone(),
                     dotted(if connected { SUCCESS } else { TEXT_4 }, line),
-                    [ui::tag("Cloud").into_any_element(), sign_out],
+                    [ui::tag(t("Cloud")).into_any_element(), sign_out],
                 )
             })
             .collect()
@@ -107,12 +108,12 @@ impl Settings {
                     .child(tailnet_line(listen))
                     .into_any_element()
             }
-            Some(false) => action("settings-get-tailscale", "Set up Tailscale")
+            Some(false) => action("settings-get-tailscale", t("Set up Tailscale"))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.open_url(crate::sidebar::host::TAILSCALE)))
                 .into_any_element(),
-            None => div().text_size(px(13.)).text_color(TEXT_3).child("Checking\u{2026}").into_any_element(),
+            None => div().text_size(px(13.)).text_color(TEXT_3).child(t("Checking\u{2026}")).into_any_element(),
         };
-        row(setting.label, setting.hint, value)
+        row(t(setting.label), setting.hint, value)
     }
 
     fn port_row(&mut self, setting: &'static Setting) -> Div {
@@ -121,7 +122,7 @@ impl Settings {
             .w(px(72.))
             .when(self.host.port_field.draft.error.is_some(), |d| d.shadow(vec![ui::ring(FAILED, 1.)]))
             .child(Input::new(&self.host.port).appearance(false).p_0().font_family(MONO).text_size(px(12.)));
-        row(setting.label, setting.hint, field)
+        row(t(setting.label), setting.hint, field)
     }
 
     fn devices_rows(&mut self, cx: &mut Context<Self>) -> Div {
@@ -129,8 +130,12 @@ impl Settings {
         let cloud = self.cloud_phone_rows(now, cx);
         let error = self.cloud.phones_error().map(|e| div().px(px(14.)).pb(px(10.)).text_size(px(12.)).text_color(FAILED_TEXT).child(e.to_string()));
         let Some(devices) = self.host.devices.clone() else {
-            let waiting =
-                div().px(px(14.)).py(px(18.)).text_size(px(12.5)).text_color(TEXT_3).child("QR-paired phones show here once the background service answers.");
+            let waiting = div()
+                .px(px(14.))
+                .py(px(18.))
+                .text_size(px(12.5))
+                .text_color(TEXT_3)
+                .child(t("QR-paired phones show here once the background service answers."));
             return div().flex().flex_col().children(cloud).children(error).child(waiting);
         };
         if devices.is_empty() && cloud.is_empty() {
@@ -142,11 +147,10 @@ impl Settings {
                 .items_center()
                 .gap(px(6.))
                 .child(div().size(px(36.)).mb(px(4.)).flex().items_center().justify_center().rounded(px(9.)).bg(FILL_2).child(icon("phone", 16., TEXT_2)))
-                .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child("No phones paired yet"))
-                .child(div().max_w(px(380.)).text_center().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_3).child(concat!(
-                    "Pair the Zoes iPhone app to approve requests, read output and start sessions when you're away from the ",
-                    channel::this_machine!(bare),
-                    "."
+                .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(t("No phones paired yet")))
+                .child(div().max_w(px(380.)).text_center().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_3).child(tf(
+                    "Pair the Zoes iPhone app to approve requests, read output and start sessions when you're away from the {}.",
+                    &[t(channel::this_machine!(bare))],
                 )));
             return div().flex().flex_col().children(error).child(empty);
         }
@@ -177,9 +181,11 @@ impl Settings {
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.start_phone_rename(id.clone(), &name, window, cx)))
             });
             let revoke = (!d.legacy).then(|| {
-                ui::button(("settings-revoke", i), ui::Variant::Secondary, None, "Unpair").h(px(28.)).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                    cx.emit(SettingsEvent::Ask(Confirm::RevokeDevice { id: d.id.clone(), name: d.name.clone() }));
-                }))
+                ui::button(("settings-revoke", i), ui::Variant::Secondary, None, t("Unpair")).h(px(28.)).on_click(cx.listener(
+                    move |_, _: &ClickEvent, _, cx| {
+                        cx.emit(SettingsEvent::Ask(Confirm::RevokeDevice { id: d.id.clone(), name: d.name.clone() }));
+                    },
+                ))
             });
             div().px(px(14.)).py(px(10.)).flex().items_center().gap(px(12.)).child(tile).child(text).children(rename).child(ui::tag("QR")).children(revoke)
         });

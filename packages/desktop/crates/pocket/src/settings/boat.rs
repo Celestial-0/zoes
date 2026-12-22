@@ -5,6 +5,7 @@ use super::machines::{self, small};
 use super::{HostsAct, Settings, SettingsEvent, row};
 use agents::hosts::Link;
 use gpui_kit::*;
+use i18n::{t, tf};
 use theme::*;
 
 /// What a Boat machine's row says under its name: what it is doing, then how many sessions are on it; none for a link
@@ -14,13 +15,13 @@ pub(super) fn machine_line(link: Option<&Link>, sessions: usize, working: bool) 
         Some(Link::Online { .. }) if working => "Working",
         Some(Link::Online { .. }) => "Idle \u{b7} sleeps soon",
         Some(Link::Asleep) => "Asleep \u{b7} wakes on use",
-        Some(Link::Connecting | Link::Waking) => return Some("Waking\u{2026}".into()),
+        Some(Link::Connecting | Link::Waking) => return Some(t("Waking\u{2026}").into()),
         _ => return None,
     };
     Some(match sessions {
-        0 => state.to_string(),
-        1 => format!("{state} \u{b7} 1 session"),
-        n => format!("{state} \u{b7} {n} sessions"),
+        0 => t(state).to_string(),
+        1 => tf("{} \u{b7} 1 session", &[t(state)]),
+        n => tf("{} \u{b7} {} sessions", &[t(state), &n.to_string()]),
     })
 }
 
@@ -28,26 +29,26 @@ impl Settings {
     /// The Boat row the search lists: Sign in, or the account and its buttons.
     pub(super) fn boat_row(&mut self, setting: &'static Setting, cx: &mut Context<Self>) -> Div {
         let Some(side) = &self.side.boat else {
-            return row(setting.label, Some("Update Zoes\u{2019}s background service to make Boat machines"), div());
+            return row(t(setting.label), Some("Update Zoes\u{2019}s background service to make Boat machines"), div());
         };
         match side.account.as_ref().filter(|a| a.connected) {
-            None => row(setting.label, setting.hint, self.boat_sign_in_button(cx)),
-            Some(_) => row(setting.label, setting.hint, div().flex().gap(px(8.)).child(self.boat_new_button(cx)).child(self.boat_disconnect_button(cx))),
+            None => row(t(setting.label), setting.hint, self.boat_sign_in_button(cx)),
+            Some(_) => row(t(setting.label), setting.hint, div().flex().gap(px(8.)).child(self.boat_new_button(cx)).child(self.boat_disconnect_button(cx))),
         }
     }
 
     fn boat_sign_in_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        small("boat-sign-in", ui::Variant::Primary, "Sign in with Boat")
+        small("boat-sign-in", ui::Variant::Primary, t("Sign in with Boat"))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::OpenBoat))))
     }
 
     fn boat_new_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        small("boat-create", ui::Variant::Secondary, "New machine")
+        small("boat-create", ui::Variant::Secondary, t("New machine"))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::OpenBoat))))
     }
 
     fn boat_disconnect_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        small("boat-disconnect", ui::Variant::Ghost, "Disconnect")
+        small("boat-disconnect", ui::Variant::Ghost, t("Disconnect"))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::BoatDisconnect))))
     }
 
@@ -64,8 +65,8 @@ impl Settings {
                 .text_size(px(12.))
                 .text_color(TEXT_3)
                 .children(a.account.clone().or(a.plan.clone()))
-                .children(a.trial.then(|| ui::tag("Free trial")))
-                .children(a.balance.map(|b| format!("${b:.2} left")))
+                .children(a.trial.then(|| ui::tag(t("Free trial").to_string())))
+                .children(a.balance.map(|b| tf("${} left", &[&format!("{b:.2}")])))
         });
         let buttons = match account {
             Some(_) => div().flex().gap(px(8.)).child(self.boat_new_button(cx)).child(self.boat_disconnect_button(cx)),
@@ -81,7 +82,7 @@ impl Settings {
             .children(facts)
             .child(div().flex_1())
             .child(buttons);
-        let empty = if connected { "No Boat machines yet." } else { "Cloud machines that sleep when idle. You pay Boat directly." };
+        let empty = t(if connected { "No Boat machines yet." } else { "Cloud machines that sleep when idle. You pay Boat directly." });
         Some(div().flex().flex_col().child(head).child(machines::provider_panel(rows, empty)))
     }
 }

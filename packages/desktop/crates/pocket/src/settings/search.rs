@@ -3,6 +3,7 @@ use super::projects::Scope;
 use super::{DECOR, Decor, Section, Settings, SettingsEvent, action, card, keybindings, row};
 use crate::palette::{merged, runs};
 use gpui_kit::*;
+use i18n::{t, tf};
 use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -30,19 +31,22 @@ fn starts_a_word(hay: &str, word: &str) -> bool {
     hay.match_indices(word).any(|(i, _)| hay[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric()))
 }
 
-/// Every word starts a word of the fields, or, from three letters on, sits anywhere in them.
+/// Every word starts a word of the fields, or, from three letters on, sits anywhere in them. A word outside
+/// ASCII, such as Chinese, which runs its words together, sits anywhere at any length.
 pub(super) fn matches(words: &[String], fields: &[&str]) -> bool {
     let hay = fields.join("\u{1}").to_lowercase();
-    words.iter().all(|w| starts_a_word(&hay, w) || (w.chars().count() > 2 && hay.contains(w.as_str())))
+    words.iter().all(|w| starts_a_word(&hay, w) || ((w.chars().count() > 2 || !w.is_ascii()) && hay.contains(w.as_str())))
 }
 
 /// The byte ranges of `text` to mark: each word that starts a word, through the end of that word, so "sound" marks all of
-/// "Sounds" and nothing inside "Resound".
+/// "Sounds" and nothing inside "Resound". A word outside ASCII marks just where it sits, as `matches` finds it anywhere.
 pub(super) fn marks(text: &str, words: &[String]) -> Vec<Range<usize>> {
     let mut found: Vec<Range<usize>> = Vec::new();
     for word in words {
         for r in runs(text, std::slice::from_ref(word)) {
-            if text[..r.start].chars().next_back().is_none_or(|c| !c.is_alphanumeric()) {
+            if !word.is_ascii() {
+                found.push(r);
+            } else if text[..r.start].chars().next_back().is_none_or(|c| !c.is_alphanumeric()) {
                 let end = text[r.end..].find(|c: char| !c.is_alphanumeric()).map_or(text.len(), |i| r.end + i);
                 found.push(r.start..end);
             }
@@ -59,12 +63,14 @@ fn own_fields(setting: &Setting, store: &Store, live: &agents::Agents) -> Vec<St
     };
     let listed = options.iter().enumerate().filter(|(i, _)| setting.lists(store, live, *i)).map(|(_, o)| o.to_string());
     let note = setting.note.and_then(|note| note(store));
-    [setting.label.to_string(), setting.group.to_string()].into_iter().chain(note).chain(setting.hint.map(String::from)).chain(listed).collect()
+    let fields: Vec<String> =
+        [setting.label.to_string(), setting.group.to_string()].into_iter().chain(note).chain(setting.hint.map(String::from)).chain(listed).collect();
+    fields.iter().map(|f| t(f).to_string()).chain(fields.iter().cloned()).collect()
 }
 
 /// A page's own name and the one above it, which a row is also found by ("Codex" for the Model row on Codex's page).
 fn page_fields(section: Section) -> Vec<&'static str> {
-    [Some(section.label()), section.parent().map(Section::label)].into_iter().flatten().collect()
+    [Some(section.label()), Some(section.english()), section.parent().map(Section::label)].into_iter().flatten().collect()
 }
 
 fn pages() -> impl Iterator<Item = Section> {
@@ -111,20 +117,20 @@ impl Step {
     fn label(&self) -> String {
         let name = self.row.label;
         match (self.to, self.row.control) {
-            (To::Switch(true), _) => format!("Turn on {name}"),
-            (To::Switch(false), _) => format!("Turn off {name}"),
-            (To::Option(i), Control::Choice { options, .. }) => format!("Set {name} to {}", options.get(i).copied().unwrap_or_default()),
-            (To::Option(_), _) => format!("Change {name}"),
+            (To::Switch(true), _) => tf("Turn on {}", &[t(name)]),
+            (To::Switch(false), _) => tf("Turn off {}", &[t(name)]),
+            (To::Option(i), Control::Choice { options, .. }) => tf("Set {} to {}", &[t(name), t(options.get(i).copied().unwrap_or_default())]),
+            (To::Option(_), _) => tf("Change {}", &[t(name)]),
         }
     }
 
     /// The button's own word, since the row says the rest.
     fn button(&self) -> String {
         match (self.to, self.row.control) {
-            (To::Switch(true), _) => "Turn on".into(),
-            (To::Switch(false), _) => "Turn off".into(),
-            (To::Option(i), Control::Choice { options, .. }) => format!("Use {}", options.get(i).copied().unwrap_or_default()),
-            (To::Option(_), _) => "Change".into(),
+            (To::Switch(true), _) => t("Turn on").into(),
+            (To::Switch(false), _) => t("Turn off").into(),
+            (To::Option(i), Control::Choice { options, .. }) => tf("Use {}", &[t(options.get(i).copied().unwrap_or_default())]),
+            (To::Option(_), _) => t("Change").into(),
         }
     }
 
@@ -154,19 +160,19 @@ fn needs(steps: &[Step]) -> String {
             0 => text.push_str(&label),
             _ => {
                 let mut chars = label.chars();
-                text.push_str(" and ");
+                text.push_str(t(" and "));
                 text.extend(chars.next().map(|c| c.to_lowercase().next().unwrap_or(c)));
                 text.push_str(chars.as_str());
             }
         }
     }
-    text + " first"
+    tf("{} first", &[&text])
 }
 
 fn button_label(steps: &[Step]) -> String {
     match steps {
         [one] => one.button(),
-        _ => "Apply".into(),
+        _ => t("Apply").into(),
     }
 }
 
@@ -366,7 +372,7 @@ impl Reach {
 
 /// "7 results for “worktree”".
 fn summary(query: &str, n: usize) -> String {
-    format!("{n} result{} for \u{201c}{query}\u{201d}", if n == 1 { "" } else { "s" })
+    if n == 1 { tf("1 result for \u{201c}{}\u{201d}", &[query]) } else { tf("{} results for \u{201c}{}\u{201d}", &[&n.to_string(), query]) }
 }
 
 /// The query's words on an amber wash, as the design marks matches.
@@ -417,8 +423,8 @@ impl Settings {
                 lead: Lead::Icon(s.icon()),
                 title: s.label().into(),
                 detail: s.subtitle().into(),
-                tag: "Section".into(),
-                fields: vec![s.subtitle().into()],
+                tag: t("Section").into(),
+                fields: vec![s.subtitle().into(), s.english().into()],
             })
             .collect();
         out.extend(agents::providers::IDS.iter().enumerate().map(|(i, id)| Entry {
@@ -426,8 +432,8 @@ impl Settings {
             link: Section::Provider(i),
             lead: Lead::Provider(id),
             title: self.agent_name(id),
-            detail: if self.installed(id) { "Built-in provider" } else { "Not installed" }.into(),
-            tag: "Agent provider".into(),
+            detail: t(if self.installed(id) { "Built-in provider" } else { "Not installed" }).into(),
+            tag: t("Agent provider").into(),
             fields: vec![PROVIDER_NAMES[i].into()],
         }));
         for machine in &self.side.accounts.machines {
@@ -438,7 +444,7 @@ impl Settings {
                 lead: Lead::Icon("shield"),
                 title: if a.label.is_empty() { a.email.clone() } else { a.label.clone() },
                 detail: [a.email.as_str(), a.plan.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} "),
-                tag: format!("{} account{host}", provider_name(&a.provider)),
+                tag: tf("{} account{}", &[provider_name(&a.provider), &host]),
                 fields: vec![a.email.clone(), machine.title.clone(), "account".into()],
             }));
         }
@@ -454,7 +460,7 @@ impl Settings {
                 lead: Lead::Project(i),
                 title: card.name.clone(),
                 detail: crate::util::tilde(&path),
-                tag: host.as_ref().map_or_else(|| "Project".to_string(), |h| format!("Project \u{b7} {h}")),
+                tag: host.as_ref().map_or_else(|| t("Project").to_string(), |h| tf("Project \u{b7} {}", &[h])),
                 fields: [path].into_iter().chain(host).collect(),
             }
         }));
@@ -464,16 +470,16 @@ impl Settings {
             lead: Lead::Icon("server"),
             title: r.shown.clone(),
             detail: r.host.name.clone(),
-            tag: "Machine".into(),
+            tag: t("Machine").into(),
             fields: vec![r.host.name.clone(), "ssh".into(), "host".into()],
         }));
-        let themes = ::theme::presets().iter().map(|p| (&p.theme, "Theme")).chain(self.side.themes.iter().map(|c| (&c.theme, "Imported theme")));
-        out.extend(themes.map(|(t, tag)| Entry {
+        let themes = ::theme::presets().iter().map(|p| (&p.theme, t("Theme"))).chain(self.side.themes.iter().map(|c| (&c.theme, t("Imported theme"))));
+        out.extend(themes.map(|(th, tag)| Entry {
             group: Section::Appearance,
             link: Section::Appearance,
             lead: Lead::Icon("appearance"),
-            title: t.name.clone(),
-            detail: if t.dark { "Dark theme" } else { "Light theme" }.into(),
+            title: th.name.clone(),
+            detail: t(if th.dark { "Dark theme" } else { "Light theme" }).into(),
             tag: tag.into(),
             fields: vec!["theme".into()],
         }));
@@ -488,8 +494,8 @@ impl Settings {
         let groups = results(words, &Inputs { store: &store, live: &live, cloud: &cloud, entries: &entries, shortcuts: &shortcuts });
         let n: usize = groups.iter().map(|g| g.hits.len()).sum();
         if n == 0 {
-            let empty = format!("Nothing matches \u{201c}{query}\u{201d}.");
-            let scope = "Search covers settings, agents, accounts, projects, machines, themes and shortcuts.";
+            let empty = tf("Nothing matches \u{201c}{}\u{201d}.", &[&query]);
+            let scope = t("Search covers settings, agents, accounts, projects, machines, themes and shortcuts.");
             return div()
                 .flex()
                 .flex_col()
@@ -506,7 +512,7 @@ impl Settings {
             .text_size(px(12.5))
             .text_color(TEXT_3)
             .child(summary(&query, n))
-            .child("\u{21a9} opens the first \u{b7} Esc clears");
+            .child(t("\u{21a9} opens the first \u{b7} Esc clears"));
         let mut column = div().flex().flex_col().gap(px(22.)).child(head);
         let mut next = 0;
         for Group { section, hits } in groups {
@@ -518,12 +524,12 @@ impl Settings {
                         Hit::Row { setting, blocked: Some(blocked) } => self.blocked_row(section, setting, blocked, words, cx),
                         Hit::Row { setting, blocked: None } if is_live(setting) => self.live_row(section, setting, next, words, cx),
                         Hit::Row { setting, .. } => {
-                            let detail = setting.hint.map(|h| marked(h, words).into_any_element());
-                            let tag = ui::tag(setting.group);
+                            let detail = setting.hint.map(|h| marked(t(h), words).into_any_element());
+                            let tag = ui::tag(t(setting.group));
                             self.link_row(
                                 format!("{}-{}", section.id(), setting.id),
                                 None,
-                                marked(setting.label, words),
+                                marked(t(setting.label), words),
                                 Some(tag),
                                 detail,
                                 None,
@@ -535,7 +541,7 @@ impl Settings {
                         Hit::Shortcut(label) => {
                             let at = keys.iter().position(|(l, _)| *l == label);
                             let keys = at.map(|i| keys.remove(i).1).map(IntoElement::into_any_element);
-                            self.link_row(format!("key-{label}"), None, marked(label, words), None, None, keys, Target::Page(Section::Keyboard), cx)
+                            self.link_row(format!("key-{label}"), None, marked(t(label), words), None, None, keys, Target::Page(Section::Keyboard), cx)
                         }
                     }
                 })
@@ -616,10 +622,10 @@ impl Settings {
     /// The row as its page draws it, with its group as a chip, its words marked, and an arrow to its page.
     fn live_row(&mut self, section: Section, setting: &'static Setting, at: usize, words: &[String], cx: &mut Context<Self>) -> Div {
         let mut decor = self.decor(setting, cx);
-        decor.tags.insert(0, ui::tag(setting.group).into_any_element());
+        decor.tags.insert(0, ui::tag(t(setting.group)).into_any_element());
         let custom = matches!(setting.control, Control::Custom(_));
         if !custom && decor.hint.is_none() {
-            let hint = setting.note.and_then(|note| note(&self.store)).or_else(|| setting.hint.map(String::from));
+            let hint = setting.note.and_then(|note| note(&self.store)).or_else(|| setting.hint.map(|h| t(h).to_string()));
             decor.hint = hint.map(|h| marked(h, words).into_any_element());
         }
         DECOR.with_borrow_mut(|d| *d = Some(decor));
@@ -627,7 +633,7 @@ impl Settings {
             Control::Custom(draw) => draw(self, setting, cx),
             _ => {
                 let control = self.control(setting, cx);
-                row(marked(setting.label, words), None, control)
+                row(marked(t(setting.label), words), None, control)
             }
         };
         DECOR.with_borrow_mut(|d| *d = None);
@@ -651,14 +657,14 @@ impl Settings {
             .tab_index(0)
             .hover(|d| d.bg(FILL_3))
             .child(icon("chevron-right", 13., TEXT_4))
-            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Show in its page").build(window, cx))
+            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(t("Show in its page")).build(window, cx))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open(Target::Row(section, setting), window, cx)));
         super::focus_ring(arrow)
     }
 
     /// A row its page hides because of another setting: it says what to turn on, and a button does it.
     fn blocked_row(&mut self, section: Section, setting: &'static Setting, blocked: Blocked, words: &[String], cx: &mut Context<Self>) -> Div {
-        let tags = vec![ui::tag(setting.group).into_any_element()];
+        let tags = vec![ui::tag(t(setting.group)).into_any_element()];
         let (hint, control): (String, AnyElement) = match blocked {
             Blocked::By(steps) => {
                 let focus = self.control_focus(setting.id, cx);
@@ -670,14 +676,14 @@ impl Settings {
                 (hint, button.into_any_element())
             }
             Blocked::Unknown => {
-                let hint = "Not available with the page's current settings".to_string();
-                let open = action(SharedString::from(format!("{}-{}-open", section.id(), setting.id)), "Show in page")
+                let hint = t("Not available with the page's current settings").to_string();
+                let open = action(SharedString::from(format!("{}-{}-open", section.id(), setting.id)), t("Show in page"))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open(Target::Row(section, setting), window, cx)));
                 (hint, open.into_any_element())
             }
         };
         DECOR.with_borrow_mut(|d| *d = Some(Decor { tags, ..Decor::default() }));
-        let body = row(marked(setting.label, words), Some(&hint), control);
+        let body = row(marked(t(setting.label), words), Some(&hint), control);
         DECOR.with_borrow_mut(|d| *d = None);
         div().child(div().id(SharedString::from(format!("settings-hit-{}-{}", section.id(), setting.id))).child(body))
     }
@@ -833,6 +839,22 @@ mod tests {
         assert!(matches(&words("so"), &["Play sounds"]));
         assert!(matches(&words("play volume"), &["Play sounds", "Volume"]));
         assert!(!matches(&words("play volume"), &["Play sounds"]));
+    }
+
+    #[test]
+    fn a_chinese_word_matches_inside_a_phrase() {
+        assert!(matches(&words("语言"), &["应用语言"]));
+        assert!(!matches(&words("声音"), &["应用语言"]));
+        assert_eq!(marks("应用语言", &words("语言")), vec![6..12]);
+    }
+
+    #[test]
+    fn a_setting_is_found_in_chinese_and_english_while_the_labels_show_chinese() {
+        i18n::set(i18n::Locale::ChineseSimplified);
+        let (zh, en) = (row_ids(&found("语言", &Store::default(), &[])), row_ids(&found("language", &Store::default(), &[])));
+        i18n::set(i18n::Locale::English);
+        assert!(zh.contains(&(Section::General, "language")), "{zh:?}");
+        assert!(en.contains(&(Section::General, "language")), "{en:?}");
     }
 
     #[test]

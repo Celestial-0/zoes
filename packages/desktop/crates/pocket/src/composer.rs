@@ -675,7 +675,7 @@ fn kept(pasted: Pasted, dir: &Path) -> Option<Kept> {
             path: pasted_path(&text, dir),
             image: None,
             save: Box::new(move |path| save_private(text.as_bytes(), path)),
-            failed: "Couldn't save the pasted text",
+            failed: i18n::t("Couldn't save the pasted text"),
         }),
         Pasted::Image(image) => {
             let image = Arc::new(image);
@@ -683,7 +683,7 @@ fn kept(pasted: Pasted, dir: &Path) -> Option<Kept> {
                 path: attachment_path(&image, dir),
                 image: Some(image.clone()),
                 save: Box::new(move |path| save_private(&image.bytes, path)),
-                failed: "Couldn't save the pasted image",
+                failed: i18n::t("Couldn't save the pasted image"),
             })
         }
         _ => None,
@@ -826,7 +826,7 @@ pub(crate) fn menu_list(
         .flex()
         .flex_col()
         .gap(px(model_menu::GAP))
-        .child(menu_title(title))
+        .child(menu_title(i18n::t(&title.into()).to_string()))
         .children(rows)
 }
 

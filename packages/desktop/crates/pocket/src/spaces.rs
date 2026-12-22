@@ -49,7 +49,8 @@ pub(crate) fn labelled(name: &str, machine: Option<&str>) -> String {
 
 /// `label` ending in an ellipsis, naming the host when the action is on one.
 pub(crate) fn on_host(label: &str, host: Option<&str>) -> String {
-    host.map_or_else(|| format!("{label}\u{2026}"), |h| format!("{label} on {h}\u{2026}"))
+    let label = i18n::t(label);
+    host.map_or_else(|| format!("{label}\u{2026}"), |h| i18n::tf("{} on {}\u{2026}", &[label, h]))
 }
 
 pub(crate) use project::start::Reach;
@@ -72,7 +73,7 @@ impl Desktop {
 
     /// `space`'s name: This Mac, or the host's.
     pub(crate) fn space_name(&self, space: &Space) -> String {
-        self.space_host_name(space).unwrap_or_else(|| channel::this_machine!().to_string())
+        self.space_host_name(space).unwrap_or_else(|| i18n::t(channel::this_machine!()).to_string())
     }
 
     /// `space`'s host's name; none for This Mac.

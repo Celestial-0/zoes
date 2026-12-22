@@ -93,14 +93,15 @@ impl Board {
         let access = if locked || !launch.side.enabled {
             div().child(div().id("board-launch-locked-access").h(px(32.)).px(px(8.)).flex().items_center().child(access_label).when(locked, |d| {
                 d.tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new("This agent never asks before it acts, so it always runs with full access.").build(window, cx)
+                    gpui_kit::component::tooltip::Tooltip::new(i18n::t("This agent never asks before it acts, so it always runs with full access."))
+                        .build(window, cx)
                 })
             }))
         } else {
             self.launch_trigger("board-launch-access", Menu::Access, access_label, false, cx)
         };
         let can_plan = launch.side.enabled && agent.is_some_and(|a| a.plan);
-        let plan = ui::button("board-launch-plan", if launch.choices.plan { Variant::Secondary } else { Variant::Ghost }, Some("list"), "Plan")
+        let plan = ui::button("board-launch-plan", if launch.choices.plan { Variant::Secondary } else { Variant::Ghost }, Some("list"), i18n::t("Plan"))
             .px(px(8.))
             .when(!can_plan, |d| d.opacity(0.45).cursor_default())
             .when(can_plan, |d| {
@@ -141,20 +142,20 @@ impl Board {
         let mut projects = launch.attachments.iter().map(|a| a.draft.folder.as_str()).collect::<Vec<_>>();
         projects.sort_unstable();
         projects.dedup();
-        let machine = if projects.len() > 1 { "Per project" } else { launch.side.machine.as_str() };
+        let machine = if projects.len() > 1 { i18n::t("Per project") } else { launch.side.machine.as_str() };
         let project = if projects.len() > 1 {
-            format!("{} projects", projects.len())
+            i18n::tf("{} projects", &[&projects.len().to_string()])
         } else {
-            launch.project().map_or_else(|| "No project".into(), |folder| self.repo_name(folder))
+            launch.project().map_or_else(|| i18n::t("No project").into(), |folder| self.repo_name(folder))
         };
-        let checkout = if launch.choices.local { "Local" } else { "Worktree" };
+        let checkout = i18n::t(if launch.choices.local { "Local" } else { "Worktree" });
         let base = launch
             .choices
             .base
             .as_deref()
             .or_else(|| launch.ticket_base())
             .or_else(|| (!launch.side.default_branch.is_empty()).then_some(launch.side.default_branch.as_str()))
-            .unwrap_or("Default branch");
+            .unwrap_or_else(|| i18n::t("Default branch"));
         let multiple_bases = launch.attachments.first().is_some_and(|first| launch.attachments.iter().any(|a| a.draft.base != first.draft.base));
         let can_base = launch.side.enabled && projects.len() <= 1 && !multiple_bases && !launch.attachments.iter().any(|a| a.reused);
         let project_badge = |glyph, title: String| {
@@ -184,7 +185,7 @@ impl Board {
             project_badge(checkout_icon, checkout.to_string())
         };
         let base_view = if !launch.choices.pr.is_empty() {
-            project_badge("pull-request", format!("based off PR #{}", pr_number(&launch.choices.pr).unwrap_or_default()))
+            project_badge("pull-request", i18n::tf("based off PR #{}", &[&pr_number(&launch.choices.pr).unwrap_or_default().to_string()]))
         } else if can_base {
             self.launch_trigger(
                 "board-launch-base",
@@ -198,9 +199,9 @@ impl Board {
                 cx,
             )
         } else {
-            project_badge("branch", if multiple_bases { "Each ticket’s base".to_string() } else { base.to_string() })
+            project_badge("branch", if multiple_bases { i18n::t("Each ticket’s base").to_string() } else { base.to_string() })
         };
-        let cancel = ui::button("board-review-cancel", Variant::Ghost, None, "esc to cancel")
+        let cancel = ui::button("board-review-cancel", Variant::Ghost, None, i18n::t("esc to cancel"))
             .h(px(32.))
             .text_size(px(12.))
             .pr(px(0.))
@@ -267,7 +268,9 @@ impl Board {
                 }
             }
             Menu::Access => {
-                for (i, (value, title, hint)) in access_choices(launch.side.default_access).into_iter().filter(|(_, title, _)| matches(title)).enumerate() {
+                for (i, (value, title, hint)) in
+                    access_choices(launch.side.default_access).into_iter().filter(|(_, title, _)| matches(title) || matches(i18n::t(title))).enumerate()
+                {
                     let row = crate::composer::launch::access_row(
                         ("board-launch-access-row", i),
                         value == launch.choices.pick.access,
@@ -285,6 +288,7 @@ impl Board {
             }
             Menu::Checkout => {
                 for (local, title, glyph) in [(false, "Worktree", "branch"), (true, "Local", "folder")] {
+                    let title = i18n::t(title);
                     if !matches(title) {
                         continue;
                     }
@@ -321,14 +325,14 @@ impl Board {
                 let value = launch.search.read(cx).value().trim().to_string();
                 if valid_pr(&value) {
                     rows.push(
-                        ui::menu_pick("board-launch-pr-pick", icon("pull-request", 14., TEXT_2), &format!("Use {value}"), false)
+                        ui::menu_pick("board-launch-pr-pick", icon("pull-request", 14., TEXT_2), &i18n::tf("Use {}", &[&value]), false)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.pick_launch_pr(window, cx)))
                             .into_any_element(),
                     );
                 }
                 if !launch.choices.pr.is_empty() {
                     rows.push(
-                        ui::menu_pick("board-launch-pr-unlink", icon("x", 14., TEXT_2), "Unlink pull request", false)
+                        ui::menu_pick("board-launch-pr-unlink", icon("x", 14., TEXT_2), i18n::t("Unlink pull request"), false)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.launch.choices.pr.clear();
                                 this.finish_launch_picker(window, cx);
@@ -388,11 +392,11 @@ impl Board {
                 }))
                 .child(field)
                 .child(div().id("board-launch-picker-rows").max_h(px(270.)).overflow_y_scroll().p(px(4.)).children(rows).children(empty.then(|| {
-                    div().text_size(px(12.)).text_color(TEXT_3).p(px(8.)).child(if menu == Menu::Pr {
+                    div().text_size(px(12.)).text_color(TEXT_3).p(px(8.)).child(i18n::t(if menu == Menu::Pr {
                         "Enter a pull request number or URL"
                     } else {
                         "No matches"
-                    })
+                    }))
                 })))
                 .children(effort),
         )
@@ -410,13 +414,13 @@ fn pr_number(value: &str) -> Option<u64> {
 
 impl Menu {
     fn label(self) -> &'static str {
-        match self {
+        i18n::t(match self {
             Self::Model => "Search models",
             Self::Access => "Access",
             Self::Checkout => "Check out into…",
             Self::Base => "Search branches…",
             Self::Pr => "Pull request number or URL",
             Self::Attach => "Attach a ticket…",
-        }
+        })
     }
 }

@@ -177,10 +177,10 @@ impl Board {
                 let seq = toast.seq as usize;
                 let action = match toast.action {
                     Some(ToastAction::Undo(_) | ToastAction::Reopen(_)) => {
-                        Some(ui::button(("board-undo", seq), Variant::Ghost, None, "Undo").h(px(24.)).px(px(6.)).child(ui::kbd("⌘ Z")))
+                        Some(ui::button(("board-undo", seq), Variant::Ghost, None, i18n::t("Undo")).h(px(24.)).px(px(6.)).child(ui::kbd("⌘ Z")))
                     }
                     Some(ToastAction::Answer(_)) => {
-                        Some(ui::button(("board-answer-toast", seq), Variant::Primary, Some("reply"), "Answer").h(px(24.)).px(px(8.)))
+                        Some(ui::button(("board-answer-toast", seq), Variant::Primary, Some("reply"), i18n::t("Answer")).h(px(24.)).px(px(8.)))
                     }
                     None => None,
                 };
@@ -232,9 +232,9 @@ impl Desktop {
         }
         let request = self.outbox.local.board_place(id, state, before, None);
         let key = self.undo_caption(ticket);
-        let name = if state == State::Todo { "To do" } else { "Queued" };
+        let name = i18n::t(if state == State::Todo { "To do" } else { "Queued" });
         let undo = UndoChange::Move { id: id.to_string(), before: old, after };
-        self.board.update(cx, |b, _| b.track_undo(request, Some(format!("Moved {key} to {name}")), undo));
+        self.board.update(cx, |b, _| b.track_undo(request, Some(i18n::tf("Moved {} to {}", &[&key, name])), undo));
     }
 
     pub(super) fn edit_board_ticket(&self, ticket: &Ticket, draft: TicketDraft, cx: &mut App) {
@@ -280,7 +280,7 @@ impl Desktop {
     pub(super) fn undo_board_change(&mut self, undo: &Undo, window: &mut Window, cx: &mut Context<Self>) {
         let expected = undo.changed_at;
         if undo.change.expected(&self.agents.board) != Some(expected) {
-            self.board.update(cx, |b, cx| b.toast("This ticket has changed since that action".into(), Vec::new(), cx));
+            self.board.update(cx, |b, cx| b.toast(i18n::t("This ticket has changed since that action").into(), Vec::new(), cx));
             return;
         }
         match &undo.change {
@@ -307,7 +307,7 @@ impl Desktop {
         let Some(ticket) = self.agents.board.tickets.iter().find(|ticket| ticket.agent_id == permission.agent_id) else { return };
         let key = ticket_key(&self.repo_name(&ticket.folder), ticket.number).unwrap_or_else(|| ticket.title.clone());
         let agent = self.agent_name(&ticket.provider);
-        let message = format!("{key} needs you · {agent} asked: {}", permission.ask());
+        let message = i18n::tf("{} needs you · {} asked: {}", &[&key, &agent, &permission.ask()]);
         self.board.update(cx, |b, cx| b.needs_toast(message, ticket.id.clone(), cx));
     }
 }

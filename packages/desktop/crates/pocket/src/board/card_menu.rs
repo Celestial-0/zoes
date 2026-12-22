@@ -194,7 +194,7 @@ impl Board {
     }
 
     fn ask_rows(&self, t: &Ticket, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let what = if t.number > 0 { format!("#{}", t.number) } else { "this ticket".to_string() };
+        let what = if t.number > 0 { format!("#{}", t.number) } else { i18n::t("this ticket").to_string() };
         let note = div()
             .px(px(10.))
             .pt(px(6.))
@@ -202,10 +202,10 @@ impl Board {
             .text_size(px(11.5))
             .line_height(px(16.))
             .text_color(TEXT_3)
-            .child(format!("Hand {what} to a bot. It reads the ticket, adds what it knows, then starts it."));
+            .child(i18n::tf("Hand {} to a bot. It reads the ticket, adds what it knows, then starts it.", &[&what]));
         let rows = self.askable_bots().enumerate().map(|(i, bot)| {
             let (ticket, bot_id) = (t.id.clone(), bot.id.clone());
-            ui::menu_pick(("board-ask-bot", i), ui::bot_face(bot.face, 16., ui::Light::Off, false), &format!("Ask {}…", bot.name), false)
+            ui::menu_pick(("board-ask-bot", i), ui::bot_face(bot.face, 16., ui::Light::Off, false), &i18n::tf("Ask {}…", &[&bot.name]), false)
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::AskBot { ticket: ticket.clone(), bot: bot_id.clone() })))
         });
         std::iter::once(note.into_any_element()).chain(rows.map(IntoElement::into_any_element)).collect()
@@ -232,7 +232,7 @@ impl Board {
             let selected = choice == current;
             let enabled = selected || status_pick(real, choice, self.side.pick_offered).is_some();
             let status = if selected { t.status } else { Status::None };
-            let row = ui::menu_pick(("board-status-choice", i), status_glyph(choice, status), choice.name(), selected)
+            let row = ui::menu_pick(("board-status-choice", i), status_glyph(choice, status), i18n::t(choice.name()), selected)
                 .h(px(28.))
                 .text_size(px(13.))
                 .child(div().w(px(9.)).text_right().text_size(px(12.)).text_color(TEXT_3).child((i + 1).to_string()))

@@ -1,6 +1,7 @@
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::t;
 use std::path::PathBuf;
 use theme::*;
 
@@ -1296,7 +1297,7 @@ pub fn modal(title: &str, width: f32, top: f32, close: Stateful<Div>, body: impl
         sheet(div().w(px(width)).max_h_full().overflow_hidden().pt(px(22.)).px(px(24.)).pb(px(20.)).flex().flex_col().gap(px(16.)))
             .rounded(px(R_DIALOG))
             .occlude()
-            .child(div().flex().items_center().child(div().flex_1().text_size(px(20.)).font_weight(FontWeight::BOLD).child(title.to_string())).child(close))
+            .child(div().flex().items_center().child(div().flex_1().text_size(px(20.)).font_weight(FontWeight::BOLD).child(t(title).to_string())).child(close))
             .children(body),
     )
 }
@@ -1308,7 +1309,7 @@ pub fn alert(title: &str, body: impl IntoIterator<Item = AnyElement>, buttons: i
         sheet(div().w(px(300.)).pt(px(22.)).px(px(18.)).pb(px(16.)).flex().flex_col().items_center().gap(px(8.)).text_center())
             .rounded(px(R_DIALOG))
             .occlude()
-            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title.to_string()))
+            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(t(title).to_string()))
             .children(body)
             .child(buttons),
     )
@@ -1322,7 +1323,7 @@ pub fn ruled_dialog(lead: Option<Div>, title: &str, body: impl IntoIterator<Item
         .flex_col()
         .gap(px(10.))
         .children(lead)
-        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title.to_string()))
+        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(t(title).to_string()))
         .children(body);
     let foot = div().px(px(16.)).py(px(12.)).flex().justify_end().gap(px(8.)).border_t(px(0.5)).border_color(SEPARATOR).children(buttons);
     div()
@@ -1340,7 +1341,7 @@ pub fn dialog(title: &str, body: impl IntoIterator<Item = AnyElement>, buttons: 
         sheet(div().w(px(400.)).p(px(20.)).flex().flex_col().gap(px(10.)))
             .rounded(px(R_DIALOG))
             .occlude()
-            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title.to_string()))
+            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(t(title).to_string()))
             .children(body)
             .child(div().pt(px(10.)).flex().justify_end().gap(px(8.)).children(buttons)),
     )
@@ -1386,7 +1387,7 @@ fn menu_item(id: impl Into<ElementId>, icon_name: &str, label: &str, tint: Token
         .text_size(px(13.5))
         .hover(move |s| s.bg(hover))
         .child(icon(icon_name, 14., tint))
-        .child(div().flex_1().min_w_0().truncate().child(label.to_string()))
+        .child(div().flex_1().min_w_0().truncate().child(t(label).to_string()))
 }
 
 pub fn menu_row(id: impl Into<ElementId>, icon_name: &str, label: &str, keys: Option<&str>) -> Stateful<Div> {
@@ -1422,7 +1423,7 @@ pub fn menu_pick_inert(id: impl Into<ElementId>, lead: impl IntoElement, label: 
 
 /// A menu's small heading over the rows under it.
 pub fn menu_label(label: &str) -> Div {
-    div().px(px(10.)).pt(px(6.)).pb(px(2.)).flex_none().text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT_3).child(label.to_string())
+    div().px(px(10.)).pt(px(6.)).pb(px(2.)).flex_none().text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT_3).child(t(label).to_string())
 }
 
 pub fn menu_divider() -> Div {
@@ -1475,7 +1476,7 @@ pub fn trigger_field(id: impl Into<ElementId>, icon_name: &str, label: &str, key
         .text_size(px(13.5))
         .text_color(TEXT_2)
         .child(icon(icon_name, 15., TEXT_3))
-        .child(div().flex_1().child(label.to_string()))
+        .child(div().flex_1().child(t(label).to_string()))
         .child(div().text_size(px(11.5)).text_color(TEXT_2).child(os_keys(keys)))
 }
 
@@ -1496,7 +1497,7 @@ pub fn worktree_row(id: impl Into<ElementId>, icon_name: &str, label: impl IntoE
 
 /// A top-level sidebar destination: its icon sits in the project mark's column.
 pub fn nav_row(id: impl Into<ElementId>, icon_name: &str, label: &str, selected: bool) -> Stateful<Div> {
-    nav_row_with(id, icon_name, label.to_string(), selected)
+    nav_row_with(id, icon_name, t(label).to_string(), selected)
 }
 
 /// A nav row whose label is any element, such as a rename field.

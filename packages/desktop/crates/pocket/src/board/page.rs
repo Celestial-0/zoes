@@ -10,6 +10,11 @@ use theme::*;
 
 impl Render for Board {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::util::language_changed(&mut self.placeholder_locale) {
+            for (input, english) in [(&self.search, "Search tickets"), (&self.filter_search, "Add filter…")] {
+                input.update(cx, |s, cx| s.set_placeholder(i18n::t(english), window, cx));
+            }
+        }
         let page = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().children(self.lightbox_view(window, cx));
         if let Some(launch) = self.launch_page(cx) {
             return page.child(launch);
@@ -34,12 +39,12 @@ impl Render for Board {
                     .items_center()
                     .gap(px(8.))
                     .child(div().size(px(40.)).rounded(px(20.)).bg(FILL_2).flex().items_center().justify_center().child(icon("blocks", 16., TEXT_2)))
-                    .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("Nothing here"))
-                    .child(div().text_size(px(13.)).text_color(TEXT_3).child(if self.tab == super::logic::Tab::Todo {
+                    .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(i18n::t("Nothing here")))
+                    .child(div().text_size(px(13.)).text_color(TEXT_3).child(i18n::t(if self.tab == super::logic::Tab::Todo {
                         "To do is clear. Press N to add a ticket."
                     } else {
                         "No tickets in this tab."
-                    }))
+                    })))
                     .into_any_element(),
                 Body::Columns if self.groups.active() => self.board_group_columns(cx).into_any_element(),
                 Body::Columns => {

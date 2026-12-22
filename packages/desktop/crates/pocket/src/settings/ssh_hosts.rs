@@ -17,6 +17,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use hosts::checklist::{Checklist, Outcome};
 use hosts::{Host, failure_message};
+use i18n::{t, tf};
 use theme::*;
 
 pub(super) const ROWS: &[Setting] = &[
@@ -90,29 +91,29 @@ const UPDATE_SERVICE: &str = "Update Zoes\u{2019}s background service to manage 
 /// What a host's row says about its link.
 fn link_line(link: Option<&Link>, name: &str) -> String {
     match link {
-        None => "Not connected".into(),
-        Some(Link::Connecting) => "Connecting\u{2026}".into(),
-        Some(Link::Asleep) => "Asleep \u{b7} wakes when you open it".into(),
-        Some(Link::Waking) => "Waking\u{2026}".into(),
+        None => t("Not connected").into(),
+        Some(Link::Connecting) => t("Connecting\u{2026}").into(),
+        Some(Link::Asleep) => t("Asleep \u{b7} wakes when you open it").into(),
+        Some(Link::Waking) => t("Waking\u{2026}").into(),
         // What the machine is and how long it's been up come from its readings.
-        Some(Link::Online { .. }) => "Connected".into(),
+        Some(Link::Online { .. }) => t("Connected").into(),
         // Its message already says it tries again.
         Some(Link::Retrying(Failure::Throttled)) => failure_message(Failure::Throttled, name),
-        Some(Link::Retrying(f)) => format!("{} Trying again\u{2026}", failure_message(*f, name)),
+        Some(Link::Retrying(f)) => tf("{} Trying again\u{2026}", &[&failure_message(*f, name)]),
         Some(Link::Failed(f)) => failure_message(*f, name),
-        Some(Link::Unknown) => "Status unknown".into(),
+        Some(Link::Unknown) => t("Status unknown").into(),
     }
 }
 
 /// What the install's panel is headed: for a finished install, that the host is ready.
 pub(super) fn checklist_title(list: &Checklist, name: &str) -> String {
     match (&list.outcome, list.update) {
-        (None, false) => "Installing pocketd".into(),
-        (None, true) => "Updating pocketd".into(),
-        (Some(Outcome::Failed(_)), false) => "Couldn\u{2019}t install pocketd".into(),
-        (Some(Outcome::Failed(_)), true) => "Couldn\u{2019}t update pocketd".into(),
-        (Some(_), false) => format!("{name} is ready."),
-        (Some(_), true) => "pocketd is updated".into(),
+        (None, false) => t("Installing pocketd").into(),
+        (None, true) => t("Updating pocketd").into(),
+        (Some(Outcome::Failed(_)), false) => t("Couldn\u{2019}t install pocketd").into(),
+        (Some(Outcome::Failed(_)), true) => t("Couldn\u{2019}t update pocketd").into(),
+        (Some(_), false) => tf("{} is ready.", &[name]),
+        (Some(_), true) => t("pocketd is updated").into(),
     }
 }
 
@@ -168,7 +169,7 @@ impl Settings {
             who: Who {
                 id: "machine-here".into(),
                 icon: "machine-laptop",
-                name: channel::this_machine!().into(),
+                name: t(channel::this_machine!()).into(),
                 glyph: if connected { Glyph::Done } else { Glyph::Needs },
                 line: here_line.unwrap_or_else(|| service_line(connected, self.host.status.as_ref())),
             },
@@ -191,7 +192,7 @@ impl Settings {
                         icon: "machine-server",
                         name: name.clone(),
                         glyph: Glyph::Needs,
-                        line: UPDATE_SERVICE.into(),
+                        line: t(UPDATE_SERVICE).into(),
                     };
                     (grid_row(Line { who, meters: None, access: vec![chip("SSH")], actions: None }).id(("machine-saved", i)), Vec::new(), false)
                 })
@@ -289,7 +290,7 @@ impl Settings {
         let address = h.address();
         items.push(Item::new("Copy address", move |this, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(address.clone()));
-            this.toast(super::toasts::Toast::tell(format!("Copied {address}")), cx);
+            this.toast(super::toasts::Toast::tell(tf("Copied {}", &[&address])), cx);
         }));
         let (id, name) = (target.id.clone(), target.name.clone());
         items.push(
@@ -329,7 +330,7 @@ impl Settings {
         let (id, update, name) = (id.to_string(), list.update, name.to_string());
         let dismiss = |label: &'static str, v| {
             let id = id.clone();
-            small(SharedString::from(format!("host-install-{}-{i}", label.to_lowercase())), v, label)
+            small(SharedString::from(format!("host-install-{}-{i}", label.to_lowercase())), v, t(label))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::DismissInstall(id.clone())))))
         };
         let buttons: Vec<Stateful<Div>> = match &list.outcome {
@@ -337,7 +338,7 @@ impl Settings {
             Some(Outcome::Failed(_)) => {
                 let retry = (!list.stuck).then(|| {
                     let id = id.clone();
-                    small(("host-install-retry", i), ui::Variant::Secondary, "Retry")
+                    small(("host-install-retry", i), ui::Variant::Secondary, t("Retry"))
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Install { id: id.clone(), update }))))
                 });
                 std::iter::once(dismiss("Dismiss", ui::Variant::Ghost)).chain(retry).collect()
@@ -345,7 +346,7 @@ impl Settings {
             Some(_) => {
                 let open = (!update).then(|| {
                     let (space, id) = (Space::Host(id.clone()), id.clone());
-                    small(("host-install-open", i), ui::Variant::Primary, format!("Open {name}")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    small(("host-install-open", i), ui::Variant::Primary, tf("Open {}", &[&name])).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         cx.emit(SettingsEvent::Hosts(HostsAct::DismissInstall(id.clone())));
                         cx.emit(SettingsEvent::Hosts(HostsAct::Open(space.clone())));
                     }))
@@ -387,14 +388,14 @@ impl Settings {
     /// Signs in once with a password to put the app's own key on a host that refused the user's keys.
     fn password_form(&self, name: &str, cx: &mut Context<Self>) -> Div {
         let Some(form) = &self.side.hosts.password else { return div() };
-        let cancel = ui::button("host-password-cancel", ui::Variant::Secondary, None, "Cancel")
+        let cancel = ui::button("host-password-cancel", ui::Variant::Secondary, None, t("Cancel"))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::ClosePassword))));
         let sign_in = match form.signing_in {
-            true => ui::button("host-sign-in", ui::Variant::Primary, None, "Signing in\u{2026}").text_color(TEXT_4).cursor_default(),
-            false => ui::button("host-sign-in", ui::Variant::Primary, None, "Sign in")
+            true => ui::button("host-sign-in", ui::Variant::Primary, None, t("Signing in\u{2026}")).text_color(TEXT_4).cursor_default(),
+            false => ui::button("host-sign-in", ui::Variant::Primary, None, t("Sign in"))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::SignInWithPassword)))),
         };
-        let note = format!("Used once to add a key for this app to {name}\u{2019}s ~/.ssh/authorized_keys. The password isn\u{2019}t saved.");
+        let note = tf("Used once to add a key for this app to {}\u{2019}s ~/.ssh/authorized_keys. The password isn\u{2019}t saved.", &[name]);
         let error = form.error.clone().map(|e| machines::form_error("host-password-error", e).max_w(px(640.)));
         div()
             .pl(px(40.))
@@ -405,7 +406,7 @@ impl Settings {
             .gap(px(6.))
             .cursor_default()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(format!("Password for {name}")))
+            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(tf("Password for {}", &[name])))
             .child(
                 div()
                     .flex()
@@ -423,9 +424,9 @@ impl Settings {
     /// The row search finds for adding a machine; on the page, the bar's button does it.
     fn add_host_row(&mut self, setting: &'static Setting, cx: &mut Context<Self>) -> Div {
         if self.side.hosts.read_only {
-            return row(setting.label, Some(UPDATE_SERVICE), div());
+            return row(t(setting.label), Some(UPDATE_SERVICE), div());
         }
-        row(setting.label, setting.hint, self.add_machine_button(cx))
+        row(t(setting.label), setting.hint, self.add_machine_button(cx))
     }
 }
 
@@ -436,8 +437,8 @@ fn boat_fixes(f: &Facts) -> Vec<HostAction> {
 }
 
 /// A Boat machine's ⋯: Wake while asleep, Sleep now unless asleep or waking, and Delete.
-fn boat_items(t: &Target, link: Option<&Link>) -> Vec<Item> {
-    let id = t.id.clone();
+fn boat_items(target: &Target, link: Option<&Link>) -> Vec<Item> {
+    let id = target.id.clone();
     let wake = {
         let id = id.clone();
         Item::new("Wake", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Wake(id.clone())))).enabled(link == Some(&Link::Asleep))
@@ -447,7 +448,7 @@ fn boat_items(t: &Target, link: Option<&Link>) -> Vec<Item> {
         Item::new("Sleep now", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Sleep(id.clone()))))
             .enabled(!matches!(link, None | Some(Link::Asleep | Link::Waking)))
     };
-    let name = t.name.clone();
+    let name = target.name.clone();
     let delete = Item::new("Delete\u{2026}", move |_, cx| cx.emit(SettingsEvent::Ask(Confirm::DeleteBoatHost { id: id.clone(), name: name.clone() }))).danger();
     vec![wake, sleep, delete]
 }

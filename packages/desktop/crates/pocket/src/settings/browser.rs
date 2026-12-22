@@ -2,6 +2,7 @@ use super::catalog::{Look, Setting};
 use super::{Settings, field_box};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
+use i18n::{t, tf};
 use store::Store;
 use store::prefs::browser::{Engine, Home, search_problem};
 use theme::*;
@@ -12,9 +13,9 @@ const HOMES: [Home; 3] = [Home::DevServer, Home::Blank, Home::Custom];
 /// How many projects have a dev server URL, as the reset sheet names it.
 fn dev_urls(s: &Store) -> String {
     match s.repos.values().filter(|r| !r.dev_url.is_empty()).count() {
-        0 => "None".into(),
-        1 => "1 project".into(),
-        n => format!("{n} projects"),
+        0 => t("None").into(),
+        1 => t("1 project").into(),
+        n => tf("{} projects", &[&n.to_string()]),
     }
 }
 
@@ -74,7 +75,7 @@ impl Settings {
     pub(crate) fn load_dev_urls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let fields = self.store.projects.iter().filter(|p| !self.store.is_scratch(p)).map(|p| {
             let url = self.store.repos.get(p).map(|r| r.dev_url.clone()).unwrap_or_default();
-            let field = cx.new(|cx| InputState::new(window, cx).placeholder("Not set").default_value(url));
+            let field = cx.new(|cx| InputState::new(window, cx).placeholder(t("Not set")).default_value(url));
             let path = p.clone();
             let sub = cx.subscribe(&field, move |this, field, ev: &InputEvent, cx| {
                 if let InputEvent::Change = ev {
@@ -90,7 +91,7 @@ impl Settings {
 
     fn dev_servers(&mut self) -> Div {
         let caption =
-            div().px(px(14.)).py(px(9.)).border_b(px(0.5)).border_color(SEPARATOR).text_size(px(12.)).text_color(TEXT_3).child("One URL per project.");
+            div().px(px(14.)).py(px(9.)).border_b(px(0.5)).border_color(SEPARATOR).text_size(px(12.)).text_color(TEXT_3).child(t("One URL per project."));
         let rows = self.side.projects.iter().filter_map(|p| {
             let (field, _) = self.dev_urls.get(&p.path)?;
             let input =

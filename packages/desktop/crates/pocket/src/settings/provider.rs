@@ -5,7 +5,6 @@ use super::dropdown::picks;
 use super::fields::{self, Commit, Draft, TextField};
 use super::models::{effort_options, model_rows};
 use super::{Section, Settings, SettingsEvent, action, field_box, ring_around, row};
-use crate::composer::model_menu::listed_name;
 use crate::desktop::Desktop;
 use crate::models::{effort_label, model_or_default, not_found};
 use crate::util::tilde;
@@ -13,6 +12,7 @@ use ::agents::providers;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use store::prefs::agents::{Agents, Args};
 use store::{LaunchPick, Store};
 use theme::*;
@@ -85,7 +85,7 @@ const fn rows<const P: usize>() -> [Setting; 9] {
         args_row::<P, 2>()
             .hint("Used to clone a previous session without changing it. Put {sessionId} where its id belongs, or leave empty if the agent can't fork")
             .under(|s| !Args::Fork.default_text(LaunchPick::PROVIDERS[P]).is_empty() || s.agents.provider(LaunchPick::PROVIDERS[P]).fork_args.is_some()),
-        Setting::custom(ROW_IDS[P][8], STATUS, "How Zoes reads status", |_, s, _| row(s.label, Some(&status_source(LaunchPick::PROVIDERS[P])), div())),
+        Setting::custom(ROW_IDS[P][8], STATUS, "How Zoes reads status", |_, s, _| row(t(s.label), Some(&status_source(LaunchPick::PROVIDERS[P])), div())),
     ]
 }
 
@@ -104,11 +104,11 @@ const fn args_row<const P: usize, const A: usize>() -> Setting {
 }
 
 fn args_label(args: &str) -> String {
-    if args.is_empty() { "None".into() } else { format!("\u{201c}{args}\u{201d}") }
+    if args.is_empty() { t("None").into() } else { format!("\u{201c}{args}\u{201d}") }
 }
 
 fn command_label(command: &str) -> String {
-    if command.is_empty() { "Found on PATH".into() } else { format!("\u{201c}{command}\u{201d}") }
+    if command.is_empty() { t("Found on PATH").into() } else { format!("\u{201c}{command}\u{201d}") }
 }
 
 /// A Launch field: what pocketd runs, or the args it puts around it.
@@ -161,8 +161,8 @@ impl Launch {
     fn placeholder(self, provider: &'static str) -> &'static str {
         match self {
             Self::Command => provider,
-            Self::Args(Args::Prompt) => "Nothing before the prompt",
-            Self::Args(_) => "Not supported",
+            Self::Args(Args::Prompt) => t("Nothing before the prompt"),
+            Self::Args(_) => t("Not supported"),
         }
     }
 }
@@ -263,7 +263,7 @@ impl Desktop {
                 cx.background_executor().spawn(async move { daemon::request(&serde_json::json!({"op": "config-set", "key": key, "text": sent})) }).await;
             this.update_in(cx, |d, window, cx| {
                 if let Err(e) = result {
-                    d.fail(format!("Zoes kept the {} {}: {e}", d.agent_name(p), f.noun()), cx);
+                    d.fail(tf("Zoes kept the {} {}: {}", &[&d.agent_name(p), t(f.noun()), &e.to_string()]), cx);
                     // A newer edit has its own request; putting `before` back would undo it.
                     if f.text(&d.store.agents, p) == text {
                         f.set(&mut d.store.agents, p, before);
@@ -298,7 +298,7 @@ impl Settings {
     fn enabled_row(&mut self, i: usize, setting: &'static Setting, cx: &mut Context<Self>) -> Div {
         let p = LaunchPick::PROVIDERS[i];
         if !self.installed(p) {
-            return row("Not installed", Some(&not_found(p)), div());
+            return row(t("Not installed"), Some(&not_found(p)), div());
         }
         let on = !self.store.agents.disabled.contains(p);
         let focus = self.control_focus(setting.id, cx);
@@ -309,14 +309,14 @@ impl Settings {
             .cursor_pointer()
             .child(ui::toggle("switch", on))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.write(None, cx, move |s, live| toggle_enabled(&mut s.agents, p, live))));
-        row(setting.label, Some("Off hides it from Default agent, New session, Automations and AI commit messages"), ring_around(switch, 9.))
+        row(t(setting.label), Some("Off hides it from Default agent, New session, Automations and AI commit messages"), ring_around(switch, 9.))
     }
 
     fn model_row(&mut self, i: usize, setting: &'static Setting, cx: &mut Context<Self>) -> Div {
         let p = LaunchPick::PROVIDERS[i];
         let model = self.store.agents.provider(p).model;
         let (id, offered) = (setting.id, self.offered_models(p));
-        let trigger = action(id, "").child(listed_name(&model, offered)).gap(px(6.)).child(icon("chevron-down", 12., TEXT_3));
+        let trigger = action(id, "").child(super::models::shown_model(&model, offered)).gap(px(6.)).child(icon("chevron-down", 12., TEXT_3));
         let menu = dropdown(
             id,
             trigger,
@@ -327,7 +327,7 @@ impl Settings {
             move |d, v, cx| d.write(None, cx, move |s, _| s.agents.provider_mut(p).model = v.clone()),
             cx,
         );
-        row(setting.label, setting.hint, menu)
+        row(t(setting.label), setting.hint, menu)
     }
 
     fn effort_row(&mut self, i: usize, setting: &'static Setting, cx: &mut Context<Self>) -> Div {
@@ -338,7 +338,7 @@ impl Settings {
         }
         let effort = self.store.agents.provider(p).effort;
         let id = setting.id;
-        let trigger = action(id, "").child(effort_label(&effort)).gap(px(6.)).child(icon("chevron-down", 12., TEXT_3));
+        let trigger = action(id, "").child(t(&effort_label(&effort)).to_string()).gap(px(6.)).child(icon("chevron-down", 12., TEXT_3));
         let menu = dropdown(
             id,
             trigger,
@@ -349,7 +349,7 @@ impl Settings {
             move |d, v, cx| d.write(None, cx, move |s, _| s.agents.provider_mut(p).effort = v.clone()),
             cx,
         );
-        row(providers::known(p).effort_word, setting.hint, menu)
+        row(t(providers::known(p).effort_word), setting.hint, menu)
     }
 
     /// The title and hint over a field as wide as the card, as typed args run long.
@@ -359,9 +359,9 @@ impl Settings {
         let bad = field.draft.error.is_some();
         let tick = field.just_saved(std::time::Instant::now()).then(|| {
             let saved = div().flex().items_center().gap(px(3.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(SUCCESS);
-            saved.child(ui::seal(12.)).child("Saved")
+            saved.child(ui::seal(12.)).child(t("Saved"))
         });
-        let title = div().flex().items_center().gap(px(7.)).child(setting.label).children(tick);
+        let title = div().flex().items_center().gap(px(7.)).child(t(setting.label)).children(tick);
         let field =
             field_box().w_full().h(px(30.)).when(bad, |d| d.shadow(vec![ui::ring(FAILED, 1.)])).child(div().flex_1().min_w_0().font_family(MONO).child(input));
         div().flex().flex_col().child(row(title, setting.hint, div()).pb(px(6.))).child(div().px(px(14.)).pb(px(12.)).child(field))
@@ -371,7 +371,7 @@ impl Settings {
     pub(super) fn provider_subtitle(&self, i: usize) -> String {
         let p = LaunchPick::PROVIDERS[i];
         if !self.installed(p) {
-            return "Not found on your login PATH".into();
+            return t("Not found on your login PATH").into();
         }
         let found = self.host.status.as_ref().and_then(|s| s.providers.get(p)).map(|path| tilde(path));
         status_line(providers::known(p).status_source, self.live.provider_info(p).never_asks(), found.as_deref())
@@ -384,11 +384,18 @@ impl Settings {
             return Vec::new();
         }
         if self.store.agents.default_agent(&self.live) == p {
-            let chip =
-                div().px(px(6.)).py(px(2.)).rounded(px(5.)).bg(FILL_3).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child("Default");
+            let chip = div()
+                .px(px(6.))
+                .py(px(2.))
+                .rounded(px(5.))
+                .bg(FILL_3)
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(TEXT_2)
+                .child(t("Default"));
             return vec![chip.into_any_element()];
         }
-        let button = action("provider-set-default", "Make default")
+        let button = action("provider-set-default", t("Make default"))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.write(None, cx, move |s, _| make_default(&mut s.agents, p))));
         vec![button.into_any_element()]
     }

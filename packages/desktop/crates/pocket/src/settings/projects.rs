@@ -10,6 +10,7 @@ use agents::hosts::Link;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use std::collections::HashSet;
 use theme::*;
 use ui::{StatusMark, Variant, status_pill};
@@ -32,7 +33,7 @@ const WORKTREES_W: f32 = 84.;
 const PATH_MIN_W: f32 = 72.;
 
 fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+    format!("{n} {}", t(if n == 1 { one } else { many }))
 }
 
 pub(super) const ROWS: &[Setting] = &[
@@ -70,9 +71,9 @@ pub(super) const ROWS: &[Setting] = &[
 
 fn files_hint(trash: bool) -> &'static str {
     if trash {
-        "A deleted worktree\u{2019}s folder goes to the Trash, so its files can be restored"
+        t("A deleted worktree\u{2019}s folder goes to the Trash, so its files can be restored")
     } else {
-        "A deleted worktree\u{2019}s folder is erased right away. Its files can\u{2019}t be restored"
+        t("A deleted worktree\u{2019}s folder is erased right away. Its files can\u{2019}t be restored")
     }
 }
 
@@ -93,7 +94,7 @@ impl MachineState {
             Self::Connecting => ("Connecting\u{2026}", StatusMark::Ring(WAITING_DOT)),
             Self::Offline => ("Offline", StatusMark::Dot(FAILED)),
         };
-        status_pill(label, mark)
+        status_pill(t(label), mark)
     }
 
     /// Whether a project there can be opened and added to.
@@ -230,18 +231,18 @@ pub(super) fn listing(entries: &[Entry], machines: &[Machine], scope: &Scope, qu
             }
             Some(name) => name.clone(),
         };
-        format!("{} on {on}", plural(rows.len(), "match", "matches"))
+        tf("{} on {}", &[&plural(rows.len(), "match", "matches"), &on])
     });
     let empty = rows.is_empty().then(|| {
         if searching {
-            let within = scope_name.as_ref().map_or_else(|| "on any machine".to_string(), |n| format!("on {n}"));
-            Empty::NoMatch { text: format!("No project matches \u{201c}{}\u{201d} {within}.", query.trim()), offer_all_machines: !all }
+            let within = scope_name.as_ref().map_or_else(|| t("on any machine").to_string(), |n| tf("on {}", &[n]));
+            Empty::NoMatch { text: tf("No project matches \u{201c}{}\u{201d} {}.", &[query.trim(), &within]), offer_all_machines: !all }
         } else {
             let offer_add = match scope {
                 Scope::All => true,
                 Scope::On(host) => machines.iter().any(|m| m.host == *host && m.state.reachable()),
             };
-            let text = scope_name.map_or_else(|| "No projects yet.".to_string(), |n| format!("No projects on {n} yet."));
+            let text = scope_name.map_or_else(|| t("No projects yet.").to_string(), |n| tf("No projects on {} yet.", &[&n]));
             Empty::NoProjects { text, offer_add }
         }
     });
@@ -251,11 +252,11 @@ pub(super) fn listing(entries: &[Entry], machines: &[Machine], scope: &Scope, qu
 fn note(m: &Machine, all: bool) -> Note {
     let connecting = m.state == MachineState::Connecting;
     let text = if connecting {
-        format!("Connecting to {}\u{2026} Its projects open once it connects.", m.name)
+        tf("Connecting to {}\u{2026} Its projects open once it connects.", &[&m.name])
     } else {
-        format!("Can\u{2019}t reach {}. Its projects open once it reconnects.", m.name)
+        tf("Can\u{2019}t reach {}. Its projects open once it reconnects.", &[&m.name])
     };
-    let retry_label = (!connecting && m.host.is_some()).then(|| if all { format!("Reconnect {}", m.name) } else { "Reconnect".to_string() });
+    let retry_label = (!connecting && m.host.is_some()).then(|| if all { tf("Reconnect {}", &[&m.name]) } else { t("Reconnect").to_string() });
     Note { host: m.host.clone(), text, retry_label }
 }
 
@@ -301,11 +302,11 @@ pub(super) fn placeholder(entries: &[Entry], machines: &[Machine], scope: &Scope
     match scope {
         Scope::All => {
             let hosts: HashSet<_> = entries.iter().map(|e| e.host).collect();
-            format!("Filter {} on {}", plural(entries.len(), "project", "projects"), plural(hosts.len(), "machine", "machines"))
+            tf("Filter {} on {}", &[&plural(entries.len(), "project", "projects"), &plural(hosts.len(), "machine", "machines")])
         }
         Scope::On(host) => {
             let n = entries.iter().filter(|e| e.host == host.as_deref()).count();
-            format!("Filter {} on {}", plural(n, "project", "projects"), machine_name(machines, host.as_deref()))
+            tf("Filter {} on {}", &[&plural(n, "project", "projects"), &machine_name(machines, host.as_deref())])
         }
     }
 }
@@ -337,8 +338,8 @@ pub(crate) struct View {
 
 impl View {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Settings>) -> (Self, Vec<Subscription>) {
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter projects"));
-        let hosts_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter hosts"));
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder(t("Filter projects")));
+        let hosts_filter = cx.new(|cx| InputState::new(window, cx).placeholder(t("Filter hosts")));
         let subs = [&filter, &hosts_filter]
             .map(|input| {
                 cx.subscribe_in(input, window, |_, _, ev: &InputEvent, _, cx| {
@@ -371,7 +372,7 @@ fn field_shell() -> Div {
 }
 
 fn menu_label(text: &'static str) -> Div {
-    div().px(px(8.)).pt(px(6.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT_3).child(text)
+    div().px(px(8.)).pt(px(6.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT_3).child(t(text))
 }
 
 /// A small button inside the list, for Reconnect, Clear filter and the like.
@@ -384,7 +385,7 @@ impl Settings {
     pub(super) fn sync_filter_hints(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let entries = self.project_entries();
         let scope = self.projects.scope.settled(&self.side.machines);
-        let (projects, hosts) = (placeholder(&entries, &self.side.machines, &scope), format!("Filter {} hosts", self.side.hosts.rows.len() + 1));
+        let (projects, hosts) = (placeholder(&entries, &self.side.machines, &scope), tf("Filter {} hosts", &[&(self.side.hosts.rows.len() + 1).to_string()]));
         self.projects.sync_hints(projects, hosts, window, cx);
     }
 
@@ -428,9 +429,9 @@ impl Settings {
             .flex()
             .flex_col()
             .gap(px(4.))
-            .child(div().text_size(px(15.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("Projects"))
+            .child(div().text_size(px(15.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(t("Projects")))
             .child(div().text_size(px(12.5)).text_color(TEXT_2).child(hint));
-        let clone = focus_ring(ui::button("settings-clone-project", Variant::Ghost, None, "Clone\u{2026}").tab_index(0))
+        let clone = focus_ring(ui::button("settings-clone-project", Variant::Ghost, None, t("Clone\u{2026}")).tab_index(0))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::CloneProject)));
         div().flex().items_start().gap(px(16.)).child(text).child(div().flex().flex_none().items_center().gap(px(8.)).child(self.add_button(cx)).child(clone))
     }
@@ -439,7 +440,7 @@ impl Settings {
         let targets = add_targets(&self.side.machines);
         let asks = targets.len() > 1;
         let open = asks && self.menu == Some(ADD_MENU);
-        let button = focus_ring(ui::button("settings-add-project", Variant::Secondary, Some("plus"), "Add project\u{2026}").tab_index(0))
+        let button = focus_ring(ui::button("settings-add-project", Variant::Secondary, Some("plus"), t("Add project\u{2026}")).tab_index(0))
             .when(asks, |b| b.child(icon("chevron-down", 12., TEXT_2)));
         let button = if asks {
             dropdown::trigger(button, ADD_MENU, open, cx)
@@ -453,7 +454,7 @@ impl Settings {
                 .map(|&n| {
                     let m = &self.side.machines[n];
                     let host = m.host.clone();
-                    let how = if host.is_none() { concat!("Folder on ", channel::this_machine!(lower)) } else { "Browse its folders" };
+                    let how = if host.is_none() { tf("Folder on {}", &[t(channel::this_machine!(lower))]) } else { t("Browse its folders").to_string() };
                     dropdown::pick_row(("add-project-on", n), false)
                         .gap(px(8.))
                         .child(tile(m.glyph, m.colour, 18.))
@@ -519,7 +520,7 @@ impl Settings {
         let entries = self.project_entries();
         let open = self.menu == Some(SCOPE_MENU);
         let (glyph, colour, name) = match scope {
-            Scope::All => ("layers", None, "All machines".to_string()),
+            Scope::All => ("layers", None, t("All machines").to_string()),
             Scope::On(host) => self.machine(host).map_or(("server", None, String::new()), |m| (m.glyph, m.colour, m.name.clone())),
         };
         let count = scope_count(&entries, scope);
@@ -543,7 +544,7 @@ impl Settings {
             let all = dropdown::pick_row("projects-scope-all", *scope == Scope::All)
                 .gap(px(8.))
                 .child(tile("layers", None, 18.))
-                .child(div().child("All machines"))
+                .child(div().child(t("All machines")))
                 .child(div().ml_auto().pl(px(16.)).child(count_text(entries.len())))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_scope(Scope::All, cx)));
             let machines: Vec<_> = self
@@ -608,10 +609,10 @@ impl Settings {
         match empty {
             Empty::NoMatch { text, offer_all_machines } => {
                 let widen = offer_all_machines.then(|| {
-                    small(ui::button("projects-search-all", Variant::Ghost, None, "Search all machines"))
+                    small(ui::button("projects-search-all", Variant::Ghost, None, t("Search all machines")))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_scope(Scope::All, cx)))
                 });
-                let clear = small(ui::button("projects-clear-filter", Variant::Ghost, None, "Clear filter"))
+                let clear = small(ui::button("projects-clear-filter", Variant::Ghost, None, t("Clear filter")))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_project_filter(window, cx)));
                 row.child(div().flex_1().child(text.clone())).children(widen).child(clear)
             }
@@ -621,7 +622,7 @@ impl Settings {
                     Scope::On(host) => host.clone(),
                 };
                 let add = offer_add.then(|| {
-                    small(ui::button("projects-empty-add", Variant::Secondary, Some("plus"), "Add project\u{2026}"))
+                    small(ui::button("projects-empty-add", Variant::Secondary, Some("plus"), t("Add project\u{2026}")))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.add_on(host.clone(), cx)))
                 });
                 row.child(div().flex_1().child(text.clone())).children(add)
@@ -732,7 +733,7 @@ fn add_event(host: Option<String>) -> SettingsEvent {
 
 /// What a click on an offline host's project says.
 fn offline_note(host: &str) -> String {
-    format!("{host} is offline. Its project settings open once it reconnects")
+    tf("{} is offline. Its project settings open once it reconnects", &[host])
 }
 
 #[cfg(test)]

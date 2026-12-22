@@ -1,4 +1,5 @@
 use super::dropdown::{Choice, Row};
+use crate::composer::model_menu::listed_name;
 use crate::models::{by_upstream, effort_label, model_options, model_or_default};
 use crate::pick_menu::grouped;
 use agents::ListedModel;
@@ -6,7 +7,7 @@ use agents::ListedModel;
 /// `provider`'s models as a Settings menu lists them, after the agent's own default, so a pick can be undone.
 pub(crate) fn model_rows(provider: &str, offered: &[ListedModel], current: &str) -> Vec<Row> {
     let choice = |value: &str, label: &str| Choice { value: value.into(), label: label.into() };
-    let default = (!offered.iter().any(|m| m.value.is_empty())).then(|| Row::Pick(choice("", &model_or_default(""))));
+    let default = (!offered.iter().any(|m| m.value.is_empty())).then(|| Row::Pick(choice("", i18n::t(&model_or_default("")))));
     let groups = by_upstream(provider, model_options(offered, current).collect(), |(_, _, upstream)| upstream);
     default
         .into_iter()
@@ -15,12 +16,20 @@ pub(crate) fn model_rows(provider: &str, offered: &[ListedModel], current: &str)
 }
 
 pub(crate) fn effort_options(efforts: &[String], none: &str) -> Vec<(String, String)> {
-    std::iter::once((String::new(), none.to_string())).chain(efforts.iter().map(|e| (e.clone(), effort_label(e)))).collect()
+    std::iter::once((String::new(), i18n::t(none).to_string())).chain(efforts.iter().map(|e| (e.clone(), i18n::t(&effort_label(e)).to_string()))).collect()
+}
+
+/// What a model menu's button says: the agent's own name for a model stays as the agent wrote it.
+pub(crate) fn shown_model(model: &str, offered: &[ListedModel]) -> String {
+    match listed_name(model, offered) {
+        name if !offered.iter().any(|m| m.value == model) && model.is_empty() => i18n::t(&name).into(),
+        name => name,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, ListedModel, Row, effort_options, model_rows};
+    use super::{Choice, ListedModel, Row, effort_options, model_rows, shown_model};
     use crate::models::Models;
 
     fn listed(value: &str, name: &str) -> ListedModel {
@@ -73,5 +82,17 @@ mod tests {
             ["Agent default", "Low", "Medium", "High", "Extra high", "Max"]
         );
         assert_eq!(effort_options(&[], "Agent default").len(), 1);
+    }
+
+    #[test]
+    fn a_model_the_agent_names_keeps_its_name_in_chinese_while_the_agent_default_is_translated() {
+        let offered = [listed("auto", "Auto"), listed("default", "Default")];
+        i18n::set(i18n::Locale::ChineseSimplified);
+        let rows = model_rows("cursor", &offered, "auto");
+        let shown = [shown_model("auto", &offered), shown_model("default", &offered), shown_model("", &offered)];
+        i18n::set(i18n::Locale::English);
+        let labels: Vec<&str> = rows.iter().filter_map(|r| if let Row::Pick(c) = r { Some(c.label.as_str()) } else { None }).collect();
+        assert_eq!(labels, ["智能体默认", "Auto", "Default"]);
+        assert_eq!(shown, ["Auto", "Default", "智能体默认"]);
     }
 }

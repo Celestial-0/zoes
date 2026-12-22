@@ -51,7 +51,7 @@ impl Board {
         }
         let taken = labels.iter().any(|l| l.name.to_lowercase() == query);
         if !typed.is_empty() && !taken && typed.chars().count() <= MAX_LABEL {
-            let row = ui::menu_pick("board-label-create", icon("plus", 12., TEXT_3), &format!("Create label \u{201c}{typed}\u{201d}"), false)
+            let row = ui::menu_pick("board-label-create", icon("plus", 12., TEXT_3), &i18n::tf("Create label “{}”", &[&typed]), false)
                 .h(px(30.))
                 .text_size(px(13.))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {

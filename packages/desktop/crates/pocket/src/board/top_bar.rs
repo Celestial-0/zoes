@@ -50,7 +50,7 @@ impl Board {
             .flex()
             .items_center()
             .gap(px(if compact { 8. } else { 16. }))
-            .child(div().flex_none().text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).child("Board"))
+            .child(div().flex_none().text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).child(i18n::t("Board")))
             .child(field);
         let meter = slot_meter(self.busy, self.tickets.limit)
             .id("board-slot-meter")

@@ -113,7 +113,7 @@ pub(crate) fn dropdown(
     if !open {
         return div().relative().child(trigger);
     }
-    let rows = d.menu_rows.get((id, from), rows);
+    let rows = d.menu_rows.get((id, from, i18n::current()), rows);
     let (pick, chosen, widest, count) = (Rc::new(pick), chosen.to_string(), widest(&rows), rows.len());
     let line = move |_: &mut Settings, i: usize, cx: &mut Context<Settings>| match &rows[i] {
         Row::Heading(name) => div()

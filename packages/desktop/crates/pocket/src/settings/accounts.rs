@@ -11,6 +11,7 @@ use daemon::Account;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use list::Mach;
 pub(crate) use list::Scope;
 use store::LaunchPick;
@@ -35,7 +36,7 @@ pub(crate) struct View {
 
 impl View {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Settings>) -> (Self, Subscription) {
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter accounts"));
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder(t("Filter accounts")));
         let sub = cx.subscribe_in(&filter, window, |_, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::Change) {
                 cx.notify();
@@ -74,7 +75,7 @@ fn meters(a: &Account, now: i64) -> Div {
     let usage = a.usage.as_ref();
     let stale = usage.is_some_and(|u| u.stale);
     let windows =
-        usage.into_iter().flat_map(|u| [("5h", &u.session), ("Week", &u.week)]).filter_map(|(label, w)| w.as_ref().map(|w| meter(label, w, stale, now)));
+        usage.into_iter().flat_map(|u| [(t("5h"), &u.session), (t("Week"), &u.week)]).filter_map(|(label, w)| w.as_ref().map(|w| meter(label, w, stale, now)));
     div().w(px(METERS)).flex_none().flex().flex_col().gap(px(5.)).children(windows.collect::<Vec<_>>())
 }
 
@@ -86,10 +87,10 @@ fn adds_accounts(provider: &str) -> bool {
 /// stays until they close.
 fn remove_blocked(a: &Account) -> Option<String> {
     match a.running {
-        _ if a.id == BUILT_IN => Some("The built-in login stays. Sign out instead.".into()),
+        _ if a.id == BUILT_IN => Some(t("The built-in login stays. Sign out instead.").into()),
         0 => None,
-        1 => Some("Close its session first.".into()),
-        n => Some(format!("Close its {n} sessions first.")),
+        1 => Some(t("Close its session first.").into()),
+        n => Some(tf("Close its {} sessions first.", &[&n.to_string()])),
     }
 }
 
@@ -158,7 +159,7 @@ impl Settings {
     /// "Add account…", and under it each machine the page lists, with the agents that take an account.
     fn add_account(&self, cx: &mut Context<Self>) -> Div {
         let open = self.menu == Some(ADD_MENU);
-        let button = ui::button("accounts-add", Variant::Secondary, Some("plus"), "Add account\u{2026}").child(icon("chevron-down", 12., TEXT_3));
+        let button = ui::button("accounts-add", Variant::Secondary, Some("plus"), t("Add account\u{2026}")).child(icon("chevron-down", 12., TEXT_3));
         let trigger = dropdown::trigger(focus_ring(button.tab_index(0)), ADD_MENU, open, cx);
         if !open {
             return div().relative().child(trigger);
@@ -168,7 +169,7 @@ impl Settings {
         let mut menu = ui::pop(div()).min_w(px(250.)).p(px(4.)).flex().flex_col().occlude();
         for (i, m) in self.side.accounts.machines.iter().filter(|m| scope.includes(&m.host)).enumerate() {
             let label = div().px(px(8.)).pt(px(6.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT_3);
-            menu = menu.when(i > 0, |d| d.child(ui::menu_divider())).child(label.child(format!("Add account on {}", m.title)));
+            menu = menu.when(i > 0, |d| d.child(ui::menu_divider())).child(label.child(tf("Add account on {}", &[m.title.as_str()])));
             for provider in LaunchPick::PROVIDERS.into_iter().filter(|p| adds_accounts(p)) {
                 let signing = m.signins.iter().any(|s| s.provider == provider);
                 let key = Key { host: m.host.clone(), provider: provider.into(), id: String::new() };
@@ -230,7 +231,7 @@ impl Settings {
         let picked = machines.iter().find(|m| scope.includes(m.host));
         let (lead, name, n) = match picked.filter(|_| *scope != Scope::All) {
             Some(m) => (self.machine_tile(m.host, 18.), m.title.to_string(), list::count(m)),
-            None => (tile("layers", None, 18.), "All machines".to_string(), machines.iter().map(list::count).sum()),
+            None => (tile("layers", None, 18.), t("All machines").to_string(), machines.iter().map(list::count).sum()),
         };
         let button = div()
             .id("accounts-machine")
@@ -255,18 +256,15 @@ impl Settings {
         if !open {
             return div().relative().child(trigger);
         }
-        let mut options = vec![(Scope::All, tile("layers", None, 18.), "All machines".to_string(), None, machines.iter().map(list::count).sum::<usize>())];
+        let mut options = vec![(Scope::All, tile("layers", None, 18.), t("All machines").to_string(), None, machines.iter().map(list::count).sum::<usize>())];
         options.extend(machines.iter().map(|m| {
             let state = self.machine(m.host).map_or(MachineState::Local, |x| x.state);
             (Scope::of(m.host), self.machine_tile(m.host, 18.), m.title.to_string(), Some(state), list::count(m))
         }));
-        let mut menu = ui::pop(div())
-            .min_w(px(290.))
-            .p(px(4.))
-            .flex()
-            .flex_col()
-            .occlude()
-            .child(div().px(px(8.)).pt(px(6.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT_3).child("Show accounts on"));
+        let mut menu =
+            ui::pop(div()).min_w(px(290.)).p(px(4.)).flex().flex_col().occlude().child(
+                div().px(px(8.)).pt(px(6.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT_3).child(t("Show accounts on")),
+            );
         for (i, (target, lead, name, state, n)) in options.into_iter().enumerate() {
             menu = menu.when(i == 1, |d| d.child(ui::menu_divider()));
             let row = dropdown::pick_row(("accounts-machine-option", i), *scope == target)
@@ -332,20 +330,20 @@ impl Settings {
             .text_size(px(12.))
             .line_height(px(16.))
             .text_color(TEXT_3)
-            .child("New sessions start on the selected account, unless their project picks one in Settings \u{203a} Projects. Usage is checked every 5 minutes while Zoes is open.");
+            .child(t("New sessions start on the selected account, unless their project picks one in Settings \u{203a} Projects. Usage is checked every 5 minutes while Zoes is open."));
         div().flex().flex_col().gap(px(12.)).child(toolbar).children(found).children(policy).children(list).child(caption)
     }
 
     fn no_match_row(&self, line: String, scope: &Scope, cx: &mut Context<Self>) -> Div {
         let widen = (*scope != Scope::All).then(|| {
-            ui::button("accounts-search-all", Variant::Ghost, None, "Search all machines").h(px(24.)).px(px(10.)).text_size(px(12.)).on_click(cx.listener(
+            ui::button("accounts-search-all", Variant::Ghost, None, t("Search all machines")).h(px(24.)).px(px(10.)).text_size(px(12.)).on_click(cx.listener(
                 |this, _: &ClickEvent, _, cx| {
                     this.accounts_view.scope = Scope::All;
                     cx.notify();
                 },
             ))
         });
-        let clear = ui::button("accounts-clear-filter", Variant::Ghost, None, "Clear filter")
+        let clear = ui::button("accounts-clear-filter", Variant::Ghost, None, t("Clear filter"))
             .h(px(24.))
             .px(px(10.))
             .text_size(px(12.))
@@ -371,9 +369,9 @@ impl Settings {
         let many = LaunchPick::PROVIDERS.into_iter().any(|p| accounts::shared(list, p));
         let on = many && m.auto_switch == Some(true);
         let hint = if many {
-            "A session that hits its limit resumes on the account with the most left"
+            t("A session that hits its limit resumes on the account with the most left")
         } else {
-            "Add a second account of the same agent to switch between them"
+            t("Add a second account of the same agent to switch between them")
         };
         let id = SharedString::from(format!("accounts-auto-{}", host.as_deref().unwrap_or_default()));
         let host = host.clone();
@@ -391,10 +389,10 @@ impl Settings {
                     div().flex().items_center().gap(px(6.)).text_size(px(12.)).text_color(TEXT_2).child(self.machine_tile(&m.host, 18.)).child(m.title.clone()),
                 )
                 .child(div().text_color(TEXT_4).child("\u{b7}"))
-                .child("Switch accounts at a limit")
+                .child(t("Switch accounts at a limit"))
                 .into_any_element()
         } else {
-            "Switch accounts at a limit".into_any_element()
+            t("Switch accounts at a limit").into_any_element()
         };
         row(title, Some(hint), toggle).min_h(px(57.5))
     }
@@ -502,13 +500,13 @@ impl Settings {
         if a.error.is_empty() {
             return row
                 .child(spinner(SharedString::from(format!("account-pending-{}", a.id)), 13., TEXT_3))
-                .child(div().text_color(TEXT_2).child("Signing in\u{2026}"));
+                .child(div().text_color(TEXT_2).child(t("Signing in\u{2026}")));
         }
         let key = Key::of(host, a);
         let again = Key { id: String::new(), ..key.clone() };
-        let retry = action(SharedString::from(format!("account-retry-{}", a.id)), "Try again")
+        let retry = action(SharedString::from(format!("account-retry-{}", a.id)), t("Try again"))
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Accounts(AccountsAct::SignIn(again.clone())))));
-        let dismiss = action(SharedString::from(format!("account-dismiss-{}", a.id)), "Dismiss").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+        let dismiss = action(SharedString::from(format!("account-dismiss-{}", a.id)), t("Dismiss")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
             cx.emit(SettingsEvent::Accounts(AccountsAct::Op { host: key.host.clone(), msg: key.op("accounts.remove") }))
         }));
         row.child(icon("warning", 13., FAILED)).child(div().flex_1().min_w_0().text_color(FAILED_TEXT).child(a.error.clone())).child(retry).child(dismiss)
@@ -542,7 +540,7 @@ fn switch(id: impl Into<ElementId>, on: bool) -> impl IntoElement {
 
 fn account_menu(id: &SharedString, key: Key, a: &Account, name: String, cx: &mut Context<Settings>) -> impl IntoElement + use<> {
     let can_use = can_use_for_new(a);
-    let use_for_new = menu_row(SharedString::from(format!("{id}-use")), "check", "Use for new agents", can_use).when(can_use, |d| {
+    let use_for_new = menu_row(SharedString::from(format!("{id}-use")), "check", t("Use for new agents"), can_use).when(can_use, |d| {
         let key = key.clone();
         d.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
             cx.emit(SettingsEvent::Accounts(AccountsAct::Menu(None)));
@@ -551,28 +549,30 @@ fn account_menu(id: &SharedString, key: Key, a: &Account, name: String, cx: &mut
     });
     let rename = (a.id != BUILT_IN).then(|| {
         let (key, name) = (key.clone(), name.clone());
-        ui::menu_row(SharedString::from(format!("{id}-rename")), "pencil", "Rename", None).on_click(
+        ui::menu_row(SharedString::from(format!("{id}-rename")), "pencil", t("Rename"), None).on_click(
             cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Accounts(AccountsAct::Rename { key: key.clone(), name: name.clone() }))),
         )
     });
     let sign = if a.signed_in {
         let (key, name) = (key.clone(), name.clone());
-        ui::menu_row(SharedString::from(format!("{id}-sign-out")), "x", "Sign out", None).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+        ui::menu_row(SharedString::from(format!("{id}-sign-out")), "x", t("Sign out"), None).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
             cx.emit(SettingsEvent::Accounts(AccountsAct::Menu(None)));
             cx.emit(SettingsEvent::Ask(Confirm::SignOutAccount { key: key.clone(), name: name.clone() }));
         }))
     } else {
         let key = key.clone();
-        ui::menu_row(SharedString::from(format!("{id}-sign-in-menu")), "arrow-right", "Sign in\u{2026}", None)
+        ui::menu_row(SharedString::from(format!("{id}-sign-in-menu")), "arrow-right", t("Sign in\u{2026}"), None)
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Accounts(AccountsAct::SignIn(key.clone())))))
     };
     let why = remove_blocked(a);
     let remove = match why {
-        Some(_) => menu_row(SharedString::from(format!("{id}-remove")), "trash", "Remove\u{2026}", false),
-        None => ui::danger_row(SharedString::from(format!("{id}-remove")), "trash", "Remove\u{2026}").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-            cx.emit(SettingsEvent::Accounts(AccountsAct::Menu(None)));
-            cx.emit(SettingsEvent::Ask(Confirm::RemoveAccount { key: key.clone(), name: name.clone() }));
-        })),
+        Some(_) => menu_row(SharedString::from(format!("{id}-remove")), "trash", t("Remove\u{2026}"), false),
+        None => {
+            ui::danger_row(SharedString::from(format!("{id}-remove")), "trash", t("Remove\u{2026}")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                cx.emit(SettingsEvent::Accounts(AccountsAct::Menu(None)));
+                cx.emit(SettingsEvent::Ask(Confirm::RemoveAccount { key: key.clone(), name: name.clone() }));
+            }))
+        }
     };
     let why = why.map(|w| div().px(px(10.)).pb(px(6.)).max_w(px(220.)).text_size(px(11.5)).line_height(px(15.)).text_color(TEXT_4).child(w));
     let rows = div().child(use_for_new).children(rename).child(ui::menu_divider()).child(sign).child(remove).children(why);

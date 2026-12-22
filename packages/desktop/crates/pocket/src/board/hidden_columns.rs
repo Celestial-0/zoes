@@ -37,7 +37,7 @@ impl Board {
                 }
             }))
             .child(status_glyph(col, Status::None))
-            .child(div().flex_1().min_w_0().truncate().child(col.name()))
+            .child(div().flex_1().min_w_0().truncate().child(i18n::t(col.name())))
             .child(div().text_size(px(11.5)).text_color(TEXT_4).child(n.to_string()))
     }
 
@@ -61,7 +61,7 @@ impl Board {
                         .text_size(px(11.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(TEXT_3)
-                        .child("Hidden columns"),
+                        .child(i18n::t("Hidden columns")),
                 )
                 .children(rows)
         })

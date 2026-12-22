@@ -44,6 +44,7 @@ struct Drag {
 #[derive(Default)]
 pub(crate) struct EffortSlider {
     levels: Vec<String>,
+    labels_locale: i18n::Locale,
     labels: Vec<SharedString>,
     /// The level last committed here. It outlives the drag: a chat's effort takes a poll to come back, and the thumb
     /// would spring back to the old one until then.
@@ -81,9 +82,12 @@ impl EffortSlider {
     /// Lays the slider out for `levels`, at the level picked here, else `on`. A change from outside moves the thumb
     /// without a burst; one under a drag waits for the drag to end.
     pub(crate) fn sync(&mut self, levels: &[String], on: Option<&String>, now: Instant) {
+        if crate::util::language_changed(&mut self.labels_locale) {
+            self.labels = levels.iter().map(|l| i18n::t(&effort_label(l)).to_string().into()).collect();
+        }
         if self.levels != levels {
             self.levels = levels.to_vec();
-            self.labels = levels.iter().map(|l| effort_label(l).into()).collect();
+            self.labels = levels.iter().map(|l| i18n::t(&effort_label(l)).to_string().into()).collect();
             self.drag = None;
             self.animation.clear();
             self.shown = self.committed(on);
@@ -225,14 +229,14 @@ fn ease(t: f32) -> f32 {
 
 fn describe(level: &str) -> &'static str {
     match level {
-        "default" => "The agent picks",
-        "off" => "No extended thinking",
-        "minimal" => "Barely thinks before replying",
-        "low" => "Quick replies with light reasoning",
-        "medium" => "Balanced speed and depth",
-        "high" => "Thinks deeper before answering",
-        "xhigh" | "extra-high" => "Extended reasoning for complex work",
-        "max" => "Deepest reasoning, slowest replies",
+        "default" => i18n::t("The agent picks"),
+        "off" => i18n::t("No extended thinking"),
+        "minimal" => i18n::t("Barely thinks before replying"),
+        "low" => i18n::t("Quick replies with light reasoning"),
+        "medium" => i18n::t("Balanced speed and depth"),
+        "high" => i18n::t("Thinks deeper before answering"),
+        "xhigh" | "extra-high" => i18n::t("Extended reasoning for complex work"),
+        "max" => i18n::t("Deepest reasoning, slowest replies"),
         _ => "",
     }
 }
@@ -253,7 +257,7 @@ pub(crate) fn effort_slider<V: 'static>(
         s.sync(levels, on, now);
         let frame = s.frame(now, cx.reduce_motion());
         let focus = s.focus.get_or_insert_with(|| cx.focus_handle()).clone();
-        (frame, focus, frame.shown.map_or("The agent picks", |i| describe(&s.levels[i])))
+        (frame, focus, frame.shown.map_or(i18n::t("The agent picks"), |i| describe(&s.levels[i])))
     };
     let style = EffortStyle::at(frame.thumb);
     let wiring = {
@@ -266,7 +270,7 @@ pub(crate) fn effort_slider<V: 'static>(
             redraw: Rc::new(move |cx| _ = redraw.update(cx, |_, cx| cx.notify())),
         }
     };
-    let header = div().h(px(HEADER)).flex().items_center().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(word);
+    let header = div().h(px(HEADER)).flex().items_center().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(i18n::t(word));
     let about = div().h(px(ABOUT)).text_size(px(11.)).line_height(px(ABOUT)).text_color(TEXT_4).opacity(0.4 + 0.6 * frame.label).truncate().child(about);
     let keys = slider.clone();
     div()

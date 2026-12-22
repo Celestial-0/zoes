@@ -22,7 +22,7 @@ pub enum Picker {
 const BRANCH_ROW: &str = "branch-row";
 
 pub(crate) fn pick_head(label: &str) -> Div {
-    div().pt(px(8.)).px(px(8.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(label.to_string())
+    div().pt(px(8.)).px(px(8.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(i18n::t(label).to_string())
 }
 
 fn picker_menu(id: &'static str, width: f32, rows: Vec<AnyElement>, cx: &mut Context<NewForm>) -> Stateful<Div> {
@@ -151,7 +151,7 @@ impl NewForm {
                     .active(|s| s.opacity(0.6))
                     .invisible()
                     .group_hover(BRANCH_ROW, |s| s.visible())
-                    .child("Open worktree")
+                    .child(i18n::t("Open worktree"))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.draft.open_branch(branch.clone());
@@ -177,7 +177,7 @@ impl NewForm {
             }));
             rows.push(row.into_any_element());
         }
-        let empty = div().h(px(36.)).px(px(10.)).flex().items_center().text_size(px(13.)).text_color(TEXT_3).child("No branches found");
+        let empty = div().h(px(36.)).px(px(10.)).flex().items_center().text_size(px(13.)).text_color(TEXT_3).child(i18n::t("No branches found"));
         let list =
             div().id("branch-list").max_h(px(316.)).overflow_y_scroll().p(px(5.)).flex().flex_col().when(rows.is_empty(), |d| d.child(empty)).children(rows);
         menu_frame("branch-menu", 340., cx).overflow_hidden().child(menu_input("search", &self.search)).child(list)
@@ -187,9 +187,9 @@ impl NewForm {
         let typed = self.pr.read(cx).value().trim().to_string();
         let bad = !typed.is_empty() && parse_pr(&typed).is_none();
         let note = div().px(px(14.)).py(px(10.)).text_size(px(12.)).text_color(if bad { FAILED } else { TEXT_4 }).child(if bad {
-            "Use 123, #123 or a PR URL"
+            i18n::t("Use 123, #123 or a PR URL")
         } else {
-            "Press \u{21b5} to link the pull request"
+            i18n::t("Press \u{21b5} to link the pull request")
         });
         menu_frame("pr-menu", 300., cx).overflow_hidden().child(menu_input("pull-request", &self.pr)).child(note)
     }
@@ -220,11 +220,12 @@ impl NewForm {
                 ui::menu_pick_inert(("machine", i), m.lead(14.), &m.name, m.id == side.machine.id).opacity(0.42).into_any_element()
             }
         });
-        let add =
-            ui::menu_pick("machine-add", icon("plus", 14., TEXT_3), "Add a machine\u{2026}", false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+        let add = ui::menu_pick("machine-add", icon("plus", 14., TEXT_3), i18n::t("Add a machine\u{2026}"), false).on_click(cx.listener(
+            |this, _: &ClickEvent, _, cx| {
                 this.draft.picker = None;
                 cx.emit(NewFormEvent::AddHost);
-            }));
+            },
+        ));
         let rows: Vec<AnyElement> = std::iter::once(ui::menu_label("Run on").into_any_element())
             .chain(rows)
             .chain([ui::menu_divider().into_any_element(), add.into_any_element()])
@@ -254,7 +255,7 @@ impl NewForm {
 
     fn form_project_menu(&self, side: &Side, cx: &mut Context<Self>) -> Stateful<Div> {
         let repo = self.draft.repo.as_deref();
-        let none = ui::menu_pick("project-none", icon("folder", 14., TEXT_3), NO_PROJECT, self.draft.no_project()).on_click(cx.listener(
+        let none = ui::menu_pick("project-none", icon("folder", 14., TEXT_3), i18n::t(NO_PROJECT), self.draft.no_project()).on_click(cx.listener(
             |this, _: &ClickEvent, window, cx| {
                 this.draft.pick_no_project();
                 this.focus_prompt(window, cx);
@@ -272,7 +273,7 @@ impl NewForm {
         });
         let open = ui::menu_pick("project-open", icon("folder-plus", 14., TEXT_3), &on_host("Open folder", side.host.as_deref()), false)
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::OpenFolder)));
-        let clone = ui::menu_pick("project-clone", icon("branch", 14., TEXT_3), "Clone from URL\u{2026}", false).on_click(cx.listener(
+        let clone = ui::menu_pick("project-clone", icon("branch", 14., TEXT_3), i18n::t("Clone from URL\u{2026}"), false).on_click(cx.listener(
             |this, _: &ClickEvent, _, cx| {
                 this.draft.picker = None;
                 cx.emit(NewFormEvent::CloneProject);
@@ -287,9 +288,9 @@ impl NewForm {
 
     pub(super) fn project_select(&self, side: &Side, cx: &mut Context<Self>) -> Div {
         let f = &self.draft;
-        let name = side.project.as_ref().map_or_else(|| NO_PROJECT.to_string(), |p| p.name.clone());
+        let name = side.project.as_ref().map_or_else(|| i18n::t(NO_PROJECT).to_string(), |p| p.name.clone());
         let tile = side.project.as_ref().map(|p| tile(p, 16.));
-        let missing = (side.blocker == Some(Blocker::Elsewhere)).then(|| format!("Not on {}", side.machine.name));
+        let missing = (side.blocker == Some(Blocker::Elsewhere)).then(|| i18n::tf("Not on {}", &[&side.machine.name]));
         let chip = quiet(ui::menu_chip("form-project", f.picker == Some(Picker::Project)), f.picker == Some(Picker::Project))
             .flex_shrink(1.)
             .min_w_0()
@@ -319,7 +320,7 @@ impl NewForm {
         let Checkout { glyph, label, .. } = checkout_choice(f.target());
         let checkout = quiet(ui::menu_chip("form-checkout", f.picker == Some(Picker::Checkout)), f.picker == Some(Picker::Checkout))
             .child(icon(glyph, 14., TEXT_3))
-            .child(label);
+            .child(i18n::t(label));
         let checkout = if f.linked_pr().is_some() || side.blocker.is_some() {
             checkout.opacity(0.5).cursor_default()
         } else {

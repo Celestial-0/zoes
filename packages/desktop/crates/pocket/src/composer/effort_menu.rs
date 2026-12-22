@@ -55,7 +55,7 @@ pub(crate) fn choice_menu<V: 'static>(
     cx: &mut Context<V>,
 ) -> Effort {
     let at = menu.shown(&word, levels, on);
-    let name = at.map_or_else(|| "Default".to_string(), |i| levels[i].1.clone());
+    let name = at.map_or_else(|| i18n::t("Default").to_string(), |i| i18n::t(&levels[i].1).to_string());
     let open = menu.open.as_ref() == Some(&word);
     let heads = word.clone();
     let trigger = row(id, open)

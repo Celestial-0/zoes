@@ -56,7 +56,7 @@ impl Values {
 
     /// The branch picked, else the folder's default, which `branches` lists first.
     pub(super) fn base_label(&self, branches: &[String]) -> String {
-        Some(self.base.clone()).filter(|b| !b.is_empty()).or_else(|| branches.first().cloned()).unwrap_or_else(|| "Default branch".into())
+        Some(self.base.clone()).filter(|b| !b.is_empty()).or_else(|| branches.first().cloned()).unwrap_or_else(|| i18n::t("Default branch").into())
     }
 
     pub(super) fn ready(&self, title: &str, prompt: &str, is_repo: bool) -> bool {

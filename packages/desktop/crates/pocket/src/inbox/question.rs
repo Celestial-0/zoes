@@ -74,8 +74,8 @@ impl Wizard {
         }
         let answers = self.answers(questions);
         let line = match questions {
-            [q] => format!("Answered “{}”", answers.get(&q.question).map(String::as_str).unwrap_or_default()),
-            _ => format!("Sent {} answers", questions.len()),
+            [q] => i18n::tf("Answered “{}”", &[answers.get(&q.question).map(String::as_str).unwrap_or_default()]),
+            _ => i18n::tf("Sent {} answers", &[&questions.len().to_string()]),
         };
         Some((answers, line))
     }
@@ -122,7 +122,14 @@ impl Inbox {
             .gap(px(8.))
             .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(q.header.clone()))
             .when(n > 1, |d| {
-                d.child(div().flex_none().text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_3).child(format!("Question {} of {n}", page + 1)))
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(TEXT_3)
+                        .child(i18n::tf("Question {} of {}", &[&(page + 1).to_string(), &n.to_string()])),
+                )
             });
         let (title, body) = title_and_body(&q.question);
         let title = div().text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title.to_string());
@@ -143,8 +150,8 @@ impl Inbox {
             return div().flex().flex_col().gap(px(6.)).child(head).child(title).children(body).child(in_session(agent, "Open session", cx));
         }
         if self.replying == Some(Replying::Other(request.clone())) {
-            let back =
-                btn(id(format!("inbox-q-cancel:{request}")), Btn::Ghost, "Back").on_click(cx.listener(|this, _: &ClickEvent, _, cx| _ = this.cancel_reply(cx)));
+            let back = btn(id(format!("inbox-q-cancel:{request}")), Btn::Ghost, i18n::t("Back"))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| _ = this.cancel_reply(cx)));
             return div().flex().flex_col().gap(px(6.)).child(head).child(title).child(reply_field(&self.reply, cx)).child(div().flex().child(back));
         }
         let options = q.options.iter().enumerate().map(|(ix, o)| {
@@ -186,18 +193,19 @@ impl Inbox {
             .child(div().mt(px(10.)).flex().flex_col().gap(px(4.)).children(options));
         let other = p.feedback.then(|| {
             let request = request.clone();
-            btn(id(format!("inbox-q-other:{request}")), Btn::Ghost, "Other…").on_click(
-                cx.listener(move |this, _: &ClickEvent, window, cx| this.start_reply(Replying::Other(request.clone()), "Your answer".into(), window, cx)),
-            )
+            btn(id(format!("inbox-q-other:{request}")), Btn::Ghost, i18n::t("Other…")).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.start_reply(Replying::Other(request.clone()), i18n::t("Your answer").into(), window, cx)
+            }))
         });
         let back = (page > 0).then(|| {
             let request = request.clone();
-            btn(id(format!("inbox-q-back:{request}")), Btn::Secondary, "Back").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.back(&request, cx)))
+            btn(id(format!("inbox-q-back:{request}")), Btn::Secondary, i18n::t("Back"))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.back(&request, cx)))
         });
         let next = q.multi_select.then(|| {
             let ready = w.is_some_and(Wizard::has_pick);
             let request = request.clone();
-            btn(id(format!("inbox-q-next:{request}")), Btn::Primary, if page + 1 < n { "Next" } else { "Submit" })
+            btn(id(format!("inbox-q-next:{request}")), Btn::Primary, i18n::t(if page + 1 < n { "Next" } else { "Submit" }))
                 .when(!ready, |b| b.opacity(0.35))
                 .when(ready, |b| b.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.next_page(&request, cx))))
         });

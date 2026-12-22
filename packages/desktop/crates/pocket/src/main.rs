@@ -141,12 +141,8 @@ fn main() {
         // Names the app to the OS's notifications: unset, Linux labels banners with the binary's name, and Windows, with no
         // package identity to fall back on, shows none. macOS takes both from the bundle.
         cx.set_app_identity(channel::bundle_id(), "Zoes");
-        let check = channel::updates_itself().then(|| [MenuItem::action("Check for Updates…", actions::CheckForUpdates), MenuItem::separator()]);
-        cx.set_menus([Menu::new("Zoes").items(check.into_iter().flatten().chain([
-            MenuItem::os_submenu("Services", SystemMenuType::Services),
-            MenuItem::separator(),
-            MenuItem::action("Quit Zoes", actions::Quit),
-        ]))]);
+        // Captures stay in English whatever the machine's languages, so their shots compare across machines.
+        show_language(if capturing { i18n::Language::English } else { store.general.language }, cx);
         let primary = cx.primary_display().map(|d| d.id());
         let mut displays = cx.displays();
         displays.sort_by_key(|d| Some(d.id()) != primary);
@@ -262,4 +258,16 @@ fn main() {
         })
         .detach();
     });
+}
+
+pub(crate) fn show_language(language: i18n::Language, cx: &mut App) {
+    let tags = i18n::system_tags();
+    i18n::set(language.locale(tags.iter().map(String::as_str)));
+    let check = channel::updates_itself().then(|| [MenuItem::action(i18n::t("Check for Updates…"), actions::CheckForUpdates), MenuItem::separator()]);
+    cx.set_menus([Menu::new("Zoes").items(check.into_iter().flatten().chain([
+        MenuItem::os_submenu(i18n::t("Services"), SystemMenuType::Services),
+        MenuItem::separator(),
+        MenuItem::action(i18n::t("Quit Zoes"), actions::Quit),
+    ]))]);
+    cx.refresh_windows();
 }

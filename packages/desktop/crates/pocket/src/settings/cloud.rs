@@ -5,6 +5,7 @@ use crate::desktop::chrome::Confirm;
 use crate::util::now_ms;
 use agents::cloud::{self, Account, Reply, Stage, Verb};
 use gpui_kit::*;
+use i18n::{t, tf};
 use std::time::Duration;
 use theme::*;
 
@@ -66,7 +67,7 @@ pub(super) fn dotted(color: Token, text: impl Into<SharedString>) -> Div {
 }
 
 fn explainer(glyph: &str, setting: &'static Setting) -> Div {
-    tiled_row(icon_tile(glyph), setting.label, setting.hint.unwrap_or_default(), [])
+    tiled_row(icon_tile(glyph), t(setting.label), setting.hint.unwrap_or_default(), [])
 }
 
 fn note(text: impl Into<SharedString>) -> Div {
@@ -86,9 +87,9 @@ impl Settings {
         let account = self.setting_group(Section::Cloud, "Account", cx);
         let delete = self.cloud.signed_in().then(|| card(vec![self.setting_row(catalog::find("cloud-delete").expect("a row"), cx)]).mt(px(8.)));
         let foot = match self.cloud.stage() {
-            Stage::SignedIn { .. } => Some("Zoes Cloud keeps your account and your list of machines and phones. Never projects, sessions or code."),
+            Stage::SignedIn { .. } => Some(t("Zoes Cloud keeps your account and your list of machines and phones. Never projects, sessions or code.")),
             Stage::Pending(_) => None,
-            _ => Some("Zoes works without an account. QR pairing, SSH machines and your phone keep working as they do today."),
+            _ => Some(t("Zoes works without an account. QR pairing, SSH machines and your phone keep working as they do today.")),
         };
         div().flex().flex_col().gap(px(22.)).children(account).children(delete).children(foot.map(footnote))
     }
@@ -99,20 +100,20 @@ impl Settings {
         let error = account.error().map(error_line);
         let busy = |label: &'static str| note(label).into_any_element();
         let (hint, control): (Option<String>, AnyElement) = match account.stage() {
-            _ if self.side.link_down => (None, busy("Checking\u{2026}")),
+            _ if self.side.link_down => (None, busy(t("Checking\u{2026}"))),
             _ if !self.side.cloud_offered => (Some(agents::OUTDATED.into()), div().into_any_element()),
-            Stage::Unknown => (None, busy("Checking\u{2026}")),
-            Stage::SignedOut if waiting == Some(Verb::Login) => (None, busy("Opening your browser\u{2026}")),
+            Stage::Unknown => (None, busy(t("Checking\u{2026}"))),
+            Stage::SignedOut if waiting == Some(Verb::Login) => (None, busy(t("Opening your browser\u{2026}"))),
             Stage::Pending(p) => return self.code_card(p.clone(), waiting, error, cx),
             _ => (
                 setting.hint.map(str::to_string),
-                ui::button("cloud-sign-in", ui::Variant::Primary, None, "Sign in")
+                ui::button("cloud-sign-in", ui::Variant::Primary, None, t("Sign in"))
                     .h(px(28.))
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Cloud(Verb::Login))))
                     .into_any_element(),
             ),
         };
-        div().flex().flex_col().child(row(setting.label, hint.as_deref(), control)).children(error)
+        div().flex().flex_col().child(row(t(setting.label), hint.as_deref(), control)).children(error)
     }
 
     /// "Confirm this code in your browser", its letters, the countdown, and the device being signed in.
@@ -128,7 +129,7 @@ impl Settings {
             .text_size(px(12.))
             .text_color(TEXT_3)
             .child(spinner("cloud-waiting", 12., TEXT_3))
-            .child(format!("Waiting for you · expires in {}", p.left(now_ms())));
+            .child(tf("Waiting for you · expires in {}", &[&p.left(now_ms())]));
         let top = div()
             .px(px(24.))
             .pt(px(24.))
@@ -138,28 +139,28 @@ impl Settings {
             .items_center()
             .gap(px(8.))
             .text_center()
-            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("Confirm this code in your browser"))
+            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(t("Confirm this code in your browser")))
             .child(
                 div()
                     .max_w(px(440.))
                     .text_size(px(13.))
                     .line_height(px(18.))
                     .text_color(TEXT_2)
-                    .child(format!("Your browser opened {}. Check it shows the same code, then sign in this device.", p.page())),
+                    .child(tf("Your browser opened {}. Check it shows the same code, then sign in this device.", &[p.page()])),
             )
             .child(div().mt(px(12.)).mb(px(8.)).flex().items_center().gap(px(12.)).child(ui::code_boxes(&p.user_code)).child(copy))
             .child(waiting_line);
         let link = p.link().to_string();
-        let again = small("cloud-open-again", "Open browser again")
+        let again = small("cloud-open-again", t("Open browser again"))
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenUrl(link.clone()))));
         let cancel = if waiting == Some(Verb::Cancel) {
-            note("Cancelling\u{2026}").into_any_element()
+            note(t("Cancelling\u{2026}")).into_any_element()
         } else {
-            small("cloud-cancel", "Cancel").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Cloud(Verb::Cancel)))).into_any_element()
+            small("cloud-cancel", t("Cancel")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Cloud(Verb::Cancel)))).into_any_element()
         };
         let device = self.cloud.device_name().to_string();
         let foot =
-            row(device, Some("The device being signed in"), div().flex().gap(px(8.)).child(again).child(cancel)).border_t(px(0.5)).border_color(SEPARATOR);
+            row(device, Some(t("The device being signed in")), div().flex().gap(px(8.)).child(again).child(cancel)).border_t(px(0.5)).border_color(SEPARATOR);
         div().flex().flex_col().child(top).child(foot).children(error)
     }
 
@@ -186,9 +187,9 @@ impl Settings {
     fn holder_row(&mut self, cx: &mut Context<Self>) -> Div {
         let (login, line) = match self.cloud.holder() {
             Some(h) => {
-                (h.login.clone(), format!("Signed in \u{b7} {} \u{b7} {}", cloud::provider_name(&h.provider), cloud::since(h.since, now_ms(), &chrono::Local)))
+                (h.login.clone(), tf("Signed in \u{b7} {} \u{b7} {}", &[&cloud::provider_name(&h.provider), &cloud::since(h.since, now_ms(), &chrono::Local)]))
             }
-            None => (String::new(), "Signed in".into()),
+            None => (String::new(), t("Signed in").into()),
         };
         let avatar = div()
             .size(px(28.))
@@ -203,9 +204,11 @@ impl Settings {
             .text_color(TEXT_2)
             .child(cloud::initials(&login));
         let control = if self.cloud.waiting() == Some(Verb::Logout) {
-            note("Signing out\u{2026}").into_any_element()
+            note(t("Signing out\u{2026}")).into_any_element()
         } else {
-            small("cloud-sign-out", "Sign out").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Cloud(Verb::Logout)))).into_any_element()
+            small("cloud-sign-out", t("Sign out"))
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Cloud(Verb::Logout))))
+                .into_any_element()
         };
         let title = if login.is_empty() { self.cloud.device_name().to_string() } else { format!("@{login}") };
         div().flex().flex_col().child(tiled_row(avatar, title, dotted(SUCCESS, line), [control])).children(self.cloud.error().map(error_line))
@@ -216,17 +219,17 @@ impl Settings {
         let machines = self.cloud.fleet().and_then(Result::ok).map(|f| f.machines.len());
         let (title, line) = match (machines, phones) {
             (Some(m), Some(p)) => (cloud::counts(m, p), setting.hint.unwrap_or_default()),
-            _ => (setting.label.to_string(), "Loading\u{2026}"),
+            _ => (t(setting.label).to_string(), t("Loading\u{2026}")),
         };
         tiled_row(icon_tile("server"), title, line, [])
     }
 
     fn delete_row(&mut self, setting: &'static Setting, cx: &mut Context<Self>) -> Div {
         if self.cloud.waiting() == Some(Verb::DeleteAccount) {
-            return row(setting.label, Some("Deleting\u{2026}"), div());
+            return row(t(setting.label), Some("Deleting\u{2026}"), div());
         }
         let login = self.cloud.holder().map(|h| h.login.clone()).unwrap_or_default();
-        let title = div().text_color(FAILED_TEXT).child(setting.label);
+        let title = div().text_color(FAILED_TEXT).child(t(setting.label));
         div().child(
             row(title, setting.hint, icon("chevron-right", 14., TEXT_3))
                 .id("cloud-delete")

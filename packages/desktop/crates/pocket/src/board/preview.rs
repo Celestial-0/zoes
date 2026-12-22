@@ -137,12 +137,12 @@ impl Board {
         let questions = ask.map(agents::Permission::questions).unwrap_or_default();
         let agent = self.agent_name(&ticket.provider);
         let (heading, text, icon) = match ticket.status {
-            Status::Failed => ("The run failed".into(), ticket.why.clone(), "status-closed"),
-            Status::Stopped => ("The agent stopped".into(), ticket.why.clone(), "status-paused"),
+            Status::Failed => (i18n::t("The run failed").into(), ticket.why.clone(), "status-closed"),
+            Status::Stopped => (i18n::t("The agent stopped").into(), ticket.why.clone(), "status-paused"),
             _ if !questions.is_empty() => {
-                (format!("{agent} is asking"), questions.iter().map(|q| q.question.as_str()).collect::<Vec<_>>().join("\n\n"), "status-asked")
+                (i18n::tf("{} is asking", &[&agent]), questions.iter().map(|q| q.question.as_str()).collect::<Vec<_>>().join("\n\n"), "status-asked")
             }
-            _ => (format!("{agent} needs you"), extra.asking.clone().unwrap_or_else(|| ticket.why.clone()), "status-asked"),
+            _ => (i18n::tf("{} needs you", &[&agent]), extra.asking.clone().unwrap_or_else(|| ticket.why.clone()), "status-asked"),
         };
         let ink = if ticket.status == Status::Failed { FAILED } else { TEXT };
         let head = div()
@@ -156,7 +156,7 @@ impl Board {
         let actions = if let Some(ask) = ask.filter(|_| matches!(questions.as_slice(), [question] if !question.multi_select)) {
             let request = ask.request_id.clone();
             let enabled = !self.form.reply.read(cx).value().trim().is_empty();
-            let send = ui::button("detail-reply", Variant::Primary, None, "Send").child(kbd("⌘↵"));
+            let send = ui::button("detail-reply", Variant::Primary, None, i18n::t("Send")).child(kbd("⌘↵"));
             let send = if enabled {
                 send.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_question(request.clone(), cx)))
             } else {
@@ -181,7 +181,7 @@ impl Board {
                             .items_center()
                             .gap(px(8.))
                             .justify_between()
-                            .child(div().text_size(px(12.)).text_color(TEXT_2).child("The agent resumes with your answer"))
+                            .child(div().text_size(px(12.)).text_color(TEXT_2).child(i18n::t("The agent resumes with your answer")))
                             .child(send),
                     ),
             )
@@ -189,7 +189,7 @@ impl Board {
             Some(quick)
         } else {
             let id = ticket.id.clone();
-            let label = if questions.is_empty() { "View transcript" } else { "Answer in session" };
+            let label = i18n::t(if questions.is_empty() { "View transcript" } else { "Answer in session" });
             let open = extra.reach.session.then(|| {
                 ui::button("detail-needs-session", Variant::Secondary, Some("external"), label)
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::Detail(DetailEvent::ViewSession(id.clone())))))
@@ -197,7 +197,7 @@ impl Board {
             let id = ticket.id.clone();
             let restart = matches!(ticket.status, Status::Stopped | Status::Failed) && (ticket.status == Status::Stopped || ticket.agent_id.is_empty());
             let restart = restart.then(|| {
-                ui::button("detail-needs-restart", Variant::Primary, Some("reload"), "Start again…")
+                ui::button("detail-needs-restart", Variant::Primary, Some("reload"), i18n::t("Start again…"))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::Review(vec![id.clone()]))))
             });
             (open.is_some() || restart.is_some()).then(|| div().flex().flex_wrap().justify_end().gap(px(8.)).children(open).children(restart))

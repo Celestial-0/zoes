@@ -101,7 +101,7 @@ pub(crate) fn entries(rows: Vec<Row>, query: &str, folded: &HashSet<Group>) -> V
 /// How long ago a session moved, as its row says it: "now", "4m", "1h", "Yesterday".
 pub(crate) fn when(ms: i64, now: i64) -> String {
     match crate::util::ago(ms, now) {
-        a if a == "yesterday" => "Yesterday".into(),
+        a if a == i18n::t("yesterday") => i18n::t("Yesterday").into(),
         a => a,
     }
 }

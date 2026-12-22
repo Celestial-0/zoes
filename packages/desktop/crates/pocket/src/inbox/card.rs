@@ -41,7 +41,7 @@ pub(super) fn btn(id: impl Into<ElementId>, kind: Btn, label: impl Into<SharedSt
 }
 
 fn hint(text: &'static str) -> Div {
-    div().text_size(px(12.)).text_color(TEXT_3).child(text)
+    div().text_size(px(12.)).text_color(TEXT_3).child(i18n::t(text))
 }
 
 fn field() -> Div {
@@ -73,7 +73,7 @@ pub(super) fn in_session(agent: &str, label: &'static str, cx: &mut Context<Inbo
         .items_center()
         .gap(px(6.))
         .child(
-            btn(id(format!("inbox-in-session:{agent}")), Btn::Secondary, label)
+            btn(id(format!("inbox-in-session:{agent}")), Btn::Secondary, i18n::t(label))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(InboxEvent::Open(agent.clone())))),
         )
         .child(hint("Answer it in the session"))
@@ -106,34 +106,33 @@ fn asked_text(p: &Permission, what: String) -> String {
 impl Inbox {
     pub(super) fn card_view(&self, c: &Card, now: i64, cx: &mut Context<Self>) -> Stateful<Div> {
         let agent = c.agent.clone();
-        let meta = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .min_w_0()
-            .text_size(px(12.))
-            .text_color(TEXT_2)
-            .child(match c.bot {
-                Some(face) => ui::bot_face(face, 16., ui::Light::Off, false).into_any_element(),
-                None => ui::repo_tile(&c.mark, 20., false).into_any_element(),
-            })
-            .child(div().truncate().text_size(px(13.)).text_color(TEXT).child(c.project.clone()))
-            .children(
-                c.via
-                    .clone()
-                    .map(|bot| div().flex().flex_none().items_center().gap(px(8.)).child(div().text_color(TEXT_6).child("·")).child(format!("via {bot}"))),
-            )
-            .child(div().text_color(TEXT_6).child("·"))
-            .child(
-                div()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .child(provider_icon(&c.provider, 12., TEXT_2))
-                    .child(div().truncate().child(c.agent_name.clone())),
-            )
-            .child(div().ml_auto().flex_none().text_color(TEXT_4).child(ago(c.at, now)));
+        let meta =
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .min_w_0()
+                .text_size(px(12.))
+                .text_color(TEXT_2)
+                .child(match c.bot {
+                    Some(face) => ui::bot_face(face, 16., ui::Light::Off, false).into_any_element(),
+                    None => ui::repo_tile(&c.mark, 20., false).into_any_element(),
+                })
+                .child(div().truncate().text_size(px(13.)).text_color(TEXT).child(c.project.clone()))
+                .children(c.via.clone().map(|bot| {
+                    div().flex().flex_none().items_center().gap(px(8.)).child(div().text_color(TEXT_6).child("·")).child(i18n::tf("via {}", &[&bot]))
+                }))
+                .child(div().text_color(TEXT_6).child("·"))
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .child(provider_icon(&c.provider, 12., TEXT_2))
+                        .child(div().truncate().child(c.agent_name.clone())),
+                )
+                .child(div().ml_auto().flex_none().text_color(TEXT_4).child(ago(c.at, now)));
         let open = ui::icon_button_sized(id(format!("inbox-open:{agent}")), "external", 24., TEXT_2)
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(InboxEvent::Open(agent.clone()))));
         let title = div()
@@ -153,7 +152,7 @@ impl Inbox {
                 .text_size(px(12.))
                 .text_color(TEXT_3)
                 .child(icon("corner-down-right", 13., TEXT_4))
-                .child("Delegated by")
+                .child(i18n::t("Delegated by"))
                 .child(div().truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(parent))
         });
         let body = match self.answers.settled(c) {
@@ -182,7 +181,7 @@ impl Inbox {
             Body::Said { text, chat: true } => self.chat_box(c, text, cx),
             Body::Said { text, chat: false } => {
                 let agent = c.agent.clone();
-                let open = btn(id(format!("inbox-terminal:{agent}")), Btn::Secondary, "Open terminal")
+                let open = btn(id(format!("inbox-terminal:{agent}")), Btn::Secondary, i18n::t("Open terminal"))
                     .child(icon("terminal", 13., TEXT))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(InboxEvent::Open(agent.clone()))));
                 div()
@@ -204,7 +203,7 @@ impl Inbox {
         } else if self.replying == Some(Replying::Prompt(c.agent.clone())) {
             reply_field(&self.reply, cx)
         } else {
-            let (agent, placeholder) = (c.agent.clone(), format!("Reply to {}…", c.agent_name));
+            let (agent, placeholder) = (c.agent.clone(), i18n::tf("Reply to {}…", &[&c.agent_name]));
             div().child(
                 field()
                     .id(id(format!("inbox-reply:{agent}")))
@@ -223,13 +222,14 @@ impl Inbox {
             div()
                 .flex()
                 .flex_wrap()
-                .child(div().font_weight(FontWeight::SEMIBOLD).text_color(FAILED_TEXT).child("Turn failed.\u{a0}"))
+                .child(div().font_weight(FontWeight::SEMIBOLD).text_color(FAILED_TEXT).child(format!("{}\u{a0}", i18n::t("Turn failed."))))
                 .child(div().min_w_0().child(error.to_string())),
         );
         let (a, b) = (c.agent.clone(), c.agent.clone());
-        let retry_btn = (retry && !self.observe_only)
-            .then(|| btn(id(format!("inbox-retry:{a}")), Btn::Primary, "Retry").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.retry(&a, cx))));
-        let dismiss = btn(id(format!("inbox-dismiss:{b}")), Btn::Secondary, "Dismiss")
+        let retry_btn = (retry && !self.observe_only).then(|| {
+            btn(id(format!("inbox-retry:{a}")), Btn::Primary, i18n::t("Retry")).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.retry(&a, cx)))
+        });
+        let dismiss = btn(id(format!("inbox-dismiss:{b}")), Btn::Secondary, i18n::t("Dismiss"))
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(InboxEvent::Seen(vec![b.clone()]))));
         div()
             .flex()
@@ -256,9 +256,19 @@ impl Inbox {
                     .line_height(px(18.))
                     .text_color(TEXT)
                     .child(div().min_w_0().font_weight(FontWeight::SEMIBOLD).child(format!("{}\u{a0}", p.tool_name)))
-                    .child(div().min_w_0().child(verb.replacen("Wants", "wants", 1))),
+                    .child(div().min_w_0().child(i18n::t(&verb.replacen("Wants", "wants", 1)).to_string())),
             )
-            .when(n > 1, |d| d.child(div().flex_none().pt(px(2.)).font_family(MONO).text_size(px(11.)).text_color(TEXT_2).child(format!("{} of {n}", i + 1))));
+            .when(n > 1, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .pt(px(2.))
+                        .font_family(MONO)
+                        .text_size(px(11.))
+                        .text_color(TEXT_2)
+                        .child(i18n::tf("{} of {}", &[&(i + 1).to_string(), &n.to_string()])),
+                )
+            });
         let expanded = self.answers.expanded(&request);
         let more = |lines: usize, cx: &mut Context<Self>| {
             let request = request.clone();
@@ -270,7 +280,7 @@ impl Inbox {
                 .cursor_pointer()
                 .underline()
                 .hover(|s| s.text_color(TEXT))
-                .child(format!("Show all {lines} lines"))
+                .child(i18n::tf("Show all {} lines", &[&lines.to_string()]))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.expand(&request, cx)))
         };
         let code = match &p.detail.diff {
@@ -320,28 +330,28 @@ impl Inbox {
                 .cursor_pointer()
                 .underline()
                 .hover(|s| s.text_color(TEXT))
-                .child("Cancel")
+                .child(i18n::t("Cancel"))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| _ = this.cancel_reply(cx)));
             div().flex().flex_col().gap(px(6.)).child(reply_field(&self.reply, cx)).child(div().flex().child(cancel))
         } else {
             let (deny, allow, reply) = (request.clone(), request.clone(), request.clone());
-            let placeholder = format!("Tell {} what to do instead…", c.agent_name);
+            let placeholder = i18n::tf("Tell {} what to do instead…", &[&c.agent_name]);
             div()
                 .flex()
                 .items_center()
                 .gap(px(6.))
                 .child(
-                    btn(id(format!("inbox-deny:{request}")), Btn::Ghost, "Deny")
+                    btn(id(format!("inbox-deny:{request}")), Btn::Ghost, i18n::t("Deny"))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.decide(&deny, Decision::Deny, cx))),
                 )
                 .when(p.feedback, |d| {
-                    d.child(btn(id(format!("inbox-deny-reply:{request}")), Btn::Ghost, "Reply").on_click(
+                    d.child(btn(id(format!("inbox-deny-reply:{request}")), Btn::Ghost, i18n::t("Reply")).on_click(
                         cx.listener(move |this, _: &ClickEvent, window, cx| this.start_reply(Replying::Deny(reply.clone()), placeholder.clone(), window, cx)),
                     ))
                 })
                 .child(div().flex_1())
                 .child(
-                    btn(id(format!("inbox-allow:{request}")), Btn::Primary, "Allow once")
+                    btn(id(format!("inbox-allow:{request}")), Btn::Primary, i18n::t("Allow once"))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.decide(&allow, Decision::Allow, cx))),
                 )
         };

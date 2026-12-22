@@ -19,9 +19,12 @@ const LINE_MAX: usize = 240;
 pub(crate) fn answer_row(scope: &str, id: &str) -> [(Stateful<Div>, Decision); 2] {
     let button = |name: &str| SharedString::from(format!("{scope}-{name}-{id}"));
     [
-        (ui::quick_button(button("deny"), None, "Deny"), Decision::Deny),
+        (ui::quick_button(button("deny"), None, i18n::t("Deny")), Decision::Deny),
         (
-            ui::quick_button(button("allow"), None, "Allow once").bg(theme::PRIMARY).text_color(theme::ON_PRIMARY).hover(|s| s.bg(theme::PRIMARY).opacity(0.9)),
+            ui::quick_button(button("allow"), None, i18n::t("Allow once"))
+                .bg(theme::PRIMARY)
+                .text_color(theme::ON_PRIMARY)
+                .hover(|s| s.bg(theme::PRIMARY).opacity(0.9)),
             Decision::Allow,
         ),
     ]

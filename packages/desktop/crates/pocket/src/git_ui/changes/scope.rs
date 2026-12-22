@@ -93,7 +93,7 @@ impl Changes {
     fn branch_menu(&self, scope: &Scope, cx: &mut Context<Self>) -> Stateful<Div> {
         let rows = self.compare_choices(cx).into_iter().enumerate().map(|(n, choice)| {
             let (label, meta) = match &choice {
-                Choice::Base(b) => (b.clone(), Some("base".to_string())),
+                Choice::Base(b) => (b.clone(), Some(i18n::t("base").to_string())),
                 Choice::Branch(b) => (b.clone(), None),
             };
             let chosen = scope.compare && choice.against() == scope.against;
@@ -116,7 +116,7 @@ impl Changes {
 }
 
 fn label(text: &'static str) -> Div {
-    div().min_w_0().truncate().child(text)
+    div().min_w_0().truncate().child(i18n::t(text))
 }
 
 fn segment(id: &'static str, picked: bool) -> Stateful<Div> {
@@ -144,8 +144,8 @@ fn segment(id: &'static str, picked: bool) -> Stateful<Div> {
 fn turn_row(n: usize, t: &TurnChoice, picked: bool, many_chats: bool) -> Stateful<Div> {
     let title = if t.prompt.is_empty() { t.chat.clone() } else { t.prompt.clone() };
     let files = match t.files {
-        1 => "1 file".to_string(),
-        n => format!("{n} files"),
+        1 => i18n::t("1 file").to_string(),
+        n => i18n::tf("{} files", &[&n.to_string()]),
     };
     let mut about = vec![clock(t.at, &Local), files];
     if many_chats && !t.prompt.is_empty() {

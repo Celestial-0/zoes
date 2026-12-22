@@ -46,7 +46,7 @@ impl Board {
 
     fn focus_filter_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.filter_search.update(cx, |s, cx| {
-            s.set_placeholder("Add filter…", window, cx);
+            s.set_placeholder(i18n::t("Add filter…"), window, cx);
             s.set_value("", window, cx);
             s.focus(window, cx);
         });
@@ -101,15 +101,15 @@ impl Board {
                         ("board-filter-status", i),
                         filters.status.values.contains(c),
                         status_glyph(*c, Status::None),
-                        c.name(),
+                        i18n::t(c.name()),
                         count(&|t| shown(t) == *c),
                     );
-                    (c.name().to_string(), self.toggles_filter(row, *c, |f| &mut f.status, cx))
+                    (i18n::t(c.name()).to_string(), self.toggles_filter(row, *c, |f| &mut f.status, cx))
                 })
                 .collect(),
             FilterCat::Filer => {
-                let you = (FiledBy::You, "You".to_string(), icon("people", 13., TEXT_2).into_any_element());
-                let any = (FiledBy::AnyBot, "Any bot".to_string(), icon("bot", 13., TEXT_2).into_any_element());
+                let you = (FiledBy::You, i18n::t("You").to_string(), icon("people", 13., TEXT_2).into_any_element());
+                let any = (FiledBy::AnyBot, i18n::t("Any bot").to_string(), icon("bot", 13., TEXT_2).into_any_element());
                 let bots = self
                     .side
                     .bots
@@ -255,14 +255,14 @@ impl Board {
                     self.filter_values(cat, cx)
                         .into_iter()
                         .filter_map(|(name, row)| {
-                            let words_in = format!("{} {name}", cat.name()).to_lowercase();
+                            let words_in = format!("{} {name}", i18n::t(cat.name())).to_lowercase();
                             words.iter().all(|word| words_in.contains(*word)).then_some(row)
                         })
                         .collect::<Vec<_>>()
                 })
                 .collect()
         };
-        let none = rows.is_empty().then(|| div().px(px(8.)).py(px(6.)).text_size(px(12.)).text_color(TEXT_3).child("No matching filters"));
+        let none = rows.is_empty().then(|| div().px(px(8.)).py(px(6.)).text_size(px(12.)).text_color(TEXT_3).child(i18n::t("No matching filters")));
         let main = filter_pop("board-filter-menu").max_h(px(380.)).overflow_y_scroll().child(field).children(rows).children(none);
         let side = match self.menu {
             Some(Menu::FilterIn(cat)) if query.is_empty() => {
@@ -291,7 +291,7 @@ impl Board {
             .into_iter()
             .enumerate()
             .map(|(i, cat)| {
-                ui::menu_pick(("board-filter-cat", i), cat_icon(cat), cat.name(), false)
+                ui::menu_pick(("board-filter-cat", i), cat_icon(cat), i18n::t(cat.name()), false)
                     .h(px(ROW_H))
                     .text_size(px(12.5))
                     .when(open == Some(cat), |d| d.bg(FILL_2))
@@ -329,11 +329,11 @@ impl Board {
     /// What a "Filed by" value looks like in a token: its mark and name.
     fn filer_token(&self, by: &FiledBy) -> (AnyElement, String) {
         match by {
-            FiledBy::You => (icon("people", 12., TEXT_3).into_any_element(), "You".into()),
-            FiledBy::AnyBot => (icon("bot", 12., TEXT_3).into_any_element(), "Any bot".into()),
+            FiledBy::You => (icon("people", 12., TEXT_3).into_any_element(), i18n::t("You").into()),
+            FiledBy::AnyBot => (icon("bot", 12., TEXT_3).into_any_element(), i18n::t("Any bot").into()),
             FiledBy::Bot(id) => match self.side.bots.iter().find(|b| b.id == *id) {
                 Some(b) => (ui::bot_face(b.face, 14., ui::Light::Off, false).into_any_element(), b.name.clone()),
-                None => (ui::bot_face(ui::Face::default(), 14., ui::Light::Off, true).into_any_element(), "Deleted bot".into()),
+                None => (ui::bot_face(ui::Face::default(), 14., ui::Light::Off, true).into_any_element(), i18n::t("Deleted bot").into()),
             },
         }
     }
@@ -345,18 +345,18 @@ impl Board {
         let count = f.count(cat);
         if count > 2 {
             let plural = match cat {
-                FilterCat::Status => "statuses",
-                FilterCat::Filer => "filers",
-                FilterCat::Agent => "agents",
-                FilterCat::Project => "projects",
-                FilterCat::Priority => "priorities",
-                FilterCat::Label => "labels",
-                FilterCat::Base => "branches",
+                FilterCat::Status => "{} statuses",
+                FilterCat::Filer => "{} filers",
+                FilterCat::Agent => "{} agents",
+                FilterCat::Project => "{} projects",
+                FilterCat::Priority => "{} priorities",
+                FilterCat::Label => "{} labels",
+                FilterCat::Base => "{} branches",
             };
-            return body.child(format!("{count} {plural}"));
+            return body.child(i18n::tf(plural, &[&count.to_string()]));
         }
         let values: Vec<(AnyElement, String)> = match cat {
-            FilterCat::Status => f.status.values.iter().map(|c| (status_glyph(*c, Status::None).into_any_element(), c.name().to_string())).collect(),
+            FilterCat::Status => f.status.values.iter().map(|c| (status_glyph(*c, Status::None).into_any_element(), i18n::t(c.name()).to_string())).collect(),
             FilterCat::Filer => f.filer.values.iter().map(|by| self.filer_token(by)).collect(),
             FilterCat::Agent => f.agent.values.iter().map(|a| (theme::provider_icon(a, 13., TEXT_2).into_any_element(), self.agent_name(a))).collect(),
             FilterCat::Project => f.project.values.iter().map(|p| (icon("folder", 12., TEXT_3).into_any_element(), self.repo_name(p))).collect(),
@@ -384,14 +384,14 @@ impl Board {
                 .hover(|s| s.bg(FILL_2).text_color(TEXT))
         };
         let verb = match (f.is_not(cat), f.count(cat) > 1, cat == FilterCat::Label) {
-            (true, true, true) => "include none of",
-            (true, false, true) => "does not include",
-            (false, true, true) => "include any of",
-            (false, false, true) => "includes",
-            (true, true, false) => "is none of",
-            (true, false, false) => "is not",
-            (false, true, false) => "is any of",
-            (false, false, false) => "is",
+            (true, true, true) => i18n::t("include none of"),
+            (true, false, true) => i18n::t("does not include"),
+            (false, true, true) => i18n::t("include any of"),
+            (false, false, true) => i18n::t("includes"),
+            (true, true, false) => i18n::t("is none of"),
+            (true, false, false) => i18n::t("is not"),
+            (false, true, false) => i18n::t("is any of"),
+            (false, false, false) => i18n::t("is"),
         };
         let verb_open = self.menu == Some(Menu::FilterVerb(cat));
         let flip = div()
@@ -418,7 +418,7 @@ impl Board {
             .children(value_open.then(|| self.row_filter_menu(cx)));
         let remove = cell("board-token-x")
             .rounded_r(px(13.))
-            .tooltip(|window, cx| Tooltip::new("Remove filter").build(window, cx))
+            .tooltip(|window, cx| Tooltip::new(i18n::t("Remove filter")).build(window, cx))
             .child(icon("x", 11., TEXT_3))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.filters.clear(cat);
@@ -438,7 +438,7 @@ impl Board {
             .text_size(px(12.5))
             .text_color(TEXT_2)
             .whitespace_nowrap()
-            .child(div().pr(px(6.)).flex().items_center().gap(px(6.)).child(cat_icon(cat)).child(cat.name()))
+            .child(div().pr(px(6.)).flex().items_center().gap(px(6.)).child(cat_icon(cat)).child(i18n::t(cat.name())))
             .child(flip)
             .child(value)
             .child(remove)
@@ -463,7 +463,7 @@ impl Board {
                     }),
                 ))
                 .children(add_open.then(|| self.row_filter_menu(cx)));
-            let clear = bar_button("board-filters-clear", Variant::Ghost, None, "Clear")
+            let clear = bar_button("board-filters-clear", Variant::Ghost, None, i18n::t("Clear"))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_filters(window, cx)));
             let save = self.side.can_save_view.then(|| {
                 bar_button("board-view-save", Variant::Secondary, None, self.view_save_caption()).on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
@@ -499,7 +499,7 @@ impl Board {
         };
         let rows = names.into_iter().enumerate().map(|(i, name)| {
             let pick = i == 1;
-            ui::menu_pick(("board-token-verb-pick", i), div(), name, pick == not).h(px(28.)).text_size(px(12.5)).on_click(cx.listener(
+            ui::menu_pick(("board-token-verb-pick", i), div(), i18n::t(name), pick == not).h(px(28.)).text_size(px(12.5)).on_click(cx.listener(
                 move |this, _: &ClickEvent, _, cx| {
                     this.filters.set_not(cat, pick);
                     this.menu = None;

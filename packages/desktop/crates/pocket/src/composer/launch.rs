@@ -29,12 +29,12 @@ pub(crate) fn access_color(access: &str) -> Token {
 
 /// The access a launch starts with: the one picked, else `app`'s from Settings.
 pub(crate) fn access_shown(picked: &str, app: &str) -> &'static str {
-    access_text(if picked.is_empty() { app } else { picked }).0
+    i18n::t(access_text(if picked.is_empty() { app } else { picked }).0)
 }
 
 /// The access menu's (value, label, hint): Settings' first as "", then each of `ACCESSES`.
 pub(crate) fn access_choices(app: &str) -> Vec<(String, String, String)> {
-    let default = (String::new(), format!("Default · {}", access_text(app).0), "Settings › Permission mode".to_string());
+    let default = (String::new(), i18n::tf("Default · {}", &[i18n::t(access_text(app).0)]), "Settings › Permission mode".to_string());
     std::iter::once(default)
         .chain(ACCESSES.iter().map(|a| {
             let (label, hint) = access_text(a);
@@ -55,7 +55,7 @@ pub(crate) fn full_access_chip(id: &'static str, agent: String) -> Stateful<Div>
         .pr(px(9.))
         .child(icon("shield", 14., TEXT_2))
         .child(div().whitespace_nowrap().font_weight(FontWeight::MEDIUM).text_color(access_color("full")).child(access_shown("full", "")))
-        .tooltip(move |window, cx| Tooltip::new(format!("{agent} never asks before it acts, so it always runs with full access")).build(window, cx))
+        .tooltip(move |window, cx| Tooltip::new(i18n::tf("{} never asks before it acts, so it always runs with full access", &[&agent])).build(window, cx))
 }
 
 /// A composer chip led by `glyph`; `toggle` opens or closes its menu.
@@ -129,8 +129,8 @@ pub(crate) fn access_row(id: impl Into<ElementId>, selected: bool, lead: Option<
                 .flex()
                 .flex_col()
                 .gap(px(2.))
-                .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(color).child(label.to_string()))
-                .child(div().text_size(px(11.5)).text_color(TEXT_3).child(hint.to_string())),
+                .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(color).child(i18n::t(label).to_string()))
+                .child(div().text_size(px(11.5)).text_color(TEXT_3).child(i18n::t(hint).to_string())),
         )
         .child(div().w(px(16.)).flex().flex_none().justify_end().when(selected, |d| d.child(icon("check", 14., TEXT))))
 }

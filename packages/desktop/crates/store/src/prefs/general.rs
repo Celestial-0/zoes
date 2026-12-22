@@ -6,6 +6,8 @@ use std::time::Duration;
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(default)]
 pub struct General {
+    #[serde(deserialize_with = "crate::lenient")]
+    pub language: i18n::Language,
     pub auto_install: bool,
     pub whats_new: bool,
     pub check_hours: u32,
@@ -33,6 +35,7 @@ pub struct General {
 impl Default for General {
     fn default() -> Self {
         Self {
+            language: i18n::Language::System,
             auto_install: true,
             whats_new: true,
             check_hours: 6,
@@ -102,6 +105,14 @@ mod tests {
     fn a_section_from_before_the_open_button_remembers_no_app() {
         let g: General = serde_json::from_str(r#"{"git_secs":3}"#).unwrap();
         assert_eq!((g.git_secs, g.open_in.as_str()), (3, ""));
+    }
+
+    #[test]
+    fn a_language_this_build_doesnt_know_follows_the_system() {
+        let g: General = serde_json::from_str(r#"{"language":"tlh","git_secs":3}"#).unwrap();
+        assert_eq!((g.language, g.git_secs), (i18n::Language::System, 3));
+        let g: General = serde_json::from_str(r#"{"language":"zh-Hans"}"#).unwrap();
+        assert_eq!(g.language, i18n::Language::ChineseSimplified);
     }
 
     #[test]

@@ -51,7 +51,7 @@ impl Panels {
             .active(|s| s.bg(FILL_3))
             .group("pane-tools")
             .child(icon("layout-grid", 13., if open { TEXT } else { TEXT_2 }).group_hover("pane-tools", |s| s.text_color(TEXT)))
-            .when(!open, |d| d.tooltip(|window, cx| Tooltip::new("Tools").build(window, cx)));
+            .when(!open, |d| d.tooltip(|window, cx| Tooltip::new(i18n::t("Tools")).build(window, cx)));
         let button = ui::popover_trigger(
             button,
             open,
@@ -108,7 +108,7 @@ impl Panels {
             .flex()
             .flex_col()
             .gap(px(4.))
-            .child(div().px(px(8.)).pt(px(2.)).pb(px(4.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child("TOOLS"))
+            .child(div().px(px(8.)).pt(px(2.)).pb(px(4.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(i18n::t("TOOLS")))
             .child(div().flex().flex_wrap().gap(px(4.)).children(tiles))
             .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.tools = None;

@@ -12,6 +12,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use hosts::remote::Client;
 use hosts::stats::{self, Battery, Level, Mem, Sample, Series, Sort, Stats, Volume};
+use i18n::{t, tf};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -121,7 +122,7 @@ pub(crate) struct Monitor {
 
 impl Monitor {
     pub fn new(window: &mut Window, cx: &mut Context<Settings>) -> (Self, Vec<Subscription>) {
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter by name, command, user or PID"));
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder(t("Filter by name, command, user or PID")));
         let sub = cx.subscribe_in(&filter, window, |_, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::Change) {
                 cx.notify();
@@ -321,9 +322,9 @@ pub(crate) fn columns(cards: usize) -> usize {
 /// space there is.
 pub(crate) fn disk_caption(volumes: &[Volume]) -> (String, Level) {
     match volumes.iter().max_by(|a, b| a.pct().total_cmp(&b.pct())) {
-        Some(v) if Level::of(v.pct()) > Level::Normal => (format!("{} is {:.0}% full", v.mount, v.pct()), Level::of(v.pct())),
-        Some(_) => (format!("Free of {}", size(volumes.iter().map(|v| v.total).sum())), Level::Normal),
-        None => ("Capacity unknown".into(), Level::Normal),
+        Some(v) if Level::of(v.pct()) > Level::Normal => (tf("{} is {}% full", &[&v.mount, &format!("{:.0}", v.pct())]), Level::of(v.pct())),
+        Some(_) => (tf("Free of {}", &[&size(volumes.iter().map(|v| v.total).sum())]), Level::Normal),
+        None => (t("Capacity unknown").into(), Level::Normal),
     }
 }
 
@@ -393,10 +394,10 @@ fn figures(v: f64, whole: bool) -> String {
 /// What a reporting host's row says of it: `Connected · MacBook Pro · M3 Max` for this Mac, which needs no address,
 /// `Connected · Ubuntu 24.04 · up 12d 4h` for another.
 pub(crate) fn live_line(here: bool, s: &Stats) -> Option<String> {
-    let up = (s.boot > 0).then(|| format!("up {}", ago((s.t / 1000 - s.boot).max(0) as u64)));
+    let up = (s.boot > 0).then(|| tf("up {}", &[&ago((s.t / 1000 - s.boot).max(0) as u64)]));
     let parts: Vec<String> = if here { vec![s.machine.clone()] } else { [Some(s.system.clone()), up].into_iter().flatten().collect() };
     let parts: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();
-    (!parts.is_empty()).then(|| format!("Connected \u{b7} {}", parts.join(" \u{b7} ")))
+    (!parts.is_empty()).then(|| tf("Connected \u{b7} {}", &[&parts.join(" \u{b7} ")]))
 }
 
 pub(crate) const TOO_OLD: &str = "Connected \u{b7} pocketd is too old to report metrics";

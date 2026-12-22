@@ -5,6 +5,7 @@ use agents::automations::valid_time;
 use daemon::Device;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
+use i18n::{t, tf};
 use serde_json::{Map, Value, json};
 use store::Store;
 use store::prefs::agents::Args;
@@ -105,10 +106,10 @@ pub(crate) fn port_text(port: u32) -> String {
 fn parse_port(text: &str, default: u32) -> Result<u32, &'static str> {
     match text.trim() {
         "" => Ok(0),
-        t => match t.parse::<u32>() {
+        typed => match typed.parse::<u32>() {
             Ok(n) if n == default => Ok(0),
             Ok(n) if (1024..=65535).contains(&n) => Ok(n),
-            _ => Err("The port is a whole number from 1024 to 65535"),
+            _ => Err(t("The port is a whole number from 1024 to 65535")),
         },
     }
 }
@@ -116,15 +117,15 @@ fn parse_port(text: &str, default: u32) -> Result<u32, &'static str> {
 /// "Connected · 100.64.0.1": the first address pocketd serves beyond this Mac.
 pub(crate) fn tailnet_line(listen: &[String]) -> String {
     let ip = listen.iter().filter_map(|a| a.parse::<std::net::SocketAddr>().ok()).map(|a| a.ip()).find(|ip| !ip.is_loopback());
-    ip.map_or("Connected".into(), |ip| format!("Connected \u{b7} {ip}"))
+    ip.map_or(t("Connected").into(), |ip| tf("Connected \u{b7} {}", &[&ip.to_string()]))
 }
 
 /// "Connected · version 1.4.2 · up 3d", or why there is nothing to say.
 pub(crate) fn service_line(connected: bool, status: Option<&daemon::Status>) -> String {
     match status {
-        _ if !connected => "Not connected".into(),
-        Some(s) if !s.version.is_empty() => format!("Connected \u{b7} version {} \u{b7} up {}", s.version, uptime(s.uptime)),
-        _ => "Connected".into(),
+        _ if !connected => t("Not connected").into(),
+        Some(s) if !s.version.is_empty() => tf("Connected \u{b7} version {} \u{b7} up {}", &[&s.version, &uptime(s.uptime)]),
+        _ => t("Connected").into(),
     }
 }
 
@@ -140,7 +141,7 @@ impl Settings {
     /// An invalid time stays in its field with its reason; a valid one is written.
     fn commit_time(&mut self, cx: &mut Context<Self>) {
         let stored = self.store.automations.time.clone();
-        let valid = |t: &str| if valid_time(t.trim()) { Ok(()) } else { Err("Use a time like 09:00".to_string()) };
+        let valid = |text: &str| if valid_time(text.trim()) { Ok(()) } else { Err(t("Use a time like 09:00").to_string()) };
         match self.host.time_field.commit(&stored, valid, cx) {
             Commit::Save(text) => {
                 let time = text.trim().to_string();
@@ -177,7 +178,7 @@ impl Settings {
     /// Opens a phone's name for editing; Enter or leaving the field saves it.
     pub(crate) fn start_phone_rename(&mut self, id: String, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.commit_phone_rename(cx);
-        let field = cx.new(|cx| InputState::new(window, cx).placeholder("Phone name").default_value(name.to_string()));
+        let field = cx.new(|cx| InputState::new(window, cx).placeholder(t("Phone name")).default_value(name.to_string()));
         let commits = cx.subscribe_in(&field, window, |this, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                 this.commit_phone_rename(cx);
@@ -214,7 +215,7 @@ impl Desktop {
             let result = cx.background_executor().spawn(async move { daemon::request(&json!({"op": "config-set", "key": "port", "text": text})) }).await;
             this.update_in(cx, |d, window, cx| {
                 if let Err(e) = result {
-                    d.fail(format!("Zoes kept port {}: {e}", port_field(before)), cx);
+                    d.fail(tf("Zoes kept port {}: {}", &[&port_field(before), &e.to_string()]), cx);
                     d.store.phone.port = before;
                     d.settings.update(cx, |s, cx| s.host.port.update(cx, |f, cx| f.set_value(port_field(before), window, cx)));
                 }
@@ -233,7 +234,7 @@ impl Desktop {
             let result = cx.background_executor().spawn(async move { daemon::request(&json!({"op": "devices.rename", "id": id, "text": name})) }).await;
             this.update(cx, |d, cx| {
                 if let Err(e) = result {
-                    d.fail(format!("Couldn't rename the phone: {e}"), cx);
+                    d.fail(tf("Couldn't rename the phone: {}", &[&e.to_string()]), cx);
                 }
                 d.load_host(cx);
             })
@@ -284,7 +285,7 @@ impl Desktop {
             let result = cx.background_executor().spawn(async move { daemon::request(&json!({"op": "config-set", "key": key, "text": text})) }).await;
             if let Err(e) = result {
                 this.update(cx, |d, cx| {
-                    d.fail(format!("The background service didn't save that setting: {e}"), cx);
+                    d.fail(tf("The background service didn't save that setting: {}", &[&e.to_string()]), cx);
                     d.load_host(cx);
                     cx.notify();
                 })
@@ -303,7 +304,7 @@ impl Desktop {
             let result = cx.background_executor().spawn(async move { daemon::request(&json!({"op": "config-set", "key": key, "text": text})) }).await;
             this.update(cx, |d, cx| {
                 if let Err(e) = result {
-                    d.fail(format!("The background service didn't save that setting: {e}"), cx);
+                    d.fail(tf("The background service didn't save that setting: {}", &[&e.to_string()]), cx);
                 }
                 d.load_host(cx);
             })
@@ -320,7 +321,7 @@ impl Desktop {
             let result = cx.background_executor().spawn(async move { daemon::request(&json!({"op": "devices.revoke", "id": id})) }).await;
             this.update(cx, |d, cx| {
                 if let Err(e) = result {
-                    d.fail(format!("Couldn't remove the phone: {e}"), cx);
+                    d.fail(tf("Couldn't remove the phone: {}", &[&e.to_string()]), cx);
                 }
                 d.load_host(cx);
             })

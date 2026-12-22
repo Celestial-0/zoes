@@ -49,6 +49,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -110,6 +111,13 @@ impl Section {
 
     fn label(self) -> &'static str {
         match self {
+            Section::Provider(i) => PROVIDER_NAMES[i],
+            s => t(s.english()),
+        }
+    }
+
+    pub(crate) fn english(self) -> &'static str {
+        match self {
             Section::General => "General",
             Section::Appearance => "Appearance",
             Section::Notifications => "Notifications & Sounds",
@@ -170,7 +178,7 @@ impl Section {
     }
 
     fn subtitle(self) -> &'static str {
-        match self {
+        t(match self {
             Section::General => "Updates, startup, quitting and how hard the app works in the background.",
             Section::Appearance => "Theme, color and type for the app. The terminal has its own font and colors.",
             Section::Notifications => "How agents reach you, by urgency: Needs you, Failed, Done.",
@@ -193,7 +201,7 @@ impl Section {
             Section::Git => "Committing, pushing, AI commit messages and pull requests.",
             Section::Diff => "How changes and history are shown in Changes and the commit graph.",
             Section::Provider(_) => "",
-        }
+        })
     }
 
     fn icon(self) -> &'static str {
@@ -387,6 +395,7 @@ pub struct Settings {
     back: Return,
     pub fixed_open: bool,
     pub(crate) search: Entity<InputState>,
+    placeholder_locale: i18n::Locale,
     /// The row a search result opened, tinted for a moment.
     pub(crate) found: Option<&'static str>,
     /// The page's scroll, and where the row a search result opened sits in it.
@@ -447,7 +456,7 @@ impl EventEmitter<SettingsEvent> for Settings {}
 
 impl Settings {
     pub fn new(store: &Store, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(t("Search")));
         let mut subs = vec![cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, window, cx| match ev {
             InputEvent::PressEnter { .. } => this.open_first_result(window, cx),
             InputEvent::Change => cx.notify(),
@@ -491,6 +500,7 @@ impl Settings {
         subs.push(every_sub);
         appearance::load_fonts(cx);
         Self {
+            placeholder_locale: i18n::current(),
             section: Section::General,
             back: Return::default(),
             fixed_open: false,
@@ -703,7 +713,7 @@ impl Settings {
         }
         let to = setting.default_value().unwrap_or_default();
         self.write(Some(setting), cx, move |s, _| setting.reset_to_default(s));
-        self.toast(Toast::tell(format!("{} reset to {to}", setting.label)), cx);
+        self.toast(Toast::tell(tf("{} reset to {}", &[t(setting.label), t(&to)])), cx);
     }
 
     /// The menu, then a recording, then the search close before Settings does.
@@ -798,7 +808,7 @@ thread_local! {
 
 pub(crate) fn row(title: impl IntoElement, hint: Option<&str>, control: impl IntoElement) -> Div {
     let decor = DECOR.with_borrow_mut(Option::take).unwrap_or_default();
-    let hint = decor.hint.or_else(|| hint.map(|h| h.to_string().into_any_element()));
+    let hint = decor.hint.or_else(|| hint.map(|h| t(h).to_string().into_any_element()));
     let control = if decor.off {
         // Dimmed, with a cover that takes its presses, since a control can't be told it's off.
         div().relative().opacity(0.45).child(control).child(div().absolute().inset_0().occlude()).into_any_element()
@@ -854,7 +864,7 @@ fn ring_around<E: InteractiveElement + Styled>(e: E, radius: f32) -> E {
 
 /// The title of a row that belongs to the one above it.
 pub(crate) fn sub_title(label: &'static str) -> Div {
-    div().flex().items_center().gap(px(10.)).child(div().w(px(16.)).flex().child(icon("corner-down-right", 14., TEXT_4))).child(label)
+    div().flex().items_center().gap(px(10.)).child(div().w(px(16.)).flex().child(icon("corner-down-right", 14., TEXT_4))).child(t(label).to_string())
 }
 
 /// Pages that head their column with their icon, title and subtitle, rather than putting the subtitle in the bar.
@@ -910,7 +920,7 @@ pub(crate) fn titled_with(title: &str, aside: Option<Div>, body: Div) -> Div {
                 .line_height(px(18.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(TEXT_2)
-                .child(div().flex_1().child(title.to_string()))
+                .child(div().flex_1().child(t(title).to_string()))
                 .children(aside),
         )
         .child(body)
@@ -970,7 +980,7 @@ fn tag(text: &'static str) -> Div {
         .line_height(px(14.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(TEXT_3)
-        .child(text)
+        .child(t(text))
 }
 
 /// The box a text or folder value sits in.
@@ -1020,7 +1030,7 @@ fn dropdown_menu(
     cx: &mut Context<Settings>,
 ) -> impl IntoElement {
     let rows = options.iter().enumerate().filter(|(i, _)| setting.lists(store, live, *i)).map(|(i, label)| {
-        dropdown::pick_row((setting.id, i), i == chosen).child(*label).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+        dropdown::pick_row((setting.id, i), i == chosen).child(t(label)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             this.menu = None;
             this.choose(setting, i, cx);
         }))
@@ -1108,7 +1118,7 @@ impl Settings {
                 ring_around(switch, 9.).into_any_element()
             }
             Control::Choice { options, look: Look::Segmented, get, .. } => {
-                let labels = options.iter().map(|o| SharedString::from(*o)).collect();
+                let labels = options.iter().map(|o| SharedString::from(t(o))).collect();
                 segmented_control(setting.id, labels, get(&self.store), move |this, i, cx| this.choose(setting, i, cx), cx)
                     .track_focus(&focus)
                     .into_any_element()
@@ -1116,7 +1126,7 @@ impl Settings {
             Control::Choice { options, look: Look::Dropdown, .. } => {
                 let chosen = setting.chosen(&self.store, &self.live);
                 let open = self.menu == Some(setting.id);
-                let button = action(setting.id, options.get(chosen).copied().unwrap_or_default())
+                let button = action(setting.id, t(options.get(chosen).copied().unwrap_or_default()))
                     .track_focus(&focus)
                     .gap(px(6.))
                     .when(open, |d| d.bg(FILL_3))
@@ -1216,14 +1226,14 @@ impl Settings {
         let field = self.fields.get(setting.id);
         if field.is_some_and(|f| f.just_saved(std::time::Instant::now())) {
             let saved = div().flex().items_center().gap(px(3.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(SUCCESS);
-            decor.tags.push(saved.child(ui::seal(12.)).child("Saved").into_any_element());
+            decor.tags.push(saved.child(ui::seal(12.)).child(t("Saved")).into_any_element());
         }
         let invalid = field.and_then(|f| f.draft.error.clone());
         let off = setting.off_in(&self.store);
         decor.off = off.is_some();
         decor.hint = if let Some(error) = self.saves.error(setting.id) {
             let retry = error.retry.clone();
-            let link = hint_link(SharedString::from(format!("{}-retry", setting.id)), "Retry")
+            let link = hint_link(SharedString::from(format!("{}-retry", setting.id)), t("Retry"))
                 .text_color(TEXT)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.retry(&retry, cx)));
             Some(
@@ -1241,15 +1251,15 @@ impl Settings {
         } else {
             off.map(|off| {
                 let fix = off.fix.map(|(label, apply)| {
-                    hint_link(SharedString::from(format!("{}-fix", setting.id)), label)
+                    hint_link(SharedString::from(format!("{}-fix", setting.id)), t(&label).to_string())
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.write(Some(setting), cx, move |s, _| apply(s))))
                 });
-                div().flex().flex_wrap().gap(px(4.)).child(off.reason).children(fix).into_any_element()
+                div().flex().flex_wrap().gap(px(4.)).child(t(&off.reason).to_string()).children(fix).into_any_element()
             })
         };
         if setting.is_changed(&self.store) {
             let to = setting.default_value().unwrap_or_default();
-            let tip = format!("Reset to default ({to})");
+            let tip = tf("Reset to default ({})", &[t(&to)]);
             let group = SharedString::from(format!("row-{}", setting.id));
             let reset = div()
                 .id(SharedString::from(format!("{}-reset", setting.id)))
@@ -1281,7 +1291,7 @@ impl Settings {
                 let control = self.control(setting, cx);
                 let title: AnyElement = match setting.parent {
                     Some(_) => sub_title(setting.label).into_any_element(),
-                    None => setting.label.into_any_element(),
+                    None => t(setting.label).into_any_element(),
                 };
                 let note = setting.note.and_then(|note| note(&self.store));
                 row(title, note.as_deref().or(setting.hint), control)
@@ -1363,7 +1373,7 @@ impl Settings {
             .tab_index(0)
             .text_size(px(12.))
             .text_color(TEXT_2)
-            .child("Show advanced")
+            .child(t("Show advanced"))
             .child(div().text_color(TEXT_4).child(n.to_string()))
             .child(ui::toggle("settings-advanced-switch", open))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_advanced(section, !open, cx)));
@@ -1384,7 +1394,7 @@ impl Settings {
                 .font_weight(FontWeight::MEDIUM)
                 .hover(|d| d.bg(FILL_2).text_color(TEXT))
                 .child(parent.label())
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(format!("Back to {} (\u{2318}[)", parent.label())).build(window, cx))
+                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tf("Back to {} (\u{2318}[)", &[parent.label()])).build(window, cx))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_section(parent, cx)));
             div().flex().items_center().gap(px(4.)).child(focus_ring(link)).child(div().text_color(TEXT_4).child("\u{203a}"))
         });
@@ -1418,7 +1428,7 @@ impl Settings {
             self.search_results(&words, cx)
         };
         let head = if searching {
-            div().flex_1().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("Search results")
+            div().flex_1().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(t("Search results"))
         } else {
             self.crumbs(section, cx)
         };
@@ -1480,6 +1490,11 @@ impl Render for Settings {
         if self.resync {
             self.sync_inputs(window, cx);
         }
+        if crate::util::language_changed(&mut self.placeholder_locale) {
+            self.search.update(cx, |s, cx| s.set_placeholder(t("Search"), window, cx));
+            self.keyboard.search.update(cx, |s, cx| s.set_placeholder(t("Search by name or keys"), window, cx));
+            self.monitor.filter.update(cx, |s, cx| s.set_placeholder(t("Filter by name, command, user or PID"), window, cx));
+        }
         if matches!(self.section, Section::Projects | Section::Hosts) {
             self.sync_filter_hints(window, cx);
         }
@@ -1508,14 +1523,14 @@ fn reset_sheet(section: Section, store: &Store) -> crate::modals::confirm::Sheet
     let changes = catalog::changed(section.rows(), store);
     let lead = reset_lead(changes.len());
     let lines = changes.into_iter().map(|c| (c.label.to_string(), c.from, c.to)).collect();
-    crate::modals::confirm::Sheet::Reset { title: format!("Reset {} to defaults?", section.label()), lead, lines }
+    crate::modals::confirm::Sheet::Reset { title: tf("Reset {} to defaults?", &[section.label()]), lead, lines }
 }
 
 fn reset_lead(n: usize) -> String {
     match n {
-        0 => "Every setting here is already at its default.".to_string(),
-        1 => "1 setting goes back. Everything else here is already at its default.".to_string(),
-        n => format!("{n} settings go back. Everything else here is already at its default."),
+        0 => t("Every setting here is already at its default.").to_string(),
+        1 => t("1 setting goes back. Everything else here is already at its default.").to_string(),
+        n => tf("{} settings go back. Everything else here is already at its default.", &[&n.to_string()]),
     }
 }
 
@@ -1790,7 +1805,7 @@ impl Desktop {
             }
             d.apply_moved(section, &back, window, cx);
         });
-        let text = if n == 1 { "Reset 1 setting".to_string() } else { format!("Reset {n} settings") };
+        let text = if n == 1 { t("Reset 1 setting").to_string() } else { tf("Reset {} settings", &[&n.to_string()]) };
         self.settings_toast(Toast::undo(text, undo), cx);
     }
 
@@ -1813,6 +1828,58 @@ impl Desktop {
 mod tests {
     use super::{Layer, Return, Section, innermost, nav_groups, reset_lead, segment_step};
     use crate::desktop::chrome::Screen;
+
+    const UNTRANSLATED: &[&str] = &[
+        "English",
+        "简体中文",
+        "Zoes Cloud",
+        "Antigravity",
+        "Bing",
+        "Claude Code",
+        "Cline",
+        "Codex",
+        "Cursor CLI (Grok Build)",
+        "DuckDuckGo",
+        "Git",
+        "Git & GitHub",
+        "GitHub",
+        "GitHub CLI",
+        "GitHub Copilot CLI",
+        "Google",
+        "Graphite",
+        "Grok Build",
+        "Hermes Agent",
+        "Kagi",
+        "Kimi Code CLI",
+        "Mistral Vibe",
+        "One",
+        "OpenCode",
+        "Pi",
+        "Solarized",
+        "Tailnet",
+        "Tailscale",
+        "fx",
+        "omp",
+        "Shell",
+    ];
+
+    #[test]
+    fn every_settings_label_reads_in_simplified_chinese() {
+        let zh = |text: &str| i18n::translate(i18n::Locale::ChineseSimplified, text) != text;
+        let mut missing = std::collections::BTreeSet::new();
+        for section in Section::ALL {
+            let texts = [section.english(), section.group(), section.subtitle()].into_iter();
+            let rows = section.rows().iter().flat_map(|r| {
+                let options = match r.control {
+                    super::Control::Choice { options, .. } => options,
+                    _ => &[],
+                };
+                [r.label, r.group].into_iter().chain(r.hint).chain(options.iter().copied())
+            });
+            missing.extend(texts.chain(rows).filter(|t| t.chars().any(char::is_alphabetic) && !UNTRANSLATED.contains(t) && !zh(t)));
+        }
+        assert!(missing.is_empty(), "{} with no translation:\n{}", missing.len(), missing.into_iter().collect::<Vec<_>>().join("\n"));
+    }
 
     #[test]
     fn sections_follow_the_spec_order() {
