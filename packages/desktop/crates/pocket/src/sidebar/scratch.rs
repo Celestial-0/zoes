@@ -13,7 +13,7 @@ use gpui_kit::*;
 use std::path::Path;
 
 impl Desktop {
-    /// The Chats section above Sessions; `None` when the sidebar's filter leaves nothing in it.
+    /// The Threads section above Projects; `None` when the sidebar's filter leaves nothing in it.
     pub(super) fn scratch_frame(&self, query: &str, cx: &mut Context<Self>) -> Option<ScratchFrame> {
         let filtering = !query.is_empty();
         let filter = self.aside.machines.shown();

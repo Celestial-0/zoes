@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 /// How quickly a sliding item closes on where it's going: about 90% of the way in 80ms.
-pub(crate) const SLIDE: f32 = 0.035;
+const SLIDE: f32 = 0.035;
 
 /// An item held in a list, a strip's tabs or the sidebar's rows, and the others sliding out of its way; once released, every item sliding home.
 /// Positions run along the list's one axis.
@@ -65,16 +65,6 @@ impl Slide {
                 _ => 0.,
             })
             .collect()
-    }
-
-    /// How far the item held off its list is drawn from its slot, to stay under the pointer.
-    pub(crate) fn float(&self) -> Option<f32> {
-        self.slots.get(self.from).map(|s| self.pointer - self.grab - s.0)
-    }
-
-    /// The held item's size along the list.
-    pub(crate) fn size(&self) -> Option<f32> {
-        self.slots.get(self.from).map(|s| s.1)
     }
 
     pub(crate) fn held(&self) -> Option<usize> {

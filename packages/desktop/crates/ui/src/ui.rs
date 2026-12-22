@@ -639,7 +639,7 @@ pub fn repo_row(id: impl Into<ElementId>, chevron: Option<Stateful<Div>>, name: 
             .child(c.absolute().inset_0().opacity(0.).group_hover(ROW_GROUP, |s| s.opacity(1.))),
         None => mark,
     };
-    sidebar_row(id, selected).font_weight(FontWeight::MEDIUM).child(lead).child(div().flex_1().min_w_0().truncate().child(name.to_string()))
+    sidebar_row(id, selected).child(lead).child(div().flex_1().min_w_0().truncate().child(name.to_string()))
 }
 
 pub fn chevron(id: impl Into<ElementId>, open: bool) -> Stateful<Div> {
@@ -879,6 +879,38 @@ pub fn group_head() -> Div {
 
 pub fn group_count(n: usize) -> Div {
     div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_3).child(n.to_string())
+}
+
+const SECTION_HEAD: &str = "section-head";
+
+/// A folding `group_head` on the sidebar: `lead`, swapped for a chevron while hovered, then `name` and its `trail`, shown while hovered or `held`.
+pub fn section_head(
+    id: impl Into<ElementId>,
+    lead: impl IntoElement,
+    name: impl IntoElement,
+    open: bool,
+    trail: Option<AnyElement>,
+    held: bool,
+) -> Stateful<Div> {
+    let chevron = icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_3);
+    let lead = div()
+        .relative()
+        .size(px(16.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .child(div().flex().items_center().group_hover(SECTION_HEAD, |s| s.opacity(0.)).child(lead))
+        .child(div().absolute().inset_0().flex().items_center().justify_center().opacity(0.).group_hover(SECTION_HEAD, |s| s.opacity(1.)).child(chevron));
+    group_head()
+        .id(id)
+        .group(SECTION_HEAD)
+        .pr(px(5.))
+        .rounded(px(8.))
+        .cursor_pointer()
+        .child(lead)
+        .child(div().flex_1().min_w_0().truncate().child(name))
+        .children(trail.map(|t| div().flex_none().when(!held, |d| d.opacity(0.).group_hover(SECTION_HEAD, |s| s.opacity(1.))).child(t)))
 }
 
 fn session_line() -> Div {
@@ -1371,17 +1403,8 @@ pub fn menu_pick(id: impl Into<ElementId>, lead: impl IntoElement, label: &str, 
     menu_pick_inert(id, lead, label, chosen).cursor_pointer().hover(|s| s.bg(FILL_2))
 }
 
-/// A `menu_pick` row with no lead column, for a menu where no row has an icon.
-pub fn menu_choice(id: impl Into<ElementId>, label: &str, chosen: bool) -> Stateful<Div> {
-    menu_pick_row(id, None, label, chosen).cursor_pointer().hover(|s| s.bg(FILL_2))
-}
-
 /// A `menu_pick` row that can't be picked: no pointer, no hover.
 pub fn menu_pick_inert(id: impl Into<ElementId>, lead: impl IntoElement, label: &str, chosen: bool) -> Stateful<Div> {
-    menu_pick_row(id, Some(lead.into_any_element()), label, chosen)
-}
-
-fn menu_pick_row(id: impl Into<ElementId>, lead: Option<AnyElement>, label: &str, chosen: bool) -> Stateful<Div> {
     div()
         .id(id)
         .h(px(32.))
@@ -1392,7 +1415,7 @@ fn menu_pick_row(id: impl Into<ElementId>, lead: Option<AnyElement>, label: &str
         .gap(px(10.))
         .rounded(px(8.))
         .text_size(px(13.5))
-        .children(lead.map(|lead| div().w(px(14.)).flex().flex_none().justify_center().child(lead)))
+        .child(div().w(px(14.)).flex().flex_none().justify_center().child(lead))
         .child(div().flex_1().min_w_0().truncate().child(label.to_string()))
         .when(chosen, |d| d.child(icon("check", 13., TEXT_2)))
 }

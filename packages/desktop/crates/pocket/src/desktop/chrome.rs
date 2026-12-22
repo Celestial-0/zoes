@@ -222,8 +222,6 @@ pub enum RowMenu {
     Scratch(String),
     Session(String),
     Group(u32),
-    /// The sidebar's own, off a right-click on no row.
-    Sidebar,
 }
 
 pub fn id(s: String) -> ElementId {

@@ -1,10 +1,8 @@
-use super::aside::{AsideFrame, Body};
 use super::fold::Fold;
-use super::sections::{Block, Item, Listed, by_lane, lane_of};
+use super::sections::{Block, Item, Listed};
 use crate::desktop::Desktop;
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
-use store::sections::{GroupBy, Lane};
 
 pub(super) const FIELD_H: f32 = 28.;
 
@@ -31,8 +29,7 @@ impl Filter {
     }
 
     pub(crate) fn lit(&self, project: &str, tree: Option<&str>) -> bool {
-        // A tree's key names it alone; its project may be a merged project's id or one of its checkouts.
-        self.lit.as_ref().is_some_and(|(p, t)| t.as_deref() == tree && (tree.is_some() || p == project))
+        self.lit.as_ref().is_some_and(|(p, t)| p == project && t.as_deref() == tree)
     }
 }
 
@@ -64,21 +61,7 @@ impl Desktop {
     /// Empty while the query is.
     pub(super) fn filter_hits(&self, cx: &App) -> Vec<Hit> {
         let query = self.sidebar.read(cx).query(cx);
-        if query.is_empty() {
-            return vec![];
-        }
-        let listed = self.listed(&query, cx);
-        if self.store.sections.group_by == GroupBy::Project {
-            return hits(&listed);
-        }
-        let frames = self.session_frames(&listed, cx);
-        // In the order the lanes show them, so up and down step through rows as listed.
-        let frames = match self.store.sections.group_by {
-            GroupBy::Status => by_lane(frames, |f| lane_of(f.state, &f.mark)).into_iter().flat_map(|(_, rows)| rows).collect(),
-            _ => frames,
-        };
-        // The row's own checkout, so Enter selects what a click on the row would.
-        frames.into_iter().map(|f| (f.project, Some(f.key))).collect()
+        if query.is_empty() { vec![] } else { hits(&self.listed(&query, cx)) }
     }
 
     /// Starts shutting the folded folds a query held open.
@@ -86,14 +69,8 @@ impl Desktop {
         let sections = &self.store.sections;
         let groups = sections.groups.iter().filter(|g| g.folded).map(|g| Fold::Group(g.id));
         let projects = self.store.collapsed.iter().map(|p| Fold::Project(p.clone()));
-        let lanes = sections.lanes_folded.iter().map(|l| Fold::Lane(*l));
-        let folds: Vec<Fold> = groups
-            .chain(sections.pins_folded.then_some(Fold::Pinned))
-            .chain(sections.other_folded.then_some(Fold::Other))
-            .chain(self.store.scratch_folded.then_some(Fold::Scratch))
-            .chain(lanes)
-            .chain(projects)
-            .collect();
+        let folds: Vec<Fold> =
+            groups.chain(sections.pins_folded.then_some(Fold::Pinned)).chain(self.store.scratch_folded.then_some(Fold::Scratch)).chain(projects).collect();
         self.sidebar.update(cx, |s, cx| {
             folds.into_iter().for_each(|fold| s.closing.start(fold));
             cx.notify();
@@ -132,12 +109,7 @@ impl Desktop {
 
     /// Shows `hit`'s row, unfolded, and closes the filter.
     fn pick_hit(&mut self, (p, tree): Hit, window: &mut Window, cx: &mut Context<Self>) {
-        // Read while the filter holds every lane open, so the row is still listed.
-        let lane = self.sidebar.read(cx).frame.as_ref().and_then(|f| lane_holding(f, &p, tree.as_deref()));
         self.shut_filtered_folds(cx);
-        if let Some(lane) = lane {
-            self.store.sections.unfold_lane(lane);
-        }
         self.sidebar.read(cx).header.clone().update(cx, |h, cx| h.close_filter(window, cx));
         self.store.sections.reveal(&p, tree.as_deref());
         self.store.collapsed.remove(&p);
@@ -150,13 +122,6 @@ impl Desktop {
             None => self.select_project(p, cx),
         }
     }
-}
-
-/// The status lane listing row `tree`, or `project`'s first row, in `f`.
-// A row names its checkout, which for a merged project isn't the project a hit names, so a tree is found by its key alone.
-fn lane_holding(f: &AsideFrame, project: &str, tree: Option<&str>) -> Option<Lane> {
-    let Body::Sessions { buckets, .. } = &f.body else { return None };
-    buckets.iter().find(|b| b.rows.iter().any(|r| tree.map_or(r.project == project, |t| r.key == t)))?.lane
 }
 
 #[cfg(test)]

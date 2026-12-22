@@ -1,7 +1,7 @@
 use super::fold;
-use super::reorder::{Arriving, DragRow, List};
-use super::row_menu::{MenuEvent, MenuFrame, menu_button, menu_pop, open_on_right_click};
-use super::sections::{Section, emoji_mark, lane_name, section_head};
+use super::reorder::{DragRow, List};
+use super::row_menu::{MenuEvent, MenuFrame, menu_button, open_on_right_click};
+use super::sections::{Section, emoji_mark, section_head};
 use super::tree_card::{self, WAIT};
 use super::{Kind, Sidebar, done_name, row_name, with_sub};
 use crate::desktop::chrome::{Column, RowMenu, drag_area, id, seam_grip};
@@ -17,7 +17,6 @@ use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Instant;
-use store::sections::Lane;
 use theme::*;
 use ui::{self, icon_button_sized};
 use workspace::tree::Axis;
@@ -150,7 +149,7 @@ pub(crate) struct GroupFrame {
 pub(crate) enum Tail {
     None,
     NoMatch(String),
-    Other { blocks: Vec<ProjectFrame>, headed: bool, open: bool },
+    Other { blocks: Vec<ProjectFrame>, headed: bool },
 }
 
 #[derive(PartialEq)]
@@ -161,23 +160,10 @@ pub(crate) struct SectionsFrame {
     pub(crate) tail: Tail,
 }
 
-/// Session rows under a status lane's head, or under none; `rows` is empty while the lane is folded.
-#[derive(PartialEq)]
-pub(crate) struct Bucket {
-    pub(crate) lane: Option<Lane>,
-    pub(crate) open: bool,
-    pub(crate) rows: Vec<TreeFrame>,
-}
-
 #[derive(PartialEq)]
 pub(crate) enum Body {
     Empty(String),
     Sections(SectionsFrame),
-    /// `empty` says why there are no buckets.
-    Sessions {
-        buckets: Vec<Bucket>,
-        empty: Option<String>,
-    },
 }
 
 #[derive(PartialEq)]
@@ -196,6 +182,7 @@ pub(crate) struct ScratchFrame {
 
 #[derive(PartialEq)]
 pub(crate) struct Tools {
+    pub(crate) search_keys: String,
     pub(crate) unseen: usize,
     pub(crate) inbox: Option<Entity<Inbox>>,
 }
@@ -211,8 +198,6 @@ pub(crate) struct AsideFrame {
     /// The title bar's left padding: past the traffic lights and the toggle, or close to the edge where the rail holds the toggle.
     pub(crate) head_pad: f32,
     pub(crate) tools: Option<Tools>,
-    /// The New session row's shortcut.
-    pub(crate) new_keys: Option<String>,
     pub(crate) reduce_motion: bool,
     pub(crate) scratch: Option<ScratchFrame>,
     pub(crate) body: Body,
@@ -224,6 +209,7 @@ pub(crate) struct AsideFrame {
 }
 
 pub(crate) enum SidebarEvent {
+    Palette,
     Bell,
     Collapse,
     SelectTree { project: String, tree: Option<String>, progress: bool },
@@ -236,11 +222,8 @@ pub(crate) enum SidebarEvent {
     DropTree { project: String, from: String, to: String },
     DropProject { path: String, onto: String, section: Section },
     DropInto { path: String, section: Section },
-    NewSession,
     TogglePins,
     ToggleGroup { id: u32, clicks: usize },
-    ToggleLane(Lane),
-    ToggleOther,
     ToggleScratch,
     NewScratch,
     DropScratch { from: String, to: String },
@@ -463,41 +446,24 @@ impl Sidebar {
                 .child(self.tracks(trees, div().id("rows")).flex().flex_col().gap(px(1.)).when(!out.is_empty(), |d| d.pt(px(1.)).pb(px(bottom))).children(out)),
         );
         let to = path.to_string();
-        // gpui gives a drop to the topmost target under the pointer, which the project following it would be, taking its own drop.
-        let floats = self.floats(&List::Projects(section), at);
-        let block = div().flex().flex_col().child(row).child(rows).when(!floats, |d| {
-            d.on_drop(cx.listener(move |this, d: &DragRow, _, cx| {
-                if moves_into(d, section) {
-                    this.arrive(&d.key, section);
-                    cx.emit(SidebarEvent::DropProject { path: d.key.clone(), onto: to.clone(), section });
-                }
-            }))
-        });
-        // A project just dropped here slides in from where it was let go, lifted over the rows it passes.
-        let block = match self.arriving(path) {
-            None => block.into_any_element(),
-            Some(Arriving::Hidden) => div().invisible().child(block).into_any_element(),
-            Some(Arriving::At(o)) => {
-                deferred(div().relative().top(px(o)).rounded(px(8.)).bg(nav_fill()).shadow(ui::row_shadow()).child(block)).into_any_element()
+        let block = div().flex().flex_col().child(row).child(rows).on_drop(cx.listener(move |_, d: &DragRow, _, cx| {
+            if moves_into(d, section) {
+                cx.emit(SidebarEvent::DropProject { path: d.key.clone(), onto: to.clone(), section });
             }
-        };
-        (self.placed(block, &List::Projects(section), at), ui::SIDEBAR_ROW_H + if p.open { height } else { 0. })
+        }));
+        (self.placed(block.into_any_element(), &List::Projects(section), at), ui::SIDEBAR_ROW_H + if p.open { height } else { 0. })
     }
 
     /// Takes a project from another section dropped anywhere on `el` into `to`.
     fn drops_into<E: InteractiveElement + StatefulInteractiveElement>(el: E, to: Section, cx: &mut Context<Self>) -> E {
-        // Only a group's card lights up: Pinned and Other have no edge of their own, so a fill would draw a bare box.
-        el.drag_over::<DragRow>(move |s, d, _, _| if matches!(to, Section::Group(_)) && moves_into(d, to) { s.bg(FILL_2) } else { s })
-            .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DragRow>, _, cx| this.pass_over(to, e.bounds.contains(&e.event.position), cx)))
-            .on_drop(cx.listener(move |this, d: &DragRow, _, cx| {
-                if moves_into(d, to) {
-                    this.arrive(&d.key, to);
-                    cx.emit(SidebarEvent::DropInto { path: d.key.clone(), section: to });
-                }
-            }))
+        el.drag_over::<DragRow>(move |s, d, _, _| if moves_into(d, to) { s.bg(FILL_2) } else { s }).on_drop(cx.listener(move |_, d: &DragRow, _, cx| {
+            if moves_into(d, to) {
+                cx.emit(SidebarEvent::DropInto { path: d.key.clone(), section: to });
+            }
+        }))
     }
 
-    /// A section's rows under its head, springing to their height as it opens and shuts; the gap above them springs with them, so a shut section keeps its height.
+    /// A section's rows under its head, springing to their height as it opens and shuts; `group_box`'s gap moves inside, so a shut section keeps its height.
     fn section_body(&self, id: impl Into<ElementId>, open: bool, rows: Vec<(AnyElement, f32)>, section: Section) -> impl IntoElement {
         let height = if rows.is_empty() { 0. } else { 2. + fold::stacked(rows.iter().map(|r| r.1), 2.) };
         let body = self.tracks(List::Projects(section), div().id("rows"));
@@ -509,14 +475,15 @@ impl Sidebar {
         let mut out = Vec::new();
         if let Some(pinned) = &s.pinned {
             let open = pinned.open;
-            let head = fold_head("aside-pinned", Some(icon("pin", 12., TEXT_4).into_any_element()), "Pinned", open)
+            let last = pinned.items.iter().rposition(|item| !matches!(item, PinnedItem::Tree { row: None, .. }));
+            let head = ui::section_head("aside-pinned", icon("pin", 14., TEXT), "Pinned", open, None, false)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::TogglePins)));
             let rows: Vec<(AnyElement, f32)> = pinned
                 .items
                 .iter()
                 .enumerate()
                 .map(|(at, item)| match item {
-                    PinnedItem::Project(b) => self.project_block(b, at, false, rf, cx),
+                    PinnedItem::Project(b) => self.project_block(b, at, Some(at) == last, rf, cx),
                     PinnedItem::Tree { key, row } => {
                         let row = row.as_ref().map(|r| self.tree_row(r, None, "", rf, cx));
                         let open = row.is_some();
@@ -526,15 +493,54 @@ impl Sidebar {
                 })
                 .collect();
             let body = self.section_body("aside-pinned-fold", open, rows, Section::Pinned);
+            out.push(Self::drops_into(ui::group_box().id("aside-pinned-box").gap_0().child(head).child(body), Section::Pinned, cx).into_any_element());
+        }
+        for g in &s.groups {
+            let (gid, open) = (g.id, g.open);
+            let name = match self.organize.rename.as_ref().filter(|r| r.group == gid) {
+                Some(r) => Input::new(&r.input).appearance(false).p_0().text_size(px(14.)).into_any_element(),
+                None => g.name.clone().into_any_element(),
+            };
+            let menu = RowMenu::Group(gid);
+            let more = menu_button(&format!("group:{gid}"), menu.clone(), rf.menu.as_ref(), false, Self::send, cx);
+            let head = ui::section_head(
+                ("aside-group", gid as usize),
+                div().children(g.icon.clone().map(emoji_mark)),
+                name,
+                open,
+                Some(more),
+                rf.menu.as_ref().is_some_and(|m| m.menu == menu),
+            )
+            .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                if this.organize.rename.as_ref().is_some_and(|r| r.group == gid) {
+                    return;
+                }
+                cx.emit(SidebarEvent::ToggleGroup { id: gid, clicks: ev.click_count() });
+            }))
+            .on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx));
+            let rows: Vec<(AnyElement, f32)> = match &g.body {
+                GroupBody::Hidden => vec![],
+                GroupBody::Hint => vec![(
+                    div()
+                        .h(px(ui::SIDEBAR_ROW_H))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .text_size(px(12.5))
+                        .text_color(TEXT_4)
+                        .child("Drag projects here")
+                        .into_any_element(),
+                    ui::SIDEBAR_ROW_H,
+                )],
+                GroupBody::Blocks(blocks) => blocks.iter().enumerate().map(|(at, b)| self.project_block(b, at, at + 1 == blocks.len(), rf, cx)).collect(),
+            };
+            let body = self.section_body(("aside-group-fold", gid as usize), open, rows, Section::Group(gid));
             out.push(
-                Self::drops_into(div().id("aside-pinned-box").flex().flex_col().flex_none().mb(px(4.)).child(head).child(body), Section::Pinned, cx)
+                Self::drops_into(ui::group_box().id(("aside-group-box", gid as usize)).gap_0().child(head).child(body), Section::Group(gid), cx)
                     .into_any_element(),
             );
         }
-        for g in &s.groups {
-            out.push(self.group_card(g, rf, cx));
-        }
-        let (blocks, headed, open) = match &s.tail {
+        let blocks = match &s.tail {
             Tail::None => return out,
             Tail::NoMatch(text) => {
                 out.push(
@@ -548,119 +554,29 @@ impl Sidebar {
                 );
                 return out;
             }
-            Tail::Other { blocks, headed, open } => (blocks, *headed, *open),
+            Tail::Other { blocks, headed } => (blocks, *headed),
         };
-        let rows: Vec<(AnyElement, f32)> = blocks.iter().enumerate().map(|(at, b)| self.project_block(b, at, false, rf, cx)).collect();
-        let head = (headed && (!open || !rows.is_empty() || cx.has_active_drag()))
-            .then(|| fold_head("aside-other-head", None, "Other", open).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::ToggleOther))));
-        let height = fold::stacked(rows.iter().map(|r| r.1), 1.);
-        let rows = self.tracks(List::Projects(Section::Other), div().id("rows")).flex().flex_col().gap(px(1.)).children(rows.into_iter().map(|r| r.0));
-        let other =
-            div().id("aside-other").flex().flex_col().gap(px(1.)).children(head).child(fold::springing("aside-other-fold", open, height, div().child(rows)));
-        out.push(Self::drops_into(other, Section::Other, cx).into_any_element());
-        out
-    }
-
-    /// A group of projects as a card: its head, then its projects set in under it. A shut group drops the card, leaving its head a row like the others.
-    fn group_card(&self, g: &GroupFrame, rf: &AsideFrame, cx: &mut Context<Self>) -> AnyElement {
-        let (gid, open) = (g.id, g.open);
-        let renaming = self.organize.rename.as_ref().filter(|r| r.group == gid);
-        let name = match renaming {
-            Some(r) => Input::new(&r.input).appearance(false).p_0().text_size(px(13.5)).into_any_element(),
-            None => g.name.clone().into_any_element(),
-        };
-        let menu = RowMenu::Group(gid);
-        let held = rf.menu.as_ref().is_some_and(|m| m.menu == menu);
-        let more = menu_button(&format!("group:{gid}"), menu.clone(), rf.menu.as_ref(), false, Self::send, cx);
-        let lead = match g.icon.clone() {
-            Some(e) => emoji_mark(e),
-            None => div().child(icon("folder", 14., TEXT_3)),
-        };
-        // The card stays while the rows are still springing shut, so it doesn't vanish from under them.
-        let filled = !matches!(g.body, GroupBody::Hidden);
-        let head = div()
-            .id(("aside-group", gid as usize))
-            .group(CARD_HEAD)
-            .h(px(32.))
-            .pl(px(6.))
-            .pr(px(5.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(7.))
-            .rounded(px(8.))
-            .cursor_pointer()
-            .text_size(px(13.5))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(TEXT)
-            .when(!filled, |d| d.hover(|s| s.bg(FILL_2)))
-            .child(div().w(px(20.)).flex().flex_none().justify_center().child(lead))
-            .child(div().flex_1().min_w_0().truncate().child(name))
-            .child(div().flex_none().when(!held, |d| d.opacity(0.).group_hover(CARD_HEAD, |s| s.opacity(1.))).child(more))
-            .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
-                if this.organize.rename.as_ref().is_some_and(|r| r.group == gid) {
-                    return;
-                }
-                cx.emit(SidebarEvent::ToggleGroup { id: gid, clicks: ev.click_count() });
-            }))
-            .on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx));
-        let room = self.room(Section::Group(gid));
-        let rows: Vec<(AnyElement, f32)> = match &g.body {
-            GroupBody::Hidden => vec![],
-            // The project held over the card takes the hint's place.
-            GroupBody::Hint if room.is_some_and(|(_, over)| over) => vec![],
-            GroupBody::Hint => vec![(
+        let (blocks, headed) = blocks;
+        let rows: Vec<AnyElement> = blocks.iter().enumerate().map(|(at, b)| self.project_block(b, at, false, rf, cx).0).collect();
+        let other = div().id("aside-other").flex().flex_col().gap(px(1.)).when(headed && (!rows.is_empty() || cx.has_active_drag()), |d| {
+            d.child(
                 div()
-                    .h(px(ui::SIDEBAR_ROW_H))
+                    .h(px(28.))
                     .px(px(10.))
                     .flex()
+                    .flex_none()
                     .items_center()
-                    .text_size(px(12.5))
-                    .text_color(TEXT_4)
-                    .child("Drag projects here")
-                    .into_any_element(),
-                ui::SIDEBAR_ROW_H,
-            )],
-            GroupBody::Blocks(blocks) => blocks.iter().enumerate().map(|(at, b)| self.project_block(b, at, at + 1 == blocks.len(), rf, cx)).collect(),
-        };
-        let body = self.section_body(("aside-group-fold", gid as usize), open, rows, Section::Group(gid));
-        // A project held over the card opens room for itself inside it, so the card already holds it where it will land.
-        let room = room.map(|(h, over)| fold::springing(("aside-group-room", gid as usize), over, h + 2., div().h(px(h + 2.))));
-        let card = div()
-            .id(("aside-group-box", gid as usize))
-            .flex()
-            .flex_none()
-            .flex_col()
-            .mb(px(8.))
-            .p(px(4.))
-            .rounded(px(12.))
-            .when(filled, |d| d.bg(FILL_1))
-            .child(head)
-            .child(div().pl(px(12.)).child(body).children(room));
-        Self::drops_into(card, Section::Group(gid), cx).into_any_element()
-    }
-
-    fn sessions(&self, buckets: &[Bucket], empty: Option<&str>, rf: &AsideFrame, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        if let Some(text) = empty {
-            return vec![div().px(px(10.)).py(px(12.)).text_size(px(12.5)).text_color(TEXT_3).child(text.to_string()).into_any_element()];
-        }
-        buckets
-            .iter()
-            .map(|b| {
-                let rows = div().flex().flex_col().gap(px(1.)).children(b.rows.iter().map(|r| self.tree_row(r, None, "", rf, cx)));
-                let Some(lane) = b.lane else { return rows.into_any_element() };
-                let head = fold_head(("aside-lane", lane as usize), None, lane_name(lane), b.open)
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::ToggleLane(lane))));
-                let height = fold::stacked(vec![ui::SIDEBAR_ROW_H; b.rows.len()], 1.);
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(1.))
-                    .child(head)
-                    .child(fold::springing(("aside-lane-fold", lane as usize), b.open, height, rows))
-                    .into_any_element()
-            })
-            .collect()
+                    .gap(px(8.))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(TEXT_3)
+                    .child("Other")
+                    .child(ui::group_count(rows.len())),
+            )
+        });
+        let rows = (!rows.is_empty()).then(|| self.tracks(List::Projects(Section::Other), div().id("rows")).flex().flex_col().gap(px(1.)).children(rows));
+        out.push(Self::drops_into(other.children(rows), Section::Other, cx).into_any_element());
+        out
     }
 
     fn scratch_section(&self, s: &ScratchFrame, rf: &AsideFrame, cx: &mut Context<Self>) -> Div {
@@ -681,12 +597,13 @@ impl Sidebar {
             .items_center()
             .gap(px(4.))
             .cursor_pointer()
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(TEXT_2)
-            .child("Chats")
+            .text_size(px(11.))
+            .font_weight(FontWeight::BOLD)
+            .text_color(TEXT_3)
+            .child("THREADS")
             .child(chevron)
             .children(roll)
+            .when(!open && s.count > 0, |d| d.child(ui::group_count(s.count)))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::ToggleScratch)));
         let new = icon_button_sized("aside-scratch-new", "plus", 22., TEXT_3)
             .rounded(px(6.))
@@ -892,6 +809,15 @@ impl Render for Sidebar {
                 .child(icon("sidebar-collapse", 17., TEXT_2))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::Collapse)))
         });
+        let search = f.tools.as_ref().map(|t| {
+            ui::trigger_field("aside-search", "search", "Search all machines", &t.search_keys)
+                .mt(px(8.))
+                .mx(px(4.))
+                .mb(px(2.))
+                .h(px(32.))
+                .rounded(px(10.))
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::Palette)))
+        });
         let tools = f.tools.as_ref().map(|t| {
             let bell = inbox_button("aside-inbox", 28., t.unseen, t.inbox.is_some(), cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(SidebarEvent::Bell)));
             div()
@@ -929,34 +855,10 @@ impl Render for Sidebar {
         let sections = match &f.body {
             Body::Empty(name) => vec![self.empty_space(name, cx)],
             Body::Sections(s) => self.sections(s, f, cx),
-            Body::Sessions { buckets, empty } => self.sessions(buckets, empty.as_deref(), f, cx),
         };
         let list = div().flex().flex_col().gap(px(1.)).children(sections);
-        let list = div().id("aside-repos").track_scroll(&self.reorder.projects).size_full().overflow_y_scroll().flex().flex_col().child(list);
-        // Rows scrolled up fade out under the Sessions head rather than being cut at it; at rest there's nothing above to fade, and the first row stays whole.
-        // See-through glass has no colour of its own to fade to, so it keeps the plain edge.
-        let scrolled = self.reorder.projects.offset().y < px(0.);
-        let fade = (scrolled && !see_through()).then(|| {
-            let fill = nav_fill();
-            div().absolute().top_0().left_0().right_0().h(px(FADE)).bg(linear_gradient(
-                180.,
-                linear_color_stop(fill, 0.),
-                linear_color_stop(fill.opacity(0.), 1.),
-            ))
-        });
-        let body = div().relative().flex_1().min_h_0().child(list).children(fade);
+        let body = div().id("aside-repos").track_scroll(&self.reorder.projects).flex_1().min_h_0().overflow_y_scroll().flex().flex_col().child(list);
         let scratch = f.scratch.as_ref().map(|s| self.scratch_section(s, f, cx));
-        let keys = f.new_keys.clone().map(|k| div().text_size(px(11.)).text_color(TEXT_4).invisible().group_hover(NEW_ROW, |s| s.visible()).child(k));
-        // The menu a right-click on no row opens: no row's button draws it.
-        let menu = f.menu.as_ref().filter(|m| m.menu == RowMenu::Sidebar).map(|m| menu_pop(m, Self::send, cx));
-        let new_session = ui::nav_row("aside-new-session", "compose", "New session", false)
-            .group(NEW_ROW)
-            .mt(px(2.))
-            .mb(px(4.))
-            .text_color(TEXT)
-            .font_weight(FontWeight::MEDIUM)
-            .children(keys)
-            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::NewSession)));
         let aside = ui::side(div())
             .bg(nav_fill())
             .relative()
@@ -968,18 +870,12 @@ impl Render for Sidebar {
             .flex()
             .flex_col()
             .child(top)
-            .child(new_session)
+            .children(search)
             .children(scratch)
             .child(self.header.clone())
             .child(body)
             .child(self.agent_cli.clone())
             .children(self.notice(f, cx))
-            .children(menu)
-            .child({
-                let edge = self.edge.clone();
-                canvas(move |b, _, _| edge.set(Some(b.right())), |_, _, _, _| {}).absolute().inset_0()
-            })
-            .on_mouse_down(MouseButton::Right, open_on_right_click(RowMenu::Sidebar, Self::send, cx))
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DragRow>, _, cx| this.move_row(e, cx)))
             .capture_any_mouse_up(cx.listener(|this, e: &MouseUpEvent, _, cx| {
                 if e.button == MouseButton::Left {
@@ -989,38 +885,6 @@ impl Render for Sidebar {
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.release_row(cx)));
         root.child(self.resizable(aside, f.seam, cx))
     }
-}
-
-const FADE: f32 = 16.;
-const FOLD_HEAD: &str = "fold-head";
-const NEW_ROW: &str = "new-session-row";
-const CARD_HEAD: &str = "card-head";
-
-/// The quiet head over a status lane, Pinned or Other; its chevron shows while it's hovered or shut.
-fn fold_head(id: impl Into<ElementId>, lead: Option<AnyElement>, name: &str, open: bool) -> Stateful<Div> {
-    let chevron = div().when(open, |d| d.invisible().group_hover(FOLD_HEAD, |s| s.visible())).child(icon(
-        if open { "chevron-down" } else { "chevron-right" },
-        11.,
-        TEXT_4,
-    ));
-    div()
-        .id(id)
-        .group(FOLD_HEAD)
-        .h(px(26.))
-        .pt(px(4.))
-        .px(px(10.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(6.))
-        .cursor_pointer()
-        .text_size(px(11.5))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(TEXT_4)
-        .hover(|s| s.text_color(TEXT_2))
-        .children(lead)
-        .child(name.to_string())
-        .child(chevron)
 }
 
 /// `d` carries a project from another section than `to`.

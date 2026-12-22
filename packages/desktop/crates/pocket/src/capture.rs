@@ -532,23 +532,6 @@ const STEPS: &[(&str, Step)] = &[
     }),
     ("add-menu", |d, _, cx| d.sidebar.read(cx).header.clone().update(cx, |h, cx| h.show(HeaderMenu::Add, cx))),
     ("organize-menu", |d, _, cx| d.sidebar.read(cx).header.clone().update(cx, |h, cx| h.show(HeaderMenu::Organize, cx))),
-    ("group-by-menu", |d, _, cx| {
-        d.sidebar.read(cx).header.clone().update(cx, |h, cx| {
-            h.show(HeaderMenu::Organize, cx);
-            h.group_flyout = true;
-        })
-    }),
-    ("group-by-status", |d, _, _| d.store.sections.group_by = store::sections::GroupBy::Status),
-    ("group-by-none", |d, _, _| d.store.sections.group_by = store::sections::GroupBy::None),
-    ("sidebar-scrolled", |d, _, cx| d.sidebar.read(cx).scroll_projects(84.)),
-    ("folds", |d, _, _| {
-        let sections = &mut d.store.sections;
-        sections.lanes_folded = vec![store::sections::Lane::Idle, store::sections::Lane::Failed];
-        (sections.other_folded, sections.pins_folded) = (true, true);
-        if let Some(work) = sections.groups.first().map(|g| g.id) {
-            sections.toggle_group(work);
-        }
-    }),
     ("sections", |d, _, cx| {
         let projects = d.projects(cx);
         let sections = &mut d.store.sections;
@@ -2001,7 +1984,6 @@ const STEPS: &[(&str, Step)] = &[
         d.select_tree(project, Some("local-review".into()), cx);
     }),
     ("local-menu", |d, _, _| d.row_menu = d.project.clone().map(|project| RowMenu::Local { project, local: "local-review".into() })),
-    ("sidebar-menu", |d, window, cx| d.on_menu_event(crate::sidebar::row_menu::MenuEvent::Context(RowMenu::Sidebar, point(px(250.), px(420.))), window, cx)),
     ("rename-local", |d, window, cx| d.start_rename("local-review".into(), window, cx)),
     ("delete-local", |d, _, cx| d.ask_delete_local("local-review".into(), cx)),
     ("form-checkout", |d, _, cx| d.new_form.update(cx, |f, cx| f.toggle_picker(Picker::Checkout, cx))),

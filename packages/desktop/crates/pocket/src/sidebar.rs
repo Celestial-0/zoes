@@ -18,7 +18,7 @@ pub(crate) mod sessions;
 mod tree_card;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Column, HAS_LIGHTS, HEADER, Layout, RAIL, RowMenu, Screen, id, lights_drawn_in_lead, state};
+use crate::desktop::chrome::{Column, HAS_LIGHTS, HEADER, Layout, Overlay, RAIL, RowMenu, Screen, id, lights_drawn_in_lead, state};
 use crate::desktop::project::Placement;
 use crate::git_ui::pull_requests;
 use crate::glide::Glide;
@@ -192,8 +192,6 @@ pub struct Sidebar {
     pub(crate) machine_menu: Entity<MachineMenu>,
     /// Where a right-click opened the row menu; `None` drops it under its `···` button.
     pub(crate) menu_at: Option<Point<Pixels>>,
-    /// The sidebar's right edge at its last paint: its column clips what's drawn past it, menus included.
-    pub(crate) edge: std::rc::Rc<std::cell::Cell<Option<Pixels>>>,
     pub(crate) inbox: Entity<Inbox>,
     pub(crate) rail: Entity<Rail>,
     pub(crate) agent_cli: Entity<crate::agent_cli::AgentCli>,
@@ -226,7 +224,6 @@ impl Sidebar {
             sessions,
             machine_menu,
             menu_at: None,
-            edge: Default::default(),
             inbox,
             rail,
             agent_cli: cx.new(|_| crate::agent_cli::AgentCli::new(agent_skips)),
@@ -325,10 +322,6 @@ impl Desktop {
                 self.store.sections.sort = *sort;
                 self.store.save();
             }
-            HeaderEvent::GroupBy(group_by) => {
-                self.store.sections.group_by = *group_by;
-                self.store.save();
-            }
             HeaderEvent::FoldAll(fold) => {
                 let ids: Vec<String> = self.aside.merges.projects().iter().map(|m| m.id.clone()).collect();
                 let folds: Vec<Fold> =
@@ -352,6 +345,7 @@ impl Desktop {
                 self.select_tree(project.clone(), tree.clone(), cx);
             }
             SidebarEvent::NewPlace(project) => self.new_place(project.clone(), window, cx),
+            SidebarEvent::Palette => self.open(Overlay::Palette, window, cx),
             SidebarEvent::Bell => self.toggle_inbox(cx),
             SidebarEvent::Collapse => self.toggle_sidebar(&crate::actions::ToggleSidebar, window, cx),
             SidebarEvent::ToggleProject(p) => {
@@ -405,23 +399,6 @@ impl Desktop {
                 if *clicks > 1 {
                     return self.start_group_rename(*id, window, cx);
                 }
-                cx.notify();
-            }
-            SidebarEvent::NewSession => self.start_session_action(window, cx),
-            SidebarEvent::ToggleLane(lane) => {
-                self.store.sections.toggle_lane(*lane);
-                if self.store.sections.lane_folded(*lane) {
-                    self.sidebar.update(cx, |s, cx| s.close(Fold::Lane(*lane), cx));
-                }
-                self.store.save();
-                cx.notify();
-            }
-            SidebarEvent::ToggleOther => {
-                self.store.sections.other_folded = !self.store.sections.other_folded;
-                if self.store.sections.other_folded {
-                    self.sidebar.update(cx, |s, cx| s.close(Fold::Other, cx));
-                }
-                self.store.save();
                 cx.notify();
             }
             SidebarEvent::ToggleScratch => {
@@ -543,10 +520,11 @@ impl Desktop {
             collapse: title.toggle,
             rule: title.rule,
             head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.store.appearance.zoom_factor()),
-            tools: self
-                .tools_in_aside(cx)
-                .then(|| Tools { unseen: crate::inbox::count(&self.agents), inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, cx) }),
-            new_keys: crate::settings::hint(&crate::actions::StartSession, cx),
+            tools: self.tools_in_aside(cx).then(|| Tools {
+                search_keys: crate::settings::hint(&crate::actions::OpenPalette, cx).unwrap_or_default(),
+                unseen: crate::inbox::count(&self.agents),
+                inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, cx),
+            }),
             update: self.updates.update.clone(),
             star: self.star.read(cx).visible().then(|| self.star.clone()),
             menu: self.row_menu.as_ref().filter(|m| !matches!(m, RowMenu::Session(_))).and(self.menu_frame(cx)),
@@ -652,7 +630,7 @@ fn with_sub(label: AnyElement, sub: Option<String>, editing: bool) -> AnyElement
             .gap(px(6.))
             .min_w_0()
             .child(div().min_w_0().truncate().when(editing, |d| d.flex_1()).child(label))
-            .child(div().flex_none().text_size(px(12.)).text_color(TEXT_4).child(sub))
+            .child(div().flex_none().text_size(px(12.)).text_color(TEXT_3).child(sub))
             .into_any_element(),
         None => label,
     }
