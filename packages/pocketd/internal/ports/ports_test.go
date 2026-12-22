@@ -120,6 +120,25 @@ func TestAStopLeavesZombiesOutOfReach(t *testing.T) {
 	}
 }
 
+func TestAServerLeftBehindGoesWithTheScriptThatStartedItButNotWithItsTmux(t *testing.T) {
+	// 50 is pnpm, 51 wrangler, 52 the esbuild and 53 the listener it runs; 60 is tmux, 61 a server in one of its panes.
+	procs := []proc.Entry{{Pid: 50, Ppid: 1, Pgrp: 50}, {Pid: 51, Ppid: 50, Pgrp: 50}, {Pid: 52, Ppid: 51, Pgrp: 50}, {Pid: 53, Ppid: 51, Pgrp: 50},
+		{Pid: 60, Ppid: 1, Pgrp: 60}, {Pid: 61, Ppid: 60, Pgrp: 61}, {Pid: 62, Ppid: 60, Pgrp: 62}}
+	all := func(int) bool { return true }
+	if got := launched(53, procs, all); !slices.Equal(got, []int{50, 51, 52, 53}) {
+		t.Fatalf("started by a script: %v", got)
+	}
+	if got := launched(61, procs, all); !slices.Equal(got, []int{61}) {
+		t.Fatalf("in tmux: %v", got)
+	}
+	if got := launched(53, procs, func(pid int) bool { return pid != 50 }); !slices.Equal(got, []int{51, 52, 53}) {
+		t.Fatalf("started from another folder: %v", got)
+	}
+	if got := launched(53, procs, func(pid int) bool { return pid != 52 }); !slices.Equal(got, []int{50, 51, 53}) {
+		t.Fatalf("beside a job in another folder: %v", got)
+	}
+}
+
 func TestAStopSparesTheTerminalsOwnProcessAndPocketd(t *testing.T) {
 	roots := map[int]string{10: "t1"}
 	if got := targets(11, []int{1, 10, 11, 12, os.Getpid()}, roots); !slices.Equal(got, []int{11, 12}) {
