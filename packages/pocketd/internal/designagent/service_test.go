@@ -276,7 +276,7 @@ func TestReviewAsksTheDesktopAtTheCurrentRevisionAndReturnsItsCaptures(t *testin
 		}
 		w.router.Answer(d.Desktop, req.ID, okResult(t, req))
 	}()
-	got, err := w.svc.ReviewDesign(t.Context(), w.caller("a1"), ReviewArgs{Targets: []string{"#hero"}})
+	got, err := w.svc.ReviewDesign(t.Context(), w.caller("a1"), ReviewArgs{ExpectedDesign: made.DesignID, Targets: []string{"#hero"}})
 	if err != nil || got.Status != "ok" || got.DesignID != made.DesignID || got.ContentRev != 1 || len(got.Captures) != 2 {
 		t.Fatalf("got %+v", got)
 	}
@@ -287,8 +287,8 @@ func TestReviewAsksTheDesktopAtTheCurrentRevisionAndReturnsItsCaptures(t *testin
 
 func TestReviewWithoutADesktopSaysSoAndFabricatesNothing(t *testing.T) {
 	w := newWorld(t)
-	w.create("a1", "<h1>Kyoto</h1>")
-	got, err := w.svc.ReviewDesign(t.Context(), w.caller("a1"), ReviewArgs{})
+	made := w.create("a1", "<h1>Kyoto</h1>")
+	got, err := w.svc.ReviewDesign(t.Context(), w.caller("a1"), ReviewArgs{ExpectedDesign: made.DesignID})
 	if err != nil || got.Status != "unavailable" || got.Reason != ReasonNoDesktop || len(got.Captures) != 0 || got.Message == "" {
 		t.Fatalf("got %+v", got)
 	}
@@ -308,7 +308,7 @@ func TestAReviewOfARevisionThatWasSavedOverIsStale(t *testing.T) {
 		}
 		w.router.Answer(d.Desktop, req.ID, okResult(t, req))
 	}()
-	got, _ := w.svc.ReviewDesign(t.Context(), w.caller("a1"), ReviewArgs{})
+	got, _ := w.svc.ReviewDesign(t.Context(), w.caller("a1"), ReviewArgs{ExpectedDesign: made.DesignID})
 	if got.Status != "stale" || got.Reason != ReasonSavedSince || got.ContentRev != 2 || len(got.Captures) != 0 {
 		t.Fatalf("got %+v", got)
 	}
@@ -316,7 +316,7 @@ func TestAReviewOfARevisionThatWasSavedOverIsStale(t *testing.T) {
 
 func TestAReviewOfADesignTheChatWasReboundIsStaleEvenAtTheSameRevisionNumber(t *testing.T) {
 	w := newWorld(t)
-	w.create("a1", "<h1>Kyoto</h1>")
+	made := w.create("a1", "<h1>Kyoto</h1>")
 	other, err := w.store.AgentCreate(design.Access{AgentID: "a9", ProjectID: "p1"}, "Other", []byte("<h1>Other</h1>"))
 	if err != nil {
 		t.Fatal(err)
@@ -331,19 +331,38 @@ func TestAReviewOfADesignTheChatWasReboundIsStaleEvenAtTheSameRevisionNumber(t *
 		}
 		w.router.Answer(d.Desktop, req.ID, okResult(t, req))
 	}()
-	got, _ := w.svc.ReviewDesign(t.Context(), w.caller("a1"), ReviewArgs{})
+	got, _ := w.svc.ReviewDesign(t.Context(), w.caller("a1"), ReviewArgs{ExpectedDesign: made.DesignID})
 	if got.Status != "stale" || got.Reason != ReasonSavedSince || len(got.Captures) != 0 {
 		t.Fatalf("got %+v", got)
 	}
 }
 
-func TestReviewNamingARevisionThatIsNotCurrentIsStaleWithoutAskingTheDesktop(t *testing.T) {
+func TestAReviewNamesItsDesignAndConflictsOnceTheChatIsRebound(t *testing.T) {
 	w := newWorld(t)
-	w.create("a1", "<h1>Kyoto</h1>")
+	old, bound := w.rebind("<h1>Kyoto</h1>", "<h1>Other</h1>")
 	d := newDesktop()
 	t.Cleanup(w.router.Connect(d.Desktop))
 	w.router.Present(d.Desktop, "a1")
-	got, _ := w.svc.ReviewDesign(t.Context(), w.caller("a1"), ReviewArgs{ExpectedRev: 3})
+	w.router.Timeout = 50 * time.Millisecond
+	if got, err := w.svc.ReviewDesign(t.Context(), w.caller("a1"), ReviewArgs{ExpectedDesign: old.DesignID, ExpectedRev: 1}); !errors.Is(err, design.ErrConflict) {
+		t.Errorf("review of the old design: %+v, %v", got, err)
+	}
+	if got, err := w.svc.ReviewDesign(t.Context(), w.caller("a1"), ReviewArgs{}); !errors.Is(err, design.ErrInvalid) {
+		t.Errorf("review of no named design: %+v, %v", got, err)
+	}
+	d.quiet(t)
+	if got, err := w.svc.ReviewDesign(t.Context(), w.caller("a1"), ReviewArgs{ExpectedDesign: bound.DesignID}); err != nil || got.DesignID != bound.DesignID {
+		t.Errorf("review of the bound design: %+v, %v", got, err)
+	}
+}
+
+func TestReviewNamingARevisionThatIsNotCurrentIsStaleWithoutAskingTheDesktop(t *testing.T) {
+	w := newWorld(t)
+	made := w.create("a1", "<h1>Kyoto</h1>")
+	d := newDesktop()
+	t.Cleanup(w.router.Connect(d.Desktop))
+	w.router.Present(d.Desktop, "a1")
+	got, _ := w.svc.ReviewDesign(t.Context(), w.caller("a1"), ReviewArgs{ExpectedDesign: made.DesignID, ExpectedRev: 3})
 	if got.Status != "stale" || got.ContentRev != 1 {
 		t.Fatalf("got %+v", got)
 	}
@@ -352,13 +371,14 @@ func TestReviewNamingARevisionThatIsNotCurrentIsStaleWithoutAskingTheDesktop(t *
 
 func TestReviewRefusesViewportsAndTargetsItDoesNotKnow(t *testing.T) {
 	w := newWorld(t)
-	w.create("a1", "<h1>Kyoto</h1>")
+	made := w.create("a1", "<h1>Kyoto</h1>")
 	for _, bad := range []ReviewArgs{
 		{Viewports: []string{"watch"}},
 		{Viewports: []string{"phone", "phone"}},
 		{Targets: []string{"a\nb"}},
 		{Targets: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}},
 	} {
+		bad.ExpectedDesign = made.DesignID
 		if got, err := w.svc.ReviewDesign(t.Context(), w.caller("a1"), bad); !errors.Is(err, design.ErrInvalid) {
 			t.Errorf("%+v: %+v, %v", bad, got, err)
 		}
@@ -367,14 +387,14 @@ func TestReviewRefusesViewportsAndTargetsItDoesNotKnow(t *testing.T) {
 
 func TestACancelledReviewEndsItsActivityAsCancelled(t *testing.T) {
 	w := newWorld(t)
-	w.create("a1", "<h1>Kyoto</h1>")
+	made := w.create("a1", "<h1>Kyoto</h1>")
 	d := newDesktop()
 	t.Cleanup(w.router.Connect(d.Desktop))
 	w.router.Present(d.Desktop, "a1")
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan ReviewOutcome, 1)
 	go func() {
-		got, _ := w.svc.ReviewDesign(ctx, w.caller("a1"), ReviewArgs{})
+		got, _ := w.svc.ReviewDesign(ctx, w.caller("a1"), ReviewArgs{ExpectedDesign: made.DesignID})
 		done <- got
 	}()
 	d.nextReview(t)

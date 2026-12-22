@@ -62,7 +62,7 @@ pub(crate) enum PanelsEvent {
     Ask(String),
     Shown,
     Changed,
-    /// The panes were laid out at another width than this one.
+    /// Holds the width before.
     Resized(f32),
 }
 

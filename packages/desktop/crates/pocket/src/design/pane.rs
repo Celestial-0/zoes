@@ -11,6 +11,8 @@ use workspace::{Place, Tab, Workspace};
 
 pub(crate) type Slot = (String, String);
 
+const PICK_OUTDATED: &str = "The element wasn't added: the design changed first. Pick it again.";
+
 /// The host a design belongs to, as its tab and cache keys name it.
 pub(super) fn host_of(record: &Record) -> String {
     if record.origin_host_id.is_empty() { "local".into() } else { record.origin_host_id.clone() }
@@ -20,7 +22,6 @@ fn design_slots(tabs: impl Iterator<Item = Tab>) -> Vec<Slot> {
     tabs.filter_map(|t| if let Tab::Design { host_id, design_id } = t { Some((host_id, design_id)) } else { None }).collect()
 }
 
-/// The designs in front in the panes `w` draws.
 fn shown_designs(w: &Workspace) -> Vec<Slot> {
     design_slots(w.shown().into_iter().map(|(_, t)| t.clone()))
 }
@@ -225,8 +226,9 @@ impl Desktop {
         };
         let covered = self.covers_pages(cx) || !self.toasts.read(cx).covering().is_empty();
         let capturing = self.capturing;
+        let pick_wait = self.pick_wait(id, cx);
         editor.update(cx, |e, cx| {
-            (e.covered, e.capturing) = (covered, capturing);
+            (e.covered, e.capturing, e.pick_wait) = (covered, capturing, pick_wait);
             e.ensure_shot(window, cx);
         });
         div().flex_1().min_h_0().min_w_0().flex().flex_col().child(editor)
@@ -296,16 +298,16 @@ impl Desktop {
             return;
         };
         self.design_bind_beside(slot, &agent, cx);
-        if let Some(element) = self.browsers.design.update(cx, |d, _| d.agent.binds.pick(&agent, &slot.1, element)) {
-            self.chat_draft_edit(&agent, cx, |d| d.pick_element(element));
-        }
+        let now = if self.takes_no_binds() { Some(element) } else { self.browsers.design.update(cx, |d, _| d.agent.binds.pick(&agent, &slot.1, element)) };
+        self.give_picks(&agent, now.into_iter().collect(), cx);
     }
 
     /// A revision landed: chips picked in older ones of this design name a document that is gone, whether or not its pane is open.
     fn retire_chips(&mut self, slot: &Slot, rev: i64, cx: &mut Context<Self>) {
         let latest = |host: &str, design: &str| (host == slot.0 && design == slot.1).then_some(rev);
-        self.browsers.design.update(cx, |d, _| d.agent.binds.retire(latest));
+        let dropped = self.browsers.design.update(cx, |d, _| d.agent.binds.retire(latest));
         self.chats.composer.update(cx, |c, cx| c.edit_drafts(cx, |d| super::chip::retire(&mut d.elements, latest)));
+        self.picks_dropped(&dropped, PICK_OUTDATED, cx);
     }
 
     fn toggle_design_focus(&mut self, slot: &Slot, cx: &mut Context<Self>) {
@@ -407,7 +409,6 @@ impl Desktop {
         }
     }
 
-    /// The designs on the current screen.
     pub(crate) fn presented_designs(&self, cx: &App) -> Vec<Slot> {
         self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)).map_or_else(Vec::new, shown_designs)
     }
@@ -534,8 +535,9 @@ impl Desktop {
         }
         let catalog = &self.agents.design;
         let latest = |host: &str, design: &str| catalog.design(design).filter(|r| host_of(r) == host).map(|r| r.content_rev);
-        self.browsers.design.update(cx, |d, _| d.agent.binds.retire(latest));
+        let dropped = self.browsers.design.update(cx, |d, _| d.agent.binds.retire(latest));
         self.chats.composer.update(cx, |c, cx| c.edit_drafts(cx, |d| super::chip::retire(&mut d.elements, latest)));
+        self.picks_dropped(&dropped, PICK_OUTDATED, cx);
     }
 
     /// The connection came or went: panes with something unsaved say so, and read back what an unknown save did.

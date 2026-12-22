@@ -118,7 +118,6 @@ pub struct Editing {
     offline: bool,
     /// The user let the draft go; it stays until the document that replaces it is here.
     discarding: bool,
-    /// Why that document couldn't be read.
     unread: Option<String>,
 }
 
@@ -332,7 +331,6 @@ impl Editing {
         self.unread.as_deref()
     }
 
-    /// The document asked for couldn't be read; the draft is as it was.
     pub fn read_failed(&mut self, why: String) {
         if std::mem::take(&mut self.discarding) {
             self.unread = Some(why);

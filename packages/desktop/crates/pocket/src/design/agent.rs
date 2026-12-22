@@ -23,11 +23,9 @@ struct Entry {
     sent: Option<u64>,
 }
 
-/// Which design each chat is bound to by this desktop, and whether pocketd was told on the connection now up.
 #[derive(Default)]
 pub(crate) struct Binds {
     by_chat: HashMap<String, Entry>,
-    /// The chat and design pairs pocketd has accepted.
     accepted: HashSet<(String, String)>,
     /// Elements picked before pocketd answered, by chat and design: another project's source must not reach a chat it refuses.
     held: HashMap<(String, String), Vec<web::Element>>,
@@ -35,8 +33,24 @@ pub(crate) struct Binds {
 
 impl Binds {
     /// The owner put `design` beside `chat`: it is told to pocketd again, even if it was before, as another desktop or the agent may have moved the binding.
-    pub(crate) fn want(&mut self, chat: &str, design: &str) {
+    ///
+    /// Returns the designs whose waiting elements this drops: their bind may never be sent now.
+    pub(crate) fn want(&mut self, chat: &str, design: &str) -> Vec<String> {
         self.by_chat.insert(chat.into(), Entry { design: design.into(), sent: None });
+        self.drop_held(|c, d, _| c == chat && d != design)
+    }
+
+    fn drop_held(&mut self, mut gone: impl FnMut(&str, &str, &mut Vec<web::Element>) -> bool) -> Vec<String> {
+        self.held.extract_if(|(chat, design), elements| gone(chat, design, elements)).map(|((_, design), _)| design).collect()
+    }
+
+    pub(crate) fn waits(&self, design: &str) -> bool {
+        self.held.keys().any(|(_, d)| d == design)
+    }
+
+    /// Every element that waits, for a pocketd that takes no binds: none is coming.
+    fn release(&mut self) -> Vec<(String, Vec<web::Element>)> {
+        self.held.drain().map(|((chat, _), elements)| (chat, elements)).collect()
     }
 
     /// Gives `send` each bind connection `generation` hasn't had, until it takes no more.
@@ -62,7 +76,7 @@ impl Binds {
         }
     }
 
-    /// Gives `element` back when `chat` may have it now, else holds it until pocketd accepts the bind.
+    /// The element, when `chat` may have it now.
     pub(crate) fn pick(&mut self, chat: &str, design: &str, element: web::Element) -> Option<web::Element> {
         let pair = (chat.to_string(), design.to_string());
         if self.accepted.contains(&pair) {
@@ -72,7 +86,6 @@ impl Binds {
         None
     }
 
-    /// pocketd accepted the bind: the elements that waited for it.
     fn accepted(&mut self, chat: &str, design: &str) -> Vec<web::Element> {
         let pair = (chat.to_string(), design.to_string());
         let held = self.held.remove(&pair).unwrap_or_default();
@@ -80,10 +93,12 @@ impl Binds {
         held
     }
 
-    pub(crate) fn retire(&mut self, latest: impl Fn(&str, &str) -> Option<i64>) {
-        for elements in self.held.values_mut() {
+    /// Returns the designs whose waiting elements are all of an older revision, and so are dropped.
+    pub(crate) fn retire(&mut self, latest: impl Fn(&str, &str) -> Option<i64>) -> Vec<String> {
+        self.drop_held(|_, _, elements| {
             super::chip::retire(elements, &latest);
-        }
+            elements.is_empty()
+        })
     }
 
     /// pocketd refused: the chat isn't bound to it, and isn't asked again.
@@ -100,21 +115,19 @@ impl Binds {
         self.by_chat.get(chat).map(|e| e.design.as_str())
     }
 
-    /// Forgets the chats whose design is not open any more.
-    pub(crate) fn keep_open(&mut self, open: impl Fn(&str) -> bool) {
+    /// Returns the closed designs whose waiting elements are dropped.
+    pub(crate) fn keep_open(&mut self, open: impl Fn(&str) -> bool) -> Vec<String> {
         self.by_chat.retain(|_, e| open(&e.design));
         self.accepted.retain(|(_, design)| open(design));
-        self.held.retain(|(_, design), _| open(design));
+        self.drop_held(|_, design, _| !open(design))
     }
 }
 
-/// The design in front, and what decides the chat it belongs to.
-#[derive(Clone, PartialEq)]
+#[derive(PartialEq)]
 struct Pairing {
     tree: String,
     slot: Slot,
-    session: Option<String>,
-    target: Option<String>,
+    chat: Option<String>,
 }
 
 enum Job {
@@ -197,33 +210,72 @@ impl Desktop {
 
     /// Binds `slot`'s design to `agent`'s chat, telling pocketd now, or once it is back: the agent's next call acts on it.
     pub(crate) fn design_bind_beside(&mut self, slot: &Slot, agent: &str, cx: &mut Context<Self>) {
-        self.browsers.design.update(cx, |d, _| d.agent.binds.want(agent, &slot.1));
+        let dropped = self.browsers.design.update(cx, |d, _| d.agent.binds.want(agent, &slot.1));
+        self.picks_dropped(&dropped, "The element wasn't added: its chat moved on to another design. Pick it again.", cx);
         self.flush_binds(cx);
     }
 
-    /// Binds the chat to the design in front when either changed, as by a tab picked or closed.
-    ///
-    /// Runs every frame, as tabs change from many places; the chat is looked up only on a change.
+    /// Says why on the pane of each of `designs`, or in the library when it is closed.
+    pub(super) fn picks_dropped(&mut self, designs: &[String], why: &str, cx: &mut Context<Self>) {
+        let state = self.browsers.design.clone();
+        for id in designs {
+            let editor = state.read(cx).editor_of(id).and_then(|s| state.read(cx).editors.get(&s).cloned());
+            match editor {
+                Some(editor) => editor.update(cx, |e, cx| {
+                    e.notice = Some(why.into());
+                    cx.notify();
+                }),
+                None => state.update(cx, |d, cx| d.said(why, cx)),
+            }
+        }
+    }
+
+    pub(super) fn give_picks(&mut self, chat: &str, elements: Vec<web::Element>, cx: &mut Context<Self>) {
+        if elements.is_empty() {
+            return;
+        }
+        self.chat_draft_edit(chat, cx, |d| {
+            for element in elements {
+                d.pick_element(element);
+            }
+        });
+    }
+
+    /// pocketd may offer designs without their agent tools: nothing answers a bind there, so picks don't wait for one.
+    pub(super) fn takes_no_binds(&self) -> bool {
+        self.agents.design.online() && !self.agents.design_agent.offered()
+    }
+
+    pub(super) fn pick_wait(&self, design: &str, cx: &App) -> Option<&'static str> {
+        self.browsers
+            .design
+            .read(cx)
+            .agent
+            .binds
+            .waits(design)
+            .then(|| if self.agents.design.online() { "Adding to chat…" } else { "Offline. Added to chat when the connection returns." })
+    }
+
+    /// Runs every frame, as the tabs and what decides the chat change from many places.
     pub(crate) fn pair_design(&mut self, cx: &mut Context<Self>) {
         let design = self.browsers.design.clone();
         if design.read(cx).editors.is_empty() {
             return;
         }
         let Some(tree) = self.session_tree(cx) else { return };
-        let was = design.read(cx).agent.paired.clone();
-        let Some(slot) = self.workspaces.read(cx).get(&tree).and_then(|w| front_design(w, was.as_ref().map(|p| &p.slot))) else { return };
+        let was = design.read(cx).agent.paired.as_ref();
+        let Some(slot) = self.workspaces.read(cx).get(&tree).and_then(|w| front_design(w, was.map(|p| &p.slot))) else { return };
         if !design.read(cx).editors.contains_key(&slot) {
             return;
         }
-        let session = self.session().filter(|s| self.agents.get(s).is_some()).map(str::to_string);
-        let now = Pairing { tree, slot, session, target: self.chat.read(cx).target.clone() };
-        if was.as_ref() == Some(&now) {
+        let now = Pairing { tree, slot, chat: self.design_chat(cx) };
+        if was == Some(&now) {
             return;
         }
-        if let Some(chat) = self.design_chat(cx)
-            && design.read(cx).agent.binds.design_of(&chat) != Some(now.slot.1.as_str())
+        if let Some(chat) = &now.chat
+            && design.read(cx).agent.binds.design_of(chat) != Some(now.slot.1.as_str())
         {
-            self.design_bind_beside(&now.slot, &chat, cx);
+            self.design_bind_beside(&now.slot, chat, cx);
         }
         design.update(cx, |d, _| d.agent.paired = Some(now));
     }
@@ -249,7 +301,13 @@ impl Desktop {
     pub(crate) fn design_agent_pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let design = self.browsers.design.clone();
         let open: Vec<String> = design.read(cx).editors.keys().map(|(_, id)| id.clone()).collect();
-        design.update(cx, |d, _| d.agent.binds.keep_open(|id| open.iter().any(|o| o == id)));
+        let dropped = design.update(cx, |d, _| d.agent.binds.keep_open(|id| open.iter().any(|o| o == id)));
+        self.picks_dropped(&dropped, "The element wasn't added to the chat: its design was closed first.", cx);
+        if self.takes_no_binds() {
+            for (chat, elements) in design.update(cx, |d, _| d.agent.binds.release()) {
+                self.give_picks(&chat, elements, cx);
+            }
+        }
         self.flush_binds(cx);
         for incoming in self.agents.design_agent.take() {
             match incoming {
@@ -403,30 +461,16 @@ impl Desktop {
         design.update(cx, |d, _| _ = d.agent.reviews.insert(id, Job::Running { _task: task }));
     }
 
-    /// pocketd answered a bind: the chat gets the elements that waited for it, or a refusal takes back those it has and says so on the pane.
     pub(super) fn design_bound(&mut self, pending: &Pending, refused: Option<String>, cx: &mut Context<Self>) {
         let Pending::Bind { design_id, agent_id } = pending else { return };
         let design = self.browsers.design.clone();
         let Some(why) = refused else {
             let held = design.update(cx, |d, _| d.agent.binds.accepted(agent_id, design_id));
-            if !held.is_empty() {
-                self.chat_draft_edit(agent_id, cx, |d| {
-                    for element in held {
-                        d.pick_element(element);
-                    }
-                });
-            }
-            return;
+            return self.give_picks(agent_id, held, cx);
         };
         design.update(cx, |d, _| d.agent.binds.refused(agent_id, design_id));
         self.chat_draft_edit(agent_id, cx, |d| super::chip::retire(&mut d.elements, |_, design| (design == design_id).then_some(i64::MAX)));
-        let editor = design.read(cx).editor_of(design_id).and_then(|s| design.read(cx).editors.get(&s).cloned());
-        if let Some(editor) = editor {
-            editor.update(cx, |e, cx| {
-                e.notice = Some(why);
-                cx.notify();
-            });
-        }
+        self.picks_dropped(std::slice::from_ref(design_id), &why, cx);
     }
 }
 
@@ -538,8 +582,34 @@ mod tests {
     fn an_element_that_waited_through_a_new_revision_is_dropped() {
         let mut b = Binds::default();
         b.pick("a1", "d1", element("h1"));
-        b.retire(|_, _| Some(4));
+        assert!(b.retire(|_, _| Some(3)).is_empty() && b.waits("d1"));
+        assert_eq!(b.retire(|_, _| Some(4)), ["d1"]);
+        assert!(!b.waits("d1"));
         assert_eq!(b.accepted("a1", "d1"), []);
+    }
+
+    #[test]
+    fn a_wait_ends_and_is_named_when_its_chat_wants_another_design_or_its_design_closes() {
+        let mut b = Binds::default();
+        for (chat, design) in [("a1", "d1"), ("a2", "d1"), ("a3", "d3")] {
+            assert!(b.want(chat, design).is_empty());
+            b.pick(chat, design, element("h1"));
+        }
+        assert!(b.want("a1", "d1").is_empty(), "the same design again");
+        assert_eq!(b.want("a1", "d2"), ["d1"]);
+        assert!(b.waits("d1"), "the other chat still waits for it");
+        assert_eq!(b.keep_open(|d| d != "d3"), ["d3"]);
+        assert!(b.keep_open(|d| d != "d3").is_empty(), "said once");
+        assert_eq!((b.accepted("a1", "d1"), b.accepted("a2", "d1")), (vec![], vec![element("h1")]));
+    }
+
+    #[test]
+    fn a_pocketd_that_takes_no_binds_lets_every_waiting_element_go_to_its_chat() {
+        let mut b = Binds::default();
+        b.pick("a1", "d1", element("h1"));
+        b.pick("a1", "d1", element("p"));
+        assert_eq!(b.release(), [("a1".to_string(), vec![element("h1"), element("p")])]);
+        assert!(!b.waits("d1"));
     }
 
     #[test]

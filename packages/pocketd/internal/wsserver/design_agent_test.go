@@ -127,7 +127,7 @@ func TestAnAgentsReviewReachesTheDesktopThatBoundItAndItsResultComesBack(t *test
 
 	done := make(chan designagent.ReviewOutcome, 1)
 	go func() {
-		out, err := svc.ReviewDesign(t.Context(), caller, designagent.ReviewArgs{Viewports: []string{"phone"}, Targets: []string{"h1"}})
+		out, err := svc.ReviewDesign(t.Context(), caller, designagent.ReviewArgs{ExpectedDesign: id, Viewports: []string{"phone"}, Targets: []string{"h1"}})
 		if err != nil {
 			t.Error(err)
 		}
@@ -165,7 +165,7 @@ func TestAReviewNobodyBoundIsUnavailableAndAnAnswerFromAnotherConnectionIsIgnore
 	id := savedPage(t, p, render)
 	svc := e.service(router)
 	caller := designagent.Caller{AgentID: "a2", Cwd: e.project}
-	out, err := svc.ReviewDesign(t.Context(), caller, designagent.ReviewArgs{})
+	out, err := svc.ReviewDesign(t.Context(), caller, designagent.ReviewArgs{ExpectedDesign: id})
 	if err != nil || out.Status != "unavailable" || out.Reason != designagent.ReasonNotPresenting || out.DesignID != id {
 		t.Fatalf("got %+v, %v", out, err)
 	}
@@ -184,7 +184,7 @@ func TestADesktopThatClosesMidReviewLeavesItUnavailableAndNoPhantomPresence(t *t
 	svc := e.service(router)
 	done := make(chan designagent.ReviewOutcome, 1)
 	go func() {
-		out, _ := svc.ReviewDesign(t.Context(), designagent.Caller{AgentID: "a2", Cwd: e.project}, designagent.ReviewArgs{})
+		out, _ := svc.ReviewDesign(t.Context(), designagent.Caller{AgentID: "a2", Cwd: e.project}, designagent.ReviewArgs{ExpectedDesign: id})
 		done <- out
 	}()
 	for m := p.recv(); m["type"] != "design.review"; m = p.recv() {
@@ -195,7 +195,7 @@ func TestADesktopThatClosesMidReviewLeavesItUnavailableAndNoPhantomPresence(t *t
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		out, _ := svc.ReviewDesign(t.Context(), designagent.Caller{AgentID: "a2", Cwd: e.project}, designagent.ReviewArgs{})
+		out, _ := svc.ReviewDesign(t.Context(), designagent.Caller{AgentID: "a2", Cwd: e.project}, designagent.ReviewArgs{ExpectedDesign: id})
 		if out.Reason == designagent.ReasonNoDesktop {
 			return
 		}

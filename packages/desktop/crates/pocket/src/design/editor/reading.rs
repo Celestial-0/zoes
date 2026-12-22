@@ -1,4 +1,3 @@
-/// What a read of the design is for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Reading {
     Reload,

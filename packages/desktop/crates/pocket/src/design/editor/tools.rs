@@ -224,19 +224,27 @@ enum Left {
     Quiet(String),
 }
 
+const OFFLINE: &str = "Offline.";
+
 #[derive(Default)]
 struct News {
     trouble: Option<String>,
     editing: Option<String>,
     agent: Option<String>,
     notice: Option<String>,
+    waiting: Option<&'static str>,
 }
 
 fn footer(news: News, rest: String, hint: Option<&str>, width: f32) -> Footer {
-    let News { trouble, editing, agent, notice } = news;
-    if let Some(trouble) = trouble {
+    let News { trouble, editing, agent, notice, waiting } = news;
+    if let Some(mut trouble) = trouble {
+        if let Some(waiting) = waiting {
+            let said = trouble.starts_with(OFFLINE);
+            trouble = format!("{trouble} {}", if said { waiting.trim_start_matches(OFFLINE).trim_start() } else { waiting });
+        }
         return Footer { left: Left::Trouble(trouble), right: None };
     }
+    let notice = waiting.map(str::to_string).or(notice);
     if let Some(editing) = editing {
         return Footer { left: Left::Editing(editing), right: notice };
     }
@@ -437,6 +445,7 @@ impl Editor {
             editing: self.selected.as_ref().filter(|_| !self.viewing_source).map(|s| format!("Editing {}", edit::kind(&s.pick.tag).to_lowercase())),
             agent: self.follow_line(),
             notice: self.notice.clone(),
+            waiting: self.pick_wait,
         };
         let says = footer(news, rest, hint, self.width());
         let line = |id: &'static str, text: String| div().id(id).min_w_0().truncate().child(text.clone()).tooltip(tip(text));
@@ -755,7 +764,7 @@ mod tests {
 
     #[test]
     fn an_unsaved_edit_is_said_over_everything_and_a_pick_over_the_agent() {
-        let all = || News { trouble: some("Offline"), editing: some("Editing headline"), agent: some("Codex"), notice: some("Exported") };
+        let all = || News { trouble: some("Offline"), editing: some("Editing headline"), agent: some("Codex"), notice: some("Exported"), waiting: None };
         assert_eq!(says(all(), 900.), Footer { left: Left::Trouble("Offline".into()), right: None });
         assert_eq!(says(News { trouble: None, ..all() }, 900.), Footer { left: Left::Editing("Editing headline".into()), right: some("Exported") });
     }
@@ -765,6 +774,17 @@ mod tests {
         let notice = || News { notice: some("Exported"), ..News::default() };
         assert_eq!(says(News { agent: some("Codex"), ..notice() }, 900.), Footer { left: Left::Agent("Codex".into()), right: some("Exported") });
         assert_eq!(says(notice(), 900.), Footer { left: Left::Quiet("Exported".into()), right: None });
+    }
+
+    #[test]
+    fn a_pick_on_its_way_to_the_chat_is_said_whatever_else_the_footer_says() {
+        let waits = |news: News| says(News { waiting: Some("Adding to chat…"), ..news }, 240.);
+        assert_eq!(waits(News { editing: some("Editing headline"), notice: some("Exported"), ..News::default() }).right, some("Adding to chat…"));
+        assert_eq!(waits(News { agent: some("Codex"), ..News::default() }).right, some("Adding to chat…"));
+        assert_eq!(waits(News::default()).left, Left::Quiet("Adding to chat…".into()));
+        assert_eq!(waits(News { trouble: some("Couldn't save."), ..News::default() }).left, Left::Trouble("Couldn't save. Adding to chat…".into()));
+        let offline = News { trouble: some("Offline. Your edit is kept."), waiting: Some("Offline. Added to chat later."), ..News::default() };
+        assert_eq!(says(offline, 240.).left, Left::Trouble("Offline. Your edit is kept. Added to chat later.".into()));
     }
 
     #[test]

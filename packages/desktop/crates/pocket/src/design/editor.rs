@@ -75,6 +75,7 @@ pub(crate) struct Editor {
     source_rev: Option<i64>,
     pub(super) source_shortened: bool,
     pub(super) notice: Option<String>,
+    pub(crate) pick_wait: Option<&'static str>,
     /// Whether the design shows in this window: the pane parks the page when something covers it.
     pub(crate) covered: bool,
     stand_in: stand_in::StandIn,
@@ -153,6 +154,7 @@ impl Editor {
             source_rev: None,
             source_shortened: false,
             notice: None,
+            pick_wait: None,
             covered: false,
             stand_in: stand_in::StandIn::default(),
             capturing: false,
@@ -503,7 +505,6 @@ impl Editor {
         }
     }
 
-    /// Whether the edit field holds something not applied yet.
     pub(super) fn typing(&self, cx: &App) -> bool {
         let Some(selected) = &self.selected else { return false };
         self.action.takes_value() && edit::changes(self.action, &self.value.read(cx).value(), selected.text.as_deref())

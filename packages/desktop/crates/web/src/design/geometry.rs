@@ -67,7 +67,7 @@ pub struct Stage {
     pub zoom: Zoom,
     /// How far the frame has been moved from the middle of the pane, in pane pixels.
     pub pan: (f32, f32),
-    /// How much of the pane's foot something stands over.
+    /// In pane pixels, from the pane's foot.
     pub covered: f32,
 }
 

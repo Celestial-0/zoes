@@ -155,7 +155,7 @@ func TestAStaleRevisionIsAConflictAndSavesNothing(t *testing.T) {
 	}
 }
 
-func TestAnUpdateAndALaterSliceMustNameTheBoundDesign(t *testing.T) {
+func TestAnUpdateALaterSliceAndAReviewMustNameTheBoundDesign(t *testing.T) {
 	f := newFixture(t)
 	f.withDesigns(t)
 	made := f.ok(t, "design_save", `{"title":"Kyoto","html":"<h1>Kyoto</h1>"}`)
@@ -166,6 +166,8 @@ func TestAnUpdateAndALaterSliceMustNameTheBoundDesign(t *testing.T) {
 		{"design_save", `{"html":"<p>x</p>","expectedDesignId":` + other + `,"expectedContentRev":1}`, "conflict"},
 		{"design_read", `{"offset":4,"expectedContentRev":1}`, "invalid_request"},
 		{"design_read", `{"offset":4,"expectedDesignId":` + other + `,"expectedContentRev":1}`, "conflict"},
+		{"design_review", `{}`, "invalid_request"},
+		{"design_review", `{"expectedDesignId":` + other + `}`, "conflict"},
 	} {
 		if sc, isErr := f.call(t, c.tool, c.args); !isErr || errorCode(sc) != c.code {
 			t.Errorf("%s %s: %v, want %s", c.tool, c.args, sc, c.code)
@@ -179,8 +181,8 @@ func TestAnUpdateAndALaterSliceMustNameTheBoundDesign(t *testing.T) {
 func TestReviewWithNoDesktopIsAnUnavailableResultNotAPass(t *testing.T) {
 	f := newFixture(t)
 	f.withDesigns(t)
-	f.ok(t, "design_save", `{"title":"Kyoto","html":"<h1>Kyoto</h1>"}`)
-	got := f.ok(t, "design_review", `{"viewports":["phone"],"targets":["h1"]}`)
+	made := f.ok(t, "design_save", `{"title":"Kyoto","html":"<h1>Kyoto</h1>"}`)
+	got := f.ok(t, "design_review", `{"expectedDesignId":`+jsonString(made["designId"].(string))+`,"viewports":["phone"],"targets":["h1"]}`)
 	if got["status"] != "unavailable" || got["reason"] != "no_desktop" || got["captures"] != nil || got["contentRev"] != float64(1) {
 		t.Fatalf("got %v", got)
 	}
@@ -189,13 +191,14 @@ func TestReviewWithNoDesktopIsAnUnavailableResultNotAPass(t *testing.T) {
 func TestReviewTheDesktopNeverAnswersTimesOutAndACancelledCallStops(t *testing.T) {
 	f := newFixture(t)
 	d := f.withDesigns(t)
-	f.ok(t, "design_save", `{"title":"Kyoto","html":"<h1>Kyoto</h1>"}`)
+	made := f.ok(t, "design_save", `{"title":"Kyoto","html":"<h1>Kyoto</h1>"}`)
 	sent := make(chan any, 8)
 	desk := &designagent.Desktop{Done: make(chan struct{}), Send: func(_ context.Context, m any) error { sent <- m; return nil }}
 	t.Cleanup(d.router.Connect(desk))
 	d.router.Present(desk, "parent")
 
-	got := f.ok(t, "design_review", `{}`)
+	args := `{"expectedDesignId":` + jsonString(made["designId"].(string)) + `}`
+	got := f.ok(t, "design_review", args)
 	if got["status"] != "unavailable" || got["reason"] != "timeout" {
 		t.Fatalf("timeout: %v", got)
 	}
@@ -203,7 +206,7 @@ func TestReviewTheDesktopNeverAnswersTimesOutAndACancelledCallStops(t *testing.T
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan map[string]any, 1)
 	go func() {
-		res, _ := f.tools.Call(ctx, Grant{Terminal: "t-parent"}, "design_review", json.RawMessage(`{}`))
+		res, _ := f.tools.Call(ctx, Grant{Terminal: "t-parent"}, "design_review", json.RawMessage(args))
 		done <- res
 	}()
 	var asked proto.DesignReview

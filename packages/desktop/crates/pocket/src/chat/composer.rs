@@ -315,7 +315,6 @@ impl ComposerState {
         f(&mut self.drafts.parked_mut(agent).1)
     }
 
-    /// Edits every chat's draft, the one in the input and the parked ones.
     pub(crate) fn edit_drafts(&mut self, cx: &mut Context<Self>, mut f: impl FnMut(&mut Draft)) {
         f(&mut self.draft);
         self.drafts.all_parked().for_each(|(_, draft)| f(draft));

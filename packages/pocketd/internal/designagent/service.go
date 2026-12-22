@@ -246,6 +246,9 @@ type ReviewArgs struct {
 	// Targets are selectors to measure; the first is also what the pointer goes to.
 	Targets     []string
 	ExpectedRev int64
+	// ExpectedDesign is the DesignID the agent means; a review must name it, or it could be of another design the chat
+	// was bound to since.
+	ExpectedDesign string
 }
 
 // ReviewOutcome is what a review found out. Only Status ok has Captures; unavailable and stale say why, and never
@@ -276,9 +279,15 @@ func (s *Service) ReviewDesign(ctx context.Context, c Caller, a ReviewArgs) (Rev
 			return ReviewOutcome{}, invalid("bad target")
 		}
 	}
+	if a.ExpectedDesign == "" {
+		return ReviewOutcome{}, invalid("a review needs expectedDesignId, the designId you read or saved")
+	}
 	d, err := s.Store.AgentDesign(access)
 	if err != nil {
 		return ReviewOutcome{}, err
+	}
+	if a.ExpectedDesign != d.ID {
+		return ReviewOutcome{}, design.ErrConflict
 	}
 	out := ReviewOutcome{DesignID: d.ID, ContentRev: d.ContentRev}
 	if a.ExpectedRev != 0 && a.ExpectedRev != d.ContentRev {

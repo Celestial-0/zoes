@@ -103,7 +103,6 @@ impl<T: Clone> Thumbs<T> {
         }
     }
 
-    /// `design` could not be read, so no picture of it comes.
     pub(crate) fn unread(&mut self, design: &str) {
         self.failed.extend(self.started.extract_if(|k| k.design == design));
     }
