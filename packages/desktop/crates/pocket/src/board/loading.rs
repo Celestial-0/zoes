@@ -55,7 +55,7 @@ impl Board {
                     .text_size(px(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(status_glyph(col, Status::None))
-                    .child(col.name())
+                    .child(i18n::t(col.name()))
                     .child(line(16., 10.));
                 let cards = (0..count).map(|_| {
                     div()

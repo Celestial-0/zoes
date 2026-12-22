@@ -54,9 +54,9 @@ pub(crate) fn remove_button(id: impl Into<ElementId>, remove: impl Fn(&ClickEven
 pub(crate) fn label(path: &Path) -> (String, String) {
     let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
     if name.starts_with(PASTED) && path.parent().and_then(Path::file_name).is_some_and(|d| d == "attachments") {
-        return ("Pasted text".into(), "Text".into());
+        return (i18n::t("Pasted text").into(), i18n::t("Text").into());
     }
-    let kind = path.extension().map_or_else(|| "File".into(), |e| e.to_string_lossy().to_uppercase());
+    let kind = path.extension().map_or_else(|| i18n::t("File").into(), |e| e.to_string_lossy().to_uppercase());
     (name, kind)
 }
 

@@ -8,6 +8,7 @@ use super::compact;
 use super::model::{self, Custom, Saved, Shortcut, Slot, canon, key_of, put, remove_key};
 use crate::actions::{self, FormatBold, FormatCode, FormatItalic, FormatLink, PageEdit};
 use gpui_kit::{KeyBinding, Keystroke};
+use i18n::{t, tf};
 use std::collections::BTreeMap;
 
 /// gpui-base's text-field bindings with a modifier besides Shift on this OS (`input/base/state.rs`, `text/state.rs`),
@@ -332,13 +333,13 @@ pub(crate) fn conflicts(rows: &[Shortcut], c: &Custom, row: usize, slot: Slot, k
     let mut notes = Vec::new();
     if let Some(what) = system(key) {
         notes.push(if cfg!(target_os = "macos") {
-            Note::new(Level::Refuse, format!("macOS uses **{g}** for {what}. Pick another shortcut."))
+            Note::new(Level::Refuse, tf("macOS uses **{}** for {}. Pick another shortcut.", &[&g, t(what)]))
         } else {
-            Note::new(Level::Warn, format!("GNOME uses **{g}** for {what}, so there it never reaches Zoes."))
+            Note::new(Level::Warn, tf("GNOME uses **{}** for {}, so there it never reaches Zoes.", &[&g, t(what)]))
         });
     }
     if me.chips(c).iter().any(|chip| chip.key == key && chip.slot != slot) {
-        notes.push(Note::new(Level::Refuse, format!("This action already has **{g}**.")));
+        notes.push(Note::new(Level::Refuse, tf("This action already has **{}**.", &[&g])));
         return notes;
     }
     let mut edited = c.clone();
@@ -346,55 +347,60 @@ pub(crate) fn conflicts(rows: &[Shortcut], c: &Custom, row: usize, slot: Slot, k
     let pool = pool_for(rows, &edited, Some(row));
     let Some(mine) = pool.iter().find(|h| h.row == Some(row) && h.key == key).map(|h| h.at) else { return notes };
     for b in pool.iter().filter(|b| b.key == key && b.row != Some(row) && overlap(place, b.place)) {
-        let (l, win) = (&b.label, mine > b.at);
-        let p = b.place.unwrap_or_default();
+        let (l, win) = (t(&b.label), mine > b.at);
+        let p = t(b.place.unwrap_or_default());
         let clash = |text: String| {
-            let tail = if b.kind == Kind::Set { " Change that set\u{2019}s modifier first." } else { "" };
+            let tail = if b.kind == Kind::Set { t(" Change that set\u{2019}s modifier first.") } else { "" };
             let rest = match b.row.map(|r| rows[r].keys(&edited).len()) {
                 _ if b.kind == Kind::Set => "",
-                Some(n) if n > 1 => " Replacing leaves it with its other shortcut.",
-                _ => " Replacing leaves it with no shortcut.",
+                Some(n) if n > 1 => t(" Replacing leaves it with its other shortcut."),
+                _ => t(" Replacing leaves it with no shortcut."),
             };
             Note { level: Level::Clash, text: format!("{text}{tail}{rest}"), other: b.row.filter(|_| b.kind == Kind::Row) }
         };
         let note = if place == b.place {
             if !b.kind.fixed() {
-                let there = b.place.map(|p| format!(" in the {p}")).unwrap_or_default();
-                clash(format!("**{g}** is already **{l}**{there}."))
+                let there = b.place.map(|p| tf(" in the {}", &[t(p)])).unwrap_or_default();
+                clash(tf("**{}** is already **{}**{}.", &[&g, l, &there]))
             } else if win {
-                Note::new(Level::Warn, format!("In the {p}, **{l}** loses **{g}**."))
+                Note::new(Level::Warn, tf("In the {}, **{}** loses **{}**.", &[p, l, &g]))
             } else {
-                Note::new(Level::Refuse, format!("In the {p}, **{g}** stays **{l}**, which comes first, so this shortcut would never run."))
+                Note::new(Level::Refuse, tf("In the {}, **{}** stays **{}**, which comes first, so this shortcut would never run.", &[p, &g, l]))
             }
         } else if place.is_none() {
             match (win, b.kind) {
                 (false, Kind::Prompt) => {
-                    Note::new(Level::Shared, format!("In a prompt with text selected, **{g}** is **{l}**. Everywhere else it runs **{mine_label}**."))
+                    Note::new(Level::Shared, tf("In a prompt with text selected, **{}** is **{}**. Everywhere else it runs **{}**.", &[&g, l, t(mine_label)]))
                 }
                 (false, Kind::Terminal) => {
-                    Note::new(Level::Shared, format!("In a terminal, **{g}** still goes to the program. Everywhere else it runs **{mine_label}**."))
+                    Note::new(Level::Shared, tf("In a terminal, **{}** still goes to the program. Everywhere else it runs **{}**.", &[&g, t(mine_label)]))
                 }
-                (false, _) => Note::new(Level::Shared, format!("In the {p}, **{g}** stays **{l}**. Everywhere else it runs **{mine_label}**.")),
+                (false, _) => Note::new(Level::Shared, tf("In the {}, **{}** stays **{}**. Everywhere else it runs **{}**.", &[p, &g, l, t(mine_label)])),
                 (true, Kind::Prompt) => {
-                    Note::new(Level::Warn, format!("Prompts lose **{g}** ({l}): your shortcut comes later in the keymap, so it runs first."))
+                    Note::new(Level::Warn, tf("Prompts lose **{}** ({}): your shortcut comes later in the keymap, so it runs first.", &[&g, l]))
                 }
-                (true, Kind::Base) if p == "Text fields" => Note::new(Level::Warn, format!("Text fields lose **{g}** ({l}): your shortcut runs before them.")),
-                (true, Kind::Base) => Note::new(Level::Warn, format!("Selectable text loses **{g}** ({l}): your shortcut runs before it.")),
-                (true, Kind::Page) => Note::new(Level::Warn, format!("Web pages lose **{g}** ({l}): your shortcut runs before them.")),
-                (true, _) => clash(format!("**{g}** is **{l}** in the {p}. Your shortcut comes later in the keymap, so it takes **{g}** there too.")),
+                (true, Kind::Base) if b.place == Some("Text fields") => {
+                    Note::new(Level::Warn, tf("Text fields lose **{}** ({}): your shortcut runs before them.", &[&g, l]))
+                }
+                (true, Kind::Base) => Note::new(Level::Warn, tf("Selectable text loses **{}** ({}): your shortcut runs before it.", &[&g, l])),
+                (true, Kind::Page) => Note::new(Level::Warn, tf("Web pages lose **{}** ({}): your shortcut runs before them.", &[&g, l])),
+                (true, _) => clash(tf("**{}** is **{}** in the {}. Your shortcut comes later in the keymap, so it takes **{}** there too.", &[&g, l, p, &g])),
             }
         } else {
-            let here = place.unwrap_or_default();
+            let here = t(place.unwrap_or_default());
             if win {
-                Note::new(Level::Shared, format!("In the {here}, **{g}** will be **{mine_label}**; everywhere else it stays **{l}**."))
+                Note::new(Level::Shared, tf("In the {}, **{}** will be **{}**; everywhere else it stays **{}**.", &[here, &g, t(mine_label), l]))
             } else {
-                clash(format!("**{g}** is **{l}**, which comes first in the {here} too, so this shortcut would never run."))
+                clash(tf("**{}** is **{}**, which comes first in the {} too, so this shortcut would never run.", &[&g, l, here]))
             }
         };
         notes.push(note);
     }
     if let Some(what) = readline_key(key).filter(|_| place.is_none() || place == Some("Terminal")) {
-        notes.push(Note::new(Level::Warn, format!("Terminal programs won\u{2019}t get **{g}** ({what}): your shortcut runs before the terminal sees it.")));
+        notes.push(Note::new(
+            Level::Warn,
+            tf("Terminal programs won\u{2019}t get **{}** ({}): your shortcut runs before the terminal sees it.", &[&g, t(what)]),
+        ));
     }
     notes.sort_by_key(|n| n.level);
     notes
@@ -431,12 +437,12 @@ pub(crate) fn blocked_text(blockers: &[Held]) -> (String, bool) {
     }
     let list = holders
         .iter()
-        .map(|(l, keys)| format!("**{}** now {} to **{l}**", keys.join(", "), if keys.len() > 1 { "belong" } else { "belongs" }))
+        .map(|(l, keys)| tf(if keys.len() > 1 { "**{}** now belong to **{}**" } else { "**{}** now belongs to **{}**" }, &[&keys.join(", "), t(l)]))
         .collect::<Vec<_>>()
-        .join("; ");
+        .join(t("; "));
     match blockers.iter().find(|b| b.kind == Kind::Set) {
-        Some(set) => (format!("{list}. Change {}\u{2019}s modifier first.", set.label), false),
-        None => (format!("{list}. Taking them back removes them there."), true),
+        Some(set) => (tf("{}. Change {}\u{2019}s modifier first.", &[&list, t(&set.label)]), false),
+        None => (tf("{}. Taking them back removes them there.", &[&list]), true),
     }
 }
 
@@ -448,7 +454,7 @@ pub(crate) fn restore_keys(rows: &[Shortcut], c: &mut Custom, row: usize, apply:
     let back: Vec<String> = rows[row].keys(&next).into_iter().filter(|k| !was.contains(k)).collect();
     let pool = pool(rows, &next);
     if let Some(b) = taken_by(rows, &pool, row, &back).first() {
-        return Err(format!("{} now belongs to {}", compact(&b.key), b.label));
+        return Err(tf("{} now belongs to {}", &[&compact(&b.key), t(&b.label)]));
     }
     *c = next;
     Ok(())
@@ -479,7 +485,7 @@ pub(crate) fn undo_remove(rows: &[Shortcut], c: &mut Custom, row: usize, key: &s
                 return Err(n.plain());
             }
             restore_keys(rows, c, row, |c| c.added.push((r.id.clone(), key.to_string())))?;
-            Ok(Some(format!("{} is back as an extra shortcut; {} keeps the built-in spot", compact(key), compact(&spot))))
+            Ok(Some(tf("{} is back as an extra shortcut; {} keeps the built-in spot", &[&compact(key), &compact(&spot)])))
         }
         _ => {
             restore_keys(rows, c, row, |c| match was_spot {

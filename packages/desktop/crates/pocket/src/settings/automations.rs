@@ -10,6 +10,7 @@ use chrono::Local;
 use gpui_kit::component::input::{Input, InputEvent};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use std::time::{Duration, Instant};
 use store::prefs::automations::ACCESSES;
 use store::{LaunchPick, Store};
@@ -120,11 +121,11 @@ fn set_grace(d: &mut Desktop, cx: &mut Context<Desktop>) {
 /// "3 automations · next run Thu 09:00".
 fn service_line(count: usize, next: Option<String>) -> String {
     let count = match count {
-        0 => "No automations yet".to_string(),
-        1 => "1 automation".to_string(),
-        n => format!("{n} automations"),
+        0 => t("No automations yet").to_string(),
+        1 => t("1 automation").to_string(),
+        n => tf("{} automations", &[&n.to_string()]),
     };
-    next.map_or(count.clone(), |at| format!("{count} · next run {at}"))
+    next.map_or(count.clone(), |at| tf("{} · next run {}", &[&count, &at]))
 }
 
 /// Automations whose run came due while pocketd was off.
@@ -134,13 +135,13 @@ fn missed(autos: &[Automation], now: i64) -> usize {
 
 /// Why nothing runs while pocketd is off, and what happens to what it missed.
 fn off_line(missed: usize, catch_up: bool) -> String {
-    let lead = "No automation runs until it\u{2019}s on.";
+    let lead = t("No automation runs until it\u{2019}s on.");
     match (missed, catch_up) {
         (0, _) => lead.into(),
-        (1, true) => format!("{lead} 1 run missed so far will catch up if it\u{2019}s within the grace window."),
-        (n, true) => format!("{lead} {n} runs missed so far will catch up if they are within the grace window."),
-        (1, false) => format!("{lead} 1 run missed so far will be skipped."),
-        (n, false) => format!("{lead} {n} runs missed so far will be skipped."),
+        (1, true) => tf("{} 1 run missed so far will catch up if it\u{2019}s within the grace window.", &[lead]),
+        (n, true) => tf("{} {} runs missed so far will catch up if they are within the grace window.", &[lead, &n.to_string()]),
+        (1, false) => tf("{} 1 run missed so far will be skipped.", &[lead]),
+        (n, false) => tf("{} {} runs missed so far will be skipped.", &[lead, &n.to_string()]),
     }
 }
 
@@ -169,7 +170,7 @@ impl Settings {
     fn every_row(&mut self, setting: &'static Setting, cx: &mut Context<Self>) -> Div {
         let pick = |_: &mut Settings, unit: usize, cx: &mut Context<Settings>| with_window(cx, move |s, window, cx| s.set_every_unit(unit, window, cx));
         self.every.field.decorate();
-        row(setting.label, setting.hint, self.every.view("automation-every", pick, cx))
+        row(t(setting.label), setting.hint, self.every.view("automation-every", pick, cx))
     }
 
     fn start_service(&mut self, cx: &mut Context<Self>) {
@@ -182,13 +183,13 @@ impl Settings {
     fn service_off(&mut self, cx: &mut Context<Self>) -> Div {
         let starting = self.starting.is_some_and(|t| t.elapsed() < STARTING);
         let (title, line) = if starting {
-            ("Starting Zoes\u{2019}s background service\u{2026}".to_string(), "This usually takes a few seconds".to_string())
+            (t("Starting Zoes\u{2019}s background service\u{2026}").to_string(), t("This usually takes a few seconds").to_string())
         } else {
             let missed = missed(&self.side.automations.items, now_ms());
-            ("Zoes\u{2019}s background service is off".to_string(), off_line(missed, self.store.automations.grace_hours > 0))
+            (t("Zoes\u{2019}s background service is off").to_string(), off_line(missed, self.store.automations.grace_hours > 0))
         };
-        let start =
-            (!starting).then(|| action("settings-start-service", "Start service").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.start_service(cx))));
+        let start = (!starting)
+            .then(|| action("settings-start-service", t("Start service")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.start_service(cx))));
         let text = div()
             .flex_1()
             .min_w_0()
@@ -220,9 +221,9 @@ impl Settings {
     fn runs_row(&mut self, cx: &mut Context<Self>) -> Div {
         let items = &self.side.automations.items;
         let next = up_next(items, 1).first().map(|&i| stamp(items[i].next_run_at, now_ms(), &Local));
-        let title = div().flex().items_center().gap(px(8.)).child(ui::dot(8., SUCCESS)).child("Zoes's background service is on");
+        let title = div().flex().items_center().gap(px(8.)).child(ui::dot(8., SUCCESS)).child(t("Zoes's background service is on"));
         let open = self.side.can_open_automations.then(|| {
-            action("settings-open-automations", "Open Automations")
+            action("settings-open-automations", t("Open Automations"))
                 .gap(px(6.))
                 .child(icon("external", 12., TEXT_3))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenAutomations)))
@@ -256,7 +257,7 @@ impl Settings {
                     this.write(None, cx, move |s, _| s.automations.toggle_day(day));
                 }))
         });
-        row(setting.label, setting.hint, div().flex().items_center().gap(px(10.)).child(time).child(div().flex().gap(px(4.)).children(days)))
+        row(t(setting.label), setting.hint, div().flex().items_center().gap(px(10.)).child(time).child(div().flex().gap(px(4.)).children(days)))
     }
 }
 

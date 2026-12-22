@@ -395,7 +395,7 @@ impl Render for Graph {
             .gap(px(6.))
             .cursor_pointer()
             .child(ui::disclosure(open, 12., TEXT_2))
-            .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child("Graph"))
+            .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(i18n::t("Graph")))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.open = !this.open;
                 this.reload(cx);

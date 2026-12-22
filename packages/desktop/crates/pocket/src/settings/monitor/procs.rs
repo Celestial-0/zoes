@@ -6,6 +6,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use hosts::stats::{Column, Line, ProcRow, hold, lines};
+use i18n::{t, tf};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -51,10 +52,10 @@ impl Settings {
             .flex()
             .items_center()
             .justify_between()
-            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child("Processes"))
-            .child(div().text_size(px(12.)).text_color(TEXT_3).child(format!("{count} processes \u{b7} CPU% is per core, like htop")));
+            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(t("Processes")))
+            .child(div().text_size(px(12.)).text_color(TEXT_3).child(tf("{} processes \u{b7} CPU% is per core, like htop", &[&count.to_string()])));
         let tree = m.tree;
-        let label = div().flex().items_center().gap(px(5.)).child(icon("metric-tree", 13., if tree { TEXT } else { TEXT_2 })).child("Tree");
+        let label = div().flex().items_center().gap(px(5.)).child(icon("metric-tree", 13., if tree { TEXT } else { TEXT_2 })).child(t("Tree"));
         let variant = if tree { ui::Variant::Secondary } else { ui::Variant::Ghost };
         let tree_toggle = crate::settings::machines::small("monitor-tree", variant, label).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
             this.monitor.tree = !this.monitor.tree;
@@ -79,7 +80,7 @@ impl Settings {
                         .text_size(px(11.5))
                         .text_color(if on { TEXT } else { TEXT_3 })
                         .hover(|d| d.text_color(TEXT))
-                        .child(format!("{label}{}", arrow.unwrap_or_default()))
+                        .child(format!("{}{}", t(label), arrow.unwrap_or_default()))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.monitor.sort = this.monitor.sort.press(column);
                             this.monitor.watch.held = None;
@@ -107,7 +108,7 @@ impl Settings {
                 this.monitor.watch.held = hovered.then(|| this.held_order(cx));
             }));
         let empty = (n == 0).then(|| {
-            let text = if count == 0 { "Loading processes\u{2026}".to_string() } else { "No process matches".to_string() };
+            let text = t(if count == 0 { "Loading processes\u{2026}" } else { "No process matches" });
             div().py(px(16.)).flex().justify_center().text_size(px(12.)).text_color(TEXT_3).child(text)
         });
         div()

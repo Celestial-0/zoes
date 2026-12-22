@@ -463,7 +463,7 @@ impl Sidebar {
             );
         }
         buttons.push(menu_button(path, menu.clone(), rf.menu.as_ref(), false, Self::send, cx));
-        let setup = p.setting_up.then(|| ui::busy(id(format!("aside-setup:{path}")), "Setting up…").into_any_element());
+        let setup = p.setting_up.then(|| ui::busy(id(format!("aside-setup:{path}")), i18n::t("Setting up…")).into_any_element());
         let mark = setup.or_else(|| p.rolled.and_then(|(s, n)| ui::tally(id(format!("aside-roll:{path}")), s, n)));
         let trail = ui::row_trail(mark, buttons, rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on_project(path));
         let (target, pointed, git) = (path.to_string(), path.to_string(), p.git);
@@ -534,7 +534,7 @@ impl Sidebar {
         if let Some(pinned) = &s.pinned {
             let open = pinned.open;
             let last = pinned.items.iter().rposition(|item| !matches!(item, PinnedItem::Tree { row: None, .. }));
-            let head = ui::section_head("aside-pinned", icon("pin", 14., TEXT), "Pinned", open, None, false)
+            let head = ui::section_head("aside-pinned", icon("pin", 14., TEXT), i18n::t("Pinned"), open, None, false)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::TogglePins)));
             let rows: Vec<(AnyElement, f32)> = pinned
                 .items
@@ -586,7 +586,7 @@ impl Sidebar {
                         .items_center()
                         .text_size(px(12.5))
                         .text_color(TEXT_4)
-                        .child("Drag projects here")
+                        .child(i18n::t("Drag projects here"))
                         .into_any_element(),
                     ui::SIDEBAR_ROW_H,
                 )],
@@ -628,7 +628,7 @@ impl Sidebar {
                     .text_size(px(12.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(TEXT_3)
-                    .child("Other")
+                    .child(i18n::t("Other"))
                     .child(ui::group_count(rows.len())),
             )
         });
@@ -658,7 +658,7 @@ impl Sidebar {
             .text_size(px(11.))
             .font_weight(FontWeight::BOLD)
             .text_color(TEXT_3)
-            .child("THREADS")
+            .child(i18n::t("THREADS"))
             .child(chevron)
             .children(roll)
             .when(!open && s.count > 0, |d| d.child(ui::group_count(s.count)))
@@ -763,11 +763,11 @@ impl Sidebar {
     }
 
     fn empty_space(&self, name: &str, cx: &mut Context<Self>) -> AnyElement {
-        let open = ui::button("space-empty-open", ui::Variant::Secondary, None, "Open folder\u{2026}")
+        let open = ui::button("space-empty-open", ui::Variant::Secondary, None, i18n::t("Open folder\u{2026}"))
             .h(px(26.))
             .text_size(px(12.5))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::OpenFolder)));
-        let clone = ui::button("space-empty-clone", ui::Variant::Secondary, None, "Clone\u{2026}")
+        let clone = ui::button("space-empty-clone", ui::Variant::Secondary, None, i18n::t("Clone\u{2026}"))
             .h(px(26.))
             .text_size(px(12.5))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::CloneProject)));
@@ -782,8 +782,8 @@ impl Sidebar {
             .text_size(px(12.5))
             .text_color(TEXT_3)
             .child(icon("folder", 22., TEXT_4))
-            .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(format!("No projects on {name} yet")))
-            .child("Open a folder that's already there, or clone a repository onto it.")
+            .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(i18n::tf("No projects on {} yet", &[name])))
+            .child(i18n::t("Open a folder that's already there, or clone a repository onto it."))
             .child(div().flex().gap(px(6.)).child(open).child(clone))
             .into_any_element()
     }

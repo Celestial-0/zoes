@@ -9,6 +9,7 @@ path = "src/ui.rs"
 
 [dependencies]
 gpui-kit.workspace = true
+i18n.workspace = true
 theme.workspace = true
 image = { workspace = true, features = ["webp"] }
 

@@ -327,7 +327,7 @@ impl Setting {
             _ => &[],
         };
         let listed = options.iter().enumerate().filter(move |(i, _)| self.lists(store, live, *i)).map(|(_, o)| *o);
-        [self.label, self.group].into_iter().chain(self.hint).chain(listed)
+        [self.label, self.group].into_iter().chain(self.hint).chain(listed).flat_map(|f| [f, i18n::t(f)])
     }
 }
 

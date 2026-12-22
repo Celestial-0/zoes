@@ -24,13 +24,13 @@ impl Grouping {
     pub(crate) const ALL: [Self; 5] = [Self::Status, Self::Project, Self::Agent, Self::Priority, Self::None];
 
     pub(crate) fn name(self) -> &'static str {
-        match self {
+        i18n::t(match self {
             Self::Status => "Status",
             Self::Project => "Project",
             Self::Agent => "Agent",
             Self::Priority => "Priority",
             Self::None => "No grouping",
-        }
+        })
     }
 
     fn key(self, ticket: &Ticket) -> GroupKey {
@@ -189,7 +189,7 @@ impl Board {
                 .unwrap_or_else(|| std::path::Path::new(folder).file_name().and_then(|name| name.to_str()).unwrap_or(folder).to_string()),
             GroupKey::Agent(agent) => self.agent_name(agent),
             GroupKey::Priority(priority) => priority_name(*priority).to_string(),
-            GroupKey::All => "All tickets".into(),
+            GroupKey::All => i18n::t("All tickets").into(),
         }
     }
 
@@ -301,7 +301,7 @@ impl Board {
         let hide = ui::menu_row("board-group-hide", "minus", "Hide column", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             this.groups.hidden.insert(hide_key.clone());
             let name = this.group_name(&hide_key);
-            this.toast(format!("Hid {name} · find it under Hidden columns"), Vec::new(), cx);
+            this.toast(i18n::tf("Hid {} · find it under Hidden columns", &[&name]), Vec::new(), cx);
             cx.emit(BoardEvent::CloseMenus);
             cx.emit(BoardEvent::Changed);
         }));
@@ -368,7 +368,7 @@ impl Board {
                     .flex_col()
                     .gap(px(4.))
                     .p(px(6.))
-                    .child(div().px(px(8.)).py(px(4.)).text_size(px(12.)).text_color(TEXT_3).child("Hidden columns"))
+                    .child(div().px(px(8.)).py(px(4.)).text_size(px(12.)).text_color(TEXT_3).child(i18n::t("Hidden columns")))
                     .children(hidden)
             }))
     }

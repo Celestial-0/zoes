@@ -5,6 +5,7 @@ use crate::settings::side::{AddFormSide, EditSide};
 use crate::settings::{HostsAct, Settings, SettingsEvent};
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
+use i18n::{t, tf};
 use theme::*;
 
 /// How far below the page's top a sheet hangs, as the share of the window's height.
@@ -12,7 +13,7 @@ pub(crate) const SHEET_DROP: f32 = 0.06;
 
 /// "Blank fields use what ~/.ssh/config says for devbox; …", under an alias's fields.
 fn alias_note(name: &str) -> String {
-    format!("Blank fields use what ~/.ssh/config says for {name}; its key and jump host stay as they are.")
+    tf("Blank fields use what ~/.ssh/config says for {}; its key and jump host stay as they are.", &[name])
 }
 
 const KEYS_NOTE: &str = "Signs in with your SSH keys and ~/.ssh/config.";
@@ -24,7 +25,7 @@ fn field(label: &'static str, state: &Entity<InputState>, mono: bool, focused: b
         .flex()
         .flex_col()
         .gap(px(6.))
-        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(label))
+        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(t(label)))
         .child(input(state, mono, focused))
 }
 
@@ -111,7 +112,7 @@ impl Settings {
     pub(in crate::settings) fn add_sheet(&self, form: &AddFormSide, at: (f32, f32), cx: &mut Context<Self>) -> Div {
         let key = match &form.key_file {
             Some(path) => {
-                div().flex().items_center().gap(px(6.)).child("Signs in with").child(div().font_family(MONO).text_color(TEXT).child(path.clone())).child(
+                div().flex().items_center().gap(px(6.)).child(t("Signs in with")).child(div().font_family(MONO).text_color(TEXT).child(path.clone())).child(
                     div()
                         .id("machine-key-clear")
                         .size(px(24.))
@@ -125,7 +126,7 @@ impl Settings {
                         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::ClearKeyFile)))),
                 )
             }
-            None => div().flex().flex_wrap().items_center().gap(px(6.)).child(KEYS_NOTE).child(
+            None => div().flex().flex_wrap().items_center().gap(px(6.)).child(t(KEYS_NOTE)).child(
                 div()
                     .id("machine-key-file")
                     .cursor_pointer()
@@ -134,7 +135,7 @@ impl Settings {
                     .underline()
                     .text_decoration_color(SEPARATOR_STRONG)
                     .hover(|d| d.text_decoration_color(ACCENT_LINK))
-                    .child("Use a key file\u{2026}")
+                    .child(t("Use a key file\u{2026}"))
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::PickKeyFile)))),
             ),
         };
@@ -156,12 +157,17 @@ impl Settings {
         .chain(form.error.clone().map(|e| form_error("machine-add-error", e).into_any_element()))
         .collect();
         let close = |_: &mut Settings, cx: &mut Context<Settings>| cx.emit(SettingsEvent::Hosts(HostsAct::CloseAdd));
-        let cancel =
-            ui::button("machine-add-cancel", ui::Variant::Secondary, None, "Cancel").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| close(this, cx)));
-        let connect = ui::button("machine-add-connect", ui::Variant::Primary, None, "Connect")
+        let cancel = ui::button("machine-add-cancel", ui::Variant::Secondary, None, t("Cancel"))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| close(this, cx)));
+        let connect = ui::button("machine-add-connect", ui::Variant::Primary, None, t("Connect"))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Add))));
-        let add =
-            Sheet { id: "machine-add", title: "Add a machine".into(), body, fine: "Nothing is changed in your ~/.ssh".into(), buttons: vec![cancel, connect] };
+        let add = Sheet {
+            id: "machine-add",
+            title: t("Add a machine").into(),
+            body,
+            fine: t("Nothing is changed in your ~/.ssh").into(),
+            buttons: vec![cancel, connect],
+        };
         sheet(add, close, at, cx)
     }
 
@@ -172,7 +178,7 @@ impl Settings {
         let name = row.shown.clone();
         let (alias, line) = match &row.host.target {
             agents::hosts::Target::Alias { name, .. } => (true, alias_note(name)),
-            _ => (false, KEYS_NOTE.to_string()),
+            _ => (false, t(KEYS_NOTE).to_string()),
         };
         let fields = match alias {
             true => vec![
@@ -195,11 +201,11 @@ impl Settings {
             .chain(form.error.clone().map(|e| form_error("machine-edit-error", e).into_any_element()))
             .collect();
         let close = |_: &mut Settings, cx: &mut Context<Settings>| cx.emit(SettingsEvent::Hosts(HostsAct::CloseEdit));
-        let cancel =
-            ui::button("machine-edit-cancel", ui::Variant::Secondary, None, "Cancel").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| close(this, cx)));
-        let save = ui::button("machine-edit-save", ui::Variant::Primary, None, "Save")
+        let cancel = ui::button("machine-edit-cancel", ui::Variant::Secondary, None, t("Cancel"))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| close(this, cx)));
+        let save = ui::button("machine-edit-save", ui::Variant::Primary, None, t("Save"))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::SaveEdit))));
-        let edit = Sheet { id: "machine-edit", title: format!("Edit {name}"), body, fine: format!("Saving reconnects {name}."), buttons: vec![cancel, save] };
+        let edit = Sheet { id: "machine-edit", title: tf("Edit {}", &[&name]), body, fine: tf("Saving reconnects {}.", &[&name]), buttons: vec![cancel, save] };
         Some(sheet(edit, close, at, cx))
     }
 }

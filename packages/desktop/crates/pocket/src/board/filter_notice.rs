@@ -44,9 +44,9 @@ impl Board {
             let mut filters = self.filters.clone();
             filters.query.clear();
             let n = count(&filters);
-            let clear = if n == 0 { "Clear search".to_string() } else { format!("Clear search · shows {n}") };
+            let clear = if n == 0 { i18n::t("Clear search").to_string() } else { i18n::tf("Clear search · shows {}", &[&n.to_string()]) };
             recovery_row(
-                recovery_label("Search", format!("“{}”", self.filters.query)),
+                recovery_label(i18n::t("Search"), format!("“{}”", self.filters.query)),
                 bar_button("board-filtered-search", Variant::Secondary, None, clear)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.set_search(false, window, cx))),
             )
@@ -55,11 +55,11 @@ impl Board {
             let mut filters = self.filters.clone();
             filters.clear(cat);
             let n = count(&filters);
-            let remove = if n == 0 { "Remove".to_string() } else { format!("Remove · shows {n}") };
-            let operator = if self.filters.is_not(cat) { "is not" } else { "is" };
+            let remove = if n == 0 { i18n::t("Remove").to_string() } else { i18n::tf("Remove · shows {}", &[&n.to_string()]) };
+            let operator = i18n::t(if self.filters.is_not(cat) { "is not" } else { "is" });
             let value = div().flex().items_center().gap(px(6.)).child(div().text_color(TEXT_2).child(operator)).child(self.filter_token_value(cat));
             recovery_row(
-                recovery_label(cat.name(), value),
+                recovery_label(i18n::t(cat.name()), value),
                 bar_button(("board-remove-rule", i), Variant::Secondary, None, remove).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.filters.clear(cat);
                     cx.emit(BoardEvent::Filtered);
@@ -76,11 +76,11 @@ impl Board {
         let closed = matches_closed.map(|n| {
             recovery_row(
                 div().text_size(px(12.)).text_color(TEXT_3).child(if n == 1 {
-                    "1 closed ticket matches".to_string()
+                    i18n::t("1 closed ticket matches").to_string()
                 } else {
-                    format!("{n} closed tickets match")
+                    i18n::tf("{} closed tickets match", &[&n.to_string()])
                 }),
-                bar_button("board-filtered-closed", Variant::Secondary, None, "Show closed").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                bar_button("board-filtered-closed", Variant::Secondary, None, i18n::t("Show closed")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.show_closed = true;
                     cx.emit(BoardEvent::Changed);
                     cx.notify();
@@ -89,7 +89,7 @@ impl Board {
         });
         let combined = fields.len() + usize::from(query) > 1;
         let clear = combined.then(|| {
-            bar_button("board-filtered-clear", Variant::Ghost, None, "Clear all")
+            bar_button("board-filtered-clear", Variant::Ghost, None, i18n::t("Clear all"))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_filters(window, cx)))
         });
         div()
@@ -102,12 +102,12 @@ impl Board {
             .items_center()
             .gap(px(8.))
             .child(div().size(px(40.)).rounded(px(20.)).bg(FILL_2).flex().items_center().justify_center().child(icon("filter", 20., TEXT_2)))
-            .child(div().mt(px(6.)).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("No tickets match"))
-            .child(div().text_size(px(13.)).text_color(TEXT_3).child(if combined {
+            .child(div().mt(px(6.)).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(i18n::t("No tickets match")))
+            .child(div().text_size(px(13.)).text_color(TEXT_3).child(i18n::t(if combined {
                 "Together these hide everything. Remove one to see tickets again:"
             } else {
                 "This is hiding everything:"
-            }))
+            })))
             .child(div().w_full().max_w(px(560.)).rounded(px(14.)).border_1().border_color(HAIRLINE).children(search).children(rules).children(closed))
             .children(clear)
     }

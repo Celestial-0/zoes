@@ -37,9 +37,9 @@ pub struct Form {
 
 impl Form {
     pub fn new(window: &mut Window, cx: &mut Context<Board>) -> (Self, Vec<Subscription>) {
-        let title = cx.new(|cx| InputState::new(window, cx).placeholder(TITLE_PLACEHOLDER));
+        let title = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t(TITLE_PLACEHOLDER)));
         let prompt = cx.new(|cx| description::input(window, cx, 2, 18));
-        let reply = cx.new(|cx| TextareaState::new(window, cx).placeholder("Answer the agent…").auto_grow(2, 8));
+        let reply = cx.new(|cx| TextareaState::new(window, cx).placeholder(i18n::t("Answer the agent…")).auto_grow(2, 8));
         let activity = Activity::new(window, cx);
         let subs = vec![
             cx.subscribe(&title, |this, _, ev: &InputEvent, cx| this.ticket_page_typed(ev, cx)),

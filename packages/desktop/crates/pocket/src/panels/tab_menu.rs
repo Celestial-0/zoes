@@ -112,7 +112,7 @@ fn frame<E: Styled>(menu: E) -> E {
 /// A shut menu on its way out: drawn as it was, taking no pointer or keys.
 pub(super) fn leaving_view(look: &Look) -> Div {
     let typed = !look.query.is_empty();
-    let field = div().text_size(px(13.)).text_color(if typed { TEXT } else { TEXT_4 }).child(if typed { look.query.clone() } else { "Search".into() });
+    let field = div().text_size(px(13.)).text_color(if typed { TEXT } else { TEXT_4 }).child(if typed { look.query.clone() } else { i18n::t("Search").into() });
     frame(div()).child(search_face(field)).children(look.rows.iter().map(row_face))
 }
 

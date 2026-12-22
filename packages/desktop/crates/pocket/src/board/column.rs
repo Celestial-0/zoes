@@ -47,7 +47,7 @@ impl Board {
         }));
         let hide = ui::menu_row("board-column-hide", "minus", "Hide column", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             set_away(col, true, &mut this.tucked, &mut this.show_closed);
-            this.toast(format!("Hid {} · find it under Hidden columns", col.name()), Vec::new(), cx);
+            this.toast(i18n::tf("Hid {} · find it under Hidden columns", &[i18n::t(col.name())]), Vec::new(), cx);
             cx.emit(BoardEvent::CloseMenus);
             cx.emit(BoardEvent::Changed);
         }));
@@ -91,7 +91,7 @@ impl Board {
                 .cursor_pointer()
                 .child(status_glyph(col, Status::None))
                 .child(div().text_size(px(12.)).text_color(TEXT_3).child(self.columns[col as usize].len().to_string()))
-                .child(div().px(px(3.)).text_center().text_size(px(10.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(col.name()))
+                .child(div().px(px(3.)).text_center().text_size(px(10.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(i18n::t(col.name())))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.collapsed[col as usize] = false;
                     this.unfolded[col as usize] = true;
@@ -114,7 +114,7 @@ impl Board {
                     .py(px(6.))
                     .text_size(px(12.))
                     .text_color(TEXT_3)
-                    .child(format!("{} of {} working. The next one starts when a slot frees.", this.busy, this.tickets.limit,))
+                    .child(i18n::tf("{} of {} working. The next one starts when a slot frees.", &[&this.busy.to_string(), &this.tickets.limit.to_string()]))
                     .into_any_element()
             }),
         )
@@ -177,5 +177,5 @@ fn drop_message(ok: bool, text: &'static str) -> Div {
         .text_size(px(12.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(if ok { TEXT } else { FAILED_TEXT });
-    if ok { body.child(text) } else { body.child(icon("x", 12., FAILED_TEXT)).child(format!("Can’t drop here · {text}")) }
+    if ok { body.child(text) } else { body.child(icon("x", 12., FAILED_TEXT)).child(i18n::tf("Can’t drop here · {}", &[text])) }
 }

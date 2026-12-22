@@ -1,6 +1,7 @@
 use crate::accounts::{self, Host};
 use crate::settings::fields::filter_matches;
 use daemon::Account;
+use i18n::{t, tf};
 use store::LaunchPick;
 use theme::provider_name;
 
@@ -78,18 +79,18 @@ pub(super) fn rows<'a>(machines: &[Mach<'a>], scope: &Scope, query: &str) -> Vec
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+    format!("{n} {}", t(if n == 1 { one } else { many }))
 }
 
 /// The filter field's hint: what it filters, and where.
 pub(super) fn placeholder(machines: &[Mach], scope: &Scope) -> String {
     match scope {
         Scope::All => {
-            format!("Filter {} on {}", plural(machines.iter().map(count).sum(), "account", "accounts"), plural(machines.len(), "machine", "machines"))
+            tf("Filter {} on {}", &[&plural(machines.iter().map(count).sum(), "account", "accounts"), &plural(machines.len(), "machine", "machines")])
         }
         _ => {
             let shown: Vec<&Mach> = machines.iter().filter(|m| scope.includes(m.host)).collect();
-            format!("Filter {} on {}", plural(shown.iter().map(|m| count(m)).sum(), "account", "accounts"), shown.first().map_or("", |m| m.title))
+            tf("Filter {} on {}", &[&plural(shown.iter().map(|m| count(m)).sum(), "account", "accounts"), shown.first().map_or("", |m| m.title)])
         }
     }
 }
@@ -100,21 +101,21 @@ pub(super) fn match_line(rows: &[Row], machines: &[Mach], scope: &Scope, query: 
     if query.trim().is_empty() || found.is_empty() {
         return None;
     }
-    let n = if found.len() == 1 { "1 match".to_string() } else { format!("{} matches", found.len()) };
+    let n = if found.len() == 1 { t("1 match").to_string() } else { tf("{} matches", &[&found.len().to_string()]) };
     let on = match scope {
         Scope::All => plural(found.iter().map(|r| r.machine).collect::<std::collections::BTreeSet<_>>().len(), "machine", "machines"),
         _ => machines[found[0].machine].title.to_string(),
     };
-    Some(format!("{n} on {on}"))
+    Some(tf("{} on {}", &[&n, &on]))
 }
 
 /// The line for a search with no match, where it looked.
 pub(super) fn no_match(query: &str, scope: &Scope, machines: &[Mach]) -> String {
     let at = match scope {
-        Scope::All => "on any machine".to_string(),
-        _ => format!("on {}", machines.iter().find(|m| scope.includes(m.host)).map_or("", |m| m.title)),
+        Scope::All => t("on any machine").to_string(),
+        _ => tf("on {}", &[machines.iter().find(|m| scope.includes(m.host)).map_or("", |m| m.title)]),
     };
-    format!("No account matches \u{201c}{}\u{201d} {at}.", query.trim())
+    tf("No account matches \u{201c}{}\u{201d} {}.", &[query.trim(), &at])
 }
 
 #[cfg(test)]

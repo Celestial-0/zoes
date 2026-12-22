@@ -35,7 +35,7 @@ pub struct Composer {
 
 impl Composer {
     pub fn new(window: &mut Window, cx: &mut Context<Board>) -> (Self, Vec<Subscription>) {
-        let title = cx.new(|cx| InputState::new(window, cx).placeholder(TITLE_PLACEHOLDER));
+        let title = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t(TITLE_PLACEHOLDER)));
         let description = cx.new(|cx| description::input(window, cx, 3, 9));
         let subs = vec![
             cx.subscribe(&title, |this, _, ev: &InputEvent, cx| {
@@ -125,7 +125,7 @@ impl Board {
             .font_weight(FontWeight::MEDIUM)
             .text_color(if primary { ON_TEXT } else { TEXT })
             .child(icon("plus", 12., if primary { ON_TEXT } else { TEXT }))
-            .child("New")
+            .child(i18n::t("New"))
             .children((!compact).then(|| if primary { super::parts::key_chip("N", rgba(0x0000001a)) } else { kbd("N") }))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.focus_composer(window, cx)))
     }
@@ -244,11 +244,11 @@ impl Board {
             .child(title)
             .children(
                 (title_empty && c.missing_title)
-                    .then(|| div().px(px(4.)).text_size(px(12.)).text_color(FAILED).child("Add a title — it’s what the agent starts from.")),
+                    .then(|| div().px(px(4.)).text_size(px(12.)).text_color(FAILED).child(i18n::t("Add a title — it’s what the agent starts from."))),
             )
             .child(description::editor(&c.description, cx).mx(px(4.)).mt(px(4.)));
         let head = if hero {
-            div().px(px(17.)).pt(px(19.)).text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).child("What should an agent do?")
+            div().px(px(17.)).pt(px(19.)).text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).child(i18n::t("What should an agent do?"))
         } else {
             let close =
                 ui::icon_button_sized("board-composer-x", "x", 24., TEXT_3).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_composer(cx)));
@@ -263,10 +263,10 @@ impl Board {
                 .text_color(TEXT_2)
                 .child(self.field_chip(Surface::Composer, Field::Project, cx))
                 .child(icon("chevron-right", 11., TEXT_4))
-                .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT).child("New ticket"))
+                .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(i18n::t("New ticket")))
                 .children((c.restored && c.typed(cx)).then(|| {
-                    div().flex().items_center().gap(px(6.)).child(ui::card_pill().child("Draft")).child(
-                        ui::button("board-draft-discard", Variant::Ghost, None, "Discard").h(px(24.)).on_click(cx.listener(
+                    div().flex().items_center().gap(px(6.)).child(ui::card_pill().child(i18n::t("Draft"))).child(
+                        ui::button("board-draft-discard", Variant::Ghost, None, i18n::t("Discard")).h(px(24.)).on_click(cx.listener(
                             |this, _: &ClickEvent, window, cx| {
                                 this.composer.clear(window, cx);
                                 this.composer.title.update(cx, |s, cx| s.focus(window, cx));
@@ -287,7 +287,7 @@ impl Board {
             .gap(px(8.))
             .child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(px(6.)).children(fields.map(|f| self.field_chip(Surface::Composer, f, cx))))
             .child(slot_meter(self.busy, self.tickets.limit));
-        let add = ui::button("board-add", Variant::Secondary, None, "Add to To do")
+        let add = ui::button("board-add", Variant::Secondary, None, i18n::t("Add to To do"))
             .child(compose_keys(if description { "⌥ ↵" } else { "↵" }))
             .when(ready, |d| d.on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::Create(Submit::Add)))))
             .when(!ready, |d| d.opacity(0.5).cursor_default());
@@ -331,11 +331,11 @@ impl Board {
             .text_center()
             .text_size(px(12.))
             .text_color(TEXT_3)
-            .child("Tickets you add land in To do. Press")
+            .child(i18n::t("Tickets you add land in To do. Press"))
             .child(kbd("N"))
-            .child("from anywhere to add one,")
+            .child(i18n::t("from anywhere to add one,"))
             .child(compose_keys("⇧ ⌘ ↵"))
-            .child("to start it right away.");
+            .child(i18n::t("to start it right away."));
         div()
             .flex_1()
             .min_h_0()

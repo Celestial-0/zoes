@@ -6,6 +6,7 @@ use crate::pick_menu::grouped;
 use crate::themes::{Custom, SYSTEM, chosen, find, in_use, name, system_theme};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::t;
 use store::{Appearance, Store};
 use theme::*;
 
@@ -74,11 +75,11 @@ fn menu(custom: &[Custom], only: Option<bool>) -> Vec<Row> {
     let wanted = |dark: bool| only.is_none_or(|only| only == dark);
     let built_in =
         |dark: bool| presets().iter().filter(|p| p.theme.dark == dark).map(|p| Choice { value: p.id.into(), label: p.theme.name.clone() }).collect::<Vec<_>>();
-    let system = only.is_none().then(|| (None, vec![Choice { value: SYSTEM.into(), label: "System".into() }]));
+    let system = only.is_none().then(|| (None, vec![Choice { value: SYSTEM.into(), label: t("System").into() }]));
     let groups =
-        [("Light", false), ("Dark", true)].into_iter().filter(|(_, dark)| wanted(*dark)).map(|(group, dark)| (Some(group.to_string()), built_in(dark)));
+        [("Light", false), ("Dark", true)].into_iter().filter(|(_, dark)| wanted(*dark)).map(|(group, dark)| (Some(t(group).to_string()), built_in(dark)));
     let imported: Vec<Choice> = custom.iter().filter(|c| wanted(c.theme.dark)).map(|c| Choice { value: c.id(), label: c.theme.name.clone() }).collect();
-    grouped(system.into_iter().chain(groups).chain((!imported.is_empty()).then(|| (Some("Custom".to_string()), imported))))
+    grouped(system.into_iter().chain(groups).chain((!imported.is_empty()).then(|| (Some(t("Custom").to_string()), imported))))
 }
 
 /// A theme drawn small: its window, its text and its accent.
@@ -114,7 +115,11 @@ fn picker(d: &mut Settings, setting: &'static Setting, holds: Holds, cx: &mut Co
         Some(theme) => Some(chip(theme)),
         None => (held == SYSTEM).then(|| system_chip(a, custom)),
     };
-    let trigger = action(setting.id, "").gap(px(6.)).children(chip).child(name(custom, &held)).child(icon("chevron-down", 12., TEXT_3));
+    let trigger = action(setting.id, "")
+        .gap(px(6.))
+        .children(chip)
+        .child(if held == SYSTEM { t("System").to_string() } else { name(custom, &held) })
+        .child(icon("chevron-down", 12., TEXT_3));
     let from = (holds.only(), d.side.theme_edits);
     let menu = dropdown(
         setting.id,
@@ -126,17 +131,17 @@ fn picker(d: &mut Settings, setting: &'static Setting, holds: Holds, cx: &mut Co
         move |d, id, cx| d.set(setting, cx, move |s| holds.hold(&mut s.appearance, id.clone())),
         cx,
     );
-    let title = if holds == Holds::Theme { setting.label.into_any_element() } else { sub_title(setting.label).into_any_element() };
+    let title = if holds == Holds::Theme { t(setting.label).into_any_element() } else { sub_title(setting.label).into_any_element() };
     row(title, setting.hint, menu)
 }
 
 /// Where to start a theme and how to bring one in, over the themes imported so far.
 fn custom_themes(d: &mut Settings, setting: &'static Setting, cx: &mut Context<Settings>) -> Div {
-    let starter = action("theme-starter", "Starter on GitHub")
+    let starter = action("theme-starter", t("Starter on GitHub"))
         .gap(px(6.))
         .child(icon("external", 12., TEXT_3))
         .on_click(|_: &ClickEvent, _: &mut Window, cx: &mut App| cx.open_url(&crate::updates::themes_url(channel::version())));
-    let import = action("theme-import", "Import").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::ImportTheme)));
+    let import = action("theme-import", t("Import")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::ImportTheme)));
     let error = d.side.theme_error.clone().map(|why| div().px(px(14.)).pb(px(10.)).text_size(px(12.)).line_height(px(16.)).text_color(FAILED_TEXT).child(why));
     let (a, custom) = (&d.store.appearance, &d.side.themes);
     let imported: Vec<Div> = custom
@@ -155,8 +160,8 @@ fn custom_themes(d: &mut Settings, setting: &'static Setting, cx: &mut Context<S
                 .border_color(SEPARATOR)
                 .child(chip(&c.theme))
                 .child(div().min_w_0().truncate().text_size(px(13.)).text_color(TEXT).child(c.theme.name.clone()))
-                .child(div().flex_1().text_size(px(12.)).text_color(TEXT_3).child(if c.theme.dark { "Dark" } else { "Light" }))
-                .when(in_use(a, custom, &c.id()), |d| d.child(ui::tag("In use")))
+                .child(div().flex_1().text_size(px(12.)).text_color(TEXT_3).child(t(if c.theme.dark { "Dark" } else { "Light" })))
+                .when(in_use(a, custom, &c.id()), |d| d.child(ui::tag(t("In use"))))
                 .child(
                     ui::icon_button_sized(("theme-remove", i), "trash", 24., TEXT_3)
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::RemoveTheme(slug.clone())))),
@@ -166,7 +171,7 @@ fn custom_themes(d: &mut Settings, setting: &'static Setting, cx: &mut Context<S
     div()
         .flex()
         .flex_col()
-        .child(row(setting.label, setting.hint, div().flex().items_center().gap(px(6.)).child(starter).child(import)))
+        .child(row(t(setting.label), setting.hint, div().flex().items_center().gap(px(6.)).child(starter).child(import)))
         .children(error)
         .children(imported)
 }
@@ -193,6 +198,16 @@ mod tests {
                 Row::Pick(choice) => format!("{} = {}", choice.label, choice.value),
             })
             .collect()
+    }
+
+    #[test]
+    fn an_imported_theme_keeps_its_name_in_the_chinese_menu() {
+        i18n::set(i18n::Locale::ChineseSimplified);
+        let shown = lines(&menu(&[custom("Dark", true)], None));
+        i18n::set(i18n::Locale::English);
+        assert_eq!(shown.first().map(String::as_str), Some("系统 = system"));
+        assert!(shown.contains(&"# 浅色".to_string()) && shown.contains(&"# 自定义".to_string()), "{shown:?}");
+        assert!(shown.iter().any(|l| l.starts_with("Dark = ")), "{shown:?}");
     }
 
     #[test]

@@ -9,6 +9,7 @@ use crate::settings::Settings;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use hosts::stats::{Battery, ByApp, Gpu, Level, Pressure, Sample, Series, Slice, Stats};
+use i18n::{t, tf};
 use theme::*;
 
 pub(super) const BLUE: Token = Token::new(0x2f72dcff, 0x3e8ef7ff);
@@ -67,12 +68,11 @@ fn card(m: Metric, caption: Option<(String, Level)>, body: Vec<AnyElement>) -> D
             .font_weight(FontWeight::MEDIUM)
             .text_color(level_color(level, m.accent))
             .children(warning)
-            .child(div().truncate().child(text))
+            .child(div().truncate().child(t(&text).to_string()))
     });
-    let head =
-        div().flex().items_center().gap(px(11.)).child(tile).child(
-            div().min_w_0().child(div().truncate().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(m.title)).children(caption),
-        );
+    let head = div().flex().items_center().gap(px(11.)).child(tile).child(
+        div().min_w_0().child(div().truncate().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(t(m.title))).children(caption),
+    );
     div()
         .flex_1()
         .min_w_0()
@@ -125,7 +125,7 @@ fn fact(label: impl Into<SharedString>, value: String, dot: Option<Token>) -> Di
                 .items_center()
                 .gap(px(5.))
                 .children(dot.map(|c| ui::dot(6., c)))
-                .child(div().truncate().text_size(px(11.5)).text_color(TEXT_2).child(label.into())),
+                .child(div().truncate().text_size(px(11.5)).text_color(TEXT_2).child(t(&label.into()).to_string())),
         )
         .child(div().truncate().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(value))
 }
@@ -170,7 +170,7 @@ impl Settings {
                 if r.os == "windows" {
                     "Live CPU, memory, disk and network readings come to Mac and Linux hosts first.".into()
                 } else {
-                    format!("Update pocketd on {} to see live CPU, memory, disk and network.", facts.name)
+                    tf("Update pocketd on {} to see live CPU, memory, disk and network.", &[&facts.name])
                 },
             ),
             (_, Some((series, latest, now))) => {
@@ -180,7 +180,7 @@ impl Settings {
                 let cards = grid(metrics, per_row);
                 let breakdown = grid(breakdown_cards(latest, &now, series.by_app()), per_row);
                 let offline =
-                    (!facts.online).then(|| div().text_size(px(12.)).text_color(TEXT_3).child(format!("Offline \u{b7} last seen {} ago", seen_ago(latest.t))));
+                    (!facts.online).then(|| div().text_size(px(12.)).text_color(TEXT_3).child(tf("Offline \u{b7} last seen {} ago", &[&seen_ago(latest.t)])));
                 let procs = self.process_list(!facts.online, cx);
                 div()
                     .flex()
@@ -192,9 +192,9 @@ impl Settings {
                     .into_any_element()
             }
             _ if facts.online => {
-                div().py(px(28.)).flex().justify_center().text_size(px(12.5)).text_color(TEXT_3).child("Loading metrics\u{2026}").into_any_element()
+                div().py(px(28.)).flex().justify_center().text_size(px(12.5)).text_color(TEXT_3).child(t("Loading metrics\u{2026}")).into_any_element()
             }
-            _ => empty_state("metric-server", format!("{} isn\u{2019}t connected", facts.name), "Its readings show here once it\u{2019}s back.".into()),
+            _ => empty_state("metric-server", tf("{} isn\u{2019}t connected", &[&facts.name]), "Its readings show here once it\u{2019}s back.".into()),
         };
         div().flex().flex_col().gap(px(14.)).child(head).child(body)
     }
@@ -206,7 +206,7 @@ impl Settings {
         }
         line.extend(facts.address.clone());
         let booted = latest.filter(|s| s.boot > 0).map(|s| (s.t / 1000 - s.boot).max(0) as u64);
-        line.extend(booted.or(facts.uptime).map(|u| format!("up {}", ago(u))));
+        line.extend(booted.or(facts.uptime).map(|u| tf("up {}", &[&ago(u)])));
         let paused = self.monitor.watch.frozen.is_some();
         let reports = self.monitor.watch.reach.get(&facts.id).is_none_or(|r| r.stats);
         let toggle = (facts.online && reports).then(|| {
@@ -224,9 +224,9 @@ impl Settings {
                 .text_size(px(12.))
                 .text_color(TEXT_2)
                 .child(ui::dot(6., color))
-                .child(label)
+                .child(t(label))
                 .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(if paused { "Back to live" } else { "Pause to inspect" }).build(window, cx)
+                    gpui_kit::component::tooltip::Tooltip::new(t(if paused { "Back to live" } else { "Pause to inspect" })).build(window, cx)
                 })
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.monitor.watch.toggle_pause();
@@ -263,8 +263,8 @@ fn empty_state(glyph: &'static str, title: String, text: String) -> AnyElement {
         .rounded(px(10.))
         .bg(FILL_1)
         .child(icon(glyph, 18., TEXT_4))
-        .child(div().mt(px(4.)).text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(title))
-        .child(div().text_size(px(12.)).text_color(TEXT_3).child(text))
+        .child(div().mt(px(4.)).text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(t(&title).to_string()))
+        .child(div().text_size(px(12.)).text_color(TEXT_3).child(t(&text).to_string()))
         .into_any_element()
 }
 
@@ -299,7 +299,7 @@ fn cpu_card(now: &Sample, samples: &[Sample]) -> Div {
     let mean = mean_peak(&values).map(|(m, _)| m);
     card(
         CPU,
-        Some(("Now".into(), level)),
+        Some((t("Now").into(), level)),
         [
             headline(format!("{:.0}", now.cpu), "%", level, None),
             facts(vec![fact("User", pct(now.cpu_user), None), fact("System", pct(now.cpu_system), None), fact("Average", pct(mean), None)]),
@@ -317,7 +317,7 @@ fn pressure_badge(p: Pressure) -> Option<Div> {
         Pressure::Elevated => ("Elevated", WAITING_DOT),
         Pressure::High => ("High", WAITING_DOT),
     };
-    Some(ui::status_pill(word, ui::StatusMark::Dot(color)))
+    Some(ui::status_pill(t(word), ui::StatusMark::Dot(color)))
 }
 
 fn part_color(kind: Kind) -> Hsla {
@@ -334,7 +334,7 @@ fn memory_card(s: &Stats, now: &Sample, samples: &[Sample]) -> Div {
     let parts = parts.map(|(i, p)| fact(p.name.clone(), format!("{} GB", gb(p.bytes)), Some(PARTS[i]))).collect();
     card(
         MEMORY,
-        Some((format!("In Use of {} GB", gb(s.mem.total)), level)),
+        Some((tf("In Use of {} GB", &[&gb(s.mem.total)]), level)),
         [headline(gb(now.mem_used), "GB", level, pressure_badge(s.mem.pressure)), facts(parts)]
             .into_iter()
             .chain(minute(samples.iter().map(|x| x.mem_pct).collect(), ages(samples), 100., MEMORY.accent))
@@ -346,7 +346,7 @@ fn gpu_card(gpu: &Gpu, samples: &[Sample]) -> Div {
     let level = Level::of(gpu.util);
     let (values, ages) = measured(samples, |x| x.gpu);
     let (mean, peak) = mean_peak(&values).unzip();
-    let name = if gpu.name.is_empty() { "Graphics".to_string() } else { gpu.name.clone() };
+    let name = if gpu.name.is_empty() { t("Graphics").to_string() } else { gpu.name.clone() };
     card(
         GPU,
         Some((name, level)),
@@ -389,7 +389,7 @@ fn network_card(s: &Stats, now: &Sample, samples: &[Sample]) -> Div {
     let max = top(&[&values], 1e6);
     card(
         NETWORK,
-        Some(("Downloading".into(), Level::Normal)),
+        Some((t("Downloading").into(), Level::Normal)),
         [
             headline(value, unit, Level::Normal, None),
             facts(vec![fact("Uploading", per_sec(now.net_up), None), fact("Received", size(s.net.rx), None), fact("Sent", size(s.net.tx), None)]),
@@ -405,7 +405,7 @@ fn battery_card(b: &Battery, samples: &[Sample]) -> Div {
     let dash = || "\u{2014}".to_string();
     card(
         BATTERY,
-        Some((state.into(), Level::Normal)),
+        Some((t(state).into(), Level::Normal)),
         [
             headline(format!("{:.0}", b.pct), "%", Level::Normal, None),
             facts(vec![
@@ -426,7 +426,7 @@ fn battery_card(b: &Battery, samples: &[Sample]) -> Div {
 /// What holds the memory, and with the process list, which apps hold it and draw power.
 fn breakdown_cards(s: &Stats, now: &Sample, apps: &ByApp) -> Vec<Div> {
     let gigabytes = |bytes: f64| format!("{} GB", gb(bytes as u64));
-    let types = memory_types(&s.mem).into_iter().map(|(name, bytes, kind)| (name, bytes as f64, part_color(kind))).collect();
+    let types = memory_types(&s.mem).into_iter().map(|(name, bytes, kind)| (t(&name).to_string(), bytes as f64, part_color(kind))).collect();
     let by_type = breakdown(MEMORY_BY_TYPE, (format!("{:.0}%", now.mem_pct), "in use"), types, gigabytes);
     let by_app = |m: Metric, rows: &[(String, f64, Slice)], value: fn(f64) -> String| {
         let total: f64 = rows.iter().map(|r| r.1).sum();
@@ -434,7 +434,8 @@ fn breakdown_cards(s: &Stats, now: &Sample, apps: &ByApp) -> Vec<Div> {
             Slice::Named(i) => Hsla::from(m.accent).opacity(1. - i as f32 * 0.2),
             Slice::Other => FILL_4.into(),
         };
-        let rows: Vec<(String, f64, Hsla)> = rows.iter().map(|(name, v, slice)| (name.clone(), *v, shade(*slice))).collect();
+        let named = |name: &String, slice: Slice| if matches!(slice, Slice::Other) { t(name).to_string() } else { name.clone() };
+        let rows: Vec<(String, f64, Hsla)> = rows.iter().map(|(name, v, slice)| (named(name, *slice), *v, shade(*slice))).collect();
         (!rows.is_empty()).then(|| breakdown(m, (value(total), "all apps"), rows, value))
     };
     let memory = by_app(MEMORY_BY_APP, &apps.memory, gigabytes);
@@ -452,7 +453,7 @@ fn breakdown(m: Metric, center: (String, &'static str), rows: Vec<(String, f64, 
             .items_center()
             .justify_center()
             .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(center.0))
-            .child(div().text_size(px(10.5)).text_color(TEXT_3).child(center.1)),
+            .child(div().text_size(px(10.5)).text_color(TEXT_3).child(t(center.1))),
     );
     let legend = div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).children(rows.iter().map(|(name, v, color)| {
         div()
@@ -481,10 +482,10 @@ impl Settings {
         let watch = &self.monitor.watch;
         let latest = watch.series.get(id).and_then(Series::latest);
         if !online {
-            return latest.map(|s| format!("Offline \u{b7} last seen {} ago", seen_ago(s.t)));
+            return latest.map(|s| tf("Offline \u{b7} last seen {} ago", &[&seen_ago(s.t)]));
         }
         if watch.reach.get(id).is_some_and(|r| !r.stats) {
-            return Some(TOO_OLD.into());
+            return Some(t(TOO_OLD).into());
         }
         latest.and_then(|s| live_line(id == super::THIS_MAC, s))
     }

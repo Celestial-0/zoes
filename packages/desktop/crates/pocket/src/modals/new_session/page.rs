@@ -129,6 +129,10 @@ impl NewForm {
 
 impl Render for NewForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::util::language_changed(&mut self.placeholder_locale) {
+            let prompt = self.composer.read(cx).prompt.clone();
+            prompt.update(cx, |s, cx| s.set_placeholder(i18n::t(super::PLACEHOLDER), window, cx));
+        }
         let Some(side) = &self.side else { return div() };
         let f = &self.draft;
         let machine = self.machine_select(side, cx);
@@ -148,7 +152,7 @@ impl Render for NewForm {
                     .gap(px(7.))
                     .text_color(TEXT_3)
                     .child(icon("pull-request", 14., TEXT_3))
-                    .child(format!("based off PR #{n}")),
+                    .child(i18n::tf("based off PR #{}", &[&n.to_string()])),
             ),
             None => (!scratch && f.target() == Target::Worktree).then(|| self.branch_select(side, cx)),
         };
@@ -233,13 +237,15 @@ impl Render for NewForm {
             // Over a background image the well's own tint would let the picture through.
             well(context_row(left.into_iter().flatten(), right.into_iter().flatten()), composer).when(side.background.is_some(), |d| d.bg(field::veil()))
         };
-        let escape =
-            (!side.idle).then(|| div().w_full().max_w(px(600.)).mt(px(8.)).flex().justify_end().text_size(px(12.)).text_color(TEXT_4).child("esc to cancel"));
+        let escape = (!side.idle)
+            .then(|| div().w_full().max_w(px(600.)).mt(px(8.)).flex().justify_end().text_size(px(12.)).text_color(TEXT_4).child(i18n::t("esc to cancel")));
         let content = div()
             .flex()
             .flex_col()
             .items_center()
-            .child(div().text_size(px(21.)).line_height(px(25.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("What should we build next?"))
+            .child(
+                div().text_size(px(21.)).line_height(px(25.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(i18n::t("What should we build next?")),
+            )
             .child(div().w_full().max_w(px(600.)).mt(px(20.)).child(composer))
             .children(error)
             .children(escape)

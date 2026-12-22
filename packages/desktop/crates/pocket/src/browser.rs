@@ -5,6 +5,7 @@ mod halo;
 mod pick;
 mod simulator;
 pub(crate) mod surface;
+mod swap;
 pub(crate) mod view;
 
 use crate::actions::NewBrowser;
@@ -17,7 +18,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 pub(crate) use surface::Surface;
 use workspace::tree::PaneId;
 use workspace::{Place, Tab};
@@ -35,6 +36,7 @@ pub(crate) struct Browser {
     pub(crate) loading: bool,
     /// What the page showed when a tab was picked up; drawn in its place while the page is parked for the drag.
     pub(crate) shot: Option<Arc<RenderImage>>,
+    swap: swap::Swap,
     /// Whether a click on the page picks the element under it for a chat.
     pub(crate) picking: bool,
     /// The agent whose chat took this page's last pick; its elements of this page show as badges while picking.
@@ -160,6 +162,7 @@ impl Browsers {
                     if (d.panels.read(cx).holding() || d.browsers.covered || d.browsers.toasted)
                         && let Some(b) = d.browsers.tabs.get_mut(&id)
                     {
+                        b.swap.answered(image.is_some());
                         if let Some(old) = std::mem::replace(&mut b.shot, image) {
                             window.drop_image(old).ok();
                         }
@@ -208,6 +211,11 @@ impl Browsers {
         self.shown = shown.iter().copied().collect();
     }
 
+    /// Steps each page's swap for its picture; returns the pages that stay up meanwhile.
+    fn step_swaps(&mut self, now: Instant) -> HashSet<u64> {
+        self.tabs.iter_mut().filter_map(|(id, b)| b.swap.step(now).then_some(*id)).collect()
+    }
+
     fn page(&self, id: u64) -> Option<&Surface> {
         self.tabs.get(&id).filter(|_| self.shown.contains(&id))?.page.as_deref()
     }
@@ -250,10 +258,13 @@ impl Desktop {
         self.host_finder.read(cx).is_open()
             || self.menu_open(cx)
             || self.sidebar.read(cx).menu_at.is_some()
-            || self.shown_create(cx).is_some()
-            || self.panels.read(cx).parks_pages()
-            || self.settings.read(cx).sign_in.gate != crate::sign_in::Gate::Open
             || self.chat_previewing_image(cx)
+            || self.covers_moving_panes(cx)
+    }
+
+    /// Covers that move the panes or draw something else there, where a page left up for its picture would hide them.
+    fn covers_moving_panes(&self, cx: &App) -> bool {
+        self.panels.read(cx).parks_pages() || self.shown_create(cx).is_some() || self.settings.read(cx).sign_in.gate != crate::sign_in::Gate::Open
     }
 
     pub(crate) fn sync_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -292,6 +303,16 @@ impl Desktop {
             self.freeze_pages(window, cx);
         }
         let covered = self.covers_pages_but_more(cx);
+        let mut swapping = self.browsers.step_swaps(Instant::now());
+        if !swapping.is_empty() {
+            window.request_animation_frame();
+        }
+        if self.covers_moving_panes(cx) {
+            swapping.clear();
+        }
+        if covered {
+            swapping.iter().filter_map(|id| self.browsers.tabs.get(id)?.page.as_ref()).for_each(|page| page.lend_keys());
+        }
         let previewing = self.overlay == Some(Overlay::Preview);
         // A native page can't scale with the card, so it stays parked until the card is full size.
         let growing = self.browsers.preview.scale(std::time::Instant::now(), cx.reduce_motion() || self.capturing) < 1.;
@@ -301,16 +322,19 @@ impl Desktop {
             self.browsers.preview.source(),
             growing || (!web::OFFSCREEN && self.covers_under_overlay(cx)),
         );
-        let shown: Vec<u64> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
-            _ if previewing => preview.into_iter().collect(),
-            Some(w) if !covered => w.shown().into_iter().filter_map(|(_, t)| web(t)).collect(),
-            _ => Vec::new(),
+        let mut shown: Vec<u64> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
+            Some(w) => w.shown().into_iter().filter_map(|(_, t)| web(t)).filter(|id| !(covered || previewing) || swapping.contains(id)).collect(),
+            None => Vec::new(),
         };
+        shown.extend(preview);
         let live: HashSet<u64> =
             self.workspaces.read(cx).values().flat_map(|w| w.tops()).flat_map(|t| t.panes()).flat_map(|p| &p.tabs).filter_map(web).collect();
         let ended = !self.panels.read(cx).holding() && !self.browsers.covered && !self.browsers.toasted;
-        for shot in self.browsers.tabs.iter_mut().filter(|(id, _)| ended || !live.contains(*id)).filter_map(|(_, b)| b.shot.take()) {
-            window.drop_image(shot).ok();
+        for b in self.browsers.tabs.iter_mut().filter(|(id, _)| ended || !live.contains(*id)).map(|(_, b)| b) {
+            b.swap = Default::default();
+            if let Some(shot) = b.shot.take() {
+                window.drop_image(shot).ok();
+            }
         }
         self.browsers.show(&shown, &live);
     }
@@ -332,13 +356,14 @@ impl Desktop {
         for id in shown {
             let Some(b) = self.browsers.tabs.get_mut(&id) else { continue };
             // Already parked, as under a toast: it has nothing new to picture, so it keeps the one it has.
-            if b.page.as_ref().is_some_and(|p| p.parked()) {
+            if b.swap.pending() || b.page.as_ref().is_some_and(|p| p.parked()) {
                 continue;
             }
             if let Some(old) = b.shot.take() {
                 window.drop_image(old).ok();
             }
             let Some(page) = &b.page else { continue };
+            b.swap.ask(Instant::now());
             let shots = self.browsers.shots.clone();
             page.snapshot(move |tiff| {
                 let _ = shots.unbounded_send((id, tiff));

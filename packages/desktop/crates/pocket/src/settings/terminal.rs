@@ -8,6 +8,7 @@ use daemon::runs;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use store::prefs::terminal::{Cursor, Meta, Scheme, Shell};
 use theme::*;
 
@@ -119,9 +120,9 @@ fn hex(c: u32) -> Hsla {
 
 /// A prompt, a command and its result in the chosen font and colors, ANSI-coloured as a shell would.
 fn preview(d: &mut Settings, setting: &'static Setting, _: &mut Context<Settings>) -> Div {
-    let t = &d.store.terminal;
-    let m = Metrics::of(t);
-    let ansi = t.colors().map(hex);
+    let term = &d.store.terminal;
+    let m = Metrics::of(term);
+    let ansi = term.colors().map(hex);
     let ink: Hsla = TEXT.into();
     let lines: [&[(&str, Hsla)]; 4] = [
         &[("you ", ansi[2]), ("~/code/app ", ansi[4]), ("fix/restore-handoff ", ansi[5]), ("±", ansi[3])],
@@ -129,7 +130,7 @@ fn preview(d: &mut Settings, setting: &'static Setting, _: &mut Context<Settings
         &[("✓ ", ansi[2]), ("42 passed ", ink), ("· ", ansi[8]), ("1 failed ", ansi[1]), ("in 3.2s", ansi[8])],
         &[("$ ", ink)],
     ];
-    let (w, h) = match t.cursor {
+    let (w, h) = match term.cursor {
         Cursor::Block => (m.size * 0.6, m.line),
         Cursor::Bar => (2., m.line),
         Cursor::Underline => (m.size * 0.6, 2.),
@@ -160,7 +161,7 @@ fn preview(d: &mut Settings, setting: &'static Setting, _: &mut Context<Settings
         .flex()
         .flex_col()
         .gap(px(8.))
-        .child(div().text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(setting.label))
+        .child(div().text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(t(setting.label)))
         .child(screen)
 }
 
@@ -179,7 +180,7 @@ fn parse_hex(text: &str) -> Option<u32> {
 
 /// "Bright Red", the ANSI name of colour `i`.
 fn ansi_name(i: usize) -> String {
-    if i < 8 { ANSI[i].into() } else { format!("Bright {}", ANSI[i - 8]) }
+    if i < 8 { t(ANSI[i]).into() } else { tf("Bright {}", &[t(ANSI[i - 8])]) }
 }
 
 /// Opens colour `i` in a hex field that recolours the terminals as it's typed.
@@ -230,7 +231,7 @@ fn swatches(d: &mut Settings, setting: &'static Setting, cx: &mut Context<Settin
     let editor = d.swatch.as_ref().map(|s| {
         let field =
             field_box().w(px(110.)).child(div().flex_1().min_w_0().font_family(MONO).child(Input::new(&s.field).appearance(false).p_0().text_size(px(12.))));
-        let done = action("terminal-swatch-done", "Done").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+        let done = action("terminal-swatch-done", t("Done")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
             this.swatch = None;
             cx.notify();
         }));
@@ -251,11 +252,11 @@ fn swatches(d: &mut Settings, setting: &'static Setting, cx: &mut Context<Settin
 /// The custom shell, chosen as a file; one that can't run is refused, so new terminals never fail to open.
 fn shell_path(d: &mut Settings, setting: &'static Setting, cx: &mut Context<Settings>) -> Div {
     let path = d.store.terminal.shell_path.clone();
-    let shown = if path.is_empty() { "Not set".to_string() } else { crate::util::tilde(&path) };
+    let shown = if path.is_empty() { t("Not set").to_string() } else { crate::util::tilde(&path) };
     let field = field_box()
         .child(icon("terminal", 13., TEXT_3))
         .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(12.)).text_color(if path.is_empty() { TEXT_3 } else { TEXT }).child(shown));
-    let choose = action("shell-path-choose", "Choose…").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+    let choose = action("shell-path-choose", t("Choose…")).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
         this.pick_paths(false, window, cx, move |_, paths, cx| {
             let Some(p) = paths.into_iter().next() else { return };
             let p = p.to_string_lossy().into_owned();
@@ -277,7 +278,7 @@ fn shell_path(d: &mut Settings, setting: &'static Setting, cx: &mut Context<Sett
 
 /// Why `path` can't be a shell, or `None` when it can.
 fn shell_problem(path: &str, runs: impl Fn(&str) -> bool) -> Option<String> {
-    (!runs(path)).then(|| format!("{} isn't a program {} can run", crate::util::tilde(path), channel::this_machine!(lower)))
+    (!runs(path)).then(|| tf("{} isn't a program {} can run", &[&crate::util::tilde(path), t(channel::this_machine!(lower))]))
 }
 
 #[cfg(test)]

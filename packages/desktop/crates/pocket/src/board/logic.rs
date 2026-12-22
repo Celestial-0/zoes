@@ -70,7 +70,7 @@ impl Col {
 
     /// What it says while it holds nothing.
     pub(crate) fn hint(self) -> &'static str {
-        match self {
+        i18n::t(match self {
             Col::Todo => "Nothing to do. Press N to add a ticket.",
             Col::Queued => "Starts wait here when every slot is working.",
             Col::Working => "No agent at work. Start a ticket from To do.",
@@ -79,7 +79,7 @@ impl Col {
             Col::InReview => "Open pull requests show up here.",
             Col::Merged => "Merged work collects here.",
             Col::Closed => "Closed tickets show up here.",
-        }
+        })
     }
 }
 
@@ -87,13 +87,13 @@ impl Col {
 pub(crate) const PRIORITIES: [u8; 5] = [1, 2, 3, 4, 0];
 
 pub(crate) fn priority_name(p: u8) -> &'static str {
-    match p {
+    i18n::t(match p {
         1 => "Urgent",
         2 => "High",
         3 => "Medium",
         4 => "Low",
         _ => "No priority",
-    }
+    })
 }
 
 fn priority_rank(p: u8) -> usize {
@@ -204,7 +204,7 @@ impl FilterCat {
 }
 
 pub(super) fn base_name(base: &str) -> &str {
-    if base.is_empty() { "Default branch" } else { base }
+    if base.is_empty() { i18n::t("Default branch") } else { base }
 }
 
 /// Which part of the Board's flow the page shows.
@@ -220,11 +220,11 @@ impl Tab {
     pub(crate) const ALL: [Tab; 3] = [Tab::All, Tab::Active, Tab::Todo];
 
     pub(crate) fn name(self) -> &'static str {
-        match self {
+        i18n::t(match self {
             Tab::All => "All tickets",
             Tab::Active => "Active",
             Tab::Todo => "To do",
-        }
+        })
     }
 
     fn shows(self, col: Col) -> bool {
@@ -355,7 +355,7 @@ impl FiledBy {
 /// The name a column says it is empty by: "No bot tickets" while only bots' tickets are asked for.
 pub(crate) fn empty_text(col: Col, filters: &Filters) -> &'static str {
     let only_bots = !filters.filer.not && !filters.filer.values.is_empty() && !filters.filer.values.contains(&FiledBy::You);
-    if only_bots { "No bot tickets" } else { col.hint() }
+    if only_bots { i18n::t("No bot tickets") } else { col.hint() }
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -562,28 +562,28 @@ pub(crate) fn drop_note(from: Col, to: Col) -> Option<(bool, &'static str)> {
     if to.takes(from) {
         return Some((
             true,
-            match to {
+            i18n::t(match to {
                 Col::Working => "Drop to set up its session — nothing runs until you send",
                 Col::Queued => "Drop to queue",
                 _ => "Drop to move back to To do",
-            },
+            }),
         ));
     }
     Some((
         false,
-        match (from, to) {
+        i18n::t(match (from, to) {
             (_, Col::Closed) => "Use Close from the ticket menu",
             (Col::Queued, Col::Working) => "Queued tickets start on their own when a slot frees",
             _ => "Moves with its agent session",
-        },
+        }),
     ))
 }
 
 /// What a column's head says after its count: how full the queue is, and in the list who's waiting.
 pub(crate) fn col_note(col: Col, list: bool, taken: usize, limit: usize) -> Option<String> {
     match col {
-        Col::Queued => Some(format!("{taken} of {limit} working")),
-        Col::NeedsYou if list => Some("Your agents need you".to_string()),
+        Col::Queued => Some(i18n::tf("{} of {} working", &[&taken.to_string(), &limit.to_string()])),
+        Col::NeedsYou if list => Some(i18n::t("Your agents need you").to_string()),
         _ => None,
     }
 }
@@ -725,10 +725,10 @@ pub(crate) fn drawn_rows(rows: &[Row], range: Range<usize>) -> Vec<usize> {
 pub(crate) fn in_line(pos: usize) -> String {
     let n = pos + 1;
     match n {
-        1 => "Next".into(),
-        2 => "2nd in line".into(),
-        3 => "3rd in line".into(),
-        _ => format!("{n}th in line"),
+        1 => i18n::t("Next").into(),
+        2 => i18n::t("2nd in line").into(),
+        3 => i18n::t("3rd in line").into(),
+        _ => i18n::tf("{}th in line", &[&n.to_string()]),
     }
 }
 
@@ -848,13 +848,13 @@ pub(crate) fn action_field(action: Action) -> Option<Field> {
 
 /// The toast once a ticket is handed to a bot.
 pub(crate) fn handed_note(number: u64, bot: &str) -> String {
-    if number > 0 { format!("Handed #{number} to {bot}") } else { format!("Handed the ticket to {bot}") }
+    if number > 0 { i18n::tf("Handed #{} to {}", &[&number.to_string(), bot]) } else { i18n::tf("Handed the ticket to {}", &[bot]) }
 }
 
 pub(crate) fn closed_note(key: &str, n: usize) -> String {
     match n {
-        1 => format!("Closed {key}"),
-        _ => format!("Closed {n} tickets"),
+        1 => i18n::tf("Closed {}", &[key]),
+        _ => i18n::tf("Closed {} tickets", &[&n.to_string()]),
     }
 }
 
@@ -910,9 +910,9 @@ impl Tone {
     /// The word a card leads a needs-you note with.
     pub(crate) fn kind(self) -> Option<&'static str> {
         match self {
-            Tone::Asking => Some("Asked"),
-            Tone::Failed => Some("Failed"),
-            Tone::Quiet => Some("Stopped"),
+            Tone::Asking => Some(i18n::t("Asked")),
+            Tone::Failed => Some(i18n::t("Failed")),
+            Tone::Quiet => Some(i18n::t("Stopped")),
             Tone::Dim => None,
         }
     }
@@ -922,7 +922,7 @@ impl Tone {
 pub(crate) fn note(t: &Ticket, slot: Slot, activity: Option<&str>, ask: Option<String>) -> Option<(String, Tone)> {
     let why = || (!t.why.is_empty()).then(|| t.why.clone());
     match (slot.col, t.status) {
-        (Col::Working, Status::Starting) => Some(("Starting…".to_string(), Tone::Dim)),
+        (Col::Working, Status::Starting) => Some((i18n::t("Starting…").to_string(), Tone::Dim)),
         (Col::Working, _) => activity.filter(|a| !a.is_empty()).map(|a| (a.to_string(), Tone::Dim)),
         (Col::Queued, _) => Some((in_line(slot.pos), Tone::Dim)),
         (Col::NeedsYou, Status::NeedsYou) => ask.map(|a| (a, Tone::Asking)),

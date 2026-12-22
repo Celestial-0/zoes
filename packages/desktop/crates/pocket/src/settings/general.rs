@@ -5,29 +5,34 @@ use crate::desktop::Desktop;
 use crate::updates::Update;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use store::Layout;
 use store::prefs::general::ConfirmQuit;
 use theme::*;
 
 fn update_status(update: &Update, available: bool) -> (Option<Token>, String) {
     match update {
-        Update::Ready { version } => (Some(WAITING_DOT), format!("Version {version} is ready to install")),
-        Update::WhatsNew { version } => (Some(SUCCESS), format!("Updated to {version}")),
-        Update::Idle if available => (None, "Checks for updates automatically".into()),
-        Update::Idle => (None, "Updates come with release builds".into()),
+        Update::Ready { version } => (Some(WAITING_DOT), tf("Version {} is ready to install", &[version])),
+        Update::WhatsNew { version } => (Some(SUCCESS), tf("Updated to {}", &[version])),
+        Update::Idle if available => (None, t("Checks for updates automatically").into()),
+        Update::Idle => (None, t("Updates come with release builds").into()),
     }
 }
 
 fn cli_status(available: bool, installed: bool) -> &'static str {
-    match (available, installed) {
+    t(match (available, installed) {
         (false, _) => "Comes with release builds on macOS",
         (true, false) => "Adds zoes to your PATH, and a skill for Claude and Codex",
         (true, true) => "zoes is on your PATH",
-    }
+    })
 }
 
 const STAR_HINT: &str = "It\u{2019}s free and open source. A star helps others find it.";
 
+const LANGUAGES: [&str; 3] = {
+    let [a, b, c] = i18n::Language::ALL;
+    [a.native_name(), b.native_name(), c.native_name()]
+};
 const CHECK_HOURS: [u32; 4] = [1, 6, 24, 168];
 const LAUNCH_LAYOUTS: [Option<Layout>; 3] = [None, Some(Layout::Sidebars), Some(Layout::Focus)];
 const CONFIRM: [ConfirmQuit; 3] = [ConfirmQuit::Never, ConfirmQuit::Always, ConfirmQuit::Working];
@@ -40,6 +45,17 @@ fn index<T: PartialEq>(options: &[T], value: T, fallback: usize) -> usize {
 }
 
 pub(super) const ROWS: &[Setting] = &[
+    Setting::choice(
+        "language",
+        "Language",
+        "App language",
+        &LANGUAGES,
+        Look::Dropdown,
+        |s| index(&i18n::Language::ALL, s.general.language, 0),
+        |s, i| s.general.language = i18n::Language::ALL[i],
+    )
+    .hint("Changes menus and labels. Chats stay as they are.")
+    .effect(|d, cx| crate::show_language(d.store.general.language, cx)),
     Setting::custom("update", "Software update", "Software update", |d, _, cx| d.update_row(cx)).hint("Check for a new version of Zoes"),
     Setting::custom("star", "Software update", "Star Zoes on GitHub", |d, _, cx| d.star_row(cx)).hint(STAR_HINT),
     // Windows installs only on "Restart to update", since its setup ends the terminals pocketd hosts.
@@ -187,7 +203,7 @@ impl Desktop {
                     d.save_soon(cx);
                     if let Some(setting) = ROWS.iter().find(|r| r.id == "open-at-login") {
                         let retry: super::Setter = std::rc::Rc::new(move |s, _| s.general.open_at_login = on);
-                        d.settings.update(cx, |s, cx| s.row_failed(setting, format!("Couldn\u{2019}t save: {e}"), retry, cx));
+                        d.settings.update(cx, |s, cx| s.row_failed(setting, tf("Couldn\u{2019}t save: {}", &[&e.to_string()]), retry, cx));
                     }
                     cx.notify();
                 }
@@ -204,10 +220,10 @@ impl Settings {
             .flex()
             .flex_col()
             .gap(px(1.))
-            .child("Background service")
+            .child(t("Background service"))
             .child(div().text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(line));
         let restart = self.side.service.then(|| {
-            action("settings-restart-service", "Restart service").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            action("settings-restart-service", t("Restart service")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.host.status = None;
                 cx.emit(SettingsEvent::RestartService);
             }))
@@ -219,11 +235,11 @@ impl Settings {
         let available = cfg!(target_os = "macos") && channel::is_release();
         let installed = self.host.cli;
         let title =
-            div().flex().flex_col().gap(px(1.)).child("Command line tool").child(
+            div().flex().flex_col().gap(px(1.)).child(t("Command line tool")).child(
                 div().text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(cli_status(available, installed)),
             );
         let install = (available && !installed)
-            .then(|| action("settings-install-cli", "Install").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.install_cli(cx))));
+            .then(|| action("settings-install-cli", t("Install")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.install_cli(cx))));
         row(title, None, div().when_some(install, |d, c| d.child(c)))
     }
 
@@ -233,7 +249,7 @@ impl Settings {
             this.update(cx, |s, cx| {
                 match result {
                     Ok(()) => s.host.cli = true,
-                    Err(e) => cx.emit(SettingsEvent::Error(format!("Couldn't install the command line tool: {e}"))),
+                    Err(e) => cx.emit(SettingsEvent::Error(tf("Couldn't install the command line tool: {}", &[&e.to_string()]))),
                 }
                 cx.notify();
             })
@@ -248,9 +264,9 @@ impl Settings {
             .items_center()
             .gap(px(6.))
             .child(crate::star::glyph("settings-star-pop", thanked, 13., cx.reduce_motion()))
-            .child(if thanked { "Thank you" } else { "Star" });
+            .child(t(if thanked { "Thank you" } else { "Star" }));
         let star = action("settings-star", label).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::StarOnGithub)));
-        row("Star Zoes on GitHub", Some(STAR_HINT), star)
+        row(t("Star Zoes on GitHub"), Some(STAR_HINT), star)
     }
 
     fn update_row(&mut self, cx: &mut Context<Self>) -> Div {
@@ -269,11 +285,11 @@ impl Settings {
         );
         let control = match self.side.update {
             Update::Ready { .. } => Some(
-                action("settings-restart-update", "Restart to update")
+                action("settings-restart-update", t("Restart to update"))
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::RestartToUpdate))),
             ),
             _ if self.side.updates_available => {
-                Some(action("settings-check-updates", "Check now").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::CheckUpdates))))
+                Some(action("settings-check-updates", t("Check now")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::CheckUpdates))))
             }
             _ => None,
         };

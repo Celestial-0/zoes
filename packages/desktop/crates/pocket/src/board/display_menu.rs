@@ -78,7 +78,7 @@ impl Board {
                     .text_color(if on { TEXT } else { TEXT_2 })
                     .when(on, |d| d.bg(SURFACE_SOLID).shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)]))
                     .child(icon(glyph, 13., if on { TEXT } else { TEXT_2 }))
-                    .child(label)
+                    .child(i18n::t(label))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.layout = layout;
                         this.groups.close_choices();
@@ -99,11 +99,11 @@ impl Board {
             .into_iter()
             .enumerate()
             .map(|(i, (order, label))| {
-                ui::menu_pick(("board-order", i), div(), label, self.order == order)
+                ui::menu_pick(("board-order", i), div(), i18n::t(label), self.order == order)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_order(order, cx)))
             })
             .collect::<Vec<_>>();
-        let order_name = ORDERS.iter().find_map(|(order, label)| (*order == self.order).then_some(*label)).unwrap_or("Updated");
+        let order_name = i18n::t(ORDERS.iter().find_map(|(order, label)| (*order == self.order).then_some(*label)).unwrap_or("Updated"));
         let props = PROPS
             .into_iter()
             .enumerate()
@@ -123,7 +123,7 @@ impl Board {
                     .when(on, |d| d.bg(FILL_4))
                     .when(!on, |d| d.shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)]))
                     .hover(|d| d.bg(FILL_4))
-                    .child(label)
+                    .child(i18n::t(label))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         let flag = pick(&mut this.props);
                         *flag = !*flag;
@@ -157,17 +157,17 @@ impl Board {
         let workload = div()
             .flex()
             .flex_col()
-            .child("Work on at once")
-            .child(div().text_size(px(11.5)).text_color(TEXT_3).child(format!("{} of {limit} working now", self.busy)));
+            .child(i18n::t("Work on at once"))
+            .child(div().text_size(px(11.5)).text_color(TEXT_3).child(i18n::tf("{} of {} working now", &[&self.busy.to_string(), &limit.to_string()])));
         let body = div()
             .p(px(7.))
             .flex()
             .flex_col()
             .gap(px(4.))
             .child(div().flex().gap(px(2.)).p(px(2.)).rounded(px(16.)).bg(FILL_2).children(layouts))
-            .child(setting_row("Grouping").child(self.display_selector(DisplayChoice::Grouping, self.groups.by.name(), grouping, cx)))
-            .child(setting_row("Ordering").child(self.display_selector(DisplayChoice::Ordering, order_name, orders, cx)))
-            .child(setting_row("Show closed tickets").child(closed))
+            .child(setting_row(i18n::t("Grouping")).child(self.display_selector(DisplayChoice::Grouping, self.groups.by.name(), grouping, cx)))
+            .child(setting_row(i18n::t("Ordering")).child(self.display_selector(DisplayChoice::Ordering, order_name, orders, cx)))
+            .child(setting_row(i18n::t("Show closed tickets")).child(closed))
             .child(setting_row(workload).child(stepper))
             .child(
                 div()
@@ -177,7 +177,7 @@ impl Board {
                     .border_color(HAIRLINE)
                     .text_size(px(11.5))
                     .text_color(TEXT_3)
-                    .child(if self.layout == Layout::Board { "Card properties" } else { "Row properties" })
+                    .child(i18n::t(if self.layout == Layout::Board { "Card properties" } else { "Row properties" }))
                     .child(div().mt(px(4.)).flex().flex_wrap().gap(px(5.)).children(props)),
             );
         ui::dropdown_right(30., ui::menu_in("board-display-in", self.popup("board-display-menu", 320., cx).child(body)))

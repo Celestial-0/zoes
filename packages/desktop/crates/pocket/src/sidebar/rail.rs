@@ -33,7 +33,8 @@ fn nav_button(id: impl Into<ElementId>, name: &str, active: bool) -> Stateful<Di
 }
 
 pub(crate) fn tipped(button: Stateful<Div>, tip: impl Into<SharedString>) -> Stateful<Div> {
-    let tip = tip.into();
+    let tip: SharedString = tip.into();
+    let tip = SharedString::from(i18n::t(&tip).to_string());
     button.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
 }
 
@@ -111,18 +112,19 @@ impl Rail {
         let title = div()
             .flex()
             .flex_col()
-            .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(13.)).text_color(TEXT).child("Update ready"))
+            .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(13.)).text_color(TEXT).child(i18n::t("Update ready")))
             .child(format!("Zoes {version}"));
-        let later = ui::button("rail-update-later", ui::Variant::Secondary, None, "Later")
+        let later = ui::button("rail-update-later", ui::Variant::Secondary, None, i18n::t("Later"))
             .h(px(28.))
             .text_size(px(12.))
             .on_click(cx.listener(|this, _, _, cx| this.shut(cx)));
-        let restart = ui::button("rail-restart-update", ui::Variant::Accent, None, "Restart now").shadow(Vec::new()).h(px(28.)).text_size(px(12.)).on_click(
-            cx.listener(|this, _, _, cx| {
-                this.shut(cx);
-                cx.emit(RailEvent::RestartToUpdate);
-            }),
-        );
+        let restart =
+            ui::button("rail-restart-update", ui::Variant::Accent, None, i18n::t("Restart now")).shadow(Vec::new()).h(px(28.)).text_size(px(12.)).on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.shut(cx);
+                    cx.emit(RailEvent::RestartToUpdate);
+                }),
+            );
         let menu = ui::pop(div().id("rail-update-menu"))
             .occlude()
             .w(px(268.))
@@ -133,7 +135,7 @@ impl Rail {
             .text_size(px(12.))
             .text_color(TEXT_2)
             .child(div().flex().items_center().gap(px(10.)).child(crate::mascot::app_icon(30.)).child(title))
-            .child("Restart Zoes to install the update, or it will install when you quit.")
+            .child(i18n::t("Restart Zoes to install the update, or it will install when you quit."))
             .child(div().flex().justify_end().gap(px(6.)).child(later).child(restart))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.shut(cx)));
         div()

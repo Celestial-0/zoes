@@ -26,6 +26,7 @@ git.workspace = true
 gpui-kit.workspace = true
 handoff.workspace = true
 hosts.workspace = true
+i18n.workspace = true
 ignore.workspace = true
 html5ever = "0.27"
 image = { workspace = true, features = ["tiff", "ico"] }

@@ -4,6 +4,7 @@ use super::{Settings, SettingsEvent};
 use crate::util::now_ms;
 use agents::cloud::relay::{Dot, machine_line};
 use gpui_kit::*;
+use i18n::t;
 
 fn dot_glyph(dot: Dot) -> Glyph {
     match dot {
@@ -21,7 +22,7 @@ impl Settings {
         let m = &row.machine;
         let line = machine_line(m, row.reach.as_ref(), row.sessions, now_ms());
         let host = m.host_id.clone();
-        let reconnect = Item::new("Reconnect", move |_, cx| cx.emit(SettingsEvent::ReconnectCloud(host.clone())));
+        let reconnect = Item::new(t("Reconnect"), move |_, cx| cx.emit(SettingsEvent::ReconnectCloud(host.clone())));
         let owner = format!("cloud:{}", m.host_id);
         let index = self.side.hosts.rows.len() + 1 + n;
         let who = Who {

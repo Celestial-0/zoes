@@ -99,7 +99,7 @@ type Thumbs = HashMap<(SharedString, usize), Bounds<Pixels>>;
 impl Activity {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Board>) -> Self {
         Self {
-            input: cx.new(|cx| TextareaState::new(window, cx).placeholder("Leave a comment").auto_grow(2, 8)),
+            input: cx.new(|cx| TextareaState::new(window, cx).placeholder(i18n::t("Leave a comment")).auto_grow(2, 8)),
             filter: Filter::default(),
             ticket: None,
             comments: Vec::new(),
@@ -217,24 +217,24 @@ impl Board {
         let mut rows = Vec::new();
         if filter != Filter::Comments {
             if filter == Filter::All && ticket.created_at > 0 {
-                rows.push((ticket.created_at, activity_line("plus", "Ticket created", ticket.created_at, now)));
+                rows.push((ticket.created_at, activity_line("plus", i18n::t("Ticket created"), ticket.created_at, now)));
             }
             let detail = self.side.detail.as_ref();
             if let Some((detail, at)) = detail.and_then(|d| Some((d, d.run.as_ref()?.started))).filter(|(_, at)| *at > 0) {
-                let label = format!("{} started on {}", self.agent_name(&ticket.provider), detail.machine);
+                let label = i18n::tf("{} started on {}", &[&self.agent_name(&ticket.provider), &detail.machine]);
                 rows.push((at, activity_line("play", label, at, now)));
             }
             if let Some((number, at)) = detail.and_then(|d| d.pr).filter(|(_, at)| *at > 0) {
-                rows.push((at, activity_line("pull-request", format!("Opened PR #{number}"), at, now)));
+                rows.push((at, activity_line("pull-request", i18n::tf("Opened PR #{}", &[&number.to_string()]), at, now)));
             }
             if ticket.changed_at > ticket.created_at && !self.side.pick_offered {
                 let (label, agent) = match column(ticket) {
-                    Col::Queued => ("Queued", false),
-                    Col::NeedsYou => ("Needs you", true),
-                    Col::Done | Col::InReview => ("Done", true),
-                    Col::Merged => ("Merged", false),
-                    Col::Closed => ("Closed", false),
-                    _ => ("Ticket updated", false),
+                    Col::Queued => (i18n::t("Queued"), false),
+                    Col::NeedsYou => (i18n::t("Needs you"), true),
+                    Col::Done | Col::InReview => (i18n::t("Done"), true),
+                    Col::Merged => (i18n::t("Merged"), false),
+                    Col::Closed => (i18n::t("Closed"), false),
+                    _ => (i18n::t("Ticket updated"), false),
                 };
                 if filter == Filter::All || agent {
                     rows.push((ticket.changed_at, activity_line("clock", label, ticket.changed_at, now)));
@@ -265,18 +265,18 @@ impl Board {
                 .cursor_pointer()
                 .when(filter == tab, |d| d.bg(FILL_2).text_color(TEXT))
                 .hover(|d| d.bg(FILL_2))
-                .child(label)
+                .child(i18n::t(label))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.form.activity.filter = tab;
                     cx.notify();
                 }))
         });
-        let empty = rows.is_empty().then_some(match filter {
+        let empty = rows.is_empty().then_some(i18n::t(match filter {
             Filter::Comments if !activity.offered => "Comments require an updated pocketd.",
             Filter::Comments => "No comments yet.",
             Filter::Agents => "No agent activity yet.",
             Filter::All => "No activity yet.",
-        });
+        }));
         div()
             .flex()
             .flex_col()
@@ -291,7 +291,7 @@ impl Board {
                     .justify_between()
                     .gap(px(6.))
                     .text_color(TEXT_2)
-                    .child(div().font_weight(FontWeight::MEDIUM).child("Activity"))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(i18n::t("Activity")))
                     .child(div().flex().flex_wrap().items_center().gap(px(2.)).text_size(px(12.)).line_height(px(16.)).children(filters)),
             )
             .children(rows.into_iter().map(|(_, row)| row))
@@ -301,7 +301,7 @@ impl Board {
 
     fn comment_composer(&self, cx: &mut Context<Self>) -> Div {
         let activity = &self.form.activity;
-        let button = bar_button("board-comment-submit", ui::Variant::Primary, None, "Comment").child(ui::button_kbd("⌘↵"));
+        let button = bar_button("board-comment-submit", ui::Variant::Primary, None, i18n::t("Comment")).child(ui::button_kbd("⌘↵"));
         let button = if activity.ready(cx) {
             button.on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::Comment)))
         } else {
@@ -383,7 +383,7 @@ impl Board {
                     .items_center()
                     .justify_end()
                     .gap(px(8.))
-                    .children(too_long.then(|| div().text_color(FAILED).child("Comment is too long")))
+                    .children(too_long.then(|| div().text_color(FAILED).child(i18n::t("Comment is too long"))))
                     .children(attach)
                     .child(button),
             )
@@ -410,10 +410,10 @@ fn runs(events: &[TicketEvent], comments: &[i64]) -> Vec<Range<usize>> {
 fn event_line(event: &TicketEvent, now: i64) -> Div {
     let moved = COLS.into_iter().find(|c| c.key() == event.value);
     let (lead, text) = match (event.kind.as_str(), moved) {
-        ("renamed", _) => (icon("pencil", 13., TEXT_3).into_any_element(), format!("{} renamed the ticket to {}", event.actor, event.value)),
-        ("described", _) => (icon("pencil", 13., TEXT_3).into_any_element(), format!("{} edited the description", event.actor)),
-        (_, Some(col)) => (status_glyph(col, Status::None).into_any_element(), format!("{} moved the ticket to {}", event.actor, col.name())),
-        _ => (icon("clock", 13., TEXT_3).into_any_element(), format!("{} updated the ticket", event.actor)),
+        ("renamed", _) => (icon("pencil", 13., TEXT_3).into_any_element(), i18n::tf("{} renamed the ticket to {}", &[&event.actor, &event.value])),
+        ("described", _) => (icon("pencil", 13., TEXT_3).into_any_element(), i18n::tf("{} edited the description", &[&event.actor])),
+        (_, Some(col)) => (status_glyph(col, Status::None).into_any_element(), i18n::tf("{} moved the ticket to {}", &[&event.actor, i18n::t(col.name())])),
+        _ => (icon("clock", 13., TEXT_3).into_any_element(), i18n::tf("{} updated the ticket", &[&event.actor])),
     };
     div()
         .flex()
@@ -444,7 +444,7 @@ impl Board {
                 .cursor_pointer()
                 .hover(|d| d.text_color(TEXT))
                 .child(div().w(px(13.)).flex().justify_center().child(icon(if open { "chevron-up" } else { "chevron-down" }, 12., TEXT_3)))
-                .child(div().min_w_0().child(format!("{} made {} updates", last.actor, events.len())))
+                .child(div().min_w_0().child(i18n::tf("{} made {} updates", &[&last.actor, &events.len().to_string()])))
                 .child(div().flex_none().text_size(px(11.5)).text_color(TEXT_3).child(format!("· {}", ago_long(last.created_at, now))))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     let runs = &mut this.form.activity.open_runs;
@@ -506,7 +506,7 @@ fn comment_card(comment: &Comment, ticket: &str, now: i64, activity: &Activity, 
                         file_card(id, &path).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::PreviewCommentAttachment(path.clone()))))
                     };
                 let save = path.clone();
-                let tooltip = format!("{} · Click to preview · Right-click to save", file.name);
+                let tooltip = i18n::tf("{} · Click to preview · Right-click to save", &[&file.name]);
                 return card.cursor_pointer().tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx)).on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |_, _: &MouseDownEvent, _, cx| {
@@ -521,7 +521,7 @@ fn comment_card(comment: &Comment, ticket: &str, now: i64, activity: &Activity, 
                 let ticket = ticket.to_owned();
                 let file = file.id;
                 button
-                    .tooltip(|window, cx| Tooltip::new("Save attachment").build(window, cx))
+                    .tooltip(|window, cx| Tooltip::new(i18n::t("Save attachment")).build(window, cx))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::DownloadCommentFile { ticket: ticket.clone(), file })))
             } else {
                 button.cursor_default()
@@ -603,7 +603,7 @@ impl Desktop {
 
     pub(crate) fn save_board_comment_file(&self, name: String, data: String, cx: &mut Context<Self>) {
         if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
-            self.fail("Invalid attachment name", cx);
+            self.fail(i18n::t("Invalid attachment name"), cx);
             return;
         }
         self.save_comment_attachment(&name, move |to| STANDARD.decode(data).ok().is_some_and(|bytes| fs::write(to, bytes).is_ok()), cx);
@@ -636,7 +636,7 @@ impl Desktop {
                 })
                 .await;
             if !shown {
-                this.update(cx, |this, cx| this.fail("No preview available for this attachment", cx)).ok();
+                this.update(cx, |this, cx| this.fail(i18n::t("No preview available for this attachment"), cx)).ok();
             }
         })
         .detach();
@@ -651,7 +651,7 @@ impl Desktop {
             let Ok(Ok(Some(path))) = rx.await else { return };
             let saved = cx.background_spawn(async move { copy(path) }).await;
             if !saved {
-                this.update(cx, |this, cx| this.fail("Could not save attachment", cx)).ok();
+                this.update(cx, |this, cx| this.fail(i18n::t("Could not save attachment"), cx)).ok();
             }
         })
         .detach();

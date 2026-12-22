@@ -162,7 +162,7 @@ impl Activity {
                         .flex()
                         .gap(px(4.))
                         .child(div().font_weight(FontWeight::SEMIBOLD).child(p.tool_name.clone()))
-                        .child(div().text_color(TEXT_BODY).child(verb.replacen("Wants", "wants", 1)));
+                        .child(div().text_color(TEXT_BODY).child(i18n::t(&verb.replacen("Wants", "wants", 1)).to_string()));
                     let code = div()
                         .px(px(10.))
                         .py(px(8.))

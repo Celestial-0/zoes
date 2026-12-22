@@ -20,11 +20,23 @@ pub(crate) struct Surface {
     /// The image last drawn, by address: only a drawn image is in the atlas.
     drawn: Cell<usize>,
     hovered: Cell<bool>,
+    /// Whether the page gave its keys to a cover while still up, so it takes them back if the cover lifts before it parks.
+    lent: Cell<bool>,
 }
 
 impl Surface {
     pub(crate) fn new(page: web::Page) -> Self {
-        Self { page, image: RefCell::default(), retired: RefCell::default(), drawn: Cell::new(0), hovered: Cell::new(false) }
+        Self { page, image: RefCell::default(), retired: RefCell::default(), drawn: Cell::new(0), hovered: Cell::new(false), lent: Cell::new(false) }
+    }
+
+    pub(crate) fn lend_keys(&self) {
+        self.page.give_keys();
+        self.lent.set(true);
+    }
+
+    /// Whether the keys were lent, once.
+    pub(crate) fn keys_lent(&self) -> bool {
+        self.lent.take()
     }
 
     /// The page's picture, made from its newest frame if it drew one.

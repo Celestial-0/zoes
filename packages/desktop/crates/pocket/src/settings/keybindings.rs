@@ -11,22 +11,23 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use model::{Custom, SHORTCUTS, Shortcut, Slot, TOPICS};
 use std::collections::BTreeMap;
 use theme::*;
 
 /// Only here so Reset puts every shortcut back; the page draws its own rows.
 pub(super) const ROWS: &[Setting] = &[Setting::custom("shortcuts", "Shortcuts", "Changed shortcuts", |d, _, _| {
-    row("Changed shortcuts", None, div().text_size(px(12.5)).text_color(TEXT_2).child(changed(&d.store)))
+    row(t("Changed shortcuts"), None, div().text_size(px(12.5)).text_color(TEXT_2).child(changed(&d.store)))
 })
 .resets(changed, |s, from| (s.keys, s.added) = (from.keys.clone(), from.added.clone()))
 .effect(|d, cx| actions::rebind(&d.store.keys, &d.store.added, cx))];
 
 fn changed(s: &store::Store) -> String {
     match model::changed_rows(&SHORTCUTS, &Custom::of(s)).len() {
-        0 => "None".into(),
-        1 => "1 shortcut".into(),
-        n => format!("{n} shortcuts"),
+        0 => t("None").into(),
+        1 => t("1 shortcut").into(),
+        n => tf("{} shortcuts", &[&n.to_string()]),
     }
 }
 
@@ -97,11 +98,9 @@ fn find<'a>(rows: &'a [Shortcut], c: &Custom, words: &[String]) -> Vec<&'a Short
             let topic = TOPICS.iter().find(|(t, _)| *t == r.topic).map_or("", |(_, title)| title);
             let keys = r.keys(c);
             let glyphs: Vec<String> = keys.iter().map(|k| shown(k).replace(' ', "")).collect();
-            let fields: Vec<&str> = [r.label, topic, r.place.unwrap_or_default()]
-                .into_iter()
-                .chain(keys.iter().map(String::as_str))
-                .chain(glyphs.iter().map(String::as_str))
-                .collect();
+            let names = [r.label, topic, r.place.unwrap_or_default()];
+            let fields: Vec<&str> =
+                names.into_iter().chain(names.map(t)).chain(keys.iter().map(String::as_str)).chain(glyphs.iter().map(String::as_str)).collect();
             crate::palette::matches(words, &fields)
         })
         .collect()
@@ -116,7 +115,7 @@ fn takes(k: &Keystroke) -> bool {
 /// Why a plain key can't be a shortcut.
 fn refused(k: &Keystroke) -> String {
     let key = glyphs(&Keystroke { modifiers: Modifiers::default(), ..k.clone() });
-    format!("{key} alone types text. Add {}.", if cfg!(target_os = "macos") { "⌘, ⌃ or ⌥" } else { "Ctrl or Alt" })
+    tf("{} alone types text. Add {}.", &[&key, t(if cfg!(target_os = "macos") { "⌘, ⌃ or ⌥" } else { "Ctrl or Alt" })])
 }
 
 /// Each matching shortcut's action, and its place and keys as the Keyboard page shows them, for Settings search.
@@ -124,7 +123,7 @@ pub(super) fn search(words: &[String], keys: &BTreeMap<String, String>, added: &
     let c = Custom { keys: keys.clone(), added: added.to_vec() };
     find(&SHORTCUTS, &c, words)
         .into_iter()
-        .map(|r| (r.label, div().flex().items_center().gap(px(8.)).children(r.place.map(ui::tag)).child(key_list(&r.keys(&c)))))
+        .map(|r| (r.label, div().flex().items_center().gap(px(8.)).children(r.place.map(|p| ui::tag(t(p)))).child(key_list(&r.keys(&c)))))
         .collect()
 }
 
@@ -156,7 +155,7 @@ pub(crate) struct Recording {
 pub(crate) struct Keyboard {
     pub(crate) recording: Option<Recording>,
     filter: Filter,
-    search: Entity<InputState>,
+    pub(super) search: Entity<InputState>,
     /// Find by keys: waiting for a press (`Some(None)`), or the key looked up.
     find: Option<Option<String>>,
     /// A row whose reset would take keys back from these.
@@ -167,7 +166,7 @@ pub(crate) struct Keyboard {
 
 impl Keyboard {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Settings>) -> (Self, Vec<Subscription>) {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search by name or keys"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(t("Search by name or keys")));
         let subs = vec![cx.subscribe(&search, |_, _, ev: &InputEvent, cx| {
             if let InputEvent::Change = ev {
                 cx.notify();
@@ -198,8 +197,8 @@ fn key_list<S: AsRef<str>>(keys: &[S]) -> Div {
     // Some rows have nine; the first and last say it.
     let keys: Vec<String> = keys.iter().map(|k| shown(k.as_ref())).collect();
     let shown: Vec<&String> = if keys.len() > 4 { vec![&keys[0], &keys[keys.len() - 1]] } else { keys.iter().collect() };
-    let sep = if keys.len() > 4 { "–" } else { "or" };
-    div().flex().flex_none().items_center().gap(px(6.)).text_size(px(12.)).text_color(TEXT_3).when(keys.is_empty(), |d| d.child("None")).children(
+    let sep = if keys.len() > 4 { "–" } else { t("or") };
+    div().flex().flex_none().items_center().gap(px(6.)).text_size(px(12.)).text_color(TEXT_3).when(keys.is_empty(), |d| d.child(t("None"))).children(
         shown.into_iter().enumerate().flat_map(|(i, k)| {
             let sep = (i > 0).then(|| div().child(sep).into_any_element());
             sep.into_iter().chain([keycaps(k).into_any_element()])
@@ -365,7 +364,7 @@ impl Settings {
     fn commit(&mut self, row: usize, slot: Slot, key: String, replacing: Vec<Note>, cx: &mut Context<Self>) {
         self.stop_recording(cx);
         let r = &SHORTCUTS[row];
-        let told = format!("{} is now {}", r.label, compact(&key));
+        let told = tf("{} is now {}", &[t(r.label), &compact(&key)]);
         self.edit_keys(cx, move |c| {
             conflicts::replace(&SHORTCUTS, c, &replacing, &key);
             model::put(c, &SHORTCUTS[row], slot, &key);
@@ -392,7 +391,7 @@ impl Settings {
         let Some(key) = r.chips(&self.custom()).into_iter().find(|chip| chip.slot == slot).map(|chip| chip.key) else { return };
         let was_spot = slot == Slot::Spot;
         self.edit_keys(cx, move |c| model::remove(c, &SHORTCUTS[row], slot));
-        let told = format!("Removed {} from {}", compact(&key), r.label);
+        let told = tf("Removed {} from {}", &[&compact(&key), t(r.label)]);
         let undo = Undo::new(move |d, _, cx| {
             let mut c = Custom::of(&d.store);
             let told = conflicts::undo_remove(&SHORTCUTS, &mut c, row, &key, was_spot);
@@ -457,7 +456,7 @@ impl Settings {
                 Err(why) => d.settings_toast(Toast::failed(format!("Can\u{2019}t undo: {why}"), None), cx),
             }
         });
-        self.toast(Toast::undo(format!("{} is back to {}", r.label, r.default_shown()), undo), cx);
+        self.toast(Toast::undo(tf("{} is back to {}", &[t(r.label), &r.default_shown()]), undo), cx);
     }
 
     fn pick_mods(&mut self, row: usize, mods: &'static str, cx: &mut Context<Self>) {
@@ -465,7 +464,7 @@ impl Settings {
         let r = &SHORTCUTS[row];
         self.edit_keys(cx, move |c| model::set_mods(c, &SHORTCUTS[row], mods));
         let set = r.set.as_ref().map_or("", |s| s.shown);
-        self.toast(Toast::tell(format!("{} is now {}{set}", r.label, model::mods_shown(mods))), cx);
+        self.toast(Toast::tell(tf("{} is now {}{}", &[t(r.label), &model::mods_shown(mods), set])), cx);
     }
 
     /// Starts recording `label`'s key in `slot`, as a click on it does, and presses `keys` when given: capture's steps.
@@ -508,7 +507,7 @@ impl Settings {
             .hover(|d| d.bg(FILL_3))
             .child(keycaps(&shown(&chip.key)))
             .tooltip({
-                let tip = format!("Change {} for {}", compact(&chip.key), r.label);
+                let tip = tf("Change {} for {}", &[&compact(&chip.key), t(r.label)]);
                 move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
             })
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.start_recording(row, slot, window, cx)));
@@ -548,7 +547,7 @@ impl Settings {
         let inside: AnyElement = match &rec.pending {
             Some(p) => keycaps(&shown(&p.key)).into_any_element(),
             None if !mods.is_empty() => keycaps(&mods.join(" ")).into_any_element(),
-            None => div().text_size(px(12.)).text_color(TEXT_3).child("Press keys\u{2026}").into_any_element(),
+            None => div().text_size(px(12.)).text_color(TEXT_3).child(t("Press keys\u{2026}")).into_any_element(),
         };
         div()
             .id("key-recording")
@@ -594,7 +593,7 @@ impl Settings {
             .hover(|d| d.bg(FILL_3))
             .child(match mods {
                 Some(m) => set_caps(m, set.shown),
-                None => div().px(px(3.)).text_size(px(12.)).text_color(TEXT_2).child("Mixed"),
+                None => div().px(px(3.)).text_size(px(12.)).text_color(TEXT_2).child(t("Mixed")),
             })
             .child(icon("chevron-down", 10., TEXT_3));
         let menu = open.then(|| {
@@ -605,11 +604,11 @@ impl Settings {
                 let blocked = used.filter(|_| Some(o) != mods);
                 dropdown::pick_row(SharedString::from(format!("set-{row}-{o}")), Some(o) == mods)
                     .child(set_caps(o, set.shown))
-                    .children(blocked.map(|b| div().ml(px(8.)).text_size(px(11.5)).text_color(TEXT_3).child(format!("Used by {}", b.label))))
+                    .children(blocked.map(|b| div().ml(px(8.)).text_size(px(11.5)).text_color(TEXT_3).child(tf("Used by {}", &[t(&b.label)]))))
                     .when(blocked.is_some(), |d| d.opacity(0.5))
                     .when(blocked.is_none(), |d| d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_mods(row, o, cx))))
             });
-            let caption = div().px(px(8.)).py(px(4.)).text_size(px(11.5)).text_color(TEXT_3).child("Modifier for the whole set");
+            let caption = div().px(px(8.)).py(px(4.)).text_size(px(11.5)).text_color(TEXT_3).child(t("Modifier for the whole set"));
             let menu = ui::pop(div()).min_w(px(200.)).p(px(4.)).flex().flex_col().child(caption).children(rows);
             ui::dropdown_right(30., ui::menu_in(SharedString::from(format!("set-{row}-menu-in")), dropdown::shuts(menu, id, cx)))
         });
@@ -620,9 +619,9 @@ impl Settings {
         let (r, c) = (&SHORTCUTS[row], self.custom());
         let changed = r.changed(&c);
         let rec = self.keyboard.recording.as_ref().filter(|rec| rec.row == row);
-        let title = div().flex().items_center().gap(px(8.)).child(r.label).children(r.place.map(ui::tag));
+        let title = div().flex().items_center().gap(px(8.)).child(t(r.label)).children(r.place.map(|p| ui::tag(t(p))));
         let reset = changed.then(|| {
-            let tip = format!("Reset to {}", r.default_shown());
+            let tip = tf("Reset to {}", &[&r.default_shown()]);
             ui::icon_button_sized(SharedString::from(format!("key-reset-{row}")), "discard", 22., TEXT_3)
                 .tab_index(0)
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
@@ -635,7 +634,7 @@ impl Settings {
             let mut out: Vec<AnyElement> = Vec::new();
             for chip in &chips {
                 if !out.is_empty() {
-                    out.push(div().text_size(px(12.)).text_color(TEXT_4).child("or").into_any_element());
+                    out.push(div().text_size(px(12.)).text_color(TEXT_4).child(t("or")).into_any_element());
                 }
                 match rec.filter(|rec| rec.slot == chip.slot) {
                     Some(rec) => out.push(self.recording_field(rec, cx).into_any_element()),
@@ -661,14 +660,14 @@ impl Settings {
                             .text_color(TEXT_2)
                             .hover(|d| d.bg(FILL_2).text_color(TEXT))
                             .child(icon("plus", 11., TEXT_3))
-                            .child("Add shortcut"),
+                            .child(t("Add shortcut")),
                     )
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.start_recording(row, Slot::New, window, cx)))
                     .into_any_element(),
                 ),
                 None => out.push(
                     focus_ring(ui::icon_button_sized(SharedString::from(format!("key-add-{row}")), "plus", 24., TEXT_3).tab_index(0))
-                        .tooltip(|window, cx| Tooltip::new("Add another shortcut").build(window, cx))
+                        .tooltip(|window, cx| Tooltip::new(t("Add another shortcut")).build(window, cx))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.start_recording(row, Slot::New, window, cx)))
                         .into_any_element(),
                 ),
@@ -681,8 +680,11 @@ impl Settings {
                 Some(p) => self.pending_note(p, cx),
                 None => {
                     let hint = rec.refused.clone().unwrap_or_else(|| {
-                        let removes = if rec.slot == Slot::New { "" } else { " · ⌫ removes it" };
-                        format!("Press the new shortcut · Esc cancels{removes}")
+                        if rec.slot == Slot::New {
+                            t("Press the new shortcut · Esc cancels").to_string()
+                        } else {
+                            t("Press the new shortcut · Esc cancels · ⌫ removes it").to_string()
+                        }
                     });
                     let color = if rec.refused.is_some() { FAILED_TEXT } else { TEXT_3 };
                     div().mx(px(14.)).mb(px(8.)).mt(px(-4.)).flex().justify_end().text_size(px(12.)).text_color(color).child(hint)
@@ -691,12 +693,12 @@ impl Settings {
             (None, Some((taking, blockers))) if *taking == row => {
                 let (text, can) = conflicts::blocked_text(blockers);
                 let blockers = blockers.clone();
-                let cancel = small_button("key-take-cancel", "Cancel", false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                let cancel = small_button("key-take-cancel", t("Cancel"), false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.keyboard.taking = None;
                     cx.notify();
                 }));
                 let take = can.then(|| {
-                    small_button("key-take-back", "Take back", true)
+                    small_button("key-take-back", t("Take back"), true)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.take_back(row, blockers.clone(), cx)))
                 });
                 Some(note_box(Level::Clash, rich(&text), [Some(cancel), take].into_iter().flatten().collect()))
@@ -712,11 +714,11 @@ impl Settings {
             |label| small_button("key-note-cancel", label, false).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.resolve(false, window, cx)));
         let take = |label| small_button("key-note-take", label, true).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.resolve(true, window, cx)));
         let actions = match first.level {
-            Level::Refuse => vec![cancel("Pick another")],
-            Level::Clash if first.other.is_some() => vec![cancel("Cancel"), take("Replace")],
-            Level::Clash => vec![cancel("Cancel")],
-            Level::Warn => vec![cancel("Cancel"), take("Use anyway")],
-            Level::Shared => vec![cancel("Cancel"), take("Keep both")],
+            Level::Refuse => vec![cancel(t("Pick another"))],
+            Level::Clash if first.other.is_some() => vec![cancel(t("Cancel")), take(t("Replace"))],
+            Level::Clash => vec![cancel(t("Cancel"))],
+            Level::Warn => vec![cancel(t("Cancel")), take(t("Use anyway"))],
+            Level::Shared => vec![cancel(t("Cancel")), take(t("Keep both"))],
         };
         let more =
             p.notes[1..].iter().filter(|n| n.level != Level::Refuse).map(|n| div().mt(px(3.)).text_size(px(12.)).text_color(TEXT_2).child(rich(&n.text)));
@@ -741,8 +743,8 @@ impl Settings {
                 .when(finding, |d| d.bg(SURFACE).shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)]))
                 .hover(|d| d.bg(SURFACE).text_color(TEXT))
                 .child(icon("keyboard", 13., TEXT_3))
-                .child("Find by keys")
-                .tooltip(|window, cx| Tooltip::new("Press keys to see what they do").build(window, cx))
+                .child(t("Find by keys"))
+                .tooltip(|window, cx| Tooltip::new(t("Press keys to see what they do")).build(window, cx))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     let find = if this.keyboard.find.is_some() { None } else { Some(None) };
                     this.keyboard.stop();
@@ -764,7 +766,11 @@ impl Settings {
             .child(find);
         let (all, changed, unassigned) = rows;
         let filters = [Filter::All, Filter::Changed, Filter::Unassigned];
-        let labels = vec![format!("All {all}").into(), format!("Changed {changed}").into(), format!("Unassigned {unassigned}").into()];
+        let labels = vec![
+            tf("All {}", &[&all.to_string()]).into(),
+            tf("Changed {}", &[&changed.to_string()]).into(),
+            tf("Unassigned {}", &[&unassigned.to_string()]).into(),
+        ];
         let chosen = filters.iter().position(|f| *f == self.keyboard.filter).unwrap_or(0);
         let filter = super::segmented_control(
             "keys-filter",
@@ -779,7 +785,7 @@ impl Settings {
         let reset = super::action("keys-reset-all", "")
             .gap(px(6.))
             .child(icon("discard", 12., TEXT_2))
-            .child("Reset all…")
+            .child(t("Reset all…"))
             .when(changed == 0, |d| d.opacity(0.5))
             .when(changed > 0, |d| d.on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Ask(Confirm::ResetSection(Section::Keyboard))))));
         let controls = div().flex().items_center().justify_between().gap(px(8.)).child(filter).child(reset);
@@ -789,10 +795,10 @@ impl Settings {
     fn find_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         let find = self.keyboard.find.as_ref()?;
         let text: AnyElement = match find {
-            None => "Press the keys you want to look up · Esc cancels".into_any_element(),
-            Some(key) => div().flex().items_center().gap(px(6.)).child("Showing what").child(keycaps(&shown(key))).child("does").into_any_element(),
+            None => t("Press the keys you want to look up · Esc cancels").into_any_element(),
+            Some(key) => div().flex().items_center().gap(px(6.)).child(t("Showing what")).child(keycaps(&shown(key))).child(t("does")).into_any_element(),
         };
-        let clear = small_button("keys-find-clear", "Clear", false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+        let clear = small_button("keys-find-clear", t("Clear"), false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
             this.keyboard.find = None;
             cx.notify();
         }));
@@ -849,7 +855,7 @@ impl Settings {
                 let rows = elsewhere
                     .into_iter()
                     .map(|(label, place)| {
-                        let title = div().flex().items_center().gap(px(8.)).child(label).child(ui::tag(place));
+                        let title = div().flex().items_center().gap(px(8.)).child(t(&label).to_string()).child(ui::tag(t(&place).to_string()));
                         shortcut_row(title, div().flex().items_center().gap(px(6.)).child(icon("lock", 12., TEXT_4)).child(keycaps(&shown(key))))
                     })
                     .collect();
@@ -858,10 +864,10 @@ impl Settings {
         }
         let empty = groups.is_empty().then(|| {
             let text = match (&found, filter) {
-                (Some(key), _) => format!("Nothing uses {} yet.", compact(key)),
-                (None, Filter::Changed) if words.is_empty() => "No shortcut is changed yet.".to_string(),
-                (None, Filter::Unassigned) if words.is_empty() => "Every action has a shortcut.".to_string(),
-                _ => "No shortcut matches.".to_string(),
+                (Some(key), _) => tf("Nothing uses {} yet.", &[&compact(key)]),
+                (None, Filter::Changed) if words.is_empty() => t("No shortcut is changed yet.").to_string(),
+                (None, Filter::Unassigned) if words.is_empty() => t("Every action has a shortcut.").to_string(),
+                _ => t("No shortcut matches.").to_string(),
             };
             div().py(px(24.)).flex().justify_center().text_size(px(13.)).text_color(TEXT_3).child(text)
         });
@@ -879,13 +885,13 @@ impl Settings {
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(TEXT_2)
             .child(icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_3))
-            .child("Fixed keys")
-            .child(div().font_weight(FontWeight::NORMAL).text_color(TEXT_3).child("· handled before the keymap, so they can\u{2019}t change"))
+            .child(t("Fixed keys"))
+            .child(div().font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(t("· handled before the keymap, so they can\u{2019}t change")))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.fixed_open = !this.fixed_open;
                 cx.notify();
             }));
-        let fixed = open.then(|| super::card(FIXED.iter().map(|&(label, keys)| shortcut_row(label, fixed_keys(keys))).collect()));
+        let fixed = open.then(|| super::card(FIXED.iter().map(|&(label, keys)| shortcut_row(t(label), fixed_keys(keys))).collect()));
         let fixed =
             (filter == Filter::All && words.is_empty() && self.keyboard.find.is_none()).then(|| div().flex().flex_col().child(fixed_title).children(fixed));
         div()
@@ -920,10 +926,10 @@ fn fixed_keys(keys: &[&str]) -> Stateful<Div> {
         .text_color(TEXT_3)
         .child(icon("lock", 12., TEXT_4))
         .children(keys.iter().enumerate().flat_map(|(i, k)| {
-            let sep = (i > 0).then(|| div().child("or").into_any_element());
+            let sep = (i > 0).then(|| div().child(t("or")).into_any_element());
             sep.into_iter().chain([keycaps(k).into_any_element()])
         }))
-        .tooltip(|window, cx| Tooltip::new("Fixed: handled before the keymap, so it can\u{2019}t change").build(window, cx))
+        .tooltip(|window, cx| Tooltip::new(t("Fixed: handled before the keymap, so it can\u{2019}t change")).build(window, cx))
 }
 
 #[cfg(test)]
@@ -961,6 +967,16 @@ mod tests {
         assert_eq!(labels(&shown(&native("cmd-k", None)).replace(' ', "")), ["Command palette"]);
         assert_eq!(labels("cmd-shift-y"), ["Split down"]);
         assert!(labels("zzz").is_empty());
+    }
+
+    #[test]
+    fn search_finds_a_shortcut_by_the_label_it_shows_in_chinese() {
+        i18n::set(i18n::Locale::ChineseSimplified);
+        let labels = |q: &str| find(&SHORTCUTS, &Custom::default(), &words(q)).iter().map(|r| r.label).collect::<Vec<_>>();
+        let (chinese, english) = (labels("新建会话"), labels("new session"));
+        i18n::set(i18n::Locale::English);
+        assert!(chinese.contains(&"New session"), "{chinese:?}");
+        assert!(english.contains(&"New session"), "{english:?}");
     }
 
     #[test]

@@ -61,7 +61,7 @@ impl Settings {
                 .flex()
                 .flex_col()
                 .gap(px(1.))
-                .child(div().px(px(8.)).pb(px(4.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_4).child(title))
+                .child(div().px(px(8.)).pb(px(4.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_4).child(i18n::t(title)))
                 .children(items)
         });
         let empty = self.search.read(cx).value().is_empty();
@@ -76,7 +76,8 @@ impl Settings {
             .child(icon("search", 14., TEXT_3))
             .child(div().flex_1().min_w_0().text_size(px(13.)).child(Input::new(&self.search).appearance(false).p_0().text_size(px(13.))))
             .when(empty, |d| d.child(div().flex_none().text_size(px(11.5)).text_color(TEXT_4).child(ui::os_keys("⌘F"))));
-        let back = item("settings-back", "back", "Back", false).tab_index(0).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Close)));
+        let back =
+            item("settings-back", "back", i18n::t("Back"), false).tab_index(0).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Close)));
         // The list scrolls under Back and the search, fading at each edge so a cut-off item reads as more to scroll to.
         let fade = |top: bool| {
             let (from, to) = (Hsla::from(SIDE), Hsla::from(SIDE).opacity(0.));

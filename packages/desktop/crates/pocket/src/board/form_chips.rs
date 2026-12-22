@@ -30,7 +30,11 @@ impl Board {
             Field::Agent => (theme::provider_icon(&p.values.provider, 13., TEXT_2).into_any_element(), self.agent_name(&p.values.provider)),
             Field::Priority => (
                 priority_glyph(p.values.priority).into_any_element(),
-                if p.values.priority == 0 && surface == Surface::Composer { "Priority".to_string() } else { priority_name(p.values.priority).to_string() },
+                if p.values.priority == 0 && surface == Surface::Composer {
+                    i18n::t("Priority").to_string()
+                } else {
+                    priority_name(p.values.priority).to_string()
+                },
             ),
             Field::Labels if surface == Surface::Page => (
                 div()
@@ -55,7 +59,7 @@ impl Board {
                 String::new(),
             ),
             Field::Labels => {
-                (icon("tag", 12., TEXT_2).into_any_element(), if p.values.labels.is_empty() { "Labels".into() } else { p.values.labels.join(", ") })
+                (icon("tag", 12., TEXT_2).into_any_element(), if p.values.labels.is_empty() { i18n::t("Labels").into() } else { p.values.labels.join(", ") })
             }
             Field::Base => (icon("branch", 12., TEXT_3).into_any_element(), p.values.base_label(p.branches())),
         }

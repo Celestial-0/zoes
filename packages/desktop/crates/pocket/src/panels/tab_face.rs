@@ -106,7 +106,7 @@ impl Desktop {
 }
 
 pub(crate) fn panel_label(panel: Panel) -> &'static str {
-    match panel {
+    i18n::t(match panel {
         Panel::Sessions => "Sessions",
         Panel::Files => "Files",
         Panel::Changes => "Changes",
@@ -115,7 +115,7 @@ pub(crate) fn panel_label(panel: Panel) -> &'static str {
         Panel::Terminal => "Terminal",
         Panel::Simulator => "Simulator",
         Panel::Sidechat => "Sidechat",
-    }
+    })
 }
 
 pub(crate) fn panel_icon(panel: Panel) -> &'static str {

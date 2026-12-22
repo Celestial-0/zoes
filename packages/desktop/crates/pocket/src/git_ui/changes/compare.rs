@@ -220,8 +220,8 @@ impl CompareView {
     pub fn fall_back(&mut self, cwd: &str, scope: &mut Scope, gone: &str) -> bool {
         let notice = match &scope.against {
             Against::Base => return false,
-            Against::Turn { label, .. } => format!("{label} isn't checkpointed any more, so this compares with the base."),
-            Against::Ref(_) => format!("Can't find {gone}, so this compares with the base."),
+            Against::Turn { label, .. } => i18n::tf("{} isn't checkpointed any more, so this compares with the base.", &[label]),
+            Against::Ref(_) => i18n::tf("Can't find {}, so this compares with the base.", &[gone]),
         };
         scope.against = Against::Base;
         self.notice = Some((cwd.to_string(), notice));
@@ -253,7 +253,7 @@ impl Desktop {
 
     /// The name the turn list gives `agent`'s turns: its chat's title.
     pub(crate) fn turn_title(&self, agent: &str) -> String {
-        self.agents.get(agent).map(|a| a.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| "Chat".into())
+        self.agents.get(agent).map(|a| a.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| i18n::t("Chat").into())
     }
 
     /// Shows in Changes what the turn `agent`'s prompt at `item_seq` started changed, as a Compare of its two checkpoints.

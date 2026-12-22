@@ -27,7 +27,7 @@ fn property_row(name: &'static str, value: impl IntoElement) -> Div {
         .flex()
         .items_center()
         .gap(px(8.))
-        .child(div().w(px(76.)).flex_none().pl(px(6.)).text_size(px(12.)).text_color(TEXT_3).child(name))
+        .child(div().w(px(76.)).flex_none().pl(px(6.)).text_size(px(12.)).text_color(TEXT_3).child(i18n::t(name)))
         .child(value)
 }
 
@@ -99,7 +99,7 @@ impl Board {
     }
 
     pub(super) fn detail_bar(&self, ticket: &Ticket, cx: &mut Context<Self>) -> (Div, Div) {
-        let board = ui::button("detail-board", Variant::Ghost, None, "Board")
+        let board = ui::button("detail-board", Variant::Ghost, None, i18n::t("Board"))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::Detail(DetailEvent::Close))));
         let crumb = div()
             .flex_1()
@@ -126,7 +126,7 @@ impl Board {
         let col = column(ticket);
         let primary = match col {
             Col::Queued => {
-                let start = ui::button("detail-start-now", Variant::Primary, Some("play"), "Start now");
+                let start = ui::button("detail-start-now", Variant::Primary, Some("play"), i18n::t("Start now"));
                 let id = ticket.id.clone();
                 Some(if self.busy < self.tickets.limit {
                     start.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::Detail(DetailEvent::StartQueued(id.clone())))))
@@ -135,33 +135,38 @@ impl Board {
                 })
             }
             Col::Working if opens(ticket, extra.reach).is_some() => {
-                let label = if extra.reach.session { "Open session" } else { "Open worktree" };
+                let label = i18n::t(if extra.reach.session { "Open session" } else { "Open worktree" });
                 Some(self.detail_action(ticket, ui::button("detail-open-session", Variant::Primary, Some("external"), label), Action::Open, cx))
             }
-            Col::Done if opens(ticket, extra.reach).is_some() => {
-                Some(self.detail_action(ticket, ui::button("detail-create-pr", Variant::Primary, Some("pull-request"), "Create PR"), Action::CreatePr, cx))
-            }
+            Col::Done if opens(ticket, extra.reach).is_some() => Some(self.detail_action(
+                ticket,
+                ui::button("detail-create-pr", Variant::Primary, Some("pull-request"), i18n::t("Create PR")),
+                Action::CreatePr,
+                cx,
+            )),
             Col::InReview => extra.pr.as_ref().map(|pr| {
                 let id = ticket.id.clone();
-                ui::button("detail-open-pr", Variant::Primary, Some("external"), format!("Open PR #{}", pr.number))
+                ui::button("detail-open-pr", Variant::Primary, Some("external"), i18n::tf("Open PR #{}", &[&pr.number.to_string()]))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::Detail(DetailEvent::OpenPr(id.clone())))))
             }),
-            Col::Closed => Some(self.detail_action(ticket, ui::button("detail-restore", Variant::Primary, Some("redo"), "Restore"), Action::Restore, cx)),
+            Col::Closed => {
+                Some(self.detail_action(ticket, ui::button("detail-restore", Variant::Primary, Some("redo"), i18n::t("Restore")), Action::Restore, cx))
+            }
             _ => None,
         };
         let secondary =
             match col {
                 Col::Done if self.detail_files().is_some() => {
                     let id = ticket.id.clone();
-                    Some(ui::button("detail-open-diff", Variant::Secondary, Some("diff-multiple"), "Open diff").on_click(
+                    Some(ui::button("detail-open-diff", Variant::Secondary, Some("diff-multiple"), i18n::t("Open diff")).on_click(
                         cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::Detail(DetailEvent::OpenDiff { id: id.clone(), path: None }))),
                     ))
                 }
                 Col::Working if extra.reach.session => {
-                    Some(self.detail_action(ticket, ui::button("detail-stop", Variant::Secondary, Some("stop"), "Stop agent"), Action::Stop, cx))
+                    Some(self.detail_action(ticket, ui::button("detail-stop", Variant::Secondary, Some("stop"), i18n::t("Stop agent")), Action::Stop, cx))
                 }
                 Col::Queued => Some(
-                    ui::button("detail-back-todo", Variant::Secondary, None, "Move back to To do")
+                    ui::button("detail-back-todo", Variant::Secondary, None, i18n::t("Move back to To do"))
                         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::MovePageBack))),
                 ),
                 _ => None,
@@ -194,14 +199,14 @@ impl Board {
         let key = ticket.id.clone();
         let editing = self.page_ticket() == Some(&ticket.id) && col.lifts();
         let shown = super::logic::shown(ticket);
-        let status = property_value().child(status_glyph(shown, ticket.status)).child(shown.name());
+        let status = property_value().child(status_glyph(shown, ticket.status)).child(i18n::t(shown.name()));
         let filed_by = extra
             .filer
             .as_ref()
             .map(|filer| property_row("Filed by", property_value().child(ui::bot_face(filer.face, 16., ui::Light::Off, filer.deleted)).child(filer.label())));
         let priority = property_value().child(priority_glyph(ticket.priority)).child(priority_name(ticket.priority));
         let labels = property_value()
-            .children(ticket.labels.is_empty().then(|| div().text_color(TEXT_3).child("Add label")))
+            .children(ticket.labels.is_empty().then(|| div().text_color(TEXT_3).child(i18n::t("Add label"))))
             .children(ticket.labels.iter().map(|label| self.label_tag(label)));
         let branch = extra
             .branch
@@ -214,12 +219,15 @@ impl Board {
                     })),
                 )
             })
-            .unwrap_or_else(|| property_value().text_color(TEXT_3).child("Created when it starts"));
+            .unwrap_or_else(|| property_value().text_color(TEXT_3).child(i18n::t("Created when it starts")));
         let live_agent = property_value().child(theme::provider_icon(&ticket.provider, 13., TEXT_2)).child(self.agent_name(&ticket.provider));
         let live_project = property_value().child(icon("folder", 13., TEXT_3)).child(self.repo_name(&ticket.folder));
-        let live_base = property_value()
-            .child(icon("branch", 12., TEXT_3))
-            .child(div().font_family(MONO).text_size(px(12.)).child(if ticket.base.is_empty() { "Default branch".into() } else { ticket.base.clone() }));
+        let live_base =
+            property_value().child(icon("branch", 12., TEXT_3)).child(div().font_family(MONO).text_size(px(12.)).child(if ticket.base.is_empty() {
+                i18n::t("Default branch").into()
+            } else {
+                ticket.base.clone()
+            }));
         let field = |this: &Board, which, cx: &mut Context<Self>| this.field_chip(Surface::Page, which, cx);
         let priority = if editing {
             field(self, Field::Priority, cx).into_any_element()
@@ -278,7 +286,9 @@ impl Board {
                 .gap(px(8.))
                 .children(self.filed_header(ticket))
                 .child(title)
-                .children(form.title_error.then(|| div().text_size(px(12.)).text_color(FAILED).child("A ticket needs a title — kept the previous one.")))
+                .children(
+                    form.title_error.then(|| div().text_size(px(12.)).text_color(FAILED).child(i18n::t("A ticket needs a title — kept the previous one."))),
+                )
                 .child(description);
         }
         div()
@@ -288,13 +298,18 @@ impl Board {
             .children(self.filed_header(ticket))
             .child(div().text_size(px(size)).line_height(px(line_height)).font_weight(FontWeight::SEMIBOLD).child(ticket.title.clone()))
             .child(if ticket.prompt.is_empty() || ticket.prompt == ticket.title {
-                div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_3).child("No description. The agent got the title alone.").into_any_element()
+                div()
+                    .text_size(px(13.))
+                    .line_height(px(19.))
+                    .text_color(TEXT_3)
+                    .child(i18n::t("No description. The agent got the title alone."))
+                    .into_any_element()
             } else {
                 description::read(&ticket.id, &ticket.prompt).into_any_element()
             })
             .children(
                 (!ticket.agent_id.is_empty())
-                    .then(|| div().text_size(px(12.)).text_color(TEXT_3).child(format!("Sent to {} when it started.", self.agent_name(&ticket.provider)))),
+                    .then(|| div().text_size(px(12.)).text_color(TEXT_3).child(i18n::tf("Sent to {} when it started.", &[&self.agent_name(&ticket.provider)]))),
             )
     }
 
@@ -317,7 +332,13 @@ impl Board {
     fn description_preview(&self, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
         let text = self.form.prompt.read(cx).value().to_string();
         let shown = if text.trim().is_empty() {
-            div().min_h(px(38.)).text_size(px(13.)).line_height(px(19.)).text_color(TEXT_3).child("Double-click to add a description").into_any_element()
+            div()
+                .min_h(px(38.))
+                .text_size(px(13.))
+                .line_height(px(19.))
+                .text_color(TEXT_3)
+                .child(i18n::t("Double-click to add a description"))
+                .into_any_element()
         } else {
             description::read(id, &text).into_any_element()
         };
@@ -352,9 +373,9 @@ impl Board {
             .gap(px(8.))
             .cursor_pointer()
             .child(icon(if open { "chevron-down" } else { "diff-multiple" }, 13., TEXT_2))
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Changes"))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(i18n::t("Changes")))
             .child(ui::meta_diff(added, removed, 11.5))
-            .child(div().text_color(TEXT_3).child(format!("{} {}", files.len(), if files.len() == 1 { "file" } else { "files" })))
+            .child(div().text_color(TEXT_3).child(i18n::tf(if files.len() == 1 { "{} file" } else { "{} files" }, &[&files.len().to_string()])))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.form.changes_open = Some(!open);
                 cx.notify();

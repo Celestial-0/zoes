@@ -47,7 +47,7 @@ impl Changes {
     pub(super) fn detail(&mut self, repo: &Repo, cx: &mut Context<Self>) -> Div {
         let picked = self.preview.clone().filter(|(path, at)| *at != At::Working || repo.files.iter().any(|f| f.path == *path));
         let (Some((path, at)), Some(diff)) = (picked, self.inputs.detail.clone()) else {
-            return blank("branch", "Select a change to see its diff");
+            return blank("branch", i18n::t("Select a change to see its diff"));
         };
         let files = match &at {
             At::Compare(against) => self.view.get(self.inputs.cwd.as_deref().unwrap_or_default(), against).and_then(|s| s.files.as_deref()),
@@ -56,12 +56,21 @@ impl Changes {
         let totals = files.and_then(|f| f.iter().find(|f| f.path == path)).map(|f| (f.added, f.removed));
         let image = crate::explorer::preview::image_format(&path).is_some();
         let seg = (self.mode == Mode::Wide && !image).then(|| {
-            ui::segmented_compact(vec![(false, "Unified"), (true, "Split")], self.inputs.split, |_, v, cx| cx.emit(ChangesEvent::Split(v)), cx)
-                .into_any_element()
+            ui::segmented_compact(
+                vec![(false, i18n::t("Unified")), (true, i18n::t("Split"))],
+                self.inputs.split,
+                |_, v, cx| cx.emit(ChangesEvent::Split(v)),
+                cx,
+            )
+            .into_any_element()
         });
         let more = self.detail_more(doc(&path, &at), cx);
-        let head =
-            Head { path: &path, mode: self.mode, back_to: "Changes", totals }.render(seg, more, Box::new(|this: &mut Self, _, cx| this.close_preview(cx)), cx);
+        let head = Head { path: &path, mode: self.mode, back_to: i18n::t("Changes"), totals }.render(
+            seg,
+            more,
+            Box::new(|this: &mut Self, _, cx| this.close_preview(cx)),
+            cx,
+        );
         div().flex_1().min_w_0().min_h_0().flex().flex_col().child(head).child(diff)
     }
 

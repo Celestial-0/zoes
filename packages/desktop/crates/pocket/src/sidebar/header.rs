@@ -188,7 +188,7 @@ impl ProjectsHeader {
             }));
             let sort = self.frame.as_ref().map(|f| f.sort).unwrap_or_default();
             let sorts = [(Sort::Manual, "Manual"), (Sort::Name, "Name"), (Sort::Recent, "Recent activity")].map(|(s, label)| {
-                ui::menu_pick(SharedString::from(format!("aside-sort-{label}")), div(), label, s == sort).on_click(cx.listener(
+                ui::menu_pick(SharedString::from(format!("aside-sort-{label}")), div(), i18n::t(label), s == sort).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         this.organize_menu = false;
                         cx.emit(HeaderEvent::Sort(s));
@@ -225,7 +225,8 @@ impl ProjectsHeader {
 
 impl Render for ProjectsHeader {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let labelled = || section_head().pl(px(6.)).child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(TEXT_3).child("PROJECTS"));
+        let labelled =
+            || section_head().pl(px(6.)).child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(TEXT_3).child(i18n::t("PROJECTS")));
         let header = if self.filter.open {
             section_head().child(self.filter_field(cx))
         } else {

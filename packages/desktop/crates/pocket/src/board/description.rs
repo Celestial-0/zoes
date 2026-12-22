@@ -12,7 +12,7 @@ use std::sync::Arc;
 use theme::*;
 
 pub(super) fn input(window: &mut Window, cx: &mut Context<TextareaState>, rows: usize, max_rows: usize) -> TextareaState {
-    TextareaState::new(window, cx).placeholder(DESCRIPTION_PLACEHOLDER).auto_grow(rows, max_rows).decorate(|text| markdown_decorations(text).collect())
+    TextareaState::new(window, cx).placeholder(i18n::t(DESCRIPTION_PLACEHOLDER)).auto_grow(rows, max_rows).decorate(|text| markdown_decorations(text).collect())
 }
 
 type Format = fn(&str, Range<usize>) -> Edit;
@@ -31,7 +31,7 @@ pub(super) fn editor(input: &Entity<TextareaState>, cx: &mut Context<Board>) -> 
             .text_size(px(12.))
             .text_color(TEXT_2)
             .aria_label(label)
-            .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+            .tooltip(move |window, cx| Tooltip::new(i18n::t(label)).build(window, cx))
             .child(face)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |_, _: &ClickEvent, window, cx| {

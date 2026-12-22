@@ -2,6 +2,7 @@ use super::Settings;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use std::time::{Duration, Instant};
 use theme::*;
 
@@ -95,11 +96,11 @@ impl TextField {
         super::DECOR.with_borrow_mut(|d| {
             let Some(d) = d else { return };
             if let Some(error) = self.draft.error.clone() {
-                d.hint = Some(div().text_size(px(11.5)).text_color(FAILED_TEXT).child(error).into_any_element());
+                d.hint = Some(div().text_size(px(11.5)).text_color(FAILED_TEXT).child(t(&error).to_string()).into_any_element());
             }
             if self.just_saved(Instant::now()) {
                 let saved = div().flex().items_center().gap(px(3.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(SUCCESS);
-                d.tags.push(saved.child(ui::seal(12.)).child("Saved").into_any_element());
+                d.tags.push(saved.child(ui::seal(12.)).child(t("Saved")).into_any_element());
             }
         });
     }
@@ -129,7 +130,7 @@ impl Bounds {
 
 /// `text` typed in `unit`, as the stored number rounded to the step; out of bounds or not a number is an error naming the range.
 pub(crate) fn parse_amount(text: &str, unit: Unit, bounds: Bounds, units: &[Unit]) -> Result<i64, String> {
-    let range = || format!("Between {} and {}", spoken(bounds.min, units), spoken(bounds.max, units));
+    let range = || tf("Between {} and {}", &[&spoken(bounds.min, units), &spoken(bounds.max, units)]);
     let n: f64 = text.trim().parse().map_err(|_| range())?;
     let n = bounds.round(n * unit.factor as f64);
     if n < bounds.min || n > bounds.max { Err(range()) } else { Ok(n) }
@@ -155,7 +156,7 @@ pub(crate) fn amount(value: i64, unit: Unit) -> String {
 /// `value` in its best unit, as an error or the reset sheet says it: "7 days", "5 min".
 pub(crate) fn spoken(value: i64, units: &[Unit]) -> String {
     match units.get(best_unit(value, units)) {
-        Some(unit) => format!("{} {}", amount(value, *unit), unit.label),
+        Some(unit) => format!("{} {}", amount(value, *unit), t(unit.label)),
         None => value.to_string(),
     }
 }
@@ -209,7 +210,7 @@ impl NumberField {
             .w(px(64.))
             .when(bad, |d| d.shadow(vec![ui::ring(FAILED, 1.)]))
             .child(div().flex_1().min_w_0().child(Input::new(&self.field.input).appearance(false).p_0().text_size(px(12.5))));
-        let labels = self.units.iter().map(|u| SharedString::from(u.label)).collect();
+        let labels = self.units.iter().map(|u| SharedString::from(t(u.label))).collect();
         let units = super::segmented_control(SharedString::from(format!("{id}-unit")), labels, self.unit, pick, cx);
         div().flex().items_center().gap(px(8.)).child(input).child(units)
     }

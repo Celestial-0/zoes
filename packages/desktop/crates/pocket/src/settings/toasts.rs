@@ -3,6 +3,7 @@ use super::{Setter, Settings, SettingsEvent};
 use crate::desktop::Desktop;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use theme::*;
@@ -176,16 +177,16 @@ impl Settings {
     pub(crate) fn row_failed(&mut self, setting: &'static Setting, message: String, retry: Setter, cx: &mut Context<Self>) {
         let retry = Retry::Write(setting, retry);
         self.saves.fail(RowError { setting, message, retry: retry.clone() });
-        self.toast(Toast::failed(format!("Couldn\u{2019}t save {}", setting.label), Some(retry)), cx);
+        self.toast(Toast::failed(tf("Couldn\u{2019}t save {}", &[t(setting.label)]), Some(retry)), cx);
     }
 
     /// Writing `desktop.json` failed; false when no row was waiting on it.
     pub(crate) fn save_failed(&mut self, message: String, cx: &mut Context<Self>) -> bool {
-        let rows = self.saves.save_failed(&format!("Couldn\u{2019}t save: {message}"));
+        let rows = self.saves.save_failed(&tf("Couldn\u{2019}t save: {}", &[&message]));
         let text = match rows.as_slice() {
             [] => return false,
-            [one] => format!("Couldn\u{2019}t save {}", one.label),
-            many => format!("Couldn\u{2019}t save {} settings", many.len()),
+            [one] => tf("Couldn\u{2019}t save {}", &[t(one.label)]),
+            many => tf("Couldn\u{2019}t save {} settings", &[&many.len().to_string()]),
         };
         self.toast(Toast::failed(text, Some(Retry::Save)), cx);
         true
@@ -224,9 +225,9 @@ impl Settings {
         if shown.is_empty() {
             return None;
         }
-        let toasts = shown.iter().map(|t| {
-            let id = t.id;
-            let button = t.undo.as_ref().map(|_| "Undo").or(t.retry.as_ref().map(|_| "Retry")).map(|label| {
+        let toasts = shown.iter().map(|toast| {
+            let id = toast.id;
+            let button = toast.undo.as_ref().map(|_| t("Undo")).or(toast.retry.as_ref().map(|_| t("Retry"))).map(|label| {
                 div()
                     .id(("toast-act", id as usize))
                     .px(px(8.))
@@ -250,12 +251,12 @@ impl Settings {
                 .items_center()
                 .gap(px(12.))
                 .rounded(px(11.))
-                .bg(if t.bad { rgb(0x3b1517) } else { rgb(0x1d1d1f) })
+                .bg(if toast.bad { rgb(0x3b1517) } else { rgb(0x1d1d1f) })
                 .shadow(vec![ui::shadow(rgba(0x00000040), 10., 30.)])
                 .text_size(px(12.5))
                 .text_color(rgb(0xf5f5f7))
                 .max_w(px(420.))
-                .child(div().min_w_0().when(!t.bad, |d| d.whitespace_nowrap()).child(t.text.clone()))
+                .child(div().min_w_0().when(!toast.bad, |d| d.whitespace_nowrap()).child(toast.text.clone()))
                 .children(button)
                 .with_animation(("toast-in", id as usize), Animation::new(MENU_IN).with_easing(ease_out_quint()), |d, p| d.opacity(p).mt(px(8. * (1. - p))))
         });

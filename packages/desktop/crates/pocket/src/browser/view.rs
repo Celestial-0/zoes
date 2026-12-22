@@ -39,6 +39,8 @@ struct Look {
     focus: Option<FocusHandle>,
     /// An open menu or toasts, which a page under one must make room for.
     covers: Vec<Bounds<Pixels>>,
+    /// Whether the page stays up under `covers`, its picture not on screen yet.
+    swapping: bool,
     /// The radius of the page's bottom corners inside the page preview's rounded card, which differs from a pane's.
     #[cfg(all(target_os = "macos", not(feature = "cef")))]
     corner: Option<f32>,
@@ -283,7 +285,7 @@ impl Render for BrowserPane {
         let (page, focus, covers) = (look.page.clone(), look.focus.clone(), look.covers.clone());
         #[cfg(all(target_os = "macos", not(feature = "cef")))]
         let corner = look.corner;
-        let (shot, sim, glow) = (look.shot.clone(), look.sim, look.glow);
+        let (shot, sim, glow, swapping) = (look.shot.clone(), look.sim, look.glow, look.swapping);
         let margin = if glow && !sim && !web::NATIVE_GLOW { super::halo::MARGIN } else { 0. };
         let tint = theme::accent().unwrap_or(web::GLOW);
         let halo = page.is_some().then(|| {
@@ -350,12 +352,16 @@ impl Render for BrowserPane {
                     let rect =
                         web::Rect { x: bounds.origin.x.into(), y: bounds.origin.y.into(), width: bounds.size.width.into(), height: bounds.size.height.into() };
                     let Some(page) = page.and_then(|p| p.upgrade()) else { return };
-                    if under {
+                    if under && !swapping {
                         return page.park();
                     }
                     #[cfg(all(target_os = "macos", not(feature = "cef")))]
                     page.round_bottom(corner.map_or(web::PAGE_RADIUS, |c| c * window.zoom()));
-                    if page.place(rect) && focused && focus.as_ref().is_some_and(|f| f.is_focused(window)) {
+                    if under {
+                        page.lend_keys();
+                    }
+                    let back = page.place(rect) | (!swapping && page.keys_lent());
+                    if back && focused && focus.as_ref().is_some_and(|f| f.is_focused(window)) {
                         page.take_keys();
                     }
                 },
@@ -604,6 +610,7 @@ impl Desktop {
             shot: b.shot.clone().map(|s| (s, if self.panels.read(cx).holding() { 0.6 } else { 1. })),
             focus,
             covers,
+            swapping: b.swap.pending(),
             #[cfg(all(target_os = "macos", not(feature = "cef")))]
             corner: bare.then_some(crate::page_preview::CORNER),
             ask: b.asking.as_ref().map(|a| ((id, b.asked), a.sheet(&b.url))),

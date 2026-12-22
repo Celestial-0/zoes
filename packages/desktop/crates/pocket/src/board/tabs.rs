@@ -132,7 +132,7 @@ impl Board {
                 .shadow(vec![ui::shadow(rgba(0x0000002e), 4., 12.)])
                 .when(on, |d| d.border_2().border_color(ACCENT_RING))
                 .child(icon("status-needs", 12., ON_TEXT))
-                .child(format!("{asking} {} you", if asking == 1 { "needs" } else { "need" }))
+                .child(i18n::tf(if asking == 1 { "{} needs you" } else { "{} need you" }, &[&asking.to_string()]))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     toggle_needs(&mut this.filters.status);
                     if needs_only(&this.filters.status) {

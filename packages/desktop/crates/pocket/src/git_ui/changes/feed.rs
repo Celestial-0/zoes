@@ -237,7 +237,7 @@ impl Changes {
                 .text_color(TEXT_3)
                 .child(div().size(px(20.)).flex().flex_none().items_center().justify_center().child(icon("chevron-down", 13., TEXT_3)))
                 .child(div().flex_1().min_w(px(12.)).h(px(1.)).bg(SEPARATOR))
-                .child(div().min_w_0().truncate().child("More unchanged context may be available"))
+                .child(div().min_w_0().truncate().child(i18n::t("More unchanged context may be available")))
                 .child(div().flex_1().min_w(px(12.)).h(px(1.)).bg(SEPARATOR))
                 .into_any_element(),
         };
@@ -246,7 +246,7 @@ impl Changes {
 
     fn summary(&self, cx: &mut Context<Self>) -> Div {
         let (added, removed) = git::totals(&self.feed.files);
-        let tip: SharedString = if self.feed.all_shut() { "Expand all".into() } else { "Collapse all".into() };
+        let tip: SharedString = i18n::t(if self.feed.all_shut() { "Expand all" } else { "Collapse all" }).to_string().into();
         let fold = ui::glyph_frame("feed-fold", 24., 24., 6.)
             .hover(|s| s.bg(FILL_2))
             .active(|s| s.bg(FILL_3))
@@ -266,7 +266,7 @@ impl Changes {
             .gap(px(8.))
             .text_size(px(12.5))
             .text_color(TEXT_3)
-            .child(format!("{files} {}", if files == 1 { "file" } else { "files" }))
+            .child(if files == 1 { i18n::t("1 file").to_string() } else { i18n::tf("{} files", &[&files.to_string()]) })
             .child(div().text_color(SUCCESS_TEXT).child(format!("+{added}")))
             .child(div().text_color(FAILED_TEXT).child(format!("−{removed}")))
             .child(div().flex_1())

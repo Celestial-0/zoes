@@ -34,11 +34,11 @@ impl Render for DragTicket {
 }
 
 fn closed_label(why: ClosedWhy) -> &'static str {
-    match why {
+    i18n::t(match why {
         ClosedWhy::Merged => "Merged",
         ClosedWhy::Deleted => "Worktree deleted",
         ClosedWhy::Closed => "Closed",
-    }
+    })
 }
 
 impl Board {
@@ -113,7 +113,7 @@ impl Board {
         let extra = self.extra(t);
         if col == Col::NeedsYou && extra.question {
             let ticket = id.clone();
-            let answer = ink_button(button("answer"), "reply", "Answer").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+            let answer = ink_button(button("answer"), "reply", i18n::t("Answer")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 cx.emit(BoardEvent::Peek(ticket.clone()));
             }));
@@ -122,9 +122,9 @@ impl Board {
         let found = quick(t, col, extra.answer.is_some(), extra.reach, extra.pr.is_some())?;
         let request = extra.answer.as_deref().unwrap_or_default();
         let buttons = match found {
-            Quick::Start => vec![self.quick_click(quick_button(button("start"), Some("play"), "Start…"), Action::Start, id, cx)],
-            Quick::StartAgain => vec![self.quick_click(ink_button(button("again"), "reload", "Start again"), Action::StartAgain, id, cx)],
-            Quick::CreatePr => vec![self.quick_click(quick_button(button("pr"), Some("pull-request"), "Create PR"), Action::CreatePr, id, cx)],
+            Quick::Start => vec![self.quick_click(quick_button(button("start"), Some("play"), i18n::t("Start…")), Action::Start, id, cx)],
+            Quick::StartAgain => vec![self.quick_click(ink_button(button("again"), "reload", i18n::t("Start again")), Action::StartAgain, id, cx)],
+            Quick::CreatePr => vec![self.quick_click(quick_button(button("pr"), Some("pull-request"), i18n::t("Create PR")), Action::CreatePr, id, cx)],
             Quick::Answer => answer_row("ticket", id)
                 .into_iter()
                 .map(|(row, decision)| {
@@ -317,7 +317,7 @@ const CARD_RADIUS: f32 = 12.;
 /// The bot that filed a card, after its number: its face and name, cut short before the agent's logo is.
 pub(super) fn filer_mark(filer: &Filer, ink: Token) -> Stateful<Div> {
     let label = filer.label();
-    let tip = format!("Filed by {label}");
+    let tip = i18n::tf("Filed by {}", &[&label]);
     div()
         .id(SharedString::from(format!("ticket-filer-{label}")))
         .min_w_0()

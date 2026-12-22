@@ -520,7 +520,7 @@ impl Panels {
             .tooltip(move |window, cx| {
                 Tooltip::new(format!(
                     "{}{}",
-                    if zoomed { "Restore" } else { "Expand" },
+                    i18n::t(if zoomed { "Restore" } else { "Expand" }),
                     crate::settings::hint(&crate::actions::ZoomPane, cx).map(|k| format!(" ({k})")).unwrap_or_default()
                 ))
                 .build(window, cx)
@@ -597,8 +597,8 @@ fn empty_pane() -> Div {
         .p(px(24.))
         .text_size(px(13.))
         .text_color(TEXT_3)
-        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("Nothing open"))
-        .child("Press + to open a panel here.")
+        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(i18n::t("Nothing open")))
+        .child(i18n::t("Press + to open a panel here."))
 }
 
 /// A strip's inset from each side of its pane.

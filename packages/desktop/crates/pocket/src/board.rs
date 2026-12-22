@@ -183,6 +183,7 @@ pub(crate) enum BoardEvent {
 }
 
 pub struct Board {
+    placeholder_locale: i18n::Locale,
     layout: Layout,
     tab: Tab,
     order: Order,
@@ -241,8 +242,8 @@ impl EventEmitter<BoardEvent> for Board {}
 
 impl Board {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search tickets"));
-        let filter_search = cx.new(|cx| InputState::new(window, cx).placeholder("Add filter…"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("Search tickets")));
+        let filter_search = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("Add filter…")));
         let (form, mut subs) = form::Form::new(window, cx);
         let (composer, composer_subs) = composer::Composer::new(window, cx);
         subs.extend(composer_subs);
@@ -264,6 +265,7 @@ impl Board {
         }));
         subs.push(cx.subscribe(&filter_search, |_, _, _: &InputEvent, cx| cx.notify()));
         Self {
+            placeholder_locale: i18n::current(),
             layout: Layout::default(),
             tab: Tab::default(),
             order: Order::default(),
@@ -819,7 +821,7 @@ impl Desktop {
             Action::CopyBranch => {
                 if let Some(branch) = self.board_tree(&t).map(|w| w.branch.clone()) {
                     cx.write_to_clipboard(ClipboardItem::new_string(branch.clone()));
-                    self.board.update(cx, |b, cx| b.toast(format!("Copied {branch}"), Vec::new(), cx));
+                    self.board.update(cx, |b, cx| b.toast(i18n::tf("Copied {}", &[&branch]), Vec::new(), cx));
                 }
             }
             Action::Close => self.close_tickets(vec![id.to_string()], cx),
@@ -860,7 +862,7 @@ impl Desktop {
     }
 
     pub(crate) fn delete_ticket_title(&self, id: &str) -> String {
-        self.ticket(id).map_or_else(|| "this ticket".to_string(), |t| t.title.clone())
+        self.ticket(id).map_or_else(|| i18n::t("this ticket").to_string(), |t| t.title.clone())
     }
 
     pub(crate) fn on_board_event(&mut self, _: &Entity<Board>, ev: &BoardEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -875,9 +877,9 @@ impl Desktop {
                 self.close_menus(cx);
                 self.board.update(cx, |b, cx| {
                     if matches!(menu, Menu::Status { .. }) {
-                        b.focus_menu_search("Change status…", window, cx);
+                        b.focus_menu_search(i18n::t("Change status…"), window, cx);
                     } else if menu.picks_labels() {
-                        b.focus_menu_search("Change labels…", window, cx);
+                        b.focus_menu_search(i18n::t("Change labels…"), window, cx);
                     }
                     b.show(menu.clone(), cx);
                 });
@@ -888,7 +890,7 @@ impl Desktop {
                 self.board.update(cx, |b, cx| {
                     b.toggle_menu(menu.clone(), was);
                     if b.menu().is_some_and(Menu::picks_labels) {
-                        b.focus_menu_search("Change labels…", window, cx);
+                        b.focus_menu_search(i18n::t("Change labels…"), window, cx);
                     }
                 });
             }

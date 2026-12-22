@@ -80,6 +80,7 @@ pub(crate) fn kbd(key: &str) -> Div {
 
 /// A header button: its icon, its name and its key.
 pub(crate) fn head_button(id: impl Into<ElementId>, glyph: &'static str, label: &'static str, key: Option<&str>, on: bool, compact: bool) -> Stateful<Div> {
+    let label = i18n::t(label);
     div()
         .id(id)
         .h(px(32.))
@@ -117,7 +118,7 @@ pub(super) fn slot_meter(taken: usize, limit: usize) -> Div {
         .text_color(if taken >= limit { TEXT_BODY } else { TEXT_2 })
         .whitespace_nowrap()
         .child(div().flex().gap(px(2.)).children(bars))
-        .child(format!("{taken} of {limit} working"))
+        .child(i18n::tf("{} of {} working", &[&taken.to_string(), &limit.to_string()]))
 }
 
 /// A label's color from its `#rrggbb`, gray when it has none.
@@ -208,7 +209,7 @@ pub(super) fn col_heading(col: Col, count: usize, sub: Option<String>, layout: L
         .line_height(px(18.))
         .whitespace_nowrap()
         .child(status_glyph(col, Status::None))
-        .child(div().font_weight(FontWeight::NORMAL).text_color(heading_color).child(col.name()))
+        .child(div().font_weight(FontWeight::NORMAL).text_color(heading_color).child(i18n::t(col.name())))
         .child(count)
         .children(sub.map(|s| div().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_2).child(s)))
 }

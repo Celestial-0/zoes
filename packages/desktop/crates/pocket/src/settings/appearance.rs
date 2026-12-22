@@ -6,6 +6,7 @@ use git::{Kind, Line};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -127,7 +128,7 @@ const CODE_FONT: FontMenu = FontMenu {
 
 impl FontMenu {
     pub fn name(&self, s: &Store) -> String {
-        (self.get)(s).unwrap_or(self.default).to_string()
+        (self.get)(s).unwrap_or(t(self.default)).to_string()
     }
 
     /// The installed families offered after the default: the curated ones, then the rest, leaving out macOS's hidden faces.
@@ -183,7 +184,7 @@ pub(crate) fn apply_fonts(d: &mut Desktop, cx: &mut Context<Desktop>) {
 
 /// Why the opacity slider does nothing while the window is painted `dark` or not, and the theme that gives it a window to act on.
 fn opacity_off(dark: bool, a: &Appearance) -> Option<Off> {
-    (!dark).then(|| Off { reason: "Dark themes only \u{b7}".into(), fix: Some((format!("Switch to {}", crate::themes::name(&[], night(a))), use_night)) })
+    (!dark).then(|| Off { reason: "Dark themes only \u{b7}".into(), fix: Some((tf("Switch to {}", &[&crate::themes::name(&[], night(a))]), use_night)) })
 }
 
 /// The theme System paints while macOS is dark.
@@ -233,7 +234,7 @@ fn percent_slider(
 fn percent_row(setting: &'static Setting, slider: &Entity<SliderState>, value: u32, disabled: bool) -> Div {
     let percent = div().w(px(40.)).text_right().text_size(px(13.)).text_color(TEXT_2).child(format!("{value}%"));
     let slider = Slider::new(slider).disabled(disabled).w(px(180.));
-    row(setting.label, setting.hint, div().flex().items_center().gap(px(10.)).child(slider).child(percent))
+    row(t(setting.label), setting.hint, div().flex().items_center().gap(px(10.)).child(slider).child(percent))
 }
 
 fn glass_row(d: &mut Settings, setting: &'static Setting, _: &mut Context<Settings>) -> Div {
@@ -256,7 +257,7 @@ pub(crate) fn show_background(path: Option<&str>, cx: &mut App) {
 }
 
 fn background_name(s: &Store) -> String {
-    s.appearance.background.as_deref().map_or("None".into(), |p| store::backgrounds::original_name(p).to_string())
+    s.appearance.background.as_deref().map_or(t("None").into(), |p| store::backgrounds::original_name(p).to_string())
 }
 
 pub(crate) fn choose_background(setting: &'static Setting, cx: &mut Context<Desktop>) {
@@ -269,13 +270,13 @@ pub(crate) fn choose_background(setting: &'static Setting, cx: &mut Context<Desk
         let shared =
             std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).filter(|h| !h.is_empty()).map(|h| daemon::home::shared_home(h.as_ref()));
         let kept = match (store::backgrounds::is_image(&from), shared) {
-            (false, _) => Err("Pick a PNG, JPEG, WebP or GIF image.".into()),
-            (true, None) => Err("Couldn't find your home folder to keep the image in.".into()),
+            (false, _) => Err(t("Pick a PNG, JPEG, WebP or GIF image.").into()),
+            (true, None) => Err(t("Couldn't find your home folder to keep the image in.").into()),
             (true, Some(shared)) => cx
                 .background_executor()
                 .spawn(async move { store::backgrounds::keep(&shared, &from, replaced.as_deref()) })
                 .await
-                .map_err(|e| format!("Couldn't use the image: {e}")),
+                .map_err(|e| tf("Couldn't use the image: {}", &[&e.to_string()])),
         };
         this.update(cx, |d, cx| match kept {
             // A Remove or Reset while the copy ran wins over it.
@@ -298,17 +299,17 @@ fn set_background(d: &mut Desktop, path: Option<String>, setting: &'static Setti
 
 fn background_row(d: &mut Settings, setting: &'static Setting, cx: &mut Context<Settings>) -> Div {
     let set = d.store.appearance.background.is_some();
-    let choose = action("background-choose", if set { background_name(&d.store) } else { "Choose…".into() })
+    let choose = action("background-choose", if set { background_name(&d.store) } else { t("Choose…").into() })
         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::ChooseBackground(setting))));
     let remove = set.then(|| {
-        action("background-remove", "Remove")
+        action("background-remove", t("Remove"))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set(setting, cx, |s| s.appearance.background = None)))
     });
-    row(setting.label, setting.hint, div().flex().items_center().gap(px(6.)).child(choose).children(remove))
+    row(t(setting.label), setting.hint, div().flex().items_center().gap(px(6.)).child(choose).children(remove))
 }
 
 fn accent_name(s: &Store) -> String {
-    s.appearance.accent.map_or("From theme".into(), |c| format!("#{c:06X}"))
+    s.appearance.accent.map_or(t("From theme").into(), |c| format!("#{c:06X}"))
 }
 
 /// A colour to pick, ringed when it's the one chosen.
@@ -332,7 +333,7 @@ fn accent_row(d: &mut Settings, setting: &'static Setting, cx: &mut Context<Sett
         swatch(("accent", i), c.or(theme_accent()).map_or(0x71717aff, |c| (c << 8) | 0xff), c == chosen)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set(setting, cx, move |s| s.appearance.accent = c)))
     });
-    row(setting.label, setting.hint, div().flex().items_center().gap(px(2.)).children(dots))
+    row(t(setting.label), setting.hint, div().flex().items_center().gap(px(2.)).children(dots))
 }
 
 /// A dropdown of the default font then `menu`'s installed choices, scrolled rather than all drawn.
@@ -342,7 +343,7 @@ pub(super) fn font_row(d: &mut Settings, setting: &'static Setting, menu: &'stat
     let button =
         dropdown::trigger(action(setting.id, "").gap(px(6.)).child(menu.name(&d.store)).child(icon("chevron-down", 12., TEXT_3)), setting.id, open, cx);
     if !open {
-        return row(setting.label, setting.hint, button);
+        return row(t(setting.label), setting.hint, button);
     }
     let options: Rc<Vec<Option<String>>> = Rc::new(std::iter::once(None).chain(menu.choices(&d.fonts).into_iter().map(Some)).collect());
     let count = options.len();
@@ -367,7 +368,7 @@ pub(super) fn font_row(d: &mut Settings, setting: &'static Setting, menu: &'stat
                         .text_size(px(13.))
                         .text_color(TEXT)
                         .child(div().w(px(14.)).flex_none().when(font == chosen, |d| d.child(icon("check", 13., TEXT))))
-                        .child(div().truncate().child(font.clone().unwrap_or(menu.default.to_string())))
+                        .child(div().truncate().child(font.clone().unwrap_or(t(menu.default).to_string())))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.menu = None;
                             let font = font.clone();
@@ -381,7 +382,7 @@ pub(super) fn font_row(d: &mut Settings, setting: &'static Setting, menu: &'stat
     .h(px(26. * count.min(12) as f32));
     let rows = dropdown::keeps_wheel(rows, d);
     let list = ui::menu_in(SharedString::from(format!("{}-menu-in", setting.id)), dropdown::shuts(ui::pop(div()).p(px(4.)), setting.id, cx).child(rows));
-    row(setting.label, setting.hint, div().relative().child(button).child(ui::dropdown_right(30., list)))
+    row(t(setting.label), setting.hint, div().relative().child(button).child(ui::dropdown_right(30., list)))
 }
 
 /// The sample the Preview row shows: a file name, then a removed, an added and an unchanged line.
@@ -416,7 +417,7 @@ fn preview(d: &Settings, setting: &'static Setting) -> Div {
         .flex()
         .flex_col()
         .gap(px(8.))
-        .child(div().text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(setting.label))
+        .child(div().text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(t(setting.label)))
         .child(
             code_text(div(), d.store.appearance.code_size())
                 .py(px(4.))
@@ -451,10 +452,10 @@ fn apply_syntax(d: &mut Desktop, cx: &mut Context<Desktop>) {
 }
 
 fn custom_colors(s: &Store) -> String {
-    let name = |c: Option<u32>| c.map_or("from theme".to_string(), |c| format!("#{c:06X}"));
+    let name = |c: Option<u32>| c.map_or(t("from theme").to_string(), |c| format!("#{c:06X}"));
     match (s.appearance.added, s.appearance.removed) {
-        (None, None) => "From theme".into(),
-        (added, removed) => format!("Added {}, removed {}", name(added), name(removed)),
+        (None, None) => t("From theme").into(),
+        (added, removed) => tf("Added {}, removed {}", &[&name(added), &name(removed)]),
     }
 }
 
@@ -468,11 +469,11 @@ fn custom_diff_colors(d: &mut Settings, setting: &'static Setting, cx: &mut Cont
             let fill = c.map_or(theme_color.pick_with(is_dark(), blue_orange), |c| (c << 8) | 0xff);
             swatch((label, i), fill, c == chosen).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set(setting, cx, move |s| set(s, c))))
         });
-        div().flex().items_center().gap(px(2.)).child(div().w(px(64.)).text_size(px(12.)).text_color(TEXT_2).child(label)).children(dots)
+        div().flex().items_center().gap(px(2.)).child(div().w(px(64.)).text_size(px(12.)).text_color(TEXT_2).child(t(label))).children(dots)
     };
     let added = picker("Added", DIFF_ADD_TEXT, a.added, |s, c| s.appearance.added = c);
     let removed = picker("Removed", DIFF_DEL_TEXT, a.removed, |s, c| s.appearance.removed = c);
-    row(setting.label, setting.hint, div().flex().flex_col().gap(px(4.)).child(added).child(removed))
+    row(t(setting.label), setting.hint, div().flex().flex_col().gap(px(4.)).child(added).child(removed))
 }
 
 #[cfg(test)]

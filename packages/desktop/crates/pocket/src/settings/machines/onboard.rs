@@ -10,6 +10,7 @@ use agents::hosts::Step;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use hosts::checklist::{Checklist, Mark, Outcome, label};
+use i18n::{t, tf};
 use theme::*;
 
 fn step_row(id: usize, step: Step, mark: Mark) -> Div {
@@ -67,9 +68,9 @@ impl Settings {
             View::Installing(_) => {
                 let title = o.checklist.as_ref().map_or_else(|| onboard::title(&o.view, &o.name), |list| checklist_title(list, &o.name));
                 let body = o.checklist.as_ref().map_or_else(|| steps(&Checklist::new(false)), steps);
-                let cancel = ui::button("machine-add-cancel", ui::Variant::Secondary, None, "Cancel")
+                let cancel = ui::button("machine-add-cancel", ui::Variant::Secondary, None, t("Cancel"))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| close(this, cx)));
-                let next = ui::button("machine-add-continue", ui::Variant::Primary, None, "Continue");
+                let next = ui::button("machine-add-continue", ui::Variant::Primary, None, t("Continue"));
                 let next = if o.installed {
                     next.on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Continue))))
                 } else {
@@ -80,14 +81,14 @@ impl Settings {
             View::Agents(_) => {
                 let rows: Vec<AnyElement> =
                     o.agents.iter().enumerate().map(|(i, (provider, state))| self.agent_row(i, provider, state, o, cx).into_any_element()).collect();
-                let intro = div().text_size(px(12.)).text_color(TEXT_2).child(format!(
+                let intro = div().text_size(px(12.)).text_color(TEXT_2).child(tf(
                     "Install the agents you\u{2019}ll run on {} and sign each in there. You can do this later in Settings \u{203a} Agents and Accounts.",
-                    o.name
+                    &[&o.name],
                 ));
                 let states: Vec<AgentState> = o.agents.iter().map(|(_, s)| s.clone()).collect();
                 let finish = match onboard::any_ready(&states) {
-                    true => ui::button("machine-add-done", ui::Variant::Primary, None, "Done"),
-                    false => ui::button("machine-add-done", ui::Variant::Secondary, None, "Skip for now"),
+                    true => ui::button("machine-add-done", ui::Variant::Primary, None, t("Done")),
+                    false => ui::button("machine-add-done", ui::Variant::Secondary, None, t("Skip for now")),
                 }
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Done))));
                 let list = div().flex().flex_col().children(rows);
@@ -102,10 +103,11 @@ impl Settings {
             View::SigningIn { host, provider } => {
                 let body = o.sign_in.as_ref().map(|s| self.sign_in_body(&Some(host.clone()), &o.name, s, cx).into_any_element()).into_iter().collect();
                 let (host, provider) = (host.clone(), provider.to_string());
-                let cancel =
-                    ui::button("machine-add-signin-cancel", ui::Variant::Secondary, None, "Cancel").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                let cancel = ui::button("machine-add-signin-cancel", ui::Variant::Secondary, None, t("Cancel")).on_click(cx.listener(
+                    move |_, _: &ClickEvent, _, cx| {
                         cx.emit(SettingsEvent::Accounts(AccountsAct::Cancel { host: Some(host.clone()), provider: provider.clone() }))
-                    }));
+                    },
+                ));
                 ("machine-add-signin", onboard::title(&o.view, &o.name), body, String::new(), vec![cancel])
             }
         };
@@ -121,15 +123,15 @@ impl Settings {
         let id = |what: &str| SharedString::from(format!("machine-add-agent-{what}-{provider}"));
         let action = match state {
             AgentState::Missing | AgentState::Failed(_) => Some(
-                small(id("install"), ui::Variant::Secondary, "Install")
+                small(id("install"), ui::Variant::Secondary, t("Install"))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::InstallAgent(provider))))),
             ),
             AgentState::Installing => Some(
-                small(id("cancel"), ui::Variant::Secondary, "Cancel")
+                small(id("cancel"), ui::Variant::Secondary, t("Cancel"))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::CancelAgentInstall(provider))))),
             ),
             AgentState::SignedOut => Some(
-                small(id("sign-in"), ui::Variant::Primary, "Sign in")
+                small(id("sign-in"), ui::Variant::Primary, t("Sign in"))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::SignInAgent(provider))))),
             ),
             AgentState::Checking | AgentState::Ready(_) => None,

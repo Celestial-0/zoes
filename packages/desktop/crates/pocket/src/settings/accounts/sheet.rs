@@ -4,13 +4,14 @@ use super::enter_visible;
 use crate::accounts;
 use gpui_kit::component::input::Input;
 use gpui_kit::*;
+use i18n::{t, tf};
 use theme::*;
 use ui::Variant;
 
 /// The sheet's title, as the design words it.
 fn title(provider: &str, machine: &str, account: &str) -> String {
     let name = provider_name(provider);
-    if account.is_empty() { format!("Add a {name} account on {machine}") } else { format!("Sign in again to {name} on {machine}") }
+    if account.is_empty() { tf("Add a {} account on {}", &[name, machine]) } else { tf("Sign in again to {} on {}", &[name, machine]) }
 }
 
 impl Settings {
@@ -44,7 +45,7 @@ impl Settings {
             .items_center()
             .child(div().flex_1().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title(&s.provider, &m.title, &s.account)))
             .child(close);
-        let cancel = ui::large(ui::button("signin-cancel", Variant::Secondary, None, "Cancel")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+        let cancel = ui::large(ui::button("signin-cancel", Variant::Secondary, None, t("Cancel"))).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
             cx.emit(SettingsEvent::Accounts(AccountsAct::Cancel { host: host.clone(), provider: provider.clone() }))
         }));
         let foot = div().px(px(16.)).py(px(12.)).flex().justify_end().border_t(px(0.5)).border_color(SEPARATOR).child(cancel);
@@ -69,7 +70,7 @@ impl Settings {
             cx.emit(SettingsEvent::Accounts(AccountsAct::Cancel { host: host.clone(), provider: provider.clone() }));
         };
         let close = ui::icon_button_sized("composer-signin-close", "x", 24., TEXT_3).on_click(cx.listener(cancel.clone()));
-        let footer = ui::large(ui::button("composer-signin-cancel", Variant::Secondary, None, "Cancel")).on_click(cx.listener(cancel.clone()));
+        let footer = ui::large(ui::button("composer-signin-cancel", Variant::Secondary, None, t("Cancel"))).on_click(cx.listener(cancel.clone()));
         let sheet = ui::sheet(div().w(px(560.)).flex().flex_col())
             .rounded(px(R_DIALOG))
             .occlude()
@@ -90,7 +91,7 @@ impl Settings {
                                     .flex_1()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_size(px(14.))
-                                    .child(format!("Sign in to {} on {machine}", provider_name(&s.provider))),
+                                    .child(tf("Sign in to {} on {}", &[provider_name(&s.provider), machine])),
                             )
                             .child(close),
                     )
@@ -111,8 +112,8 @@ impl Settings {
         let (link, device) = (accounts::sign_in_link(&lines), accounts::device_code(&lines));
         let id = |part: &str| SharedString::from(format!("signin-{}-{provider}-{part}", host.as_deref().unwrap_or_default()));
         let waiting = match &device {
-            Some(_) => format!("Enter this code in your browser to sign in to {}\u{2026}", provider_name(&provider)),
-            None => format!("Finish signing in to {} in your browser\u{2026}", provider_name(&provider)),
+            Some(_) => tf("Enter this code in your browser to sign in to {}\u{2026}", &[provider_name(&provider)]),
+            None => tf("Finish signing in to {} in your browser\u{2026}", &[provider_name(&provider)]),
         };
         let status = div()
             .flex()
@@ -132,15 +133,16 @@ impl Settings {
                 .gap(px(10.))
                 .child(div().font_family(MONO).text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(code))
                 .child(
-                    small(id("copy-code"), Variant::Secondary, Some("copy"), "Copy code")
+                    small(id("copy-code"), Variant::Secondary, Some("copy"), t("Copy code"))
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone())))),
                 )
         });
         let links = link.map(|link| {
             let copy = link.clone();
             [
-                small(id("open"), Variant::Secondary, Some("external"), "Open again").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&link))),
-                small(id("copy"), Variant::Ghost, Some("link"), "Copy link")
+                small(id("open"), Variant::Secondary, Some("external"), t("Open again"))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&link))),
+                small(id("copy"), Variant::Ghost, Some("link"), t("Copy link"))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone())))),
             ]
         });
@@ -164,8 +166,8 @@ impl Settings {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(ON_TEXT)
                     .whitespace_nowrap()
-                    .child("\u{21a9} Enter")
-                    .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Send the code (\u{21a9})").build(window, cx))
+                    .child(t("\u{21a9} Enter"))
+                    .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(t("Send the code (\u{21a9})")).build(window, cx))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         cx.emit(SettingsEvent::Accounts(AccountsAct::SendCode { host: host.clone(), provider: provider.clone() }))
                     }))
@@ -185,7 +187,7 @@ impl Settings {
             .cursor_pointer()
             .hover(|d| d.text_color(TEXT))
             .child(icon(if output_open { "chevron-down" } else { "chevron-right" }, 11., TEXT_4))
-            .child("Terminal output")
+            .child(t("Terminal output"))
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                 cx.emit(SettingsEvent::Accounts(AccountsAct::ToggleOutput { host: open_host.clone(), provider: open_provider.clone() }))
             }));

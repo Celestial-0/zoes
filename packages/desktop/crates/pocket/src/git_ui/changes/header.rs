@@ -48,7 +48,7 @@ impl Changes {
             div().h(px(26.)).px(px(10.)).flex().items_center().text_size(px(12.5)).text_color(TEXT_3).child(div().min_w_0().truncate().child(text))
         };
         let base = repo.base.as_ref().map(|b| format!("{} → {b}", repo.branch));
-        let counts = repo.base.is_some().then(|| format!("{} ahead · {} behind", repo.ahead, repo.behind));
+        let counts = repo.base.is_some().then(|| i18n::tf("{} ahead · {} behind", &[&repo.ahead.to_string(), &repo.behind.to_string()]));
         let pr = self.inputs.offer.as_ref().map(|offer| match offer {
             Offer::Open(url) => {
                 let url = url.clone();
@@ -63,7 +63,7 @@ impl Changes {
             Offer::Create => ui::menu_row("changes-create-pr", "plus", "Create pull request", None)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ChangesEvent::CreatePr)))
                 .into_any_element(),
-            Offer::Hint(text) => info(text.to_string()).into_any_element(),
+            Offer::Hint(text) => info(i18n::t(text).to_string()).into_any_element(),
         });
         ui::pop(div().id("changes-menu"))
             .w(px(220.))

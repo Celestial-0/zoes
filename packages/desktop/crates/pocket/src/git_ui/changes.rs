@@ -68,9 +68,9 @@ fn commit_step(files: &[FileStat], kind: CommitKind, message: &str, busy: bool, 
 
 fn commit_label(files: &[FileStat], busy: Option<&'static str>, commit_all: bool) -> &'static str {
     match busy {
-        Some(busy) => busy,
-        None if commit_all && !files.is_empty() && !files.iter().any(|f| f.staged) => "Commit All",
-        None => "Commit",
+        Some(busy) => i18n::t(busy),
+        None if commit_all && !files.is_empty() && !files.iter().any(|f| f.staged) => i18n::t("Commit All"),
+        None => i18n::t("Commit"),
     }
 }
 
@@ -296,6 +296,7 @@ pub(crate) enum ChangesEvent {
 
 pub struct Changes {
     input: Entity<TextareaState>,
+    placeholder_locale: i18n::Locale,
     /// What the commit button says while git works.
     busy: Option<&'static str>,
     writing: bool,
@@ -330,8 +331,8 @@ impl EventEmitter<ChangesEvent> for Changes {}
 
 impl Changes {
     pub fn new(graph: Entity<Graph>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextareaState::new(window, cx).placeholder(format!("Message ({} to commit)", ui::os_keys("⌘↩"))).auto_grow(1, 8));
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search branches…"));
+        let input = cx.new(|cx| TextareaState::new(window, cx).placeholder(commit_placeholder()).auto_grow(1, 8));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("Search branches…")));
         let _subs = vec![
             cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| match ev {
                 InputEvent::PressEnter { secondary: true, .. } => this.commit(CommitKind::Commit, window, cx),
@@ -349,6 +350,7 @@ impl Changes {
             }),
         ];
         Self {
+            placeholder_locale: i18n::current(),
             input,
             busy: None,
             writing: false,
@@ -410,8 +412,16 @@ impl Changes {
     }
 }
 
+fn commit_placeholder() -> String {
+    i18n::tf("Message ({} to commit)", &[&ui::os_keys("⌘↩")])
+}
+
 impl Render for Changes {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::util::language_changed(&mut self.placeholder_locale) {
+            self.input.update(cx, |s, cx| s.set_placeholder(commit_placeholder(), window, cx));
+            self.search.update(cx, |s, cx| s.set_placeholder(i18n::t("Search branches…"), window, cx));
+        }
         let measure = layout::measure(cx, |this: &mut Self, width, cx| {
             let (moved, mode) = (this.width != width, layout::mode(width));
             if mode != this.mode {
@@ -422,7 +432,7 @@ impl Render for Changes {
         });
         let panel = div().relative().flex_1().min_h_0().flex().child(measure);
         let Some(repo) = self.inputs.repo.clone() else {
-            return panel.flex_col().child(empty("Not a git repository."));
+            return panel.flex_col().child(empty(i18n::t("Not a git repository.")));
         };
         let cwd = self.inputs.cwd.clone().unwrap_or_default();
         let scope = self.inputs.scope.clone();
@@ -467,7 +477,7 @@ impl Render for Changes {
 
 /// What the list shows once everything is committed: the last commit, above the graph.
 fn clean(repo: &Repo) -> Div {
-    let last = repo.commits.first().map(|c| format!("Committed “{}” to {}.", c.subject, repo.branch));
+    let last = repo.commits.first().map(|c| i18n::tf("Committed “{}” to {}.", &[&c.subject, &repo.branch]));
     div()
         .flex_1()
         .min_h_0()
@@ -480,7 +490,7 @@ fn clean(repo: &Repo) -> Div {
         .text_size(px(13.))
         .text_color(theme::TEXT_3)
         .child(theme::icon("check", 22., theme::TEXT_3))
-        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(theme::TEXT).child("Working tree clean"))
+        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(theme::TEXT).child(i18n::t("Working tree clean")))
         .children(last.map(|l| div().text_center().child(l)))
 }
 
@@ -488,7 +498,7 @@ impl Changes {
     /// A Compare's files, once read; reading them here when the worktree or ref changed since and no read is under way.
     fn compare_list(&mut self, cwd: &str, against: Option<&str>, cx: &mut Context<Self>) -> Div {
         let Some(against) = against else {
-            return div().flex_1().child(empty("No base to compare with."));
+            return div().flex_1().child(empty(i18n::t("No base to compare with.")));
         };
         if self.view.needs_read(cwd, against) {
             self.load_compare(cx);
@@ -497,11 +507,11 @@ impl Changes {
             self.read_turns_ahead(cx);
         }
         let Some(shown) = self.view.get(cwd, against) else {
-            return div().flex_1().child(empty("Comparing…"));
+            return div().flex_1().child(empty(i18n::t("Comparing…")));
         };
         match &shown.files {
-            None => div().flex_1().child(empty(format!("Can't find {against}."))),
-            Some(files) if files.is_empty() => div().flex_1().child(empty(format!("No differences with {against}."))),
+            None => div().flex_1().child(empty(i18n::tf("Can't find {}.", &[against]))),
+            Some(files) if files.is_empty() => div().flex_1().child(empty(i18n::tf("No differences with {}.", &[against]))),
             Some(files) => {
                 let rows = compare_rows(files, self.inputs.tree, &self.folded);
                 self.rows_list(rows, cx)
@@ -547,7 +557,7 @@ impl Changes {
         let (all, busy) = match commit_step(&repo.files, kind, &message, self.busy.is_some(), self.inputs.git.commit_all) {
             CommitStep::Skip => return cx.notify(),
             CommitStep::StageFirst => {
-                self.error = Some("Stage the changes to commit first.".into());
+                self.error = Some(i18n::t("Stage the changes to commit first.").into());
                 return cx.notify();
             }
             CommitStep::AskMessage => {
@@ -638,7 +648,7 @@ impl Changes {
                 c.writing = false;
                 match res {
                     Ok(text) => c.input.update(cx, |s, cx| s.set_value(text, window, cx)),
-                    Err(e) => c.error = Some(format!("Couldn't write a message: {e}")),
+                    Err(e) => c.error = Some(i18n::tf("Couldn't write a message: {}", &[&e.to_string()])),
                 }
                 cx.notify();
             })

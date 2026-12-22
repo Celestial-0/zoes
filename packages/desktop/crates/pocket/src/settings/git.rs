@@ -4,11 +4,11 @@ use super::models::model_rows;
 use super::projects::{Entry, Line, lines, machine_heading};
 use super::side::Machine;
 use super::{Settings, SettingsEvent, action, row};
-use crate::composer::model_menu::listed_name;
 use crate::models::model_or_default;
 use git::github::GhStatus;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use store::Store;
 use store::prefs::git::Style;
 use theme::*;
@@ -99,16 +99,18 @@ pub(super) const ROWS: &[Setting] = &[
 /// The status line's dot, title and detail.
 fn gh_line(status: Option<&GhStatus>) -> (Option<Token>, &'static str, String) {
     match status {
-        None => (None, "Checking for GitHub CLI…", "Looking for gh on your PATH".into()),
+        None => (None, t("Checking for GitHub CLI…"), t("Looking for gh on your PATH").into()),
         Some(GhStatus::Ready { version, login, accounts }) if accounts.len() > 1 => {
-            (Some(SUCCESS), "GitHub CLI is ready", format!("gh {version} · {} accounts on github.com, {login} active", accounts.len()))
+            (Some(SUCCESS), t("GitHub CLI is ready"), tf("gh {} · {} accounts on github.com, {} active", &[version, &accounts.len().to_string(), login]))
         }
-        Some(GhStatus::Ready { version, login, .. }) => (Some(SUCCESS), "GitHub CLI is ready", format!("gh {version} · signed in as {login} on github.com")),
+        Some(GhStatus::Ready { version, login, .. }) => {
+            (Some(SUCCESS), t("GitHub CLI is ready"), tf("gh {} · signed in as {} on github.com", &[version, login]))
+        }
         Some(GhStatus::SignedOut { version }) => {
-            (Some(WAITING_DOT), "GitHub CLI isn't signed in", format!("gh {version} · sign in once and Zoes uses the same account"))
+            (Some(WAITING_DOT), t("GitHub CLI isn't signed in"), tf("gh {} · sign in once and Zoes uses the same account", &[version]))
         }
         Some(GhStatus::Missing) => {
-            (Some(FAILED), "GitHub CLI isn't installed", "Pull requests, checks and review status need gh. Git itself still works.".into())
+            (Some(FAILED), t("GitHub CLI isn't installed"), t("Pull requests, checks and review status need gh. Git itself still works.").into())
         }
     }
 }
@@ -145,7 +147,7 @@ impl Settings {
     fn ai_model_row(&mut self, setting: &'static Setting, cx: &mut Context<Self>) -> Div {
         let model = self.store.git.model.clone();
         let (agent, offered) = (self.store.git.agent.as_str(), self.offered_models(&self.store.git.agent));
-        let trigger = action(setting.id, "").child(listed_name(&model, offered)).gap(px(6.)).child(icon("chevron-down", 12., TEXT_3));
+        let trigger = action(setting.id, "").child(super::models::shown_model(&model, offered)).gap(px(6.)).child(icon("chevron-down", 12., TEXT_3));
         let title = super::sub_title(setting.label);
         let from = (agent, self.side.models.revision, self.installed(agent), &model);
         row(
@@ -170,13 +172,15 @@ impl Settings {
         let fix = match status {
             Some(GhStatus::Missing) => Some(
                 div().flex().items_center().gap(px(10.)).child(command("gh-install", "brew install gh", cx)).child(
-                    ui::link("gh-install-other", "Other ways to install")
+                    ui::link("gh-install-other", t("Other ways to install"))
                         .on_click(|_: &ClickEvent, _: &mut Window, cx: &mut App| cx.open_url("https://github.com/cli/cli#installation")),
                 ),
             ),
             Some(GhStatus::SignedOut { .. }) => {
                 Some(div().flex().items_center().gap(px(10.)).child(command("gh-login", "gh auth login", cx)).when(self.side.gh.terminal, |d| {
-                    d.child(ui::link("gh-login-terminal", "Open in terminal").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::GhLogin))))
+                    d.child(
+                        ui::link("gh-login-terminal", t("Open in terminal")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::GhLogin))),
+                    )
                 }))
             }
             _ => None,
@@ -189,7 +193,7 @@ impl Settings {
             .child(div().text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(detail))
             .children(fix.map(|f| f.mt(px(8.))));
         let checking = self.side.gh.status == Some(None);
-        let again = action("gh-check", "Check again")
+        let again = action("gh-check", t("Check again"))
             .when(checking, |d| d.opacity(0.5))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::CheckGh)));
         // The cards are opaque, so the search highlight `setting_row` paints behind them has to be on the row itself.
@@ -202,7 +206,7 @@ impl Settings {
             .py(px(9.))
             .text_size(px(12.))
             .text_color(TEXT_3)
-            .child("Each project's pull requests and new terminals use its account. Zoes picks the one with the most access to the repo.");
+            .child(t("Each project's pull requests and new terminals use its account. Zoes picks the one with the most access to the repo."));
         let hosts: Vec<Option<&str>> = self.side.gh.rows.iter().map(|r| self.side.projects[r.card].host.as_deref()).collect();
         let lines = account_lines(&hosts, &self.side.machines);
         if !lines.iter().any(|l| matches!(l, Line::Header { .. })) {
@@ -232,8 +236,8 @@ impl Settings {
         let open = self.menu == Some(ACCOUNT_MENU) && self.account_menu.as_deref() == Some(project.as_str());
         let shown = match (&chosen, checking) {
             (Some(account), _) => div().font_family(MONO).text_size(px(12.)).text_color(TEXT).child(account.clone()),
-            (None, true) => div().text_color(TEXT_3).child("Checking accounts…"),
-            (None, false) => div().text_color(TEXT_3).child(format!("Active account ({})", row.active)),
+            (None, true) => div().text_color(TEXT_3).child(t("Checking accounts…")),
+            (None, false) => div().text_color(TEXT_3).child(tf("Active account ({})", &[&row.active])),
         };
         let toggle = project.clone();
         let button = action(("gh-account", i), "").gap(px(6.)).child(shown).child(icon("chevron-down", 12., TEXT_3));
@@ -313,7 +317,7 @@ impl Settings {
         });
         let rows: Vec<_> = rows.collect();
         let menu = ui::menu_in("remote-menu-in", dropdown::shuts(ui::pop(div()), setting.id, cx).min_w(px(160.)).p(px(4.)).flex().flex_col().children(rows));
-        row(setting.label, setting.hint, div().relative().child(button).when(open, |d| d.child(ui::dropdown_right(30., menu))))
+        row(t(setting.label), setting.hint, div().relative().child(button).when(open, |d| d.child(ui::dropdown_right(30., menu))))
     }
 }
 

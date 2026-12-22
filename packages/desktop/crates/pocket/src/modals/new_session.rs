@@ -35,6 +35,7 @@ pub struct NewForm {
     /// The new-session page fills the main area.
     shown: bool,
     pub(crate) composer: Entity<Composer>,
+    pub(super) placeholder_locale: i18n::Locale,
     pub(crate) prompt: Entity<TextareaState>,
     pub(crate) suggest: Suggest,
     search: Entity<InputState>,
@@ -101,7 +102,7 @@ pub(crate) enum NewFormEvent {
 impl EventEmitter<NewFormEvent> for NewForm {}
 
 pub(crate) const NO_PROJECT: &str = "No project";
-const PLACEHOLDER: &str = "Describe what you’d like to build…";
+pub(super) const PLACEHOLDER: &str = "Describe what you’d like to build…";
 
 /// Where a new worktree's branch comes from.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -629,21 +630,21 @@ impl NewForm {
             let dropped = Composer::dropped(cx.weak_entity());
             let prompt = cx.new(|cx| {
                 TextareaState::new(window, cx)
-                    .placeholder(PLACEHOLDER)
+                    .placeholder(i18n::t(PLACEHOLDER))
                     .auto_grow(MIN_ROWS, MAX_ROWS)
                     .submit_on_enter(true)
                     .on_drop_paths(dropped)
                     .decorate(mention::decorations)
             });
-            let models = cx.new(|cx| InputState::new(window, cx).placeholder("Search models"));
+            let models = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("Search models")));
             Composer::new(prompt, models)
         });
         let (prompt, models) = {
             let c = composer.read(cx);
             (c.prompt.clone(), c.search.clone())
         };
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search branches…"));
-        let pr = cx.new(|cx| InputState::new(window, cx).placeholder("123, #123 or a PR URL"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("Search branches…")));
+        let pr = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("123, #123 or a PR URL")));
         let _subs = vec![
             cx.subscribe(&composer, |this, _, ev: &ComposerEvent, cx| match ev {
                 ComposerEvent::Opened => {
@@ -678,6 +679,7 @@ impl NewForm {
         Self {
             shown: false,
             composer,
+            placeholder_locale: i18n::current(),
             prompt,
             suggest: Suggest::default(),
             search,
@@ -1026,9 +1028,9 @@ impl Desktop {
                             d.start_session(window, cx);
                         }
                     }
-                    Err(e) => {
-                        d.new_form.update(cx, |f, cx| f.edit(cx, |d| d.reply.error = Some((format!("Couldn't copy the attachments to {host}"), e.to_string()))))
-                    }
+                    Err(e) => d
+                        .new_form
+                        .update(cx, |f, cx| f.edit(cx, |d| d.reply.error = Some((i18n::tf("Couldn't copy the attachments to {}", &[&host]), e.to_string())))),
                 }
                 cx.notify();
             })
@@ -1071,7 +1073,7 @@ impl Desktop {
                         d.start_session(window, cx);
                     }
                     Err(e) => {
-                        d.new_form.update(cx, |f, cx| f.edit(cx, |d| d.reply.error = Some(("Couldn't make a folder for the session".to_string(), e))));
+                        d.new_form.update(cx, |f, cx| f.edit(cx, |d| d.reply.error = Some((i18n::t("Couldn't make a folder for the session").to_string(), e))));
                         cx.notify();
                     }
                 }

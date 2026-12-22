@@ -200,7 +200,7 @@ impl Desktop {
                 Some(active) if active > index => b.view_editor.active = Some(active - 1),
                 _ => {}
             }
-            b.toast(format!("Deleted view “{}”", view.name), Vec::new(), cx);
+            b.toast(i18n::tf("Deleted view “{}”", &[&view.name]), Vec::new(), cx);
         });
         self.board_changed(cx);
         self.aim_board_composer(cx);
@@ -233,7 +233,7 @@ impl Board {
     }
 
     pub(super) fn view_save_caption(&self) -> &'static str {
-        if self.active_view().is_some() { "Save changes" } else { "Save view" }
+        i18n::t(if self.active_view().is_some() { "Save changes" } else { "Save view" })
     }
 
     pub(super) fn finish_view_rename(&self, index: usize, cx: &mut Context<Self>) {
@@ -271,9 +271,10 @@ impl Board {
                     ViewEdit::Save(None) => ("Save as view", "Save view"),
                     ViewEdit::Save(Some(_)) => ("Save changes", "Save as new"),
                 };
+                let (title, label) = (i18n::t(title), i18n::t(label));
                 let update = match edit {
                     ViewEdit::Save(Some(i)) => self.side.views.get(i).map(|name| {
-                        ui::button("board-view-update", Variant::Secondary, None, format!("Update “{name}”"))
+                        ui::button("board-view-update", Variant::Secondary, None, i18n::tf("Update “{}”", &[name]))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.submit_view(edit, true, cx)))
                     }),
                     _ => None,
@@ -295,7 +296,7 @@ impl Board {
                     .gap(px(8.))
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                     .child(name)
-                    .child(div().text_size(px(11.5)).text_color(TEXT_3).child("Appears next to All tickets, Active and To do."))
+                    .child(div().text_size(px(11.5)).text_color(TEXT_3).child(i18n::t("Appears next to All tickets, Active and To do.")))
                     .child(div().flex().flex_wrap().justify_end().gap(px(6.)).children(update).child(save));
                 (*at, popup)
             }

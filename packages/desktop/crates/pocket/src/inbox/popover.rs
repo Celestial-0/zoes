@@ -26,13 +26,13 @@ fn empty(text: &'static str) -> Div {
         .text_size(px(13.))
         .text_color(TEXT_3)
         .child(div().size(px(44.)).rounded(px(22.)).flex().items_center().justify_center().bg(SUCCESS_BG).child(ui::seal(32.)))
-        .child(text)
+        .child(i18n::t(text))
 }
 
 impl Render for Inbox {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (needs, done): (Vec<&Card>, Vec<&Card>) = self.cards.iter().partition(|c| Tab::of(c.status) == Tab::NeedsYou);
-        let segment = |value, label: &'static str, n: usize| Segment { icon: None, value, label: label.into(), badge: Some(n.to_string()) };
+        let segment = |value, label: &'static str, n: usize| Segment { icon: None, value, label: i18n::t(label).into(), badge: Some(n.to_string()) };
         let tabs = ui::segmented(
             vec![segment(Tab::NeedsYou, "Needs you", needs.len()), segment(Tab::Updates, "Updates", done.len())],
             self.tab,
@@ -49,7 +49,7 @@ impl Render for Inbox {
             .flex()
             .items_center()
             .gap(px(6.))
-            .child(div().flex_1().text_size(px(15.)).font_weight(FontWeight::BOLD).child("Inbox"))
+            .child(div().flex_1().text_size(px(15.)).font_weight(FontWeight::BOLD).child(i18n::t("Inbox")))
             .child(tabs);
         let now = now_ms();
         let list = div().id("inbox-list").flex_1().min_h_0().overflow_y_scroll().px(px(10.)).pt(px(4.)).pb(px(10.)).flex().flex_col();
@@ -57,20 +57,20 @@ impl Render for Inbox {
             Tab::NeedsYou => {
                 let list = if needs.is_empty() {
                     let to_updates = (!done.is_empty()).then(|| {
-                        let label = if done.len() == 1 { "See 1 update".to_string() } else { format!("See {} updates", done.len()) };
+                        let label = if done.len() == 1 { i18n::t("See 1 update").to_string() } else { i18n::tf("See {} updates", &[&done.len().to_string()]) };
                         btn("inbox-to-updates", Btn::Secondary, label).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_tab(Tab::Updates, cx)))
                     });
                     list.child(empty("Nothing needs you.").children(to_updates))
                 } else {
                     list.gap(px(8.)).children(needs.iter().map(|c| self.card_view(c, now, cx)))
                 };
-                let note = if self.observe_only { "This desktop only observes these agents" } else { "Agents wait until you answer" };
+                let note = i18n::t(if self.observe_only { "This desktop only observes these agents" } else { "Agents wait until you answer" });
                 (list, Some(div().child(note)))
             }
             Tab::Updates if done.is_empty() => (list.child(empty("No updates.")), None),
             Tab::Updates => {
                 let ids = mark_all_seen(&self.cards);
-                let all = btn("inbox-all-seen", Btn::Ghost, "Mark all seen")
+                let all = btn("inbox-all-seen", Btn::Ghost, i18n::t("Mark all seen"))
                     .ml(px(-8.))
                     .text_size(px(11.5))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(InboxEvent::Seen(ids.clone()))));

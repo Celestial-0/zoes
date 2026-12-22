@@ -115,7 +115,12 @@ fn ask_line(p: &Permission) -> Div {
         .line_height(px(16.))
         .text_color(TEXT_BODY)
         .child(what);
-    div().flex().items_center().gap(px(6.)).child(div().flex_none().child(format!("{} {}", p.tool_name, verb.replacen("Wants", "wants", 1)))).child(code)
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .child(div().flex_none().child(format!("{} {}", p.tool_name, i18n::t(&verb.replacen("Wants", "wants", 1)))))
+        .child(code)
 }
 
 impl Activity {

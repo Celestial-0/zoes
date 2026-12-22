@@ -2,6 +2,7 @@ use super::catalog::{Look, Setting};
 use super::{Settings, row};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::t;
 use store::Store;
 use store::prefs::sidebar::{Details, InboxSort, SessionSort};
 use theme::*;
@@ -16,8 +17,8 @@ const DETAILS: [Detail; 4] = [("Model", |d| &mut d.model), ("Time", |d| &mut d.t
 /// The details shown, as the reset sheet names them.
 fn details(s: &Store) -> String {
     let mut shown = s.sidebar.details;
-    let on: Vec<_> = DETAILS.iter().filter(|(_, field)| *field(&mut shown)).map(|(label, _)| *label).collect();
-    if on.is_empty() { "None".into() } else { on.join(", ") }
+    let on: Vec<_> = DETAILS.iter().filter(|(_, field)| *field(&mut shown)).map(|(label, _)| t(label)).collect();
+    if on.is_empty() { t("None").into() } else { on.join(", ") }
 }
 
 pub(super) const ROWS: &[Setting] = &[
@@ -85,7 +86,7 @@ impl Settings {
                 .map(|d| {
                     if on { d.bg(TEXT).text_color(ON_TEXT).child(icon("check", 11., ON_TEXT)) } else { d.bg(FILL_2).text_color(TEXT_2).hover(|d| d.bg(FILL_3)) }
                 })
-                .child(label)
+                .child(t(label))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.set(setting, cx, move |s| {
                         let on = field(&mut s.sidebar.details);
@@ -93,7 +94,7 @@ impl Settings {
                     })
                 }))
         });
-        row(setting.label, None, div().flex().gap(px(6.)).children(chips))
+        row(t(setting.label), None, div().flex().gap(px(6.)).children(chips))
     }
 }
 

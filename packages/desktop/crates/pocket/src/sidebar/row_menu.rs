@@ -432,7 +432,7 @@ impl Desktop {
                 }
                 let untracked = self.untracked_trees(&p).len();
                 if kept && untracked > 0 {
-                    let label = if untracked == 1 { "Import 1 worktree".to_string() } else { format!("Import {untracked} worktrees") };
+                    let label = if untracked == 1 { "Import 1 worktree".to_string() } else { i18n::tf("Import {} worktrees", &[&untracked.to_string()]) };
                     rows.push(row("aside-menu-import", "branch", &label, MenuAction::Import(p.clone())));
                 }
                 if kept {

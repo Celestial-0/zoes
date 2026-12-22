@@ -74,7 +74,7 @@ impl MachineMenu {
     fn pill(&self, f: &MachineFrame, cx: &mut Context<Self>) -> Stateful<Div> {
         let shown = f.rows.iter().find(|r| r.choice == f.current).or(f.rows.first());
         let (name, lead) = match (&f.current, shown) {
-            (MachineFilter::All, _) | (_, None) => ("All machines".to_string(), None),
+            (MachineFilter::All, _) | (_, None) => (i18n::t("All machines").to_string(), None),
             (_, Some(r)) => (r.name.clone(), Some(glyph(r.glyph, r.tint, 14.))),
         };
         let pill = div()
@@ -163,8 +163,14 @@ impl Desktop {
     pub(crate) fn machine_menu_set(&self, cx: &mut Context<Self>) {
         let current = self.machine_filter();
         let key = |n: usize| crate::settings::hint(&FilterMachine(n), cx);
-        let mut rows =
-            vec![MachineRow { choice: MachineFilter::All, glyph: "layout-grid", tint: None, name: "All machines".into(), offline: false, keys: key(0) }];
+        let mut rows = vec![MachineRow {
+            choice: MachineFilter::All,
+            glyph: "layout-grid",
+            tint: None,
+            name: i18n::t("All machines").into(),
+            offline: false,
+            keys: key(0),
+        }];
         rows.extend(self.machine_order().into_iter().enumerate().map(|(i, space)| MachineRow {
             glyph: self.space_glyph(&space),
             tint: self.space_colour(&space),

@@ -5,6 +5,7 @@ use crate::status::Status;
 use agents::providers;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::{t, tf};
 use store::LaunchPick;
 use store::prefs::agents::{ACCESSES, CHAT_TO};
 use theme::*;
@@ -121,17 +122,17 @@ fn access_index(access: &str) -> usize {
 /// What a provider's row says under its name: how Zoes reads its status and which statuses that gives, as "Hooks ·
 /// Needs you, Done, Failed". An agent that never asks has no Needs you, and says why. `found` is where it was found.
 pub(super) fn status_line(source: &str, never_asks: bool, found: Option<&str>) -> String {
-    let [needs, done, failed] = [Status::NeedsYou, Status::Done, Status::Failed].map(Status::label);
-    let reports = if never_asks { format!("{done}, {failed} \u{b7} always full access") } else { format!("{needs}, {done}, {failed}") };
+    let [needs, done, failed] = [Status::NeedsYou, Status::Done, Status::Failed].map(Status::label).map(t);
+    let reports = if never_asks { tf("{}, {} \u{b7} always full access", &[done, failed]) } else { tf("{}, {}, {}", &[needs, done, failed]) };
     let found = found.filter(|p| !p.is_empty());
-    std::iter::once(source.to_string()).chain([reports]).chain(found.map(String::from)).collect::<Vec<_>>().join(" \u{b7} ")
+    std::iter::once(t(source).to_string()).chain([reports]).chain(found.map(String::from)).collect::<Vec<_>>().join(" \u{b7} ")
 }
 
 /// How Zoes reads a provider's status, for its page's Status row.
 pub(super) fn status_source(provider: &str) -> String {
     let how = providers::known(provider).status_via;
-    let [needs, done, failed] = [Status::NeedsYou, Status::Done, Status::Failed].map(Status::label);
-    format!("Built in \u{b7} {how} for {needs}, {done} and {failed}")
+    let [needs, done, failed] = [Status::NeedsYou, Status::Done, Status::Failed].map(Status::label).map(t);
+    tf("Built in \u{b7} {} for {}, {} and {}", &[t(how), needs, done, failed])
 }
 
 /// What the list says of a provider pocketd didn't find, under its name.
@@ -145,7 +146,7 @@ fn split_installed(listed: &[(usize, bool)]) -> (Vec<usize>, Vec<usize>) {
 }
 
 fn not_installed_label(n: usize) -> String {
-    format!("{n} not installed")
+    tf("{} not installed", &[&n.to_string()])
 }
 
 /// Whether the switch can turn `provider` off: the last agent on offer stays on.
@@ -180,7 +181,7 @@ impl Settings {
 }
 
 fn chip(label: &'static str) -> Div {
-    div().px(px(5.)).rounded(px(4.)).bg(FILL_3).text_size(px(10.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(label)
+    div().px(px(5.)).rounded(px(4.)).bg(FILL_3).text_size(px(10.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(t(label))
 }
 
 fn tile(provider: &str) -> Div {
@@ -308,14 +309,14 @@ impl Settings {
         let p = LaunchPick::PROVIDERS[i];
         let id = provider::MENU_IDS[i];
         let off_row = |row: Stateful<Div>, enabled: bool| row.when(!enabled, |d| d.opacity(0.45).cursor_default());
-        let make = off_row(ui::menu_row(("provider-menu-default", i), "star", "Make default", None), !is_default).when(!is_default, |d| {
+        let make = off_row(ui::menu_row(("provider-menu-default", i), "star", t("Make default"), None), !is_default).when(!is_default, |d| {
             d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.menu = None;
                 this.write(None, cx, move |s, _| make_default(&mut s.agents, p));
             }))
         });
         let may = can_disable(&self.store.agents, p, &self.live);
-        let (label, glyph) = if on { ("Disable", "x") } else { ("Enable", "check") };
+        let (label, glyph) = if on { (t("Disable"), "x") } else { (t("Enable"), "check") };
         let toggle = off_row(ui::menu_row(("provider-menu-toggle", i), glyph, label, None), may).when(may, |d| {
             d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.menu = None;
@@ -323,10 +324,10 @@ impl Settings {
             }))
         });
         let why = (!may).then(|| {
-            div().px(px(10.)).pb(px(6.)).max_w(px(220.)).text_size(px(11.5)).line_height(px(15.)).text_color(TEXT_4).child("Zoes keeps one agent on.")
+            div().px(px(10.)).pb(px(6.)).max_w(px(220.)).text_size(px(11.5)).line_height(px(15.)).text_color(TEXT_4).child(t("Zoes keeps one agent on."))
         });
         let page =
-            ui::menu_row(("provider-menu-page", i), "sliders", "Settings\u{2026}", None).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            ui::menu_row(("provider-menu-page", i), "sliders", t("Settings\u{2026}"), None).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.menu = None;
                 this.open_provider(i, window, cx);
             }));
@@ -345,14 +346,14 @@ impl Settings {
             .flex_col()
             .gap(px(1.))
             .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(self.agent_name(p)))
-            .child(div().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_3).child(NOT_FOUND));
-        let set_command = super::action(("provider-set-command", i), "Set command\u{2026}")
+            .child(div().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_3).child(t(NOT_FOUND)));
+        let set_command = super::action(("provider-set-command", i), t("Set command\u{2026}"))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_provider_command(i, window, cx)));
         let install = install_command(p).map(|command| {
             let name = self.agent_name(p);
-            super::action(("provider-install", i), "Install\u{2026}").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            super::action(("provider-install", i), t("Install\u{2026}")).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(command.to_string()));
-                this.toast(Toast::tell(format!("Copied the install command for {name}. Run it in a terminal, then restart Zoes.")), cx);
+                this.toast(Toast::tell(tf("Copied the install command for {}. Run it in a terminal, then restart Zoes.", &[&name])), cx);
             }))
         });
         div()
