@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.103
+
+- Windows releases sign their update manifest again (#973): (3b481ece9)
+
 ## 0.1.102
 
 - Deleting a worktree stops its leftover dev servers and finishes (#970): (100288fe8)
