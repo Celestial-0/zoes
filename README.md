@@ -22,9 +22,9 @@ Ask Claude Code to review open issues while Codex updates the release notes in t
 **macOS** · Homebrew
 
 ```sh
-brew tap mingo023/tap
-brew trust --cask mingo023/tap/zoes
-brew install --cask mingo023/tap/zoes
+brew tap usezoes/tap
+brew trust --cask usezoes/tap/zoes
+brew install --cask usezoes/tap/zoes
 ```
 
 **Linux**
@@ -74,6 +74,6 @@ Before your first pull request is merged, sign the [Contributor License Agreemen
 
 ## License
 
-[MIT](LICENSE). Copyright (c) 2026 Minh Ngo.
+[MIT](LICENSE). Copyright (c) 2026 usezoes.
 
 The Zoes name and icon are trademarks; see [TRADEMARKS.md](TRADEMARKS.md).
