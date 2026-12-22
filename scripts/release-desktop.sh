@@ -93,7 +93,8 @@ manifest() {
   MANIFEST="$OUT/Zoes-$PLATFORM.json"
   # A rerun of the tag publishes the file already at that URL, which caches keep for a year, so the digest stays its own.
   if curl -fsSL -o "$file.published" "$url"; then mv "$file.published" "$file"; else rm -f "$file.published"; fi
-  (cd "$ROOT/scripts/sign-update" && go run . "$PLATFORM" "$VERSION" "$url" "$UPDATE_PUBLIC_KEY") <"$file" >"$MANIFEST"
+  # Git Bash would rewrite the public key, which starts with a slash, as a Windows path.
+  (cd "$ROOT/scripts/sign-update" && MSYS_NO_PATHCONV=1 go run . "$PLATFORM" "$VERSION" "$url" "$UPDATE_PUBLIC_KEY") <"$file" >"$MANIFEST"
 }
 
 latest() {
