@@ -10,6 +10,16 @@ where
     chrono::DateTime::from_timestamp_millis(ms).map(|t| t.with_timezone(tz).format("%-H:%M").to_string()).unwrap_or_default()
 }
 
+pub(super) fn usage_label(usage: Option<chat::Usage>) -> Option<String> {
+    let usage = usage?;
+    Some(format!(
+        "{} input · {} output · {} cache read",
+        super::agent_detail::thousands(usage.input),
+        super::agent_detail::thousands(usage.output),
+        super::agent_detail::thousands(usage.cache_read)
+    ))
+}
+
 /// A round icon button with its tooltip.
 pub(super) fn action(
     id: String,
@@ -63,18 +73,28 @@ pub(super) fn changed(id: &str, files: usize, added: usize, removed: usize, on_c
         .child(ui::meta_diff(added, removed, 12.))
 }
 
-/// Under an answer: copy it, run its turn again, what its turn changed, then how long it took and when it came.
+pub(super) struct ReplyStats {
+    pub(super) duration: String,
+    pub(super) usage: Option<chat::Usage>,
+}
+
+/// Reply actions, turn stats, and timestamp shown below an answer.
 pub(super) fn meta(
     id: &str,
     copied: bool,
     copy: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     retry: Option<impl Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
     changed: Option<Stateful<Div>>,
-    worked: Option<String>,
+    worked: Option<ReplyStats>,
     at: Option<i64>,
 ) -> Div {
     let stat = |s: String| div().text_size(px(12.5)).child(s);
-    let mut stats: Vec<Div> = worked.into_iter().chain(at.map(|at| format_timestamp(at, &chrono::Local))).map(stat).collect();
+    let mut stats: Vec<Div> = worked
+        .into_iter()
+        .flat_map(|worked| [Some(worked.duration), usage_label(worked.usage)].into_iter().flatten())
+        .chain(at.map(|at| format_timestamp(at, &chrono::Local)))
+        .map(stat)
+        .collect();
     let stats = (!stats.is_empty()).then(|| {
         let first = stats.remove(0);
         div().flex().items_center().child(dot()).child(first).children(stats.into_iter().map(|s| div().flex().items_center().child(dot()).child(s)))
@@ -95,7 +115,8 @@ pub(super) fn meta(
 
 #[cfg(test)]
 mod tests {
-    use super::format_timestamp;
+    use super::{format_timestamp, usage_label};
+    use chat::Usage;
     use chrono::FixedOffset;
 
     #[test]
@@ -104,5 +125,14 @@ mod tests {
         // 2026-07-01 15:45 UTC
         assert_eq!(format_timestamp(1_782_920_700_000, &utc), "15:45");
         assert_eq!(format_timestamp(1_782_920_700_000, &FixedOffset::east_opt(-16 * 3600).unwrap()), "23:45");
+    }
+
+    #[test]
+    fn usage_label_shows_all_reported_counts_and_is_absent_when_usage_is_unknown() {
+        let usage = Usage { input: 1_200, output: 540, cache_read: 3_400 };
+        assert_eq!(usage_label(Some(usage)).as_deref(), Some("1.2k input · 540 output · 3.4k cache read"));
+        let zero_cache_read = Usage { input: 1_200, output: 540, cache_read: 0 };
+        assert_eq!(usage_label(Some(zero_cache_read)).as_deref(), Some("1.2k input · 540 output · 0 cache read"));
+        assert_eq!(usage_label(None), None);
     }
 }

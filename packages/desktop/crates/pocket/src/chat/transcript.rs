@@ -1408,7 +1408,7 @@ impl View {
                 Some(End::Done { .. }) => match chat::reply(t, *turn).filter(|turns| !chat::at_work_on(t, turns.clone())) {
                     Some(turns) => {
                         let key = format!("reply:{id}");
-                        let worked = chat::worked(t, turns.clone()).map(|(ms, _)| format_elapsed((ms / 1000) as i64));
+                        let worked = chat::worked(t, turns.clone()).map(|(ms, usage)| meta::ReplyStats { duration: format_elapsed((ms / 1000) as i64), usage });
                         let at = t.turns[turns.clone()].iter().flat_map(|turn| &turn.blocks).filter_map(block_at).max();
                         let retry = t.turns[turns.clone()].iter().find_map(|turn| turn.prompt.as_ref()).map(|p| {
                             let text = p.text.clone();

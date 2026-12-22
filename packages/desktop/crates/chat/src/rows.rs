@@ -1212,6 +1212,33 @@ mod tests {
     }
 
     #[test]
+    fn a_steered_reply_keeps_all_reported_usage_counts() {
+        let usage = Usage { input: 1_200, output: 540, cache_read: 3_400 };
+        let t = Transcript {
+            turns: vec![
+                turn("u1", vec![think(), shell()], None),
+                turn("u2", vec![shell(), text("Done.")], Some(End::Done { duration_ms: 2_000, usage: Some(usage) })),
+            ],
+        };
+        let turns = reply(&t, 1).unwrap();
+        assert_eq!(turns, 0..2, "the completion includes the turn that was steered");
+        assert_eq!(worked(&t, turns), Some((2_000, Some(usage))));
+    }
+
+    #[test]
+    fn worked_sums_each_reported_usage_count_across_its_turn_range() {
+        let first = Usage { input: 1_200, output: 540, cache_read: 3_400 };
+        let second = Usage { input: 800, output: 60, cache_read: 600 };
+        let t = Transcript {
+            turns: vec![
+                turn("u1", vec![text("First.")], Some(End::Done { duration_ms: 1_000, usage: Some(first) })),
+                turn("u2", vec![text("Second.")], Some(End::Done { duration_ms: 2_000, usage: Some(second) })),
+            ],
+        };
+        assert_eq!(worked(&t, 0..2), Some((3_000, Some(Usage { input: 2_000, output: 600, cache_read: 4_000 }))));
+    }
+
+    #[test]
     fn a_reply_stays_at_work_while_the_agent_works_past_a_steer() {
         let t = Transcript { turns: vec![turn("u1", vec![think(), shell()], None), turn("u2", vec![shell()], None)] };
         assert!(at_work_on(&t, folded(&t, 0)), "the work before the steer stays open");
