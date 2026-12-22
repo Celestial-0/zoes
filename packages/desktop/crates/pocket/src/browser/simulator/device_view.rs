@@ -92,7 +92,9 @@ impl DeviceView {
     fn woken(&mut self, cx: &mut Context<Self>) {
         if let Some((w, h)) = self.picture().map(|p| p.size()) {
             let aspect = w as f32 / h.max(1) as f32;
-            if self.aspect.is_none_or(|a| (a - aspect).abs() > 0.001) {
+            // A stream sized to how it's drawn rounds its sides to whole blocks, which moves the aspect by a few
+            // percent. Taking that for a turn would lay the device out again, and size the stream again.
+            if self.aspect.is_none_or(|a| (aspect / a - 1.).abs() > 0.05) {
                 self.aspect = Some(aspect);
                 cx.emit(DeviceEvent::Aspect(aspect));
             }
@@ -123,7 +125,9 @@ impl DeviceView {
     }
 
     pub(crate) fn resolution(&self) -> Option<(u32, u32)> {
-        self.picture().map(|p| p.size())
+        let picture = self.picture()?.size();
+        let screen = self.feed.as_ref().filter(|_| self.display.is_none()).and_then(Feed::screen).filter(|s| s.width > 0);
+        Some(screen.map_or(picture, |s| turned_as((s.width, s.height), picture)))
     }
 
     /// Stops the video while the device can't be seen. A simulator read from its framebuffer costs nothing, so it is
@@ -149,6 +153,18 @@ impl DeviceView {
     }
 }
 
+/// A screen's own size, turned the way its picture is. A stream's picture may be smaller than the screen, and the
+/// stream gives the screen's size once, as it opens.
+fn turned_as(screen: (u32, u32), picture: (u32, u32)) -> (u32, u32) {
+    let (short, long) = (screen.0.min(screen.1), screen.0.max(screen.1));
+    if picture.0 > picture.1 { (long, short) } else { (short, long) }
+}
+
+/// The screen's long side in device pixels, drawn at `unit` view points per canvas point.
+fn drawn_long(unit: f32, aspect: Option<f32>, scale_factor: f32) -> u32 {
+    (SCREEN * unit * aspect.unwrap_or(1.).max(1.) * scale_factor).ceil() as u32
+}
+
 /// A screen's corner radius at `unit` view points per canvas point, in proportion to a phone's.
 pub(crate) fn screen_radius(android: bool, unit: f32) -> f32 {
     SCREEN * unit * if android { 0.05 } else { 0.07 }
@@ -157,8 +173,11 @@ pub(crate) fn screen_radius(android: bool, unit: f32) -> f32 {
 const GLASS_BLACK: u32 = 0x050505;
 
 impl Render for DeviceView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (u, framed) = (self.unit.get(), self.frame.get());
+        if let Some(feed) = self.feed.as_ref().filter(|_| self.display.is_none()) {
+            feed.set_drawn(drawn_long(u, self.aspect, window.scale_factor()));
+        }
         let android = self.info.platform == "android";
         let picture = self.picture();
         let trouble = self.trouble();
@@ -234,5 +253,23 @@ impl Render for DeviceView {
                 }
             })
             .child(screen)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{drawn_long, turned_as};
+
+    #[test]
+    fn a_screen_is_drawn_as_long_as_its_longer_side_in_device_pixels() {
+        assert_eq!(drawn_long(0.6, Some(0.4455), 2.), 1032);
+        assert_eq!(drawn_long(0.6, None, 2.), 1032);
+        assert_eq!(drawn_long(0.5, Some(2.), 1.), 860);
+    }
+
+    #[test]
+    fn a_smaller_picture_leaves_the_resolution_the_screens_own_turned_as_the_picture_is() {
+        assert_eq!(turned_as((1080, 2424), (484, 1088)), (1080, 2424));
+        assert_eq!(turned_as((1080, 2424), (1088, 484)), (2424, 1080));
     }
 }

@@ -26,6 +26,8 @@ pub enum Message {
     Device {
         name: String,
         screen: Screen,
+        /// Whether the stream takes `size`: one before it answers that it isn't input.
+        sized: bool,
     },
     /// `avcc` is the decoder configuration record the frames that follow need.
     Config {
@@ -53,6 +55,7 @@ pub fn message(text: &str) -> Message {
         r#type: String,
         info: Info,
         screen: Screen,
+        features: Features,
         description: String,
         message: String,
     }
@@ -61,10 +64,15 @@ pub fn message(text: &str) -> Message {
     struct Info {
         name: String,
     }
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct Features {
+        size: bool,
+    }
     let Ok(raw) = serde_json::from_str::<Raw>(text) else { return Message::Other };
     match raw.r#type.as_str() {
         "stats" => serde_json::from_str(text).map_or(Message::Other, Message::Stats),
-        "device" => Message::Device { name: raw.info.name, screen: raw.screen },
+        "device" => Message::Device { name: raw.info.name, screen: raw.screen, sized: raw.features.size },
         "config" => {
             use base64::Engine;
             match base64::engine::general_purpose::STANDARD.decode(raw.description) {
@@ -153,6 +161,11 @@ pub fn ack(seq: u32) -> Value {
     json!({"type": "ack", "seq": seq, "backlog": 0})
 }
 
+/// How many pixels long the picture is drawn, so no larger one is encoded.
+pub fn size(long: u32) -> Value {
+    json!({"type": "size", "long": long})
+}
+
 pub fn keyframe() -> Value {
     json!({"type": "keyframe"})
 }
@@ -183,8 +196,9 @@ mod tests {
         assert_eq!(message(r#"{"type":"config","codec":"avc1","description":"AQID"}"#), Message::Config { avcc: vec![1, 2, 3] });
         assert_eq!(
             message(r#"{"type":"device","info":{"name":"iPhone 17"},"screen":{"width":1206,"height":2622}}"#),
-            Message::Device { name: "iPhone 17".into(), screen: Screen { width: 1206, height: 2622 } }
+            Message::Device { name: "iPhone 17".into(), screen: Screen { width: 1206, height: 2622 }, sized: false }
         );
+        assert!(matches!(message(r#"{"type":"device","features":{"size":true}}"#), Message::Device { sized: true, .. }));
         assert_eq!(message("not json"), Message::Other);
         assert_eq!(
             message(r#"{"type":"stats","bitrate":6000000,"scale":1,"fps":59.5,"delayMs":12,"dropped":2}"#),

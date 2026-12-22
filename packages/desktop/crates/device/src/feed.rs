@@ -3,7 +3,7 @@
 use crate::decoder::{Decoder, Picture};
 use crate::wire::{self, Input, Message, Screen, Stats};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -32,6 +32,7 @@ pub struct Feed {
     input: Sender<Input>,
     stop: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
+    drawn: Arc<AtomicU32>,
 }
 
 impl Feed {
@@ -41,10 +42,11 @@ impl Feed {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let paused = Arc::new(AtomicBool::new(!video));
+        let drawn = Arc::new(AtomicU32::new(0));
         let (input, inputs) = mpsc::channel();
-        let run = Run { url, paused: paused.clone(), shared: shared.clone(), stop: stop.clone(), wake: Arc::new(wake), inputs };
+        let run = Run { url, paused: paused.clone(), drawn: drawn.clone(), shared: shared.clone(), stop: stop.clone(), wake: Arc::new(wake), inputs };
         let _ = std::thread::Builder::new().name("device-feed".into()).spawn(move || run.run());
-        Feed { shared, input, stop, paused }
+        Feed { shared, input, stop, paused, drawn }
     }
 
     pub fn picture(&self) -> Option<Picture> {
@@ -77,6 +79,11 @@ impl Feed {
             self.send(if paused { Input::Pause } else { Input::Resume });
         }
     }
+
+    /// Says how many pixels long the picture is drawn, also across reconnects, so no larger one is encoded.
+    pub fn set_drawn(&self, long: u32) {
+        self.drawn.store(long, Ordering::Relaxed);
+    }
 }
 
 impl Drop for Feed {
@@ -88,6 +95,7 @@ impl Drop for Feed {
 struct Run {
     url: String,
     paused: Arc<AtomicBool>,
+    drawn: Arc<AtomicU32>,
     shared: Arc<Mutex<Shared>>,
     stop: Arc<AtomicBool>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -100,9 +108,9 @@ impl Run {
         while !self.stop.load(Ordering::Relaxed) {
             // A device someone turned off mustn't come on because its stream is asked for again.
             again |= self.shared.lock().is_ok_and(|s| s.screen.is_some());
-            let url = if again { format!("{}&again", self.url) } else { self.url.clone() };
-            let err = match connect(&url, CONNECT_WITHIN) {
-                Ok(socket) => self.stream(socket),
+            let drawn = self.drawn.load(Ordering::Relaxed);
+            let err = match connect(&address(&self.url, again, drawn), CONNECT_WITHIN) {
+                Ok(socket) => self.stream(socket, drawn),
                 Err(e) => e,
             };
             self.set(|s| s.error = Some(err));
@@ -117,8 +125,9 @@ impl Run {
         (self.wake)();
     }
 
-    /// Reads until the stream fails or the feed is dropped, and says why it ended.
-    fn stream(&self, mut socket: WebSocket<MaybeTlsStream<TcpStream>>) -> String {
+    /// Reads until the stream fails or the feed is dropped, and says why it ended. `told` is the size the stream's
+    /// address asked for.
+    fn stream(&self, mut socket: WebSocket<MaybeTlsStream<TcpStream>>, mut told: u32) -> String {
         if let MaybeTlsStream::Plain(tcp) = socket.get_mut() {
             // Short reads let acks and input go out between frames.
             let _ = tcp.set_read_timeout(Some(Duration::from_millis(10)));
@@ -132,6 +141,7 @@ impl Run {
         let mut acked = Instant::now();
         let mut needs_key = false;
         let mut playing = false;
+        let mut sized = false;
         while !self.stop.load(Ordering::Relaxed) {
             match socket.read() {
                 Ok(Ws::Binary(b)) => {
@@ -148,7 +158,10 @@ impl Run {
                     }
                 }
                 Ok(Ws::Text(t)) => match wire::message(&t) {
-                    Message::Device { name, screen } => self.set(|s| (s.name, s.screen, s.error) = (name, Some(screen), None)),
+                    Message::Device { name, screen, sized: takes } => {
+                        sized = takes;
+                        self.set(|s| (s.name, s.screen, s.error) = (name, Some(screen), None));
+                    }
                     Message::Config { avcc } => {
                         let (shared, wake) = (self.shared.clone(), self.wake.clone());
                         decoder = wire::parameter_sets(&avcc).and_then(|p| {
@@ -176,6 +189,13 @@ impl Run {
                     return "The stream closed".into();
                 }
             }
+            let drawn = self.drawn.load(Ordering::Relaxed);
+            if sized && drawn != told {
+                told = drawn;
+                if !send(&mut socket, wire::size(drawn)) {
+                    return "The stream closed".into();
+                }
+            }
             if let Some(seq) = newest.filter(|_| acked.elapsed() >= ACK_EVERY) {
                 acked = Instant::now();
                 if !send(&mut socket, wire::ack(seq)) {
@@ -186,6 +206,17 @@ impl Run {
         let _ = socket.close(None);
         String::new()
     }
+}
+
+fn address(url: &str, again: bool, drawn: u32) -> String {
+    let mut url = url.to_string();
+    if again {
+        url.push_str("&again");
+    }
+    if drawn > 0 {
+        url.push_str(&format!("&size={drawn}"));
+    }
+    url
 }
 
 /// Opens the socket with every wait bounded, so a daemon that takes the connection and then says nothing can't keep
@@ -216,6 +247,40 @@ mod tests {
         let began = Instant::now();
         assert!(connect(&url, Duration::from_millis(200)).is_err());
         assert!(began.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn a_reconnect_asks_for_the_size_the_picture_is_drawn() {
+        assert_eq!(address("ws://h/stream?bitrate=1", false, 0), "ws://h/stream?bitrate=1");
+        assert_eq!(address("ws://h/stream?bitrate=1", true, 1032), "ws://h/stream?bitrate=1&again&size=1032");
+    }
+
+    /// The first thing a feed says to a stream that opens with `device`, once its picture is drawn 1032 pixels long.
+    fn first_said(device: &str) -> serde_json::Value {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let feed = Feed::open(format!("ws://{}/stream?bitrate=1", listener.local_addr().unwrap()), true, || {});
+        let mut socket = tungstenite::accept(listener.accept().unwrap().0).unwrap();
+        socket.send(Ws::text(device)).unwrap();
+        let began = Instant::now();
+        while feed.screen().is_none() && began.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        feed.set_drawn(1032);
+        // Longer than the feed takes to come round to what it has to say.
+        std::thread::sleep(Duration::from_millis(100));
+        feed.send(Input::Press("home"));
+        serde_json::from_str(&socket.read().unwrap().into_text().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_stream_that_takes_sizes_is_told_how_long_the_picture_is_drawn() {
+        let device = r#"{"type":"device","screen":{"width":1080,"height":2424},"features":{"size":true}}"#;
+        assert_eq!(first_said(device), wire::size(1032));
+    }
+
+    #[test]
+    fn a_stream_from_before_sizes_is_not_told_one() {
+        assert_eq!(first_said(r#"{"type":"device","screen":{"width":1080,"height":2424}}"#), Input::Press("home").json());
     }
 
     /// Against a running stream: `ZOES_DEVICE_STREAM=ws://…/api/devices/<id>/stream cargo test -p device`.
