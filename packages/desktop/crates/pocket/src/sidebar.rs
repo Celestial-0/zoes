@@ -18,7 +18,7 @@ pub(crate) mod sessions;
 mod tree_card;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Column, HAS_LIGHTS, HEADER, Layout, Overlay, RAIL, RowMenu, Screen, id, lights_drawn_in_lead, state};
+use crate::desktop::chrome::{Column, HAS_LIGHTS, HEADER, Layout, RAIL, RowMenu, Screen, id, lights_drawn_in_lead, state};
 use crate::desktop::project::Placement;
 use crate::git_ui::pull_requests;
 use crate::glide::Glide;
@@ -322,6 +322,10 @@ impl Desktop {
                 self.store.sections.sort = *sort;
                 self.store.save();
             }
+            HeaderEvent::GroupBy(group_by) => {
+                self.store.sections.group_by = *group_by;
+                self.store.save();
+            }
             HeaderEvent::FoldAll(fold) => {
                 let ids: Vec<String> = self.aside.merges.projects().iter().map(|m| m.id.clone()).collect();
                 let folds: Vec<Fold> =
@@ -345,7 +349,6 @@ impl Desktop {
                 self.select_tree(project.clone(), tree.clone(), cx);
             }
             SidebarEvent::NewPlace(project) => self.new_place(project.clone(), window, cx),
-            SidebarEvent::Palette => self.open(Overlay::Palette, window, cx),
             SidebarEvent::Bell => self.toggle_inbox(cx),
             SidebarEvent::Collapse => self.toggle_sidebar(&crate::actions::ToggleSidebar, window, cx),
             SidebarEvent::ToggleProject(p) => {
@@ -374,11 +377,11 @@ impl Desktop {
                 if self.store.sections.sort == Sort::Manual {
                     self.store.move_project(path, onto);
                 }
-                self.drop_into(path, *section);
+                self.drop_into(path, *section, None);
                 cx.notify();
             }
-            SidebarEvent::DropInto { path, section } => {
-                self.drop_into(path, *section);
+            SidebarEvent::DropInto { path, section, beside } => {
+                self.drop_into(path, *section, beside.as_ref());
                 cx.notify();
             }
             SidebarEvent::TogglePins => {
@@ -399,6 +402,15 @@ impl Desktop {
                 if *clicks > 1 {
                     return self.start_group_rename(*id, window, cx);
                 }
+                cx.notify();
+            }
+            SidebarEvent::NewSession => self.start_session_action(window, cx),
+            SidebarEvent::ToggleLane(lane) => {
+                self.store.sections.toggle_lane(*lane);
+                if self.store.sections.lane_folded(*lane) {
+                    self.sidebar.update(cx, |s, cx| s.close(Fold::Lane(*lane), cx));
+                }
+                self.store.save();
                 cx.notify();
             }
             SidebarEvent::ToggleScratch => {
@@ -520,11 +532,10 @@ impl Desktop {
             collapse: title.toggle,
             rule: title.rule,
             head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.store.appearance.zoom_factor()),
-            tools: self.tools_in_aside(cx).then(|| Tools {
-                search_keys: crate::settings::hint(&crate::actions::OpenPalette, cx).unwrap_or_default(),
-                unseen: crate::inbox::count(&self.agents),
-                inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, cx),
-            }),
+            tools: self
+                .tools_in_aside(cx)
+                .then(|| Tools { unseen: crate::inbox::count(&self.agents), inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, cx) }),
+            new_keys: crate::settings::hint(&crate::actions::StartSession, cx),
             update: self.updates.update.clone(),
             star: self.star.read(cx).visible().then(|| self.star.clone()),
             menu: self.row_menu.as_ref().filter(|m| !matches!(m, RowMenu::Session(_))).and(self.menu_frame(cx)),

@@ -8,13 +8,14 @@ use theme::SPRING;
 /// Long enough for `SPRING` to settle, so a fold's rows stay drawn until it has closed over them.
 pub(super) const SHUTTING: Duration = Duration::from_millis(500);
 
-/// A sidebar fold: a project's trees, a group's projects, Pinned, or Sessions.
+/// A sidebar fold: a project's trees, a group's projects, Pinned, Chats, or a status lane.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Fold {
     Project(String),
     Group(u32),
     Pinned,
     Scratch,
+    Lane(store::sections::Lane),
 }
 
 /// Folds shut a moment ago.

@@ -42,6 +42,26 @@ pub enum Sort {
     Recent,
 }
 
+/// What the sidebar lists its sessions under.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum GroupBy {
+    None,
+    #[default]
+    Project,
+    Status,
+}
+
+/// A status the sidebar lists sessions under when it groups by status, most pressing first.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Lane {
+    NeedsYou,
+    Failed,
+    Working,
+    Idle,
+}
+
 /// How the sidebar sorts its projects out: pinned rows on top, then groups, then the rest.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
@@ -53,6 +73,8 @@ pub struct Sections {
     pub pinned: Vec<Pin>,
     pub pins_folded: bool,
     pub sort: Sort,
+    pub group_by: GroupBy,
+    pub lanes_folded: Vec<Lane>,
     /// Tree row keys in dragged order, by project path.
     pub trees: BTreeMap<String, Vec<String>>,
     /// The trees a session moved to or from a Boat machine went to, by key, at the row of their project they took.
@@ -88,6 +110,21 @@ impl Sections {
         if let Some(g) = self.group_mut(id) {
             g.icon = (g.icon.as_deref() != Some(icon)).then(|| icon.to_string());
         }
+    }
+
+    pub fn toggle_lane(&mut self, lane: Lane) {
+        match self.lanes_folded.iter().position(|l| *l == lane) {
+            Some(at) => _ = self.lanes_folded.remove(at),
+            None => self.lanes_folded.push(lane),
+        }
+    }
+
+    pub fn unfold_lane(&mut self, lane: Lane) {
+        self.lanes_folded.retain(|l| *l != lane);
+    }
+
+    pub fn lane_folded(&self, lane: Lane) -> bool {
+        self.lanes_folded.contains(&lane)
     }
 
     pub fn toggle_group(&mut self, id: u32) {
@@ -274,6 +311,27 @@ mod tests {
 
     fn projects() -> Vec<String> {
         ["/a", "/b", "/c", "/d"].map(String::from).to_vec()
+    }
+
+    #[test]
+    fn a_lane_folds_and_unfolds_without_touching_the_others() {
+        let mut s = Sections::default();
+        s.toggle_lane(Lane::Idle);
+        s.toggle_lane(Lane::Failed);
+        assert!(s.lane_folded(Lane::Idle) && s.lane_folded(Lane::Failed) && !s.lane_folded(Lane::Working));
+        s.toggle_lane(Lane::Idle);
+        assert!(!s.lane_folded(Lane::Idle) && s.lane_folded(Lane::Failed));
+        s.unfold_lane(Lane::Failed);
+        s.unfold_lane(Lane::Failed);
+        assert!(!s.lane_folded(Lane::Failed));
+    }
+
+    #[test]
+    fn sections_saved_before_group_by_existed_group_by_project() {
+        let s: Sections = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.group_by, GroupBy::Project);
+        let back: Sections = serde_json::from_str(&serde_json::to_string(&Sections { group_by: GroupBy::Status, ..s }).unwrap()).unwrap();
+        assert_eq!(back.group_by, GroupBy::Status);
     }
 
     #[test]

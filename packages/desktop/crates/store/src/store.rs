@@ -759,6 +759,16 @@ impl Store {
         let p = self.projects.remove(i);
         self.projects.insert(j, p);
     }
+
+    /// Puts project `from` just before `beside`, or just `after` it.
+    pub fn put_project(&mut self, from: &str, beside: &str, after: bool) {
+        let Some(i) = self.projects.iter().position(|p| p == from).filter(|_| from != beside) else { return };
+        let p = self.projects.remove(i);
+        match self.projects.iter().position(|p| p == beside) {
+            Some(j) => self.projects.insert(j + usize::from(after), p),
+            None => self.projects.insert(i, p),
+        }
+    }
 }
 
 /// Points each string and key in `v` that `moved` maps where it says. A key that then names an entry already there
@@ -1143,6 +1153,21 @@ mod tests {
         assert_eq!(s.projects, ["d", "b", "c", "a"]);
         s.move_project("x", "b");
         assert_eq!(s.projects, ["d", "b", "c", "a"]);
+    }
+
+    #[test]
+    fn a_project_put_beside_another_lands_on_the_side_asked_for_wherever_it_came_from() {
+        let mut s = Store { projects: ["a", "b", "c", "d"].map(String::from).to_vec(), ..Default::default() };
+        s.put_project("a", "c", false);
+        assert_eq!(s.projects, ["b", "a", "c", "d"]);
+        s.put_project("d", "b", false);
+        assert_eq!(s.projects, ["d", "b", "a", "c"]);
+        s.put_project("d", "c", true);
+        assert_eq!(s.projects, ["b", "a", "c", "d"]);
+        s.put_project("b", "x", true);
+        s.put_project("x", "b", true);
+        s.put_project("b", "b", true);
+        assert_eq!(s.projects, ["b", "a", "c", "d"]);
     }
 
     #[test]

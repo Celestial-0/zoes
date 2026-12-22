@@ -33,6 +33,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Expand all projects", "展开所有项目"),
     ("Sort projects", "项目排序"),
     ("Sort sessions", "会话排序"),
+    ("Group by", "分组方式"),
     ("Manual", "手动"),
     ("Recent activity", "最近活动"),
     ("Project", "项目"),
@@ -112,7 +113,5 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("{}d", "{} 天"),
     ("{} ago", "{}前"),
     ("Yesterday", "昨天"),
-    ("PROJECTS", "项目"),
-    ("THREADS", "会话"),
     ("Open folder…", "打开文件夹…"),
 ];

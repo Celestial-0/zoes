@@ -8,7 +8,7 @@
 //!   order (`#row`, `#sidebar #row`). `*` in an id matches any text (`#aside-tree:*/fix-ota-resume`). A shot's layout
 //!   file lists each element's id path.
 //! - `drag|drop <at> <file>`, `paste-image <png>`, `import-theme <file>`, `background <picture>`.
-//! - `pan|hand-pan|hand-hold <at> <dx> <dy>`, `scroll|bench-scroll <at> <dx> <dy>`, `pinch <at> <delta>`.
+//! - `pan|hand-pan|hand-hold|slow-pan <at> <dx> <dy>`, `scroll|bench-scroll <at> <dx> <dy>`, `pinch <at> <delta>`.
 //! - `wait <ms>`, `reset`, `shot <name>` (`impl-<name>.png` and `impl-<name>.layout.json`), `quit`.
 //! - `fixture <scenario>` and `env VAR=value …` are for capture.sh and drive.sh, which start the fixture; the app skips them.
 
@@ -38,6 +38,8 @@ pub enum Pan {
     Hand,
     /// As `Hand`, stopping before the release.
     Hold,
+    /// The pointer carried over a second of the app's own frames, held half a second, then let go.
+    Slow,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,12 +112,13 @@ pub fn parse(line: &str, known: impl Fn(&str) -> bool) -> Result<Option<Action>,
             _ => Action::Background(rest.into()),
         },
         "paste-image" | "import-theme" | "background" => return Err(fail("<file>")),
-        "pan" | "hand-pan" | "hand-hold" | "scroll" | "bench-scroll" => {
+        "pan" | "hand-pan" | "hand-hold" | "slow-pan" | "scroll" | "bench-scroll" => {
             let (at, by) = target(rest).and_then(|(at, by)| Some((at, pair(by)?))).ok_or_else(|| fail("<x> <y> | #<id> <dx> <dy>"))?;
             match word {
                 "pan" => Action::Pan(Pan::Drag, at, by),
                 "hand-pan" => Action::Pan(Pan::Hand, at, by),
                 "hand-hold" => Action::Pan(Pan::Hold, at, by),
+                "slow-pan" => Action::Pan(Pan::Slow, at, by),
                 _ => Action::Scroll { at, by, bench: word == "bench-scroll" },
             }
         }

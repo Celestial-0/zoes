@@ -2151,6 +2151,7 @@ fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Cont
             let (from, by) = (locate(window, target)?, point(px(*dx), px(*dy)));
             match pan {
                 Pan::Hand | Pan::Hold => hand_drag(window, cx, (from, by), *pan == Pan::Hand),
+                Pan::Slow => slow_drag(window, cx, (from, by)),
                 Pan::Drag => window.defer(cx, move |window, cx| {
                     let left = Some(MouseButton::Left);
                     window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: from, pressed_button: None, modifiers }), cx);
@@ -2879,6 +2880,32 @@ fn hand_drag(window: &mut Window, cx: &mut App, (from, by): (Point<Pixels>, Poin
             hand_step(window, cx, (from, by), 1, release);
         });
     });
+}
+
+/// A press at `from`, then the pointer carried `by` over a second, held there half a second and let go. The app draws its
+/// own frames meanwhile, so what a held row's slide does over time plays out and can be recorded.
+fn slow_drag(window: &mut Window, cx: &mut App, (from, by): (Point<Pixels>, Point<Pixels>)) {
+    const STEPS: u16 = 60;
+    let (handle, modifiers, left) = (window.window_handle(), Modifiers::default(), MouseButton::Left);
+    cx.spawn(async move |cx| {
+        let send = |cx: &mut AsyncApp, ev: PlatformInput| {
+            handle.update(cx, |_, window, cx| _ = window.dispatch_event(ev, cx)).ok();
+        };
+        send(cx, PlatformInput::MouseMove(MouseMoveEvent { position: from, pressed_button: None, modifiers }));
+        send(cx, PlatformInput::MouseDown(MouseDownEvent { button: left, position: from, modifiers, click_count: 1, first_mouse: false }));
+        for step in 1..=STEPS {
+            cx.background_executor().timer(Duration::from_millis(16)).await;
+            let t = f32::from(step) / f32::from(STEPS);
+            let position = from + by * (t * t * (3. - 2. * t));
+            send(cx, PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(left), modifiers }));
+        }
+        cx.background_executor().timer(Duration::from_millis(500)).await;
+        // A recorder outside the app lines its frames up with the release by this.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        eprintln!("[slow-pan] released {}", now.as_nanos());
+        send(cx, PlatformInput::MouseUp(MouseUpEvent { button: left, position: from + by, modifiers, click_count: 1 }));
+    })
+    .detach();
 }
 
 fn hand_step(window: &mut Window, cx: &mut App, (from, by): (Point<Pixels>, Point<Pixels>), step: u8, release: bool) {

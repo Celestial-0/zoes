@@ -101,6 +101,7 @@ Prove things through the **input lines**. They dispatch real GPUI input events, 
 | `drop <at> <file>` / `drag <at> <file>` | a Finder drop / a held drag |
 | `paste-image <png>` | the PNG pasted with Cmd+V |
 | `pan <at> <dx> <dy>` / `pinch <at> <delta>` | a left-button drag / a trackpad pinch |
+| `slow-pan <at> <dx> <dy>` | a left-button drag over a second of the app's own frames, held half a second, then let go; follow it with `wait 2000`. For recordings of what a drag animates; `desktop.log` gets `[slow-pan] released <unix ns>` at the release, to line an outside recorder's frames up with it |
 | `scroll <at> <dx> <dy>` | a trackpad scroll of that many pixels; negative dy moves the content up |
 | `wait <ms>` | lets the window settle that long; every line already settles 300ms |
 | `bench` | times whole-window frames, each after a notify, and prints `[bench] p50/p90/max` to `desktop.log` (`CAPTURE_BENCH_FRAMES`, default 60); `FIXTURE_SESSIONS=n` and `FIXTURE_CHANGED=n` make the fixture big |

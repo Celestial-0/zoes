@@ -67,6 +67,16 @@ impl Slide {
             .collect()
     }
 
+    /// The held item's slot's leading edge.
+    pub(crate) fn top(&self) -> Option<f32> {
+        self.slots.get(self.from).map(|s| s.0)
+    }
+
+    /// How far the item held off its list is drawn from its slot, to stay under the pointer.
+    pub(crate) fn float(&self) -> Option<f32> {
+        self.top().map(|top| self.pointer - self.grab - top)
+    }
+
     pub(crate) fn held(&self) -> Option<usize> {
         (!self.released && !self.away).then_some(self.from)
     }
