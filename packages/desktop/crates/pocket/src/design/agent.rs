@@ -214,8 +214,8 @@ impl Desktop {
 
     fn shown(&self, design_id: &str, cx: &App) -> Option<Shown> {
         let design = self.browsers.design.read(cx);
-        let held = self.held_designs(cx);
-        let editor = design.editor_of(design_id).filter(|s| held.contains(s)).and_then(|s| design.editors.get(&s))?;
+        let presented = self.presented_designs(cx);
+        let editor = design.editor_of(design_id).filter(|s| presented.contains(s)).and_then(|s| design.editors.get(&s))?;
         Some(Shown { rev: editor.read(cx).rev() })
     }
 

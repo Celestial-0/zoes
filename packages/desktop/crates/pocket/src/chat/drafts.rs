@@ -63,11 +63,24 @@ impl<T: Default> Drafts<T> {
     pub(crate) fn parked_mut(&mut self, agent: &str) -> &mut T {
         self.parked.entry(agent.to_string()).or_default()
     }
+
+    pub(crate) fn all_parked(&mut self) -> impl Iterator<Item = &mut T> {
+        self.parked.values_mut()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::Drafts;
+
+    #[test]
+    fn a_change_to_every_parked_draft_reaches_each_chat_that_has_one() {
+        let mut drafts = Drafts::<String>::default();
+        drafts.parked_mut("a").push('x');
+        drafts.parked_mut("b").push('y');
+        drafts.all_parked().for_each(String::clear);
+        assert_eq!(["a", "b"].map(|c| drafts.parked(c).unwrap().as_str()), ["", ""]);
+    }
 
     fn to(drafts: &mut Drafts<String>, input: &mut String, agent: &str) {
         if let Some(draft) = drafts.switch(agent, || std::mem::take(input)) {

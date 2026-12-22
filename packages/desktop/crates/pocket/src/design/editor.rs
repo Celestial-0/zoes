@@ -5,6 +5,7 @@ mod canvas;
 mod follow;
 mod header;
 mod lookup;
+mod reading;
 mod stage;
 mod stand_in;
 mod tools;
@@ -18,6 +19,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 use gpui_kit::component::input::{EditorState, InputEvent, InputState};
 use gpui_kit::*;
+use reading::{Reading, Reads};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -43,12 +45,6 @@ impl EventEmitter<EditorEvent> for Editor {}
 
 const PICTURE_WITHIN: Duration = Duration::from_millis(400);
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Reading {
-    Reload,
-    Reconcile,
-}
-
 pub(super) struct Selected {
     pub(super) pick: Pick,
     /// Why the source can't be patched for it, if so; the chip still goes to the agent.
@@ -62,7 +58,7 @@ pub(crate) struct Editor {
     pub(crate) title: String,
     pub(crate) project: Option<String>,
     editing: Editing,
-    pub(crate) reading: Option<Reading>,
+    reads: Reads,
     mode: Mode,
     device: Device,
     surface: Option<Rc<DesignSurface>>,
@@ -91,8 +87,6 @@ pub(crate) struct Editor {
     pane_width: Rc<Cell<f32>>,
     pub(super) zoom_menu: bool,
     pub(crate) focus: FocusHandle,
-    /// The chats whose composers took a pick.
-    pub(crate) picked_into: chip::Takers,
     /// By worktree, the pane that fills its panels only because the panels are narrow.
     pub(crate) forced: HashMap<String, workspace::tree::PaneId>,
     /// By worktree, the split the user chose while the panels are too narrow to show it.
@@ -144,7 +138,7 @@ impl Editor {
             title: record.title.clone(),
             project,
             editing: Editing::new(record.content_rev, Arc::new(bytes)),
-            reading: None,
+            reads: Reads::default(),
             mode: Mode::Select,
             device: Device::Desktop,
             surface,
@@ -168,7 +162,6 @@ impl Editor {
             pane_width: Rc::default(),
             zoom_menu: false,
             focus: cx.focus_handle(),
-            picked_into: chip::Takers::default(),
             forced: HashMap::new(),
             held: HashMap::new(),
             parent,
@@ -182,22 +175,21 @@ impl Editor {
         }
     }
 
-    /// Whether closing the pane would lose something: a save in flight, a draft, or a read under way.
     pub(crate) fn has_work(&self) -> bool {
-        self.editing.busy() || self.editing.draft().is_some() || self.reading.is_some()
+        has_work(&self.editing, self.reads.waiting(), self.working)
     }
 
     pub(crate) fn link(&mut self, online: bool, cx: &mut Context<Self>) {
         if !online {
             if self.editing.discarding() {
-                self.reading = None;
+                self.reads.cancel();
             }
             self.editing.disconnected();
             self.follow.clear();
             self.follow_sync(cx);
         } else {
             self.editing.reconnected();
-            if self.reading.is_some() {
+            if self.reads.waiting() {
                 cx.emit(EditorEvent::Read);
             }
         }
@@ -411,7 +403,7 @@ impl Editor {
 
     pub(super) fn retry(&mut self, cx: &mut Context<Self>) {
         if self.editing.reconciling() {
-            self.reading = Some(Reading::Reconcile);
+            self.reads.want(Reading::Reconcile);
             cx.emit(EditorEvent::Read);
         } else if let Some(save) = self.editing.retry() {
             cx.emit(EditorEvent::Save(save));
@@ -420,8 +412,8 @@ impl Editor {
     }
 
     /// The read asked for failed: the pane says so, and Retry asks again for a save that may have landed.
-    pub(crate) fn read_failed(&mut self, why: String, cx: &mut Context<Self>) {
-        if self.reading.take().is_some() {
+    pub(crate) fn read_failed(&mut self, request: &str, why: String, cx: &mut Context<Self>) {
+        if self.reads.answered(request).is_some() {
             self.editing.read_failed(why);
             cx.notify();
         }
@@ -454,7 +446,7 @@ impl Editor {
     /// No answer came for the save: it is read back to see whether it landed.
     pub(crate) fn lost(&mut self, cx: &mut Context<Self>) {
         self.editing.lost();
-        self.reading = Some(Reading::Reconcile);
+        self.reads.want(Reading::Reconcile);
         cx.emit(EditorEvent::Read);
         cx.notify();
     }
@@ -467,22 +459,26 @@ impl Editor {
     /// pocketd says the content is at `rev` now; reads it unless a draft is waiting.
     pub(crate) fn content_changed(&mut self, rev: i64, cx: &mut Context<Self>) {
         if self.editing.changed(rev, self.typing(cx)) {
-            self.reading = Some(Reading::Reload);
+            self.reads.want(Reading::Reload);
             cx.emit(EditorEvent::Read);
         }
         cx.notify();
     }
 
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
-        self.reading = Some(Reading::Reload);
+        self.reads.want(Reading::Reload);
         cx.emit(EditorEvent::Read);
         cx.notify();
     }
 
-    /// The design as pocketd holds it, for whichever read was asked.
-    pub(crate) fn document(&mut self, rev: i64, bytes: Vec<u8>, cx: &mut Context<Self>) {
+    pub(crate) fn read_sent(&mut self, request: String) {
+        self.reads.sent(request);
+    }
+
+    /// The design as pocketd holds it, taken only as the answer to the pane's own read.
+    pub(crate) fn document(&mut self, request: &str, rev: i64, bytes: Vec<u8>, cx: &mut Context<Self>) {
         let doc = Arc::new(bytes);
-        match self.reading.take() {
+        match self.reads.answered(request) {
             Some(Reading::Reconcile) => {
                 let before = self.editing.rev();
                 self.editing.reconcile(rev, doc);
@@ -515,7 +511,7 @@ impl Editor {
 
     /// Reads the design that moved on under an edit being typed, once the user has let that edit go.
     fn catch_up(&mut self, cx: &mut Context<Self>) {
-        if self.editing.phase() == &Phase::Conflict && self.editing.draft().is_none() && self.reading.is_none() && !self.typing(cx) {
+        if self.editing.phase() == &Phase::Conflict && self.editing.draft().is_none() && !self.reads.waiting() && !self.typing(cx) {
             self.reload(cx);
         }
     }
@@ -648,7 +644,7 @@ impl Editor {
 
     /// Whether a save, a read or a picture is under way, for a capture to wait on.
     pub(crate) fn busy(&self) -> bool {
-        self.editing.busy() || self.reading.is_some() || self.stand_in.taking() || self.working > 0
+        self.editing.busy() || self.reads.waiting() || self.stand_in.taking() || self.working > 0
     }
 
     /// In a capture, where native pages don't show in the window's picture, takes the page's picture once per revision, device, mode and
@@ -696,6 +692,11 @@ impl Editor {
     }
 }
 
+/// Whether closing the pane would lose something: a save in flight, a draft, a read, or an edit still being made.
+fn has_work(editing: &Editing, reading: bool, working: usize) -> bool {
+    editing.busy() || editing.draft().is_some() || reading || working > 0
+}
+
 fn rejected(reject: Reject) -> &'static str {
     match reject {
         Reject::NotUnique | Reject::BadSelector => "That element can't be told apart in the design, so it can't be picked.",
@@ -708,5 +709,18 @@ fn blocked_notice(blocked: &Blocked) -> String {
         Blocked::Navigation(to) => format!("The design tried to open {to}. A design can't open links."),
         Blocked::Window(to) => format!("The design tried to open a window for {to}. It wasn't allowed."),
         Blocked::Download => "The design tried to download a file. It wasn't allowed.".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Editing, has_work};
+    use std::sync::Arc;
+
+    #[test]
+    fn a_pane_with_an_edit_still_being_made_has_work() {
+        let editing = Editing::new(1, Arc::new(b"a".to_vec()));
+        assert!(has_work(&editing, false, 1));
+        assert!(!has_work(&editing, false, 0));
     }
 }

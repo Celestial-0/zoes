@@ -759,11 +759,14 @@ fn edit_style(html: &str, element: &Element, property: &str, value: &str) -> Res
     };
     let style = slice(html, slot.start, slot.end);
     let quoted = slot.quote.is_some();
-    let last = declarations(style).into_iter().rev().find_map(|(start, end)| {
-        let colon = start + style.get(start..end)?.find(':')?;
-        style.get(start..colon)?.trim().eq_ignore_ascii_case(property).then_some((colon, end))
-    });
-    let edited = match last {
+    let used = declarations(style)
+        .into_iter()
+        .filter_map(|(start, end)| {
+            let colon = start + style.get(start..end)?.find(':')?;
+            style.get(start..colon)?.trim().eq_ignore_ascii_case(property).then_some((colon, end))
+        })
+        .max_by_key(|(colon, end)| (without_important(style[colon + 1..*end].trim()).is_some(), *colon));
+    let edited = match used {
         Some((colon, end)) => {
             let body = &style[colon + 1..end];
             let lead = body.len() - body.trim_start().len();
@@ -1078,6 +1081,21 @@ mod tests {
         assert_eq!(size("<p style=\"font-size: 18PX !important\">x</p>", "p", "p", 18.), Err(Refusal::Unchanged));
         assert_eq!(paint("<p style=\"COLOR: RED\">x</p>", "p", "p", "red"), Err(Refusal::Unchanged));
         assert_eq!(paint("<p style=\"color: #FFF\">x</p>", "p", "p", "#fff"), Err(Refusal::Unchanged));
+    }
+
+    #[test]
+    fn an_edit_lands_on_the_declaration_the_browser_uses() {
+        let cases = [
+            ("color:red!important;color:blue", "color:lime!important;color:blue"),
+            ("color:red !IMPORTANT;color:tan ! important;color:blue", "color:red !IMPORTANT;color:lime ! important;color:blue"),
+            ("color:red;color:blue!important", "color:red;color:lime!important"),
+            ("margin:0!important;color:red;color:blue", "margin:0!important;color:red;color:lime"),
+        ];
+        for (before, after) in cases {
+            let html = |style: &str| format!("<p style=\"{style}\">x</p>");
+            assert_eq!(paint(&html(before), "p", "p", "lime").unwrap(), html(after));
+        }
+        assert_eq!(paint("<p style=\"color:red!important;color:blue\">x</p>", "p", "p", "red"), Err(Refusal::Unchanged));
     }
 
     #[test]

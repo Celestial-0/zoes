@@ -223,12 +223,12 @@ impl Desktop {
         match done {
             Done::Listed => self.design_catch_up(cx),
             Done::ListFailed(message) => design.update(cx, |d, cx| d.said(message, cx)),
-            Done::Document { design: record, bytes } => self.design_document(record, bytes, window, cx),
-            Done::DocumentFailed { design_id, code, message } => {
+            Done::Document { request, design: record, bytes } => self.design_document(&request, record, bytes, window, cx),
+            Done::DocumentFailed { request, design_id, code, message } => {
                 let why = refusal(code, &message, "open");
                 let editor = design.read(cx).editor_of(&design_id).and_then(|s| design.read(cx).editors.get(&s).cloned());
                 if let Some(editor) = editor {
-                    editor.update(cx, |e, cx| e.read_failed(why.clone(), cx));
+                    editor.update(cx, |e, cx| e.read_failed(&request, why.clone(), cx));
                 }
                 design.update(cx, |d, cx| {
                     d.thumbs.unread(&design_id);

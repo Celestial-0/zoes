@@ -487,7 +487,7 @@ impl Editor {
 
     fn rescues(&self) -> Vec<RescuePart> {
         let kept = self.draft().is_some();
-        let retry = kept && self.reading.is_none() && matches!(self.phase(), Phase::Failed(_) | Phase::Disconnected);
+        let retry = kept && !self.reads.waiting() && matches!(self.phase(), Phase::Failed(_) | Phase::Disconnected);
         let discard = self.editing.can_discard() || self.editing.discarding();
         [(retry, RescuePart::Retry), (discard, RescuePart::Discard), (kept, RescuePart::Export)].into_iter().filter(|(on, _)| *on).map(|(_, p)| p).collect()
     }

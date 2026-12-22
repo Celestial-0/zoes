@@ -36,23 +36,9 @@ pub(crate) fn element(pick: &web::design::Pick, context: String) -> web::Element
     }
 }
 
-/// Drops from `elements` the chips of design `design_id` on `host_id` picked in a revision before `rev`: their selectors name a document that is gone.
-pub(crate) fn retire(elements: &mut Vec<web::Element>, host_id: &str, design_id: &str, rev: i64) {
-    elements.retain(|e| parse(&e.url).is_none_or(|(h, d, r)| h != host_id || d != design_id || r >= rev));
-}
-
-/// The chats that took a pick of one design, each of which may hold its chips.
-#[derive(Default)]
-pub(crate) struct Takers(std::collections::BTreeSet<String>);
-
-impl Takers {
-    pub(crate) fn add(&mut self, chat: String) {
-        self.0.insert(chat);
-    }
-
-    pub(crate) fn chats(&self) -> Vec<String> {
-        self.0.iter().cloned().collect()
-    }
+/// Drops from `elements` the chips picked in a revision before the `latest` of their host and design: their selectors name a document that is gone.
+pub(crate) fn retire(elements: &mut Vec<web::Element>, latest: impl Fn(&str, &str) -> Option<i64>) {
+    elements.retain(|e| parse(&e.url).is_none_or(|(h, d, r)| latest(&h, &d).is_none_or(|rev| r >= rev)));
 }
 
 fn escape(part: &str) -> String {
@@ -108,15 +94,6 @@ mod tests {
     }
 
     #[test]
-    fn every_chat_that_took_a_pick_is_remembered_not_only_the_last() {
-        let mut takers = Takers::default();
-        for chat in ["a", "b", "a"] {
-            takers.add(chat.into());
-        }
-        assert_eq!(takers.chats(), ["a", "b"]);
-    }
-
-    #[test]
     fn an_address_names_the_host_design_and_revision_and_reads_back_the_same() {
         let address = url("h1", "0194b3a0-0000-7000-8000-000000000001", 8);
         assert_eq!(parse(&address), Some(("h1".into(), "0194b3a0-0000-7000-8000-000000000001".into(), 8)));
@@ -140,7 +117,7 @@ mod tests {
     fn a_chip_of_an_older_revision_is_dropped_and_other_chips_stay() {
         let page = web::Element { url: "https://a.dev/".into(), ..at("d1", 1) };
         let mut chips = vec![at("d1", 7), at("d1", 8), at("d2", 3), page.clone()];
-        retire(&mut chips, "h1", "d1", 8);
+        retire(&mut chips, |host, design| (host == "h1" && design == "d1").then_some(8));
         assert_eq!(chips, vec![at("d1", 8), at("d2", 3), page]);
     }
 }

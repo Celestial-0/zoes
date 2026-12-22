@@ -172,10 +172,12 @@ pub enum Done {
     /// A refresh failed; the last good projection stays.
     ListFailed(String),
     Document {
+        request: String,
         design: Design,
         bytes: Vec<u8>,
     },
     DocumentFailed {
+        request: String,
         design_id: String,
         code: Code,
         message: String,
@@ -423,7 +425,7 @@ impl Catalog {
             Reply::Document { request, design, bytes } => {
                 let Some(Pending::Get { design_id }) = self.answered(&request) else { return };
                 if design.id == design_id {
-                    self.done.push_back(Done::Document { design, bytes });
+                    self.done.push_back(Done::Document { request, design, bytes });
                 }
             }
             Reply::Ack { request, acked } => {
@@ -435,7 +437,7 @@ impl Catalog {
             }
             Reply::Refused { request, code, message } => {
                 let Some(pending) = self.answered(&request) else { return };
-                self.refused(pending, code, message);
+                self.refused(request, pending, code, message);
             }
         }
     }
@@ -492,14 +494,14 @@ impl Catalog {
         self.done.push_back(Done::ListFailed(message));
     }
 
-    fn refused(&mut self, pending: Pending, code: Code, message: String) {
+    fn refused(&mut self, request: String, pending: Pending, code: Code, message: String) {
         match pending {
             Pending::List { .. } if code == Code::Conflict => self.restart(),
             Pending::List { .. } => {
                 self.paging = None;
                 self.list_failed(message);
             }
-            Pending::Get { design_id } => self.done.push_back(Done::DocumentFailed { design_id, code, message }),
+            Pending::Get { design_id } => self.done.push_back(Done::DocumentFailed { request, design_id, code, message }),
             pending => {
                 if code == Code::Conflict {
                     self.dirty = true;
