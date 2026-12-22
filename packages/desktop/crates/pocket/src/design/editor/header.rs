@@ -5,94 +5,154 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
-/// What the header's save state says, and whether it is a problem.
+/// What the strip's save state says, and whether it is a problem: the footer says which and what to do about it.
 pub(super) fn save_label(phase: &Phase) -> (&'static str, bool) {
     match phase {
         Phase::Saved => ("Saved", false),
         Phase::Saving => ("Saving…", false),
-        Phase::Conflict => ("Not saved · changed elsewhere", true),
-        Phase::Disconnected => ("Not saved · offline", true),
-        Phase::Failed(_) => ("Couldn't save", true),
+        Phase::Conflict | Phase::Disconnected | Phase::Failed(_) => ("Not saved", true),
     }
 }
 
-fn tip(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    move |window, cx| Tooltip::new(text).build(window, cx)
+/// What of the strip's controls a pane has room for beside its tab. Undo, redo and Export always stay.
+#[derive(Debug, PartialEq, Eq)]
+struct Room {
+    /// The save state and the way back's word; a save that failed shows in any width.
+    quiet: bool,
+    export_word: bool,
+    /// The way back and the source.
+    all: bool,
+}
+
+fn room(width: f32) -> Room {
+    Room { quiet: width > 650., export_word: width > 510., all: width > 340. }
+}
+
+pub(super) fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+fn glyph(id: &'static str, name: &'static str, says: &'static str) -> Stateful<Div> {
+    ui::glyph_frame(id, 26., 26., 7.).child(icon(name, 14., TEXT_2)).tooltip(tip(says))
+}
+
+/// A button with nothing to do now: dimmed, and it takes no press.
+fn idle(id: &'static str, name: &'static str, says: &'static str) -> Stateful<Div> {
+    div().id(id).size(px(26.)).flex_none().flex().items_center().justify_center().child(icon(name, 14., TEXT_6)).tooltip(tip(says))
+}
+
+fn worded(id: &'static str, name: &'static str, word: Option<&'static str>, says: &'static str) -> Stateful<Div> {
+    ui::control(div().id(id))
+        .h(px(26.))
+        .px(px(if word.is_some() { 8. } else { 6. }))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .rounded(px(7.))
+        .cursor_pointer()
+        .hover(|s| s.bg(FILL_3))
+        .active(|s| s.bg(FILL_4))
+        .text_size(px(12.))
+        .text_color(TEXT_2)
+        .whitespace_nowrap()
+        .child(icon(name, 14., TEXT_2))
+        .children(word)
+        .tooltip(tip(says))
 }
 
 impl Editor {
-    pub(super) fn header(&self, width: f32, cx: &mut Context<Self>) -> Div {
+    /// The pane's own width as last laid out; before that, wide.
+    pub(super) fn width(&self) -> f32 {
+        if self.pane_width.get() > 0. { self.pane_width.get() } else { f32::MAX }
+    }
+
+    /// Notes the pane's width as it is laid out, for what shows in it to fit from the next frame.
+    pub(super) fn ruler(&self) -> impl IntoElement {
+        let measured = self.pane_width.clone();
+        canvas(
+            move |bounds, window, _| {
+                let w = f32::from(bounds.size.width);
+                if measured.replace(w) != w {
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
+    /// The design's controls, in the pane's strip after its tab, which already names, closes and expands it.
+    /// `narrow` is a window that shows the chat or the design, not both.
+    pub(crate) fn controls(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
+        let room = room(self.width());
         let (label, problem) = save_label(self.phase());
-        let wide = width >= 520.;
-        let button = |id: &'static str, glyph: &'static str, name: &'static str, on: bool| {
-            let b = ui::icon_button_sized(id, glyph, 24., if on { TEXT_2 } else { TEXT_5 }).tooltip(tip(name));
-            if on { b } else { b.cursor_default() }
+        let undo = if self.can_undo() {
+            glyph("design-undo", "undo", "Undo").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.undo(cx)))
+        } else {
+            idle("design-no-undo", "undo", "Nothing to undo")
         };
-        let title = div()
-            .id("design-title")
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .min_w_0()
-            .px(px(6.))
-            .h(px(26.))
-            .rounded(px(7.))
-            .cursor_pointer()
-            .hover(|s| s.bg(FILL_2))
-            .tooltip(tip("Back to Designs"))
-            .child(icon("pencil", 13., TEXT_2))
-            .child(div().min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(self.title.clone()))
+        let redo = if self.can_redo() {
+            glyph("design-redo", "redo", "Redo").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.redo(cx)))
+        } else {
+            idle("design-no-redo", "redo", "Nothing to redo")
+        };
+        // gpui keeps a tooltip as built while its element lives, so each state is its own element.
+        let source =
+            if self.viewing_source { glyph("design-source-on", "code", "Show design").bg(FILL_3) } else { glyph("design-source", "code", "View HTML") }
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_source(window, cx)));
+        let back = worded("design-library", "back", room.quiet.then_some("Designs"), "Back to Designs")
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(EditorEvent::Library)));
-        let close = button("design-close", "x", "Close design", true).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(EditorEvent::Close)));
-        let undo = button("design-undo", "undo", "Undo", self.can_undo());
-        let undo = if self.can_undo() { undo.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.undo(cx))) } else { undo };
-        let redo = button("design-redo", "redo", "Redo", self.can_redo());
-        let redo = if self.can_redo() { redo.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.redo(cx))) } else { redo };
-        let source = button("design-source", "code", if self.viewing_source { "Show design" } else { "View HTML" }, web::design::SUPPORTED)
-            .when(self.viewing_source, |b| b.bg(FILL_3))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_source(window, cx)));
-        let export = button("design-export", "arrow-down", "Export HTML", true).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.export(false, cx)));
-        let focus = button("design-focus", if self.zoomed { "shrink" } else { "expand" }, if self.zoomed { "Restore" } else { "Focus design" }, true)
-            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(EditorEvent::Focus)));
-        let chat = button("design-chat", "sidebar", "Show or hide chat", true).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(EditorEvent::Chat)));
+        let export = worded("design-export", "download", room.export_word.then_some("Export"), "Export HTML")
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.export(false, cx)));
+        let chat = narrow.then(|| glyph("design-chat", "sidebar", "Show chat").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(EditorEvent::Chat))));
         div()
-            .h(px(40.))
-            .flex_none()
-            .px(px(8.))
             .flex()
+            .flex_none()
             .items_center()
             .gap(px(2.))
-            .border_b_1()
-            .border_color(SEPARATOR)
-            .child(title)
-            .child(close)
-            .children(self.follow_chip(cx).map(|chip| chip.ml(px(8.))))
-            .child(div().flex_1())
-            .when(wide || problem, |d| {
-                d.child(div().id("design-save-state").mr(px(6.)).text_size(px(12.)).text_color(if problem { FAILED } else { TEXT_3 }).child(label))
+            .when(room.all, |d| d.child(back))
+            .when(room.quiet || problem, |d| {
+                d.child(
+                    div()
+                        .id("design-save-state")
+                        .mx(px(6.))
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .text_size(px(11.5))
+                        .text_color(if problem { FAILED_TEXT } else { TEXT_3 })
+                        .child(label),
+                )
             })
             .child(undo)
             .child(redo)
-            .child(div().w(px(1.)).h(px(14.)).mx(px(4.)).bg(SEPARATOR))
-            .child(source)
+            .child(div().w(px(1.)).h(px(15.)).mx(px(3.)).flex_none().bg(SEPARATOR))
+            .when(web::design::SUPPORTED && room.all, |d| d.child(source))
             .child(export)
-            .child(focus)
-            .child(chat)
+            .children(chat)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Phase, save_label};
+    use super::{Phase, Room, room, save_label};
 
     #[test]
     fn only_a_clean_save_reads_as_saved_and_every_trouble_says_the_work_is_not() {
         assert_eq!(save_label(&Phase::Saved), ("Saved", false));
         assert_eq!(save_label(&Phase::Saving), ("Saving…", false));
         for trouble in [Phase::Conflict, Phase::Disconnected, Phase::Failed("x".into())] {
-            let (label, problem) = save_label(&trouble);
-            assert!(problem && label != "Saved" && label != "Saving…", "{trouble:?}");
+            assert_eq!(save_label(&trouble), ("Not saved", true), "{trouble:?}");
         }
-        assert!(save_label(&Phase::Conflict).0.starts_with("Not saved"));
+    }
+
+    #[test]
+    fn a_narrowing_pane_drops_the_save_state_then_exports_word_then_the_rarer_buttons() {
+        assert_eq!(room(705.), Room { quiet: true, export_word: true, all: true });
+        assert_eq!(room(550.), Room { quiet: false, export_word: true, all: true });
+        assert_eq!(room(410.), Room { quiet: false, export_word: false, all: true });
+        assert_eq!(room(240.), Room { quiet: false, export_word: false, all: false });
     }
 }

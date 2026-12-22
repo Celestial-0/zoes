@@ -530,16 +530,15 @@ const registryVerb = (f: { type: string; path?: string; repo?: Record<string, un
 // As pocketd's design store (design.v1), in memory: the catalog, each design's revisions, and the origins already imported.
 type DesignRow = { id: string; projectId: string | null; folderId: string | null; title: string; contentRev: number; originHostId: string; createdAt: number; updatedAt: number };
 const designHtml = (title: string, bg: string, fg: string) => `<!doctype html><meta charset="utf-8"><body style="margin:0;display:grid;place-items:center;height:100vh;background:${bg};color:${fg};font:64px Georgia"><h1>${title}</h1>`;
+// The approved prototype's own pages, so the library's previews are the ones it was judged on.
+const prototype = () => readFileSync(join(import.meta.dir, "../prototypes/zoes-design.html"), "utf8");
+const prototypePage = (source: string, id: string, title: string) => {
+  const template = (name: string) => source.split(`<template id="${name}">`)[1].split("</template>")[0];
+  return `<!doctype html>\n<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>${template("common")}${template(id)}</html>\n`;
+};
 // Kyoto's page has what the editor has to tell apart: a unique id, repeated labels, an icon inside a button, and mixed text.
-const kyotoHtml = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Kyoto travel guide</title>
-<style>body{margin:0;background:#f4efe6;color:#2a2118;font:18px Georgia,serif}main{max-width:880px;margin:0 auto;padding:72px 40px}h1{font-size:64px;margin:0 0 12px}.lede{font-size:22px;color:#6b5b4a}ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:20px}li{background:#fff;padding:20px;border-radius:12px}a{color:#8a3b1e}button{margin-top:24px;padding:12px 20px;border:0;border-radius:999px;background:#2a2118;color:#fff;font:16px sans-serif}</style></head>
-<body><main><h1 id="headline">Kyoto travel guide</h1>
-<p class="lede">Temples, tea houses and the quiet streets between them.</p>
-<ul><li><h2>Fushimi Inari</h2><a href="#inari">Learn more</a></li><li><h2>Arashiyama</h2><a href="#bamboo">Learn more</a></li><li><h2>Gion</h2><a href="#gion">Learn more</a></li></ul>
-<p class="note">Best in <b>November</b> when the maples turn.</p>
-<button id="plan"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="#fff"/></svg> Plan a trip</button></main></body></html>
-`;
+const kyotoPage = (source: string) =>
+  readFileSync(join(import.meta.dir, "pages/kyoto.html"), "utf8").replace("PHOTO", () => source.match(/url\((data:image\/jpeg;base64,[^)]+)\)/)![1]);
 const designStore = (() => {
   const now = Date.now();
   const folders: { id: string; name: string; createdAt: number }[] = [];
@@ -556,13 +555,14 @@ const designStore = (() => {
     return id;
   };
   if (DESIGN && DESIGN !== "empty") {
+    const source = prototype();
     const editorial = folder(1, "Editorial"), launch = folder(2, "Launch assets"), product = folder(3, "Product UI");
-    add(1, "p-zoes", editorial, "Kyoto travel guide", 8, "#f4efe6", "#2a2118", kyotoHtml);
-    add(2, "p-zoes", product, "Orbit · Portfolio overview", 54, "#0f1b2d", "#e6f0ff");
-    add(3, "p-research", launch, "Form festival", 180, "#d7f23f", "#111");
-    add(4, "p-home", editorial, "Stillwater · Field notes", 1440, "#111e43", "#fff9e2");
-    add(5, "p-research", null, "Color studies", 2880, "#f6f1e7", "#20201a");
-    add(6, "p-home", launch, "Wave Radio", 4320, "#ff693d", "#1c1412");
+    add(1, "p-zoes", editorial, "Kyoto travel guide", 8, "#f4efe6", "#2a2118", kyotoPage(source));
+    add(2, "p-zoes", product, "Orbit · Portfolio overview", 54, "#0f1b2d", "#e6f0ff", prototypePage(source, "orbit", "Orbit · Portfolio overview"));
+    add(3, "p-research", launch, "Form festival", 180, "#d7f23f", "#111", prototypePage(source, "form", "Form festival"));
+    add(4, "p-home", editorial, "Stillwater · Field notes", 1440, "#111e43", "#fff9e2", prototypePage(source, "still", "Stillwater · Field notes"));
+    add(5, "p-research", null, "Color studies", 2880, "#f6f1e7", "#20201a", prototypePage(source, "studies", "Color studies"));
+    add(6, "p-home", launch, "Wave Radio", 4320, "#ff693d", "#1c1412", prototypePage(source, "radio", "Wave Radio"));
     if (DESIGN_EXTRA) {
       folder(4, "Summer");
       add(7, null, product, "Archived brand sheet", 5760, "#ece8ff", "#241a4d");

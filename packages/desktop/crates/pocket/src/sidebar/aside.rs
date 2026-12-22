@@ -39,7 +39,7 @@ pub(crate) struct ProjectFrame {
     pub(crate) section: Section,
     pub(crate) manual: bool,
     pub(crate) rows: Vec<TreeFrame>,
-    /// The Designs row under its trees, while pocketd keeps a library.
+    /// The Designs row over its trees, while pocketd keeps a library.
     pub(crate) designs: Option<DesignsRow>,
 }
 
@@ -47,6 +47,13 @@ pub(crate) struct ProjectFrame {
 pub(crate) struct DesignsRow {
     pub(crate) count: usize,
     pub(crate) selected: bool,
+}
+
+impl DesignsRow {
+    /// A project without designs has no row, unless its library is the one open.
+    fn shown(&self) -> bool {
+        self.count > 0 || self.selected
+    }
 }
 
 #[derive(PartialEq)]
@@ -430,8 +437,8 @@ impl Sidebar {
 
     fn designs_row(path: &str, designs: &DesignsRow, cx: &mut Context<Self>) -> AnyElement {
         let target = path.to_string();
-        let count = div().flex_none().pr(px(8.)).text_size(px(11.5)).text_color(TEXT_4).child(designs.count.to_string());
-        ui::worktree_row(id(format!("aside-designs:{path}")), "pencil", "Designs", designs.selected, None)
+        let count = div().flex_none().pr(px(8.)).text_size(px(11.5)).text_color(TEXT_3).child(designs.count.to_string());
+        ui::worktree_row(id(format!("aside-designs:{path}")), "pen-tool", "Designs", designs.selected, Some(icon("pen-tool", 14., INDIGO).into_any_element()))
             .child(count)
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::OpenDesigns(target.clone()))))
             .into_any_element()
@@ -480,19 +487,21 @@ impl Sidebar {
         let (section, manual) = (p.section, p.manual);
         let row = self.holds(row, List::Projects(section), at, path.to_string(), manual && section != Section::Pinned, cx);
         let trees = List::Trees(path.to_string());
-        let mut out: Vec<AnyElement> = p.rows.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, Some(ix), path, rf, cx), &trees, ix)).collect();
-        if let Some(designs) = p.designs.as_ref().filter(|_| p.open || !out.is_empty()) {
-            out.push(Self::designs_row(path, designs, cx));
-        }
+        let out: Vec<AnyElement> = p.rows.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, Some(ix), path, rf, cx), &trees, ix)).collect();
+        let designs = p.designs.as_ref().filter(|d| d.shown() && (p.open || !out.is_empty())).map(|d| Self::designs_row(path, d, cx));
+        let count = out.len() + usize::from(designs.is_some());
         let bottom = if ends_box { 0. } else { 6. };
         // The rows are fixed-height, so the open height is known without measuring: top pad, rows, gaps between them, bottom pad.
-        let height = if out.is_empty() { 0. } else { 1. + fold::stacked(vec![ui::SIDEBAR_ROW_H; out.len()], 1.) + bottom };
+        let height = if count == 0 { 0. } else { 1. + fold::stacked(vec![ui::SIDEBAR_ROW_H; count], 1.) + bottom };
         let rows = fold::springing(
             id(format!("aside-fold:{path}")),
             p.open,
             height,
             div()
-                .child(self.tracks(trees, div().id("rows")).flex().flex_col().gap(px(1.)).when(!out.is_empty(), |d| d.pt(px(1.)).pb(px(bottom))).children(out)),
+                .when(count > 0, |d| d.pb(px(bottom)))
+                // Outside the tracked list, whose children a drag counts as trees.
+                .children(designs.map(|row| div().pt(px(1.)).child(row)))
+                .child(self.tracks(trees, div().id("rows")).flex().flex_col().gap(px(1.)).when(!out.is_empty(), |d| d.pt(px(1.))).children(out)),
         );
         let to = path.to_string();
         let block = div().flex().flex_col().child(row).child(rows).on_drop(cx.listener(move |_, d: &DragRow, _, cx| {
@@ -951,7 +960,13 @@ fn beside(first: Option<AnyElement>, second: Option<AnyElement>) -> Option<AnyEl
 
 #[cfg(test)]
 mod tests {
-    use super::{Lead, lead};
+    use super::{DesignsRow, Lead, lead};
+
+    #[test]
+    fn a_project_without_designs_has_a_designs_row_only_while_its_library_is_open() {
+        let shown = |count, selected| DesignsRow { count, selected }.shown();
+        assert_eq!([shown(0, false), shown(0, true), shown(2, false)], [false, true, true]);
+    }
 
     #[test]
     fn a_status_takes_the_leading_slot_on_any_machine_else_an_other_machines_icon_else_the_pr_or_branch() {

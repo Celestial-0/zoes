@@ -2,19 +2,22 @@
 //! the document or the mode builds a new one, so nothing of the old page (its scripts, scroll or token) carries over.
 //! The page is sized to the device's viewport and scaled by the page zoom, so its CSS viewport is the device's.
 
-use super::Zoom;
 use super::bridge::{Bridge, Report, new_token};
-use super::geometry::{Layout, Stage};
+use super::geometry::Layout;
 use super::measure::{self, Measure, Origin};
 use super::policy::{self, BLOCK_NETWORK_RULES, SCHEME, shown};
 use super::script;
-use super::{Binding, Blocked, Bounds, Capture, CaptureError, CaptureRequest, Device, Event, Mode, Unsupported, Viewport, pointer};
+use super::{Binding, Blocked, Bounds, Capture, CaptureError, CaptureRequest, Device, Event, FRAME_RADIUS, Mode, Unsupported, Viewport, pointer};
 use crate::page::{Frame, snapshot_view, snapshot_wide};
 use crate::{Parent, Rect};
 use block2::RcBlock;
 use futures::{FutureExt, channel::oneshot, select};
-use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2::{MainThreadMarker, msg_send};
+use objc2_app_kit::NSView;
+use objc2_core_foundation::CGAffineTransform;
 use objc2_foundation::{NSError, NSPoint, NSRect, NSSize, NSString};
+use objc2_quartz_core::{CACornerMask, CALayer, CATransaction, CATransform3D, CATransform3DIdentity};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -32,6 +35,8 @@ struct Live {
     view: Rc<WebView>,
     frame: Frame,
     mode: Mode,
+    /// What the page is laid out at, which is not where it is drawn while a zoom goes on.
+    base: Cell<Option<Layout>>,
 }
 
 impl Live {
@@ -62,6 +67,7 @@ impl Live {
                     Ok(Report::Ready(laid)) => Event::Ready(laid),
                     Ok(Report::Picked(pick)) => Event::Picked(pick),
                     Ok(Report::Ended) => Event::PickEnded,
+                    Ok(Report::Canvas(gesture)) => Event::Canvas(gesture),
                     Err(reject) => Event::Rejected(reject),
                 })
             })
@@ -83,22 +89,44 @@ impl Live {
             .with_permission_handler(|_| PermissionResponse::Deny)
             .with_back_forward_navigation_gestures(false);
         let frame = Frame::new(parent, Rect { x: PARKED, y: PARKED, width: viewport.width as f32, height: viewport.height as f32 })?;
-        frame.round_bottom(0.);
         let view = Rc::new(builder.build_as_child(&frame)?);
         seal_then_load(&view, document, sink);
-        Ok(Self { view, frame, mode })
+        Ok(Self { view, frame, mode, base: Cell::default() })
     }
 
-    /// Puts the page over `rect` in the parent window, showing `layout`'s part of its frame.
-    fn show(&self, rect: Rect, layout: &Layout) {
+    /// Puts the page over `rect` in the parent window, showing `layout`'s part of its frame. `settled` lays the page out
+    /// at that size; otherwise its layer is stretched to it, which costs the page nothing.
+    fn show(&self, rect: Rect, layout: &Layout, settled: bool) {
         let visible = layout.visible;
-        self.frame.place(Rect { x: rect.x + visible.x, y: rect.y + visible.y, width: visible.width, height: visible.height });
+        let before = self.base.get();
+        let base = before.filter(|b| !settled && b.frame != layout.frame).unwrap_or(*layout);
+        self.base.set(Some(base));
+        let drawn = layout.stretch(&base);
         let page = self.view.webview();
-        // The container isn't flipped: the frame's top edge is `offset.1` below the container's top.
-        let y = visible.height - layout.offset.1 - layout.frame.1;
-        page.setFrame(NSRect::new(NSPoint::new(layout.offset.0.into(), y.into()), NSSize::new(layout.frame.0.into(), layout.frame.1.into())));
-        let _ = self.view.zoom(f64::from(layout.placement.scale));
-        self.frame.set_visible(true);
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        self.frame.place(Rect { x: rect.x + visible.x, y: rect.y + visible.y, width: visible.width, height: visible.height });
+        if before.is_none_or(|b| b.placement.scale != base.placement.scale) {
+            // Before the new size, which WebKit syncs with the page's next picture.
+            let _ = self.view.zoom(f64::from(base.placement.scale));
+            self.run(&pointer::scaled(base.placement.scale));
+        }
+        page.setFrame(NSRect::new(NSPoint::new(drawn.view.x.into(), drawn.view.y.into()), NSSize::new(drawn.view.width.into(), drawn.view.height.into())));
+        // SAFETY: on the main thread; the page sits in its frame, which wants a layer.
+        let layer = unsafe { page.superview() }.and_then(|frame| layer_of(&frame));
+        if let Some(layer) = layer {
+            let k = f64::from(drawn.scale);
+            layer.setSublayerTransform(if base == *layout {
+                // SAFETY: a constant of QuartzCore.
+                unsafe { CATransform3DIdentity }
+            } else {
+                CATransform3D::new_affine_transform(CGAffineTransform { a: k, b: 0., c: 0., d: k, tx: drawn.shift.0.into(), ty: drawn.shift.1.into() })
+            });
+            layer.setCornerRadius(FRAME_RADIUS.into());
+            layer.setMaskedCorners(rounded(layout.corners()));
+        }
+        CATransaction::commit();
+        self.frame.set_visible(visible.width > 0. && visible.height > 0.);
     }
 
     fn run(&self, js: &str) {
@@ -110,6 +138,17 @@ impl Drop for Live {
     fn drop(&mut self) {
         self.frame.give_keys();
     }
+}
+
+fn layer_of(view: &NSView) -> Option<Retained<CALayer>> {
+    // SAFETY: called on the main thread; a view without a layer answers nil.
+    unsafe { msg_send![view, layer] }
+}
+
+/// The mask for `corners`, from the top left clockwise, in a layer whose y goes up.
+fn rounded(corners: [bool; 4]) -> CACornerMask {
+    let masks = [CACornerMask::LayerMinXMaxYCorner, CACornerMask::LayerMaxXMaxYCorner, CACornerMask::LayerMaxXMinYCorner, CACornerMask::LayerMinXMinYCorner];
+    masks.into_iter().zip(corners).filter(|(_, own)| *own).fold(CACornerMask::empty(), |all, (mask, _)| all | mask)
 }
 
 fn json(value: &str) -> String {
@@ -144,8 +183,9 @@ fn seal_then_load(view: &Rc<WebView>, document: String, sink: Rc<dyn Fn(Event)>)
 /// [`place`](Self::place) it each time its pane moves. It lives on the main thread.
 pub struct DesignSurface {
     parent: Parent,
-    stage: Cell<Stage>,
-    placed: Cell<Option<(Rect, (f32, f32))>>,
+    viewport: Cell<Viewport>,
+    placed: Cell<Option<(Rect, Layout, bool)>>,
+    grip: Cell<bool>,
     live: RefCell<Option<Live>>,
     sink: Rc<dyn Fn(Event)>,
     probe: bool,
@@ -154,7 +194,15 @@ pub struct DesignSurface {
 impl DesignSurface {
     /// `sink` runs on the main thread, from inside WebKit's callbacks.
     pub fn new(parent: &Parent, sink: impl Fn(Event) + 'static) -> Result<Self, Unsupported> {
-        Ok(Self { parent: *parent, stage: Cell::default(), placed: Cell::default(), live: RefCell::default(), sink: Rc::new(sink), probe: false })
+        Ok(Self {
+            parent: *parent,
+            viewport: Cell::new(Device::default().viewport()),
+            placed: Cell::default(),
+            grip: Cell::default(),
+            live: RefCell::default(),
+            sink: Rc::new(sink),
+            probe: false,
+        })
     }
 
     /// Pages loaded after this carry the harness's probe, for the example to read the pointer back. The app never asks.
@@ -167,9 +215,11 @@ impl DesignSurface {
     /// Shows `html` for `binding` in `mode`, in a new page instance in place of any before. Wait for [`Event::Ready`]
     /// before sending the page a pointer.
     pub fn load(&self, binding: Binding, html: &[u8], mode: Mode) {
-        let viewport = self.stage.get().viewport();
-        match Live::new(&self.parent, binding, html, mode, viewport, self.probe, self.sink.clone()) {
+        match Live::new(&self.parent, binding, html, mode, self.viewport.get(), self.probe, self.sink.clone()) {
             Ok(live) => {
+                if self.grip.get() {
+                    live.run(&pointer::grip(true));
+                }
                 *self.live.borrow_mut() = Some(live);
                 self.apply();
             }
@@ -181,11 +231,19 @@ impl DesignSurface {
         self.live.borrow().as_ref().map(|live| live.mode)
     }
 
-    /// Fits the page in `rect`, a pane's stage in the parent window's logical pixels, `scroll` being how far the pane
-    /// has scrolled a frame larger than it. Returns where the frame lies, so what the app draws over the page agrees.
-    pub fn place(&self, rect: Rect, scroll: (f32, f32)) -> Option<Layout> {
-        self.placed.set(Some((rect, scroll)));
-        self.apply()
+    /// Shows the page where `layout` puts its frame in `rect`, a pane's stage in the parent window's logical pixels. While
+    /// a zoom goes on it isn't `settled`, and the page is stretched rather than laid out again at each step.
+    pub fn place(&self, rect: Rect, layout: &Layout, settled: bool) {
+        if self.placed.replace(Some((rect, *layout, settled))) != Some((rect, *layout, settled)) {
+            self.apply();
+        }
+    }
+
+    /// Where a point the page reported is in the pane.
+    pub fn to_pane(&self, at: (f32, f32)) -> Option<(f32, f32)> {
+        let base = self.live.borrow().as_ref()?.base.get()?;
+        let point = base.placement.to_pane(Bounds { x: at.0, y: at.1, width: 0., height: 0. });
+        Some((point.x, point.y))
     }
 
     /// Takes the page off the window, keeping its state.
@@ -197,26 +255,34 @@ impl DesignSurface {
         }
     }
 
-    /// A new device is fitted, as on opening. Its viewport reaches the page as a resize.
-    pub fn set_device(&self, device: Device) -> Option<Layout> {
-        self.change(|stage, _| stage.set_device(device))
+    /// The viewport pages are laid out at from the next [`place`](Self::place), which reaches the page as a resize.
+    pub fn set_device(&self, device: Device) {
+        self.viewport.set(device.viewport());
     }
 
-    pub fn zoom_in(&self) -> Option<Layout> {
-        self.change(|stage, available| stage.zoom_in(available))
+    /// Makes a drag on the page the hand's, which reports a pan and picks nothing.
+    pub fn grip(&self, on: bool) {
+        if self.grip.replace(on) != on {
+            self.run(&pointer::grip(on));
+        }
     }
 
-    pub fn zoom_out(&self) -> Option<Layout> {
-        self.change(|stage, available| stage.zoom_out(available))
+    /// Takes the selection box off the page.
+    pub fn deselect(&self) {
+        self.run(pointer::DESELECT);
     }
 
-    pub fn reset_zoom(&self) -> Option<Layout> {
-        self.change(|stage, _| stage.reset())
+    /// Hands the keys back to the window's own view, if the page holds them.
+    pub fn give_keys(&self) {
+        if let Some(live) = &*self.live.borrow() {
+            live.frame.give_keys();
+        }
     }
 
-    /// Restores a zoom the user had, e.g. on returning to a tab.
-    pub fn set_zoom(&self, zoom: Zoom) -> Option<Layout> {
-        self.change(|stage, _| stage.zoom = zoom)
+    fn run(&self, js: &str) {
+        if let Some(live) = &*self.live.borrow() {
+            live.run(js);
+        }
     }
 
     /// Moves the named pointer to `target`, in viewport pixels, and outlines it. Nothing is drawn if the page isn't
@@ -254,7 +320,7 @@ impl DesignSurface {
 
     async fn shoot(&self, timeout: std::time::Duration, overlays: bool) -> Result<Capture, CaptureError> {
         let deadline = Instant::now() + timeout;
-        let viewport = self.stage.get().viewport();
+        let viewport = self.viewport.get();
         let view = self.live.borrow().as_ref().map(|live| live.view.clone()).ok_or_else(|| CaptureError::Failed("no page is loaded".into()))?;
         if !overlays {
             let _ = view.evaluate_script(pointer::SUSPEND);
@@ -283,19 +349,10 @@ impl DesignSurface {
         rx
     }
 
-    fn change(&self, edit: impl FnOnce(&mut Stage, (f32, f32))) -> Option<Layout> {
-        let mut stage = self.stage.get();
-        let available = self.placed.get().map_or((f32::INFINITY, f32::INFINITY), |(rect, _)| (rect.width, rect.height));
-        edit(&mut stage, available);
-        self.stage.set(stage);
-        self.apply()
-    }
-
-    fn apply(&self) -> Option<Layout> {
-        let (rect, scroll) = self.placed.get()?;
-        let layout = Layout::new(&self.stage.get(), (rect.width, rect.height), scroll);
-        self.live.borrow().as_ref()?.show(rect, &layout);
-        Some(layout)
+    fn apply(&self) {
+        if let (Some((rect, layout, settled)), Some(live)) = (self.placed.get(), &*self.live.borrow()) {
+            live.show(rect, &layout, settled);
+        }
     }
 }
 
@@ -318,9 +375,15 @@ pub async fn capture(parent: &Parent, binding: Binding, html: &[u8], request: Ca
     };
     let live = Live::new(parent, binding, html, request.mode, request.viewport, false, Rc::new(sink)).map_err(|e| CaptureError::Failed(e.to_string()))?;
     let rect = Rect { x: PARKED, y: PARKED, width: request.viewport.width as f32, height: request.viewport.height as f32 };
-    live.show(rect, &Layout::full(request.viewport));
+    live.show(rect, &Layout::full(request.viewport), true);
     within(laid, deadline).await??;
     let measures = if request.targets.is_empty() { Vec::new() } else { measured(&live.view, &request.targets, Origin::Page, deadline).await? };
+    if request.pointer.is_some() || request.selected.is_some() {
+        live.run(&pointer::scaled(request.scale));
+    }
+    if let Some(selector) = &request.selected {
+        live.run(&pointer::select(selector));
+    }
     match &request.pointer {
         Some(at) => {
             let found = measured(&live.view, std::slice::from_ref(&at.selector), Origin::Viewport, deadline).await?;
@@ -328,7 +391,8 @@ pub async fn capture(parent: &Parent, binding: Binding, html: &[u8], request: Ca
                 live.run(&js);
             }
         }
-        None => live.run(pointer::SUSPEND),
+        None if request.selected.is_none() => live.run(pointer::SUSPEND),
+        None => {}
     }
     let (shot, taken) = oneshot::channel();
     snapshot_view(&live.view, move |tiff| {

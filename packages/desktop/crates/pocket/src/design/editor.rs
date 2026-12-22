@@ -1,6 +1,7 @@
 //! One open design: its pane beside the chat, the restricted page that shows it, the element the user picked, and the
 //! edits, undo and redo that go to pocketd as saves.
 
+mod canvas;
 mod follow;
 mod header;
 mod stage;
@@ -30,8 +31,6 @@ pub(crate) enum EditorEvent {
     /// A revision landed: chips of older ones are void, and the library's picture of the design is stale.
     Saved(i64),
     Library,
-    Close,
-    Focus,
     Chat,
 }
 
@@ -62,7 +61,7 @@ pub(crate) struct Editor {
     surface: Option<Rc<DesignSurface>>,
     /// What the surface was last given, to load again only when the document or mode changed.
     loaded: Option<(i64, Mode)>,
-    layout: Rc<Cell<Option<Layout>>>,
+    canvas: canvas::Canvas,
     pub(super) selected: Option<Selected>,
     pub(super) action: Action,
     /// An action chosen in the bar, taken on the next draw, which has the window the field needs.
@@ -83,7 +82,12 @@ pub(crate) struct Editor {
     /// What the picture in `shot` is of, and whether one is being taken.
     shot_of: Option<(i64, Device, Mode, Option<String>)>,
     shooting: bool,
-    pub(crate) zoomed: bool,
+    /// The pane's width as last laid out.
+    pane_width: Rc<Cell<f32>>,
+    /// Whether the zoom menu is open: it hangs over the page, which gives way to a picture of itself.
+    pub(super) zoom_menu: bool,
+    /// The pointer is on the zoom menu's trigger, so that picture is taken ahead of the press.
+    zoom_near: bool,
     pub(crate) focus: FocusHandle,
     /// The agent whose composer took the last pick.
     pub(crate) picked_into: Option<String>,
@@ -91,6 +95,7 @@ pub(crate) struct Editor {
     /// What the chat's agent is doing to this design, as its pointer shows.
     follow: Follow,
     follow_name: String,
+    follow_provider: String,
     aim: follow::Aim,
     /// Counts the page instances loaded, so a measure of an earlier one is not drawn into this one.
     page_gen: u64,
@@ -111,10 +116,10 @@ impl Editor {
         let value = cx.new(|cx| InputState::new(window, cx));
         let source = cx.new(|cx| EditorState::new(window, cx).line_number(true).searchable(true).soft_wrap(true));
         source.update(cx, |s, cx| s.set_highlighter("html", cx));
-        let subs = vec![cx.subscribe_in(&value, window, |this, _, ev: &InputEvent, window, cx| {
-            if let InputEvent::PressEnter { .. } = ev {
-                this.apply(window, cx);
-            }
+        let subs = vec![cx.subscribe_in(&value, window, |this, _, ev: &InputEvent, window, cx| match ev {
+            InputEvent::PressEnter { .. } => this.apply(window, cx),
+            InputEvent::Change => cx.notify(),
+            InputEvent::Focus | InputEvent::Blur => {}
         })];
         let (tx, mut rx) = unbounded::<Event>();
         let parent = web::Parent::of(&*window);
@@ -138,7 +143,7 @@ impl Editor {
             device: Device::Desktop,
             surface,
             loaded: None,
-            layout: Rc::default(),
+            canvas: canvas::Canvas::default(),
             selected: None,
             action: Action::Text,
             pending_action: None,
@@ -154,12 +159,15 @@ impl Editor {
             working: 0,
             shot_of: None,
             shooting: false,
-            zoomed: false,
+            pane_width: Rc::default(),
+            zoom_menu: false,
+            zoom_near: false,
             focus: cx.focus_handle(),
             picked_into: None,
             parent,
             follow: Follow::default(),
             follow_name: String::new(),
+            follow_provider: String::new(),
             aim: follow::Aim::None,
             page_gen: 0,
             ready: false,
@@ -219,10 +227,6 @@ impl Editor {
         self.surface.is_some() && web::design::SUPPORTED
     }
 
-    pub(super) fn percent(&self) -> Option<u16> {
-        self.layout.get().map(|l| l.percent)
-    }
-
     pub(super) fn mode(&self) -> Mode {
         self.mode
     }
@@ -254,20 +258,33 @@ impl Editor {
         }
     }
 
-    pub(super) fn place(&self, rect: web::Rect) {
-        if let (Some(surface), false) = (&self.surface, self.covered || self.viewing_source || self.capturing) {
-            self.layout.set(surface.place(rect, (0., 0.)));
+    fn place(&self, area: &canvas::Area, layout: &Layout, settled: bool) {
+        self.sync_page();
+        let hidden = self.covered || self.viewing_source || self.capturing || self.zoom_menu;
+        if let (Some(surface), false) = (&self.surface, hidden) {
+            let rect = web::Rect { x: area.origin.0, y: area.origin.1, width: area.size.0, height: area.size.1 };
+            surface.place(rect, layout, settled);
         } else {
             self.park();
         }
     }
 
-    fn on_surface(&mut self, event: Event, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_surface(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             Event::Ready(_) => self.follow_page_ready(cx),
+            Event::PickEnded if self.selected.is_some() => self.dismiss_pick(cx),
             Event::PickEnded => self.set_mode(Mode::Preview, cx),
-            Event::Picked(pick) => self.select(pick, cx),
-            Event::Rejected(reject) => self.notice = Some(rejected(reject).into()),
+            Event::Picked(pick) => {
+                self.page_marked();
+                // The edit bar's field takes the keys next.
+                self.release_keys();
+                self.select(pick, cx);
+            }
+            Event::Canvas(gesture) => self.on_gesture(gesture, window, cx),
+            Event::Rejected(reject) => {
+                self.page_marked();
+                self.notice = Some(rejected(reject).into());
+            }
             Event::Blocked(blocked) => self.notice = Some(blocked_notice(&blocked)),
             Event::Failed => {
                 self.notice = Some("The design couldn't be shown. Its source and Export still work.".into());
@@ -314,6 +331,7 @@ impl Editor {
             _ => String::new(),
         };
         self.value.update(cx, |v, cx| {
+            v.set_placeholder(if action == Action::Color { "#ffcc88" } else { "New text" }, window, cx);
             v.set_value(prefill, window, cx);
             if action.takes_value() {
                 v.focus(window, cx);
@@ -482,24 +500,14 @@ impl Editor {
         self.device = device;
         self.shot = None;
         if let Some(surface) = &self.surface {
-            self.layout.set(surface.set_device(device));
+            surface.set_device(device);
         }
+        self.fit_device(device);
         self.follow_resized(cx);
         cx.notify();
     }
 
-    pub(super) fn zoom(&mut self, step: Option<bool>, cx: &mut Context<Self>) {
-        if let Some(surface) = &self.surface {
-            self.layout.set(match step {
-                Some(true) => surface.zoom_in(),
-                Some(false) => surface.zoom_out(),
-                None => surface.reset_zoom(),
-            });
-        }
-        cx.notify();
-    }
-
-    pub(super) fn toggle_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.viewing_source = !self.viewing_source || !web::design::SUPPORTED;
         if self.viewing_source {
             self.park();
@@ -550,11 +558,14 @@ impl Editor {
         let (binding, doc, viewport) = (self.binding(), self.editing.doc().clone(), self.device.viewport());
         let mut request = web::design::CaptureRequest::new(viewport);
         request.pointer = self.pointed();
+        request.selected = self.selected.as_ref().map(|s| s.pick.selector.clone());
+        request.scale = self.percent().map_or(1., |p| f32::from(p) / 100.);
         cx.spawn_in(window, async move |this, cx| {
             let taken = web::design::capture(&parent, binding, &doc, request).await;
             this.update(cx, |e, cx| {
                 e.shooting = false;
                 match taken {
+                    Ok(_) if !e.wants_shot() => {}
                     Ok(c) => e.shot = super::thumbs::image_of(&c.png, u32::MAX),
                     Err(why) => e.notice = Some(why.to_string()),
                 }
@@ -565,6 +576,45 @@ impl Editor {
         .detach();
     }
 
+    /// Whether the page's picture has a place on the stage: the native page is not there, or is about to give way.
+    fn wants_shot(&self) -> bool {
+        self.capturing || self.zoom_menu || self.zoom_near
+    }
+
+    fn picture_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.capturing && self.shot.is_none() && !self.shooting {
+            self.shooting = true;
+            self.snapshot(window, cx);
+        }
+    }
+
+    pub(super) fn near_zoom(&mut self, near: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.zoom_near = near;
+        if near {
+            self.picture_page(window, cx);
+        } else {
+            self.drop_shot();
+        }
+    }
+
+    pub(crate) fn open_zoom_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.zoom_menu = true;
+        self.picture_page(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn close_zoom_menu(&mut self, cx: &mut Context<Self>) {
+        self.zoom_menu = false;
+        self.drop_shot();
+        cx.notify();
+    }
+
+    fn drop_shot(&mut self) {
+        if !self.wants_shot() {
+            self.shot = None;
+        }
+    }
+
     /// Whether a save, a read or a picture is under way, for a capture to wait on.
     pub(crate) fn busy(&self) -> bool {
         self.editing.busy() || self.reading.is_some() || self.shooting || self.working > 0
@@ -572,7 +622,8 @@ impl Editor {
 
     /// In a capture, where native pages don't show in the window's picture, takes the page's picture once per revision, device and mode.
     pub(crate) fn ensure_shot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let wanted = (self.editing.rev(), self.device, self.mode, self.pointed().map(|p| p.selector));
+        let marked = self.pointed().map(|p| p.selector).or_else(|| self.selected.as_ref().map(|s| s.pick.selector.clone()));
+        let wanted = (self.editing.rev(), self.device, self.mode, marked);
         if !self.capturing || self.viewing_source || self.shot_of.as_ref() == Some(&wanted) || self.shooting {
             return;
         }
@@ -594,6 +645,11 @@ impl Editor {
             bounds: web::design::Bounds { x: 0., y: 0., width: 100., height: 40. },
         };
         self.select(pick, cx);
+    }
+
+    pub(crate) fn color_for_capture(&mut self, color: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.choose(Action::Color, window, cx);
+        self.type_value(color, window, cx);
     }
 
     pub(crate) fn type_value(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {

@@ -1,5 +1,6 @@
 use super::{Design, Menu};
 use crate::board::parts::bar_button;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 use theme::*;
 use ui::Variant;
@@ -15,16 +16,21 @@ impl Design {
         if ids.is_empty() {
             return None;
         }
-        let clear = ui::glyph_frame("design-bulk-clear", 20., 20., 7.).child(icon("x", 11., TEXT_3)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.picks.clear();
-            cx.notify();
-        }));
+        let clear = ui::glyph_frame("design-bulk-clear", 22., 22., 7.)
+            .child(icon("x", 14., TEXT_2))
+            .tooltip(|window, cx| Tooltip::new("Clear selection").build(window, cx))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.picks.clear();
+                cx.notify();
+            }));
         let count = ids.len();
         let target = ids;
-        let move_to = bar_button("design-bulk-move", Variant::Ghost, Some("folder"), "Move to…").on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-            this.menu = Some(Menu::Move { ids: target.clone(), at: e.position() });
-            cx.notify();
-        }));
+        let move_to = bar_button("design-bulk-move", Variant::Ghost, Some("folder"), "Move to…").h(px(26.)).text_color(TEXT).on_click(cx.listener(
+            move |this, e: &ClickEvent, _, cx| {
+                this.menu = Some(Menu::Move { ids: target.clone(), at: e.position() });
+                cx.notify();
+            },
+        ));
         let bar = div()
             .h(px(38.))
             .pl(px(12.))
@@ -36,9 +42,9 @@ impl Design {
             .bg(POPOVER)
             .shadow(vec![ui::ring(SEPARATOR_STRONG, 1.), ui::shadow(rgba(0x00000073), 14., 34.)])
             .text_size(px(12.5))
-            .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT).mr(px(2.)).child(format!("{count} selected")))
+            .child(div().text_color(TEXT).mr(px(2.)).child(format!("{count} selected")))
             .child(clear)
-            .child(div().w(px(1.)).h(px(16.)).mx(px(5.)).bg(SEPARATOR))
+            .child(div().w(px(1.)).h(px(15.)).mx(px(3.)).bg(SEPARATOR))
             .child(move_to);
         Some(div().absolute().left_0().right_0().bottom(px(16.)).flex().justify_center().child(bar))
     }

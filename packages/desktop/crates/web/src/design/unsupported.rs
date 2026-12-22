@@ -1,7 +1,7 @@
 //! Builds without WKWebView: Chromium (`cef`), WebView2 and Linux have no restricted design surface yet, so every way
 //! in answers [`Unsupported`] and the caller falls back to source and export.
 
-use super::{Binding, Bounds, Capture, CaptureError, CaptureRequest, Device, Event, Layout, Measure, Mode, Unsupported, Zoom};
+use super::{Binding, Bounds, Capture, CaptureError, CaptureRequest, Device, Event, Layout, Measure, Mode, Unsupported};
 use crate::{Parent, Rect};
 
 pub struct DesignSurface;
@@ -22,31 +22,21 @@ impl DesignSurface {
         None
     }
 
-    pub fn place(&self, _: Rect, _: (f32, f32)) -> Option<Layout> {
+    pub fn place(&self, _: Rect, _: &Layout, _: bool) {}
+
+    pub fn to_pane(&self, _: (f32, f32)) -> Option<(f32, f32)> {
         None
     }
 
     pub fn park(&self) {}
 
-    pub fn set_device(&self, _: Device) -> Option<Layout> {
-        None
-    }
+    pub fn set_device(&self, _: Device) {}
 
-    pub fn zoom_in(&self) -> Option<Layout> {
-        None
-    }
+    pub fn grip(&self, _: bool) {}
 
-    pub fn zoom_out(&self) -> Option<Layout> {
-        None
-    }
+    pub fn deselect(&self) {}
 
-    pub fn reset_zoom(&self) -> Option<Layout> {
-        None
-    }
-
-    pub fn set_zoom(&self, _: Zoom) -> Option<Layout> {
-        None
-    }
+    pub fn give_keys(&self) {}
 
     pub fn pointer_to(&self, _: &str, _: Bounds, _: bool) {}
 

@@ -21,7 +21,7 @@ impl Design {
     /// What stands in for the library before there is one to show: not offered, loading, or a first read that failed.
     pub(super) fn state_in_place_of_library(&self, cx: &mut Context<Self>) -> Option<Div> {
         if !self.offered {
-            return Some(centered("pencil", "Designs aren't available", "This Mac's Zoes daemon doesn't keep a library yet. Update it to use Designs."));
+            return Some(centered("pen-tool", "Designs aren't available", "This Mac's Zoes daemon doesn't keep a library yet. Update it to use Designs."));
         }
         match &self.load {
             Load::Ready => None,

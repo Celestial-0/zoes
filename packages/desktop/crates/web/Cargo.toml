@@ -55,12 +55,12 @@ objc2-app-kit = { workspace = true, features = ["block2", "NSEvent", "NSImage", 
 objc2-foundation = { workspace = true, features = ["NSArray", "NSBundle", "NSData", "NSError", "NSGeometry", "NSString", "NSValue"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGAffineTransform", "CGColor", "CGPath"] }
-objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CAAnimation", "CABase", "CAGradientLayer", "CALayer", "CAMediaTiming", "CAMediaTimingFunction", "CAShapeLayer", "CATransaction"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CAAnimation", "CABase", "CAGradientLayer", "CALayer", "CAMediaTiming", "CAMediaTimingFunction", "CAShapeLayer", "CATransaction", "CATransform3D"] }
 objc2-web-kit = { workspace = true, features = ["block2", "objc2-app-kit", "WKWebView", "WKSnapshotConfiguration", "WKUserContentController", "WKContentRuleListStore", "WKContentRuleList"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 regex.workspace = true
-objc2-app-kit = { workspace = true, features = ["NSGraphics"] }
+objc2-app-kit = { workspace = true, features = ["NSGraphics", "NSGraphicsContext"] }
 objc2-foundation = { workspace = true, features = ["NSRunLoop","NSDate"] }
 
 [lints]

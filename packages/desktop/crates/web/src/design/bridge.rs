@@ -45,6 +45,45 @@ pub enum Report {
     Picked(Pick),
     /// Esc in the page turned the picker off.
     Ended,
+    Canvas(Gesture),
+}
+
+/// What the user did over the page to move around the canvas. A request: the app holds the zoom and pan it leads to.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Gesture {
+    /// Scale by `by` about a point of the viewport.
+    Zoom {
+        at: (f32, f32),
+        by: f32,
+    },
+    /// A drag of the hand, in screen pixels.
+    Pan {
+        by: (f32, f32),
+    },
+    /// Space went down or up, which makes any drag the hand's.
+    Hold(bool),
+    /// A press the page took, which is where the keys now go.
+    Press,
+    Key(Shortcut),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shortcut {
+    Select,
+    Hand,
+    Preview,
+    In,
+    Out,
+    Fit,
+    Actual,
+}
+
+impl Shortcut {
+    /// A page in Preview may use its letters itself.
+    fn picks_a_tool(self) -> bool {
+        matches!(self, Self::Select | Self::Hand | Self::Preview)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -63,6 +102,7 @@ pub enum Reject {
     BadBounds,
     BadViewport,
     BadSize,
+    BadGesture,
 }
 
 pub const MAX_MESSAGE: usize = 4096;
@@ -73,6 +113,9 @@ pub const MAX_TAG: usize = 32;
 const MAX_COORD: f32 = 100_000.;
 const MAX_VIEWPORT: u32 = 10_000;
 const MAX_FONT_PX: f64 = 1_000.;
+/// One event's share of a zoom, and of a drag in screen pixels.
+const ZOOM_BY: std::ops::RangeInclusive<f64> = 0.2..=5.;
+const MAX_DRAG: f64 = 10_000.;
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
@@ -80,6 +123,11 @@ enum Raw {
     Ready { t: String, width: u32, height: u32 },
     Pick { t: String, selector: String, n: u32, label: String, tag: String, text: String, truncated: bool, px: f64, x: f64, y: f64, w: f64, h: f64 },
     Ended { t: String },
+    Zoom { t: String, x: f64, y: f64, by: f64 },
+    Pan { t: String, dx: f64, dy: f64 },
+    Hold { t: String, down: bool },
+    Press { t: String },
+    Key { t: String, key: Shortcut },
 }
 
 pub struct Bridge {
@@ -100,7 +148,14 @@ impl Bridge {
         }
         let raw: Raw = serde_json::from_str(body).map_err(|_| Reject::Malformed)?;
         let token = match &raw {
-            Raw::Ready { t, .. } | Raw::Pick { t, .. } | Raw::Ended { t } => t,
+            Raw::Ready { t, .. }
+            | Raw::Pick { t, .. }
+            | Raw::Ended { t }
+            | Raw::Zoom { t, .. }
+            | Raw::Pan { t, .. }
+            | Raw::Hold { t, .. }
+            | Raw::Press { t }
+            | Raw::Key { t, .. } => t,
         };
         if !constant_time_eq(token.as_bytes(), self.token.as_bytes()) {
             return Err(Reject::WrongToken);
@@ -135,6 +190,22 @@ impl Bridge {
                 let bounds = bounds(x, y, w, h).ok_or(Reject::BadBounds)?;
                 Ok(Report::Picked(Pick { binding: self.binding.clone(), selector, label, tag, text, truncated, font_px: px as f32, bounds }))
             }
+            Raw::Zoom { x, y, by, .. } => {
+                let limit = f64::from(MAX_COORD);
+                if !(x.abs() <= limit && y.abs() <= limit && ZOOM_BY.contains(&by)) {
+                    return Err(Reject::BadGesture);
+                }
+                Ok(Report::Canvas(Gesture::Zoom { at: (x as f32, y as f32), by: by as f32 }))
+            }
+            Raw::Pan { dx, dy, .. } => {
+                if !(dx.abs() <= MAX_DRAG && dy.abs() <= MAX_DRAG) {
+                    return Err(Reject::BadGesture);
+                }
+                Ok(Report::Canvas(Gesture::Pan { by: (dx as f32, dy as f32) }))
+            }
+            Raw::Hold { down, .. } => Ok(Report::Canvas(Gesture::Hold(down))),
+            Raw::Press { .. } => Ok(Report::Canvas(Gesture::Press)),
+            Raw::Key { key, .. } if self.mode == Mode::Select || !key.picks_a_tool() => Ok(Report::Canvas(Gesture::Key(key))),
             _ => Err(Reject::WrongMode),
         }
     }
@@ -329,6 +400,54 @@ mod tests {
             assert_eq!(select.accept(&pick(&[("tag", tag.into())])), Err(Reject::BadTag), "{tag:?}");
         }
         assert!(select.accept(&pick(&[("tag", "my-card".into())])).is_ok());
+    }
+
+    #[test]
+    fn a_page_in_either_mode_can_ask_to_zoom_pan_and_hold_the_hand() {
+        for mode in [Mode::Select, Mode::Preview] {
+            for (body, want) in [
+                (r#"{"kind":"zoom","t":"tok","x":640,"y":430.5,"by":1.25}"#, Gesture::Zoom { at: (640., 430.5), by: 1.25 }),
+                (r#"{"kind":"pan","t":"tok","dx":-12,"dy":4}"#, Gesture::Pan { by: (-12., 4.) }),
+                (r#"{"kind":"hold","t":"tok","down":true}"#, Gesture::Hold(true)),
+                (r#"{"kind":"press","t":"tok"}"#, Gesture::Press),
+                (r#"{"kind":"key","t":"tok","key":"in"}"#, Gesture::Key(Shortcut::In)),
+                (r#"{"kind":"key","t":"tok","key":"actual"}"#, Gesture::Key(Shortcut::Actual)),
+            ] {
+                assert_eq!(bridge(mode).accept(body), Ok(Report::Canvas(want)), "{mode:?} {body}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_letter_shortcuts_are_heard_only_where_the_page_has_no_scripts_to_use_them() {
+        for key in ["select", "hand", "preview"] {
+            let body = format!(r#"{{"kind":"key","t":"tok","key":"{key}"}}"#);
+            assert!(matches!(bridge(Mode::Select).accept(&body), Ok(Report::Canvas(Gesture::Key(_)))), "{key}");
+            assert_eq!(bridge(Mode::Preview).accept(&body), Err(Reject::WrongMode), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_gesture_no_hand_could_make_or_from_another_page_is_refused() {
+        let select = bridge(Mode::Select);
+        for (x, y, by) in [(1e9, 0., 1.1), (0., -1e9, 1.1), (0., 0., 0.), (0., 0., -1.), (0., 0., 50.)] {
+            let body = format!(r#"{{"kind":"zoom","t":"tok","x":{x},"y":{y},"by":{by}}}"#);
+            assert_eq!(select.accept(&body), Err(Reject::BadGesture), "{body}");
+        }
+        assert_eq!(select.accept(r#"{"kind":"pan","t":"tok","dx":1e6,"dy":0}"#), Err(Reject::BadGesture));
+        for body in [
+            r#"{"kind":"zoom","t":"tok","x":0,"y":0}"#,
+            r#"{"kind":"zoom","t":"tok","x":0,"y":0,"by":null}"#,
+            r#"{"kind":"zoom","t":"tok","x":0,"y":0,"by":1,"percent":300}"#,
+            r#"{"kind":"pan","t":"tok","dx":"1","dy":0}"#,
+            r#"{"kind":"key","t":"tok","key":"quit"}"#,
+            r#"{"kind":"hold","t":"tok","down":1}"#,
+        ] {
+            assert_eq!(select.accept(body), Err(Reject::Malformed), "{body}");
+        }
+        for body in [r#"{"kind":"zoom","t":"old","x":0,"y":0,"by":1}"#, r#"{"kind":"pan","t":"old","dx":0,"dy":0}"#, r#"{"kind":"press","t":"old"}"#] {
+            assert_eq!(select.accept(body), Err(Reject::WrongToken), "{body}");
+        }
     }
 
     #[test]

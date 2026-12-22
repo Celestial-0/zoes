@@ -31,6 +31,23 @@ pub fn move_to(name: &str, target: Bounds, reduced_motion: bool) -> Option<Strin
 pub const CLEAR: &str = "window.__zoesDesign?.clear()";
 pub const SUSPEND: &str = "window.__zoesDesign?.suspend()";
 pub const RESUME: &str = "window.__zoesDesign?.resume()";
+/// Takes the selection box off the element last picked.
+pub const DESELECT: &str = "window.__zoesDesign?.deselect()";
+
+/// Draws the selection box on the one element `selector` matches.
+pub fn select(selector: &str) -> String {
+    format!("window.__zoesDesign?.select({})", serde_json::Value::from(selector))
+}
+
+/// Tells the page how far it is scaled, for what is drawn over it to keep its size on the screen.
+pub fn scaled(by: f32) -> String {
+    format!("window.__zoesDesign?.scaled({by})")
+}
+
+/// Whether a drag on the page is the hand's, which moves the canvas and never picks.
+pub fn grip(on: bool) -> String {
+    format!("window.__zoesDesign?.grip({on})")
+}
 
 fn clean(name: &str) -> String {
     name.chars().filter(|c| !c.is_control()).take(MAX_NAME).collect()
@@ -76,11 +93,14 @@ mod tests {
     #[test]
     fn each_call_names_a_method_the_page_script_defines() {
         let script = include_str!("surface.js");
-        for call in [CLEAR, SUSPEND, RESUME] {
+        for call in [CLEAR, SUSPEND, RESUME, DESELECT] {
             let method = call.trim_start_matches("window.__zoesDesign?.").trim_end_matches("()");
             assert!(script.contains(&format!("    {method}")), "{method}");
         }
         assert!(script.contains("pointer,"));
+        assert!(script.contains("    scaled: (by)") && scaled(0.52) == "window.__zoesDesign?.scaled(0.52)");
+        assert!(script.contains("    select: (selector)") && select("#a\"b") == r##"window.__zoesDesign?.select("#a\"b")"##);
+        assert!(script.contains("    grip: (on)") && grip(true) == "window.__zoesDesign?.grip(true)");
     }
 
     #[test]

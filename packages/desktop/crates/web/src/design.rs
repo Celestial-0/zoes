@@ -1,5 +1,5 @@
 //! The restricted web surface Zoes Design shows a document in: its own page, no network or files, no way out of its
-//! frame, and a bridge that lets it report a picked element and nothing more.
+//! frame, and a bridge that lets it report a picked element, how the user moves the canvas over it, and nothing more.
 //!
 //! One document is loaded from bytes into a page instance that shares nothing with the browser feature: it has its own
 //! non-persistent store, no cookies, and an address only it can answer. `Select` loads it without scripts and lets the
@@ -20,8 +20,8 @@ mod macos;
 #[cfg(not(wkwebview))]
 mod unsupported;
 
-pub use bridge::{Binding, Laid, MAX_LABEL, MAX_SELECTOR, Pick, Reject, valid_selector};
-pub use geometry::{Bounds, Device, Layout, MAX_ZOOM, MIN_ZOOM, Placement, Stage, Viewport, ZOOM_STEP, Zoom, device_pixels, fit_percent};
+pub use bridge::{Binding, Gesture, Laid, MAX_LABEL, MAX_SELECTOR, Pick, Reject, Shortcut, valid_selector};
+pub use geometry::{Bounds, Device, Layout, MAX_ZOOM, MIN_ZOOM, Placement, Stage, Stretch, Tool, Viewport, ZOOM_STEP, Zoom, device_pixels, fit_percent};
 pub use measure::{Extent, MAX_SELECTORS, Measure, Origin as MeasureOrigin, aim};
 pub use pointer::{MOVE_EASING, MOVE_MS, OUTLINE_MS};
 pub use policy::Mode;
@@ -30,6 +30,9 @@ pub use policy::Mode;
 pub use macos::{DesignSurface, capture};
 #[cfg(not(wkwebview))]
 pub use unsupported::{DesignSurface, capture};
+
+/// How round the frame's corners are, in pane pixels.
+pub const FRAME_RADIUS: f32 = 4.;
 
 pub const SUPPORTED: bool = cfg!(wkwebview);
 
@@ -53,6 +56,8 @@ pub enum Event {
     Picked(Pick),
     /// Esc in the page turned the picker off.
     PickEnded,
+    /// The user moved the canvas, or asked for a tool, from over the page.
+    Canvas(Gesture),
     /// A message from the page the bridge refused.
     Rejected(Reject),
     Blocked(Blocked),
@@ -111,6 +116,11 @@ pub struct CaptureRequest {
     /// Draw the agent's pointer on an element first, for a picture of the app to show it. A review never sets it.
     #[doc(hidden)]
     pub pointer: Option<Pointing>,
+    /// Draw the selection box on this element, and size what is drawn over the page for a picture shown at `scale`.
+    #[doc(hidden)]
+    pub selected: Option<String>,
+    #[doc(hidden)]
+    pub scale: f32,
 }
 
 /// An agent's pointer to draw in a picture: whose, and the element it is on.
@@ -123,6 +133,6 @@ pub struct Pointing {
 impl CaptureRequest {
     /// A page as the user previews it, within five seconds.
     pub fn new(viewport: Viewport) -> Self {
-        Self { viewport, mode: Mode::Preview, timeout: std::time::Duration::from_secs(5), targets: Vec::new(), pointer: None }
+        Self { viewport, mode: Mode::Preview, timeout: std::time::Duration::from_secs(5), targets: Vec::new(), pointer: None, selected: None, scale: 1. }
     }
 }

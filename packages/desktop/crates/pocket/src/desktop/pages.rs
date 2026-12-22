@@ -42,7 +42,7 @@ page_list! {
     OpenBoard => Board, "Board", "blocks", Agents::board_offered;
     OpenAutomations => Automations, "Automations", "bolt", Agents::automations_offered;
     OpenBots => Bots, "Bots", "bot", Agents::bots_v2_offered;
-    OpenDesign => Design, "Design", "pencil", Agents::design_offered;
+    OpenDesign => Design, "Design", "pen-tool", Agents::design_offered;
 }
 
 /// The page an action named `action` goes to.

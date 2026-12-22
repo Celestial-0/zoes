@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
-use web::design::{Binding, Blocked, Bounds, CaptureRequest, DesignSurface, Device, Event, Mode, Zoom, capture};
+use web::design::{Binding, Blocked, Bounds, CaptureRequest, DesignSurface, Device, Event, Gesture, Layout, Mode, Shortcut, Stage, Zoom, capture};
 use web::{Parent, Rect};
 
 const KYOTO: &str = include_str!("kyoto.html");
@@ -21,7 +21,7 @@ type Events = Rc<RefCell<Vec<Event>>>;
 pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out: PathBuf = std::env::args_os().nth(1).ok_or("usage: design_surface <out-dir>")?.into();
     std::fs::create_dir_all(&out)?;
-    let (_window, parent) = window()?;
+    let (window, parent) = window()?;
     let mut report = String::new();
     let mut ok = true;
 
@@ -43,6 +43,10 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     ok &= statics(&parent, &net, &mut report)?;
     ok &= picks(&parent, &mut report)?;
     ok &= sizing(&parent, &mut report)?;
+    ok &= canvas(&parent, &mut report)?;
+    ok &= hand(&parent, &window, &mut report)?;
+    ok &= selection(&parent, &out, &mut report)?;
+    ok &= stepping(&parent, &mut report)?;
     ok &= pointer(&parent, &out, &mut report)?;
     ok &= measuring(&parent, &mut report)?;
     ok &= captures(&parent, &out, &mut report)?;
@@ -55,6 +59,19 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 fn binding() -> Binding {
     Binding { host_id: "host-test".into(), design_id: "0194b3a0-0000-7000-8000-000000000001".into(), content_rev: 8 }
+}
+
+const PANE: Rect = Rect { x: 0., y: 0., width: 900., height: 700. };
+
+/// Puts the page where `stage` has its frame in the pane, laid out at that size.
+fn lay(surface: &DesignSurface, stage: &Stage) -> Layout {
+    let layout = Layout::new(stage, (PANE.width, PANE.height));
+    surface.place(PANE, &layout, true);
+    layout
+}
+
+fn at(device: Device, percent: f32) -> Stage {
+    Stage { device, zoom: Zoom::Percent(percent), ..Stage::default() }
 }
 
 fn pump(ms: u64) {
@@ -187,7 +204,7 @@ fn judged(name: &str) -> Judged {
 fn isolation(parent: &Parent, net: &Net, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
     writeln!(report, "== Isolation, Preview mode (scripts run; the fixture tries to get out) ==")?;
     let (surface, events) = open_surface(parent)?;
-    surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+    lay(&surface, &Stage::default());
     let before = net.seen();
     surface.load(binding(), net.fill(ISOLATION).as_bytes(), Mode::Preview);
     until("the probe page", 20, || ready(&events))?;
@@ -244,7 +261,7 @@ fn isolation(parent: &Parent, net: &Net, report: &mut String) -> Result<bool, Bo
 
     writeln!(report, "== Isolation, Select mode (the page's own scripts are off) ==")?;
     let (surface, events) = open_surface(parent)?;
-    surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+    lay(&surface, &Stage::default());
     surface.load(binding(), net.fill(ISOLATION).as_bytes(), Mode::Select);
     until("the page to be laid out", 20, || ready(&events))?;
     pump(500);
@@ -264,7 +281,7 @@ fn statics(parent: &Parent, net: &Net, report: &mut String) -> Result<bool, Box<
             "== Static loads, {mode:?} mode (stylesheet, @import, url(), @font-face, img, srcset, iframe, video, audio, object, embed, link prefetch/preconnect/dns-prefetch/icon, ping, meta refresh) =="
         )?;
         let (surface, events) = open_surface(parent)?;
-        surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+        lay(&surface, &Stage::default());
         let before = net.seen();
         surface.load(binding(), net.fill(STATIC).as_bytes(), mode);
         until("the static page", 20, || ready(&events))?;
@@ -303,7 +320,7 @@ fn statics(parent: &Parent, net: &Net, report: &mut String) -> Result<bool, Box<
 fn picks(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
     writeln!(report, "== Element pick (Select mode, Kyoto fixture) ==")?;
     let (surface, events) = open_surface(parent)?;
-    surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+    lay(&surface, &Stage::default());
     surface.load(binding(), KYOTO.as_bytes(), Mode::Select);
     until("the Kyoto page", 20, || ready(&events))?;
     let count = probe(&surface, "window.__els = [...document.querySelectorAll('body, body *')].filter(e => e instanceof HTMLElement); window.__els.length")
@@ -378,7 +395,19 @@ fn picks(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::erro
     writeln!(report, "  {} clicking an external link picks it and does not follow it", if linked && !navigated { "ok  " } else { "FAIL" })?;
 
     let seen = events.borrow().len();
-    probe(&surface, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true})); 1");
+    let escape = "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true})); 1";
+    probe(&surface, escape);
+    let dropped = until("the selection to go", 2, || events.borrow()[seen..].iter().any(|e| matches!(e, Event::PickEnded))).is_ok()
+        && probe(&surface, "window.__zoesDesign.picked().selected") == Some(Value::Null);
+    let seen = events.borrow().len();
+    probe(&surface, "window.__els[3].dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true})); 1");
+    let picks_on = until("another pick", 2, || events.borrow()[seen..].iter().any(|e| matches!(e, Event::Picked(_)))).is_ok();
+    ok &= dropped && picks_on;
+    writeln!(report, "  {} Esc with an element picked drops its box and the picker goes on", if dropped && picks_on { "ok  " } else { "FAIL" })?;
+    probe(&surface, escape);
+    pump(200);
+    let seen = events.borrow().len();
+    probe(&surface, escape);
     let ended = until("the pick to end", 2, || events.borrow()[seen..].iter().any(|e| matches!(e, Event::PickEnded))).is_ok();
     probe(&surface, "window.__els[3].dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true})); 1");
     pump(300);
@@ -387,7 +416,7 @@ fn picks(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::erro
     writeln!(report, "  {} Esc ends the pick: reported {ended}, and later clicks pick nothing: {silent}", if ended && silent { "ok  " } else { "FAIL" })?;
 
     let (surface, events) = open_surface(parent)?;
-    surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+    lay(&surface, &Stage::default());
     surface.load(binding(), KYOTO.as_bytes(), Mode::Preview);
     until("the Kyoto preview", 20, || ready(&events))?;
     let seen = events.borrow().len();
@@ -414,14 +443,14 @@ fn picks(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::erro
 fn sizing(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
     writeln!(report, "== Viewport before scaling (Preview mode, pane 900x700 logical px) ==")?;
     let (surface, events) = open_surface(parent)?;
-    surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+    lay(&surface, &Stage::default());
     surface.load(binding(), KYOTO.as_bytes(), Mode::Preview);
     until("the Kyoto preview", 20, || ready(&events))?;
     let mut ok = true;
     for (name, device) in [("desktop", Device::Desktop), ("tablet", Device::Tablet), ("phone", Device::Phone)] {
-        for zoom in [Zoom::Fit, Zoom::Percent(50), Zoom::Percent(100), Zoom::Percent(150)] {
+        for zoom in [Zoom::Fit, Zoom::Percent(50.), Zoom::Percent(62.7), Zoom::Percent(100.), Zoom::Percent(150.)] {
             surface.set_device(device);
-            let layout = surface.set_zoom(zoom).ok_or("no layout")?;
+            let layout = lay(&surface, &Stage { device, zoom, ..Stage::default() });
             pump(350);
             let measured = probe(&surface, "JSON.stringify([innerWidth, innerHeight, devicePixelRatio])")
                 .and_then(|v| serde_json::from_str::<Vec<f64>>(v.as_str()?).ok())
@@ -453,6 +482,264 @@ fn sizing(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::err
     Ok(ok)
 }
 
+fn gestures(events: &Events, from: usize) -> Vec<Gesture> {
+    events.borrow()[from..].iter().filter_map(|e| if let Event::Canvas(g) = e { Some(*g) } else { None }).collect()
+}
+
+/// Dispatches what `js` does in the page and says which gestures came of it.
+fn done(surface: &DesignSurface, events: &Events, js: &str) -> Vec<Gesture> {
+    let from = events.borrow().len();
+    probe(surface, &format!("(() => {{ {js} }})(); 1"));
+    pump(120);
+    gestures(events, from)
+}
+
+const WHEEL: &str = "document.querySelector('h1').dispatchEvent(new WheelEvent('wheel', {deltaY: -10, clientX: 300, clientY: 200, metaKey: true, bubbles: true, cancelable: true}));";
+const DRAG: &str = "const go = (type, x, y, button) => document.querySelector('h1').dispatchEvent(new MouseEvent(type, {screenX: x, screenY: y, button, bubbles: true, cancelable: true}));";
+
+fn key(key: &str, options: &str) -> String {
+    format!("document.body.dispatchEvent(new KeyboardEvent('keydown', {{key: '{key}', bubbles: true, cancelable: true{options}}}));")
+}
+
+fn canvas(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    writeln!(report, "== Moving the canvas from over the page (Kyoto fixture) ==")?;
+    let mut ok = true;
+    let mut check = |report: &mut String, pass: bool, what: &str, got: &dyn std::fmt::Debug| {
+        ok &= pass;
+        writeln!(report, "  {} {what}: {got:?}", if pass { "ok  " } else { "FAIL" })
+    };
+    let (surface, events) = open_surface(parent)?;
+    lay(&surface, &Stage::default());
+    surface.load(binding(), KYOTO.as_bytes(), Mode::Select);
+    until("the Kyoto page", 20, || ready(&events))?;
+
+    let got = done(&surface, &events, WHEEL);
+    let zooms = matches!(got[..], [Gesture::Zoom { at: (300., 200.), by }] if (by - 0.1f32.exp()).abs() < 1e-3);
+    check(report, zooms, "a wheel with Cmd asks for a zoom at the pointer", &got)?;
+    let got = done(&surface, &events, &WHEEL.replace("metaKey: true", "metaKey: false"));
+    check(report, got.is_empty(), "a plain wheel is the page's to scroll", &got)?;
+    let got = done(
+        &surface,
+        &events,
+        &format!("{DRAG} go('mousedown', 100, 100, 1); go('mousemove', 130, 90, 1); go('mousemove', 150, 80, 1); go('mouseup', 150, 80, 1);"),
+    );
+    check(report, got == [Gesture::Pan { by: (30., -10.) }, Gesture::Pan { by: (20., -10.) }], "a middle-button drag pans", &got)?;
+    let from = events.borrow().len();
+    let got = done(
+        &surface,
+        &events,
+        &format!("{DRAG} go('mousedown', 100, 100, 0); go('mousemove', 130, 90, 0); go('mouseup', 130, 90, 0); go('click', 130, 90, 0);"),
+    );
+    let picked = events.borrow()[from..].iter().any(|e| matches!(e, Event::Picked(_)));
+    check(report, got.is_empty() && picked, "a left drag with the Select tool doesn't pan, and its click picks", &got)?;
+    surface.grip(true);
+    let from = events.borrow().len();
+    let got = done(
+        &surface,
+        &events,
+        &format!("{DRAG} go('mousedown', 100, 100, 0); go('mousemove', 130, 90, 0); go('mouseup', 130, 90, 0); go('click', 130, 90, 0);"),
+    );
+    let picked = events.borrow()[from..].iter().any(|e| matches!(e, Event::Picked(_)));
+    check(report, got == [Gesture::Pan { by: (30., -10.) }] && !picked, "with the Hand it pans and picks nothing", &got)?;
+    surface.grip(false);
+    let mut heard = Vec::new();
+    for (k, options) in [
+        ("v", ""),
+        ("h", ""),
+        ("p", ""),
+        ("=", ", metaKey: true"),
+        ("-", ", metaKey: true"),
+        ("0", ", metaKey: true"),
+        ("1", ", metaKey: true"),
+        ("x", ""),
+        ("c", ", metaKey: true"),
+        ("v", ", metaKey: true"),
+    ] {
+        heard.extend(done(&surface, &events, &key(k, options)));
+    }
+    let want = [Shortcut::Select, Shortcut::Hand, Shortcut::Preview, Shortcut::In, Shortcut::Out, Shortcut::Fit, Shortcut::Actual].map(Gesture::Key);
+    check(report, heard == want, "V H P and Cmd with = - 0 1 are reported, and X, Cmd+C and Cmd+V aren't", &heard)?;
+    let got = done(&surface, &events, &format!("{} {}", key(" ", ""), key(" ", "").replace("keydown", "keyup")));
+    check(report, got == [Gesture::Hold(true), Gesture::Hold(false)], "Space down and up holds and drops the hand", &got)?;
+
+    let (surface, events) = open_surface(parent)?;
+    lay(&surface, &Stage::default());
+    surface.load(binding(), KYOTO.as_bytes(), Mode::Preview);
+    until("the Kyoto preview", 20, || ready(&events))?;
+    let forged =
+        format!("{WHEEL} {DRAG} go('mousedown', 0, 0, 1); go('mousemove', 9, 9, 1); go('mouseup', 9, 9, 1); {} {}", key("=", ", metaKey: true"), key(" ", ""));
+    let got = done(&surface, &events, &forged);
+    check(report, got.is_empty(), "in Preview, gestures the page's own script makes up are not heard", &got)?;
+    writeln!(report)?;
+    Ok(ok)
+}
+
+/// Mouse events made by AppKit and given to this program's own page view, which the page can tell from made-up ones.
+fn hand(parent: &Parent, window: &objc2_app_kit::NSWindow, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+    use objc2_foundation::NSPoint;
+    writeln!(report, "== A drag made of real AppKit events (Preview mode, middle of the page) ==")?;
+    let mut ok = true;
+    for percent in [50., 100.] {
+        let (surface, events) = open_surface(parent)?;
+        lay(&surface, &at(Device::Desktop, percent));
+        surface.load(binding(), KYOTO.as_bytes(), Mode::Preview);
+        until("the Kyoto preview", 20, || ready(&events))?;
+        surface.grip(true);
+        pump(300);
+        let content = window.contentView().ok_or("no content view")?;
+        let view = content.hitTest(NSPoint::new(450., 420.)).ok_or("no view under the pointer")?;
+        let from = events.borrow().len();
+        for (kind, x, y) in [
+            (NSEventType::LeftMouseDown, 450., 420.),
+            (NSEventType::LeftMouseDragged, 470., 430.),
+            (NSEventType::LeftMouseDragged, 490., 440.),
+            (NSEventType::LeftMouseUp, 490., 440.),
+        ] {
+            let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                kind,
+                NSPoint::new(x, y),
+                NSEventModifierFlags::empty(),
+                0.,
+                window.windowNumber(),
+                None,
+                0,
+                1,
+                1.,
+            )
+            .ok_or("no event")?;
+            match kind {
+                NSEventType::LeftMouseDown => view.mouseDown(&event),
+                NSEventType::LeftMouseUp => view.mouseUp(&event),
+                _ => view.mouseDragged(&event),
+            }
+            pump(60);
+        }
+        pump(300);
+        let got = gestures(&events, from);
+        let moved = got.iter().fold((0., 0.), |sum: (f32, f32), g| if let Gesture::Pan { by } = g { (sum.0 + by.0, sum.1 + by.1) } else { sum });
+        let pass = got.first() == Some(&Gesture::Press) && moved == (40., -20.);
+        ok &= pass;
+        writeln!(
+            report,
+            "  {} at {percent}% a drag of 40 right and 20 up is heard as trusted and pans by {moved:?} screen px, whatever the page's zoom",
+            if pass { "ok  " } else { "FAIL" }
+        )?;
+    }
+    writeln!(report)?;
+    Ok(ok)
+}
+
+fn selection(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    writeln!(report, "== Selection box (Select mode, Kyoto fixture) ==")?;
+    let mut ok = true;
+    let mut check = |report: &mut String, pass: bool, what: &str, got: &dyn std::fmt::Debug| {
+        ok &= pass;
+        writeln!(report, "  {} {what}: {got:?}", if pass { "ok  " } else { "FAIL" })
+    };
+    let (surface, events) = open_surface(parent)?;
+    let fit = lay(&surface, &Stage::default());
+    surface.load(binding(), KYOTO.as_bytes(), Mode::Select);
+    until("the Kyoto page", 20, || ready(&events))?;
+    let wait = Duration::from_secs(5);
+    let clean = block_on(surface.snapshot(wait))?;
+    let state =
+        || probe(&surface, "JSON.stringify(window.__zoesDesign.picked())").and_then(|v| serde_json::from_str::<Value>(v.as_str()?).ok()).unwrap_or_default();
+    let list = |v: &Value| -> Vec<f64> { v.as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default() };
+    let real = || {
+        probe(&surface, "JSON.stringify((r => [r.left, r.top, r.width, r.height])(document.querySelector('header h1').getBoundingClientRect()))")
+            .and_then(|v| serde_json::from_str::<Vec<f64>>(v.as_str()?).ok())
+            .unwrap_or_default()
+    };
+    let same = |a: &[f64], b: &[f64]| a.len() == 4 && a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.1);
+    probe(&surface, "document.querySelector('header h1').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true})); 1");
+    pump(200);
+    let seen = state();
+    check(report, same(&list(&seen["box"]), &real()), "a click boxes the element", &list(&seen["box"]))?;
+    check(report, seen["handles"].as_array().is_some_and(|h| h.len() == 4), "with four corner handles and its size", &seen["says"].as_str())?;
+    check(report, seen["hover"].is_null(), "and no hover box on top of it", &seen["hover"].is_null())?;
+    let shown = block_on(surface.snapshot_with_overlays(wait))?;
+    std::fs::write(out.join("selected.png"), &shown.png)?;
+    let hidden = block_on(surface.snapshot(wait))?;
+    check(
+        report,
+        decode(&hidden.png) == decode(&clean.png) && decode(&shown.png) != decode(&clean.png),
+        "a snapshot shows nothing of it",
+        &"identical to the one before the pick",
+    )?;
+
+    let mut handles = Vec::new();
+    for percent in [30., 100., 250.] {
+        let layout = lay(&surface, &at(Device::Desktop, percent));
+        pump(250);
+        let now = state();
+        handles.push(list(&now["handles"][0]).get(2).copied().unwrap_or_default() as f32 * layout.placement.scale);
+        check(report, same(&list(&now["box"]), &real()), &format!("at {percent}% the box is on the element"), &list(&now["box"]))?;
+    }
+    check(report, handles.iter().all(|h| (h - 8.).abs() < 0.3), "a handle keeps its 8 px on the screen, edge included", &handles)?;
+    surface.set_device(Device::Phone);
+    lay(&surface, &Stage { device: Device::Phone, ..Stage::default() });
+    pump(400);
+    check(report, same(&list(&state()["box"]), &real()), "on the phone the box follows the new layout", &list(&state()["box"]))?;
+    probe(&surface, "window.scrollTo(0, 60); 1");
+    pump(300);
+    probe(&surface, "window.dispatchEvent(new Event('scroll')); 1");
+    check(report, same(&list(&state()["box"]), &real()), "and the page's scroll", &list(&state()["box"]))?;
+    surface.deselect();
+    pump(100);
+    check(report, state()["selected"].is_null() && state()["box"].is_null(), "the app takes it away", &state()["selected"])?;
+
+    let mut request = CaptureRequest::new(Device::Desktop.viewport());
+    request.selected = Some("header h1".into());
+    request.scale = fit.placement.scale;
+    let pictured = block_on(capture(parent, binding(), KYOTO.as_bytes(), request))?;
+    let plain = block_on(capture(parent, binding(), KYOTO.as_bytes(), CaptureRequest::new(Device::Desktop.viewport())))?;
+    check(report, decode(&pictured.png) != decode(&plain.png), "a picture of the editor draws it when asked, and a capture that doesn't ask has none", &true)?;
+    writeln!(report)?;
+    Ok(ok)
+}
+
+fn stepping(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    writeln!(report, "== What a zoom step costs (Preview mode; the page is Kyoto's body 20 times over) ==")?;
+    let (surface, events) = open_surface(parent)?;
+    lay(&surface, &at(Device::Desktop, 60.));
+    surface.load(binding(), KYOTO.as_bytes(), Mode::Preview);
+    until("the Kyoto preview", 20, || ready(&events))?;
+    probe(&surface, "document.body.innerHTML = document.body.innerHTML.repeat(20); document.querySelectorAll('*').length");
+    pump(500);
+    let answer = "document.body.offsetHeight + innerWidth";
+    let middle = |mut times: Vec<f64>| {
+        times.sort_by(f64::total_cmp);
+        (times[times.len() / 2], times[times.len() * 95 / 100])
+    };
+    let base = Layout::new(&at(Device::Desktop, 60.), (PANE.width, PANE.height));
+    let mut ok = true;
+    for (name, settled) in [("nothing (the question alone)", None), ("laying the page out again", Some(true)), ("stretching its layer", Some(false))] {
+        surface.place(PANE, &base, true);
+        pump(300);
+        let (mut app, mut page) = (Vec::new(), Vec::new());
+        for step in 1..=60 {
+            let layout = Layout::new(&at(Device::Desktop, 60. + step as f32), (PANE.width, PANE.height));
+            let start = Instant::now();
+            if let Some(settled) = settled {
+                surface.place(PANE, &layout, settled);
+            }
+            app.push(start.elapsed().as_secs_f64() * 1000.);
+            probe(&surface, answer);
+            page.push(start.elapsed().as_secs_f64() * 1000.);
+        }
+        let ((app, app95), (page, page95)) = (middle(app), middle(page));
+        writeln!(report, "  info {name}: app thread {app:.2} ms (p95 {app95:.2}), until the page has its layout {page:.1} ms (p95 {page95:.1})")?;
+        if settled == Some(false) {
+            let width = probe(&surface, "innerWidth").and_then(|v| v.as_u64());
+            ok &= width == Some(1280) && app < 1.;
+            writeln!(report, "  {} a stretched page still measures {width:?} CSS px, and a step takes under 1 ms", if ok { "ok  " } else { "FAIL" })?;
+        }
+    }
+    writeln!(report)?;
+    Ok(ok)
+}
+
 fn decode(png: &[u8]) -> image::RgbaImage {
     image::load_from_memory(png).map(|i| i.to_rgba8()).unwrap_or_default()
 }
@@ -460,7 +747,7 @@ fn decode(png: &[u8]) -> image::RgbaImage {
 fn pointer(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
     writeln!(report, "== Overlay pointer (Preview mode, Kyoto fixture, desktop fit in 900x700) ==")?;
     let (surface, events) = open_surface(parent)?;
-    surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+    lay(&surface, &Stage::default());
     surface.load(binding(), KYOTO.as_bytes(), Mode::Preview);
     until("the Kyoto preview", 20, || ready(&events))?;
     probe(&surface, "window.__frames = 0; (function tick() { window.__frames++; requestAnimationFrame(tick); })(); 1");
@@ -538,14 +825,26 @@ fn pointer(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, Box
     )?;
     pump(700);
     let settled = state(&surface);
-    let (cx, cy) = (heading.x + heading.width / 2., heading.y + heading.height / 2.);
+    let mut widths = Vec::new();
+    for percent in [30., 70., 200.] {
+        let layout = lay(&surface, &at(Device::Desktop, percent));
+        pump(200);
+        let css = probe(&surface, "window.__zoesDesign.arrow()[0]").and_then(|v| v.as_f64()).unwrap_or_default();
+        widths.push(css as f32 * layout.placement.scale);
+    }
+    lay(&surface, &Stage::default());
+    pump(200);
+    let steady = widths.iter().all(|w| (w - 26.).abs() < 0.5);
+    ok &= steady;
+    writeln!(report, "  {} the pointer is 26 px wide on the screen at 30, 70 and 200%: {widths:?}", if steady { "ok  " } else { "FAIL" })?;
+    let (cx, cy) = (heading.x + heading.width * 0.86, heading.y + heading.height * 0.78);
     let drawn: Vec<f64> = settled["drawn"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
     let aimed: Vec<f64> = settled["at"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
     let aims = aimed.len() == 2 && (aimed[0] as f32 - cx).abs() < 1. && (aimed[1] as f32 - cy).abs() < 1.;
     ok &= aims;
     writeln!(
         report,
-        "  {} aimed at the centre of the target in viewport pixels: {aimed:?}, target centre ({cx:.1}, {cy:.1})",
+        "  {} aimed at the lower right of the target in viewport pixels: {aimed:?}, 86% across and 78% down it is ({cx:.1}, {cy:.1})",
         if aims { "ok  " } else { "FAIL" }
     )?;
     if frames > 5 {
@@ -573,7 +872,7 @@ fn pointer(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, Box
 fn measuring(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
     writeln!(report, "== Measuring selectors (Preview mode, Kyoto fixture, 900x700) ==")?;
     let (surface, events) = open_surface(parent)?;
-    surface.place(Rect { x: 0., y: 0., width: 900., height: 700. }, (0., 0.));
+    lay(&surface, &Stage::default());
     surface.load(binding(), KYOTO.as_bytes(), Mode::Preview);
     until("the Kyoto preview", 20, || ready(&events))?;
     let wait = Duration::from_secs(5);

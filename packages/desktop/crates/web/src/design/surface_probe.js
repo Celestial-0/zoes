@@ -1,6 +1,12 @@
   // Spliced into surface.js's closure for the example harness only, to read what the overlay is drawing; a page's
   // script never gets it.
   const probe = {
+    picked: () => {
+      if (!root) return null;
+      const seen = (node) => (getComputedStyle(node).display === 'none' ? null : (({ left, top, width, height }) => [left, top, width, height])(node.getBoundingClientRect()));
+      return { selected: selected && selectorFor(selected), box: seen(picked), handles: [...picked.children].map(seen), badge: seen(badge), says: badge.textContent, hover: seen(box), scale };
+    },
+    arrow: () => (({ width, height }) => [width, height])(cursor.querySelector('svg').getBoundingClientRect()),
     state: () =>
       root && cursor.style.opacity === '1'
         ? {

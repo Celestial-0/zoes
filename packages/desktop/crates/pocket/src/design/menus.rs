@@ -1,11 +1,20 @@
+use super::card::tick;
+use super::folders::folder_glyph;
 use super::library::{self, Sort};
 use super::{Design, DesignEvent, Dialog, Menu};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
+/// Ten projects; a longer list scrolls inside the picker.
+const FILTER_MAX_H: f32 = 10. * 28.;
+
 fn pop(id: &'static str) -> Stateful<Div> {
     ui::pop(div().id(id)).w(px(240.)).p(px(5.)).flex().flex_col().occlude()
+}
+
+fn menu_head(label: impl Into<SharedString>) -> Div {
+    div().h(px(26.)).px(px(8.)).flex().flex_none().items_center().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(label.into())
 }
 
 impl Design {
@@ -27,50 +36,45 @@ impl Design {
                 let count = self.counts.get(&id).copied().unwrap_or(0);
                 div()
                     .id(("design-filter-project", i))
-                    .h(px(30.))
+                    .h(px(28.))
                     .px(px(8.))
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap(px(9.))
+                    .gap(px(8.))
                     .rounded(px(7.))
                     .cursor_pointer()
                     .text_size(px(13.))
                     .text_color(TEXT)
                     .hover(|s| s.bg(FILL_2))
-                    .child(ui::checkbox(on))
                     .child(div().flex_1().min_w_0().truncate().child(name))
-                    .child(div().flex_none().text_size(px(11.5)).text_color(TEXT_4).child(count.to_string()))
+                    .children((count > 0).then(|| div().flex_none().text_size(px(11.5)).text_color(TEXT_3).child(count.to_string())))
+                    .child(tick(on, 14.).when(!on, |d| d.bg(SURFACE).shadow(vec![ui::ring(SEPARATOR_STRONG, 1.)])))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_project(&id, cx)))
             })
             .collect();
-        let head = div().h(px(26.)).px(px(8.)).flex().items_center().justify_between().text_size(px(11.5)).text_color(TEXT_3).child("Projects").when(
-            !self.filters.projects.is_empty(),
-            |d| {
-                d.child(
-                    div()
-                        .id("design-filter-clear")
-                        .cursor_pointer()
-                        .text_color(TEXT_2)
-                        .hover(|s| s.text_color(TEXT))
-                        .child("Clear")
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.clear_projects(cx))),
-                )
-            },
+        let head = menu_head("Project").justify_between().child(
+            div()
+                .id("design-filter-clear")
+                .cursor_pointer()
+                .font_weight(FontWeight::NORMAL)
+                .hover(|s| s.text_color(TEXT))
+                .child("Clear")
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.clear_projects(cx))),
         );
         let body = if rows.is_empty() {
             div().h(px(30.)).px(px(8.)).flex().items_center().text_size(px(12.5)).text_color(TEXT_3).child("No projects").into_any_element()
         } else {
-            div().flex().flex_col().children(rows).into_any_element()
+            div().id("design-filter-projects").max_h(px(FILTER_MAX_H)).overflow_y_scroll().flex().flex_col().children(rows).into_any_element()
         };
         pop("design-filter-menu").on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.close_menu(cx))).child(head).child(body)
     }
 
     pub(super) fn sort_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let rows: Vec<_> = [(Sort::Recent, "Recent activity"), (Sort::Name, "Name"), (Sort::Project, "Project")]
+        let rows: Vec<_> = Sort::ALL
             .into_iter()
-            .map(|(sort, label)| {
-                ui::menu_pick(("design-sort", sort as usize), div(), label, self.filters.sort == sort).on_click(cx.listener(
+            .map(|sort| {
+                ui::menu_pick(("design-sort", sort as usize), div(), sort.label(), self.filters.sort == sort).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         this.menu = None;
                         this.set_sort(sort);
@@ -100,22 +104,26 @@ impl Design {
             .folders
             .iter()
             .enumerate()
-            .map(|(i, f)| ui::menu_row(("design-move-to", i), "folder", &f.name, None).on_click(send(Some(f.id.clone()), ids.to_vec())).into_any_element())
+            .map(|(i, f)| {
+                let at = self.folders.iter().position(|shown| shown.id == f.id);
+                ui::menu_pick(("design-move-to", i), folder_glyph(at, 15.), &f.name, false).on_click(send(Some(f.id.clone()), ids.to_vec())).into_any_element()
+            })
             .collect();
         if targets.unfiled {
-            rows.push(ui::menu_row("design-move-unfiled", "archive", agents::design::UNFILED, None).on_click(send(None, ids.to_vec())).into_any_element());
+            rows.push(
+                ui::menu_pick("design-move-unfiled", folder_glyph(None, 15.), agents::design::UNFILED, false)
+                    .on_click(send(None, ids.to_vec()))
+                    .into_any_element(),
+            );
         }
         let new = ids.to_vec();
+        rows.push(ui::menu_divider().into_any_element());
         rows.push(
             ui::menu_row("design-move-new", "folder-plus", "New folder…", None)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_dialog(Dialog::New { designs: new.clone() }, window, cx)))
                 .into_any_element(),
         );
-        let head = div().h(px(26.)).px(px(8.)).flex().items_center().text_size(px(11.5)).text_color(TEXT_3).child(if ids.len() == 1 {
-            "Move to".to_string()
-        } else {
-            format!("Move {} designs to", ids.len())
-        });
+        let head = menu_head(if ids.len() == 1 { "Move to".to_string() } else { format!("Move {} designs to", ids.len()) });
         floating(at, pop("design-move-menu").on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.close_menu(cx))).child(head).children(rows))
     }
 
@@ -125,7 +133,7 @@ impl Design {
             ui::menu_row("design-folder-rename", "pencil", "Rename", None)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_dialog(Dialog::Rename { id: rename.clone() }, window, cx)))
                 .into_any_element(),
-            div().h(px(1.)).mx(px(6.)).my(px(4.)).bg(SEPARATOR).into_any_element(),
+            ui::menu_divider().into_any_element(),
             ui::danger_row("design-folder-delete", "trash", "Delete")
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_dialog(Dialog::Delete { id: delete.clone() }, window, cx)))
                 .into_any_element(),

@@ -39,26 +39,45 @@ pub const MIN_ZOOM: u16 = 10;
 pub const MAX_ZOOM: u16 = 300;
 pub const ZOOM_STEP: u16 = 10;
 
-/// How far the frame is scaled: as large as fits the pane, or a percentage the user chose.
+/// What a press on the page does in Select mode: pick an element, or move the canvas.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Tool {
+    #[default]
+    Select,
+    Hand,
+}
+
+/// How far the frame is scaled: as large as fits the pane, or a percentage the user chose.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Zoom {
     #[default]
     Fit,
-    Percent(u16),
+    Percent(f32),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+/// What a fitted frame leaves around it: room for its label above and the tools below, and a gutter at the sides.
+const GUTTER: f32 = 26.;
+const ABOVE: f32 = 54.;
+const BELOW: f32 = 26.;
+/// A fitted frame stops this much short of the height it has.
+const SLACK: f32 = 6.;
+/// How much of the frame stays on the stage however far it is panned.
+const KEEP: f32 = 48.;
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Stage {
     pub device: Device,
     pub zoom: Zoom,
+    /// How far the frame has been moved from the middle of the pane, in pane pixels.
+    pub pan: (f32, f32),
 }
 
-/// The largest whole percentage at which `viewport` fits `available`, never above 100.
-pub fn fit_percent(viewport: Viewport, available: (f32, f32)) -> u16 {
-    if available.0.is_nan() || available.1.is_nan() {
+/// The largest whole percentage at which `viewport` fits `room`, never above 100.
+pub fn fit_percent(viewport: Viewport, room: (f32, f32)) -> u16 {
+    if room.0.is_nan() || room.1.is_nan() {
         return MIN_ZOOM;
     }
-    let ratio = (available.0 / viewport.width as f32).min(available.1 / viewport.height as f32);
+    let ratio = (room.0 / viewport.width as f32).min(room.1 / viewport.height as f32);
     ((ratio * 100.).floor() as u16).clamp(MIN_ZOOM, 100)
 }
 
@@ -67,10 +86,10 @@ impl Stage {
         self.device.viewport()
     }
 
-    pub fn percent(&self, available: (f32, f32)) -> u16 {
+    pub fn percent(&self, available: (f32, f32)) -> f32 {
         match self.zoom {
-            Zoom::Fit => fit_percent(self.viewport(), available),
-            Zoom::Percent(p) => p.clamp(MIN_ZOOM, MAX_ZOOM),
+            Zoom::Fit => fit_percent(self.viewport(), (available.0 - 2. * GUTTER, available.1 - ABOVE - BELOW - SLACK)).into(),
+            Zoom::Percent(p) => p.clamp(MIN_ZOOM.into(), MAX_ZOOM.into()),
         }
     }
 
@@ -78,10 +97,9 @@ impl Stage {
     /// The height follows the width's rounding, so both axes scale alike and the page measures the viewport to within
     /// a pixel on the height and exactly on the width.
     pub fn frame(&self, available: (f32, f32)) -> (f32, f32) {
-        let percent = u32::from(self.percent(available));
         let v = self.viewport();
-        let width = (v.width * percent).div_ceil(100) as f32;
-        (width, (v.height as f32 * width / v.width as f32).ceil())
+        let width = up(v.width as f32 * self.percent(available) / 100.);
+        (width, up(v.height as f32 * width / v.width as f32))
     }
 
     /// The scale the frame is drawn at: its width over the viewport's, which is the percentage up to the width's rounding.
@@ -91,42 +109,100 @@ impl Stage {
 
     /// Changing the device fits the new one, as opening does.
     pub fn set_device(&mut self, device: Device) {
-        self.device = device;
-        self.zoom = Zoom::Fit;
-    }
-
-    pub fn zoom_in(&mut self, available: (f32, f32)) {
-        self.step(available, true);
-    }
-
-    pub fn zoom_out(&mut self, available: (f32, f32)) {
-        self.step(available, false);
+        *self = Self { device, ..Self::default() };
     }
 
     pub fn reset(&mut self) {
-        self.zoom = Zoom::Fit;
+        self.set_device(self.device);
     }
 
-    fn step(&mut self, available: (f32, f32), up: bool) {
-        let now = self.percent(available);
-        let next = if up { now.saturating_add(ZOOM_STEP) } else { now.saturating_sub(ZOOM_STEP) };
-        self.zoom = Zoom::Percent(next.clamp(MIN_ZOOM, MAX_ZOOM));
+    /// Ten points up or down from the percentage shown, about the middle of the pane.
+    pub fn step(&mut self, available: (f32, f32), up: bool) {
+        let step = if up { f32::from(ZOOM_STEP) } else { -f32::from(ZOOM_STEP) };
+        self.zoom_to(available, self.percent(available).round() + step);
     }
+
+    pub fn zoom_to(&mut self, available: (f32, f32), percent: f32) {
+        self.zoom_about(available, (available.0 / 2., available.1 / 2.), percent);
+    }
+
+    /// Scales the frame to `percent` with the page point under `at`, a pane point, staying under it.
+    pub fn zoom_about(&mut self, available: (f32, f32), at: (f32, f32), percent: f32) {
+        if !percent.is_finite() {
+            return;
+        }
+        let before = self.origin(available);
+        let from = self.scale(available);
+        self.zoom = Zoom::Percent(percent.clamp(MIN_ZOOM.into(), MAX_ZOOM.into()));
+        let grown = self.scale(available) / from;
+        self.move_to(available, (at.0 - (at.0 - before.0) * grown, at.1 - (at.1 - before.1) * grown));
+    }
+
+    /// Moves the frame by a drag or a wheel. A frame moved off the middle is no longer fitted.
+    pub fn pan_by(&mut self, available: (f32, f32), by: (f32, f32)) {
+        if !(by.0.is_finite() && by.1.is_finite()) {
+            return;
+        }
+        let origin = self.origin(available);
+        self.zoom = Zoom::Percent(self.percent(available));
+        self.move_to(available, (origin.0 + by.0, origin.1 + by.1));
+    }
+
+    fn move_to(&mut self, available: (f32, f32), origin: (f32, f32)) {
+        let middle = middle(available, self.frame(available));
+        let pan = (origin.0 - middle.0, origin.1 - middle.1);
+        self.pan = if pan.0.is_finite() && pan.1.is_finite() { pan } else { (0., 0.) };
+        let held = self.origin(available);
+        if held.0.is_finite() && held.1.is_finite() {
+            self.pan = (held.0 - middle.0, held.1 - middle.1);
+        }
+    }
+
+    /// The frame's top left in the pane, held so some of the frame stays in it.
+    fn origin(&self, available: (f32, f32)) -> (f32, f32) {
+        let frame = self.frame(available);
+        let middle = middle(available, frame);
+        (held(middle.0 + self.pan.0, frame.0, available.0), held(middle.1 + self.pan.1, frame.1, available.1))
+    }
+}
+
+/// Up to a whole pixel, forgiving what a percentage loses in `f32`.
+fn up(length: f32) -> f32 {
+    (length - 0.005).ceil()
+}
+
+fn middle(available: (f32, f32), frame: (f32, f32)) -> (f32, f32) {
+    ((available.0 - frame.0) / 2., ABOVE + (available.1 - ABOVE - BELOW - frame.1) / 2.)
+}
+
+fn held(at: f32, frame: f32, available: f32) -> f32 {
+    let keep = KEEP.min(frame).min(available.max(0.));
+    at.clamp(keep - frame, available.max(0.) - keep)
 }
 
 /// Where the scaled frame sits in the pane: viewport pixels map to the pane by `origin + value × scale`.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Placement {
-    /// The frame's top left in the pane, after centring and the pane's own scroll.
+    /// The frame's top left in the pane.
     pub origin: (f32, f32),
     pub scale: f32,
 }
 
 impl Placement {
-    /// A frame of `stage` centred in `available`, or pinned to its top left where it is larger.
-    pub fn centred(stage: &Stage, available: (f32, f32), scroll: (f32, f32)) -> Self {
-        let (w, h) = stage.frame(available);
-        Self { origin: (((available.0 - w) / 2.).max(0.) - scroll.0, ((available.1 - h) / 2.).max(0.) - scroll.1), scale: stage.scale(available) }
+    /// Whole pixels, so a still page's text is not smeared over two.
+    pub fn new(stage: &Stage, available: (f32, f32)) -> Self {
+        let origin = stage.origin(available);
+        Self { origin: (origin.0.round(), origin.1.round()), scale: stage.scale(available) }
+    }
+
+    /// The way from `self` to `to` at `t`, 0 to 1. The scale changes by an even ratio, and the origin with it, so the
+    /// point a zoom holds still is held all the way.
+    pub fn toward(&self, to: &Self, t: f32) -> Self {
+        let scale = self.scale * (to.scale / self.scale).powf(t);
+        let span = to.scale - self.scale;
+        let f = if span.abs() < 1e-4 { t } else { (scale - self.scale) / span };
+        let mix = |a: f32, b: f32| a + (b - a) * f;
+        Self { origin: (mix(self.origin.0, to.origin.0), mix(self.origin.1, to.origin.1)), scale }
     }
 
     /// A rect `getBoundingClientRect()` reported, in pane pixels.
@@ -146,7 +222,7 @@ impl Placement {
 }
 
 /// What a native view has to be to show the frame in a pane: the part of the frame the pane has room for, and where
-/// the whole frame sits inside it, scrolled.
+/// the whole frame sits inside it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Layout {
     pub percent: u16,
@@ -159,33 +235,64 @@ pub struct Layout {
     pub offset: (f32, f32),
 }
 
+/// How to draw a page that is laid out at one layout as if it were at another, without laying it out again: where its
+/// view sits in the visible part, and what its layer is then scaled and moved by. Both from the bottom left.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Stretch {
+    pub view: Bounds,
+    pub scale: f32,
+    pub shift: (f32, f32),
+}
+
 impl Layout {
     /// The frame at its own size, unscaled, as a capture lays it out.
     pub fn full(viewport: Viewport) -> Self {
         let frame = (viewport.width as f32, viewport.height as f32);
-        Self {
-            percent: 100,
-            placement: Placement { origin: (0., 0.), scale: 1. },
-            frame,
-            visible: Bounds { x: 0., y: 0., width: frame.0, height: frame.1 },
-            offset: (0., 0.),
-        }
+        Self::at(Placement { origin: (0., 0.), scale: 1. }, frame, frame)
     }
 
-    /// `scroll` is how far the pane has scrolled the frame; it is held to what the frame leaves out of view.
-    pub fn new(stage: &Stage, available: (f32, f32), scroll: (f32, f32)) -> Self {
-        let frame = stage.frame(available);
-        let scroll = (scroll.0.clamp(0., (frame.0 - available.0).max(0.)), scroll.1.clamp(0., (frame.1 - available.1).max(0.)));
-        let placement = Placement::centred(stage, available, scroll);
+    pub fn new(stage: &Stage, available: (f32, f32)) -> Self {
+        Self::at(Placement::new(stage, available), stage.frame(available), available)
+    }
+
+    /// The layout on the way to `self` that `placement` says.
+    pub fn midway(&self, placement: Placement, available: (f32, f32)) -> Self {
+        let k = placement.scale / self.placement.scale;
+        Self::at(placement, (self.frame.0 * k, self.frame.1 * k), available)
+    }
+
+    fn at(placement: Placement, frame: (f32, f32), available: (f32, f32)) -> Self {
         let (left, top) = (placement.origin.0.max(0.), placement.origin.1.max(0.));
         let right = (placement.origin.0 + frame.0).min(available.0);
         let bottom = (placement.origin.1 + frame.1).min(available.1);
         Self {
-            percent: stage.percent(available),
+            percent: (placement.scale * 100.).round() as u16,
             placement,
             frame,
             visible: Bounds { x: left, y: top, width: (right - left).max(0.), height: (bottom - top).max(0.) },
             offset: (placement.origin.0 - left, placement.origin.1 - top),
+        }
+    }
+
+    /// Which corners of the visible part are the frame's own, from the top left clockwise; the rest are cut by the pane.
+    pub fn corners(&self) -> [bool; 4] {
+        let (left, top) = (self.offset.0 >= 0., self.offset.1 >= 0.);
+        let right = self.offset.0 + self.frame.0 <= self.visible.width + 0.5;
+        let bottom = self.offset.1 + self.frame.1 <= self.visible.height + 0.5;
+        [left && top, right && top, right && bottom, left && bottom]
+    }
+
+    /// Draws a page laid out as `base` where this layout puts it. The view keeps its place in the pane, so what the
+    /// page reports in its own pixels still maps by `base`.
+    pub fn stretch(&self, base: &Self) -> Stretch {
+        let foot = self.visible.y + self.visible.height;
+        let from = (base.placement.origin.0 - self.visible.x, foot - base.placement.origin.1 - base.frame.1);
+        let to = (self.offset.0, self.visible.height - self.offset.1 - self.frame.1);
+        let scale = self.frame.0 / base.frame.0;
+        Stretch {
+            view: Bounds { x: from.0, y: from.1, width: base.frame.0, height: base.frame.1 },
+            scale,
+            shift: (to.0 - from.0 * scale, to.1 - from.1 * scale),
         }
     }
 }
@@ -205,6 +312,14 @@ mod tests {
         (a - b).abs() < 1e-3
     }
 
+    fn near(a: (f32, f32), b: (f32, f32), by: f32) -> bool {
+        (a.0 - b.0).abs() <= by && (a.1 - b.1).abs() <= by
+    }
+
+    fn at(device: Device, percent: f32) -> Stage {
+        Stage { device, zoom: Zoom::Percent(percent), pan: (0., 0.) }
+    }
+
     #[test]
     fn each_device_has_the_viewport_the_plan_names() {
         assert_eq!(Device::Desktop.viewport(), Viewport { width: 1280, height: 860 });
@@ -214,21 +329,22 @@ mod tests {
 
     #[test]
     fn a_frame_rounds_up_and_scales_both_axes_alike_so_the_page_measures_its_viewport() {
-        let stage = Stage { device: Device::Tablet, zoom: Zoom::Percent(68) };
+        let stage = at(Device::Tablet, 68.);
         let (w, h) = stage.frame(PANE);
         assert_eq!((w, h), (523., 698.));
         let scale = stage.scale(PANE);
         assert!(close(scale, 523. / 768.));
         assert!(close(w / scale, 768.) && (h / scale - 1024.).abs() < 1. / scale);
         for device in [Device::Desktop, Device::Tablet, Device::Phone] {
-            for percent in MIN_ZOOM..=MAX_ZOOM {
-                let stage = Stage { device, zoom: Zoom::Percent(percent) };
+            for tenth in u32::from(MIN_ZOOM) * 10..=u32::from(MAX_ZOOM) * 10 {
+                let percent = tenth as f32 / 10.;
+                let stage = at(device, percent);
                 let v = device.viewport();
                 let (w, h) = stage.frame(PANE);
                 let scale = stage.scale(PANE);
                 let tall = h / scale - v.height as f32;
-                assert!((w / scale - v.width as f32).abs() < 0.01 && (-0.01..1. / scale).contains(&tall), "{device:?} {percent}%");
-                assert!((scale - f32::from(percent) / 100.).abs() < 1. / v.width as f32, "{device:?} {percent}%");
+                assert!((w / scale - v.width as f32).abs() < 0.01 && (-0.06..1. / scale).contains(&tall), "{device:?} {percent}%: {tall}");
+                assert!((scale - percent / 100.).abs() < 1. / v.width as f32, "{device:?} {percent}%");
             }
         }
     }
@@ -247,41 +363,127 @@ mod tests {
         assert_eq!(fit_percent(Device::Desktop.viewport(), (0., 0.)), MIN_ZOOM);
         assert_eq!(fit_percent(Device::Desktop.viewport(), (f32::NAN, 500.)), MIN_ZOOM);
         assert_eq!(fit_percent(Device::Desktop.viewport(), (f32::INFINITY, f32::INFINITY)), 100);
+        for available in [(0., 0.), (10., 10.), (60., 5.)] {
+            let layout = Layout::new(&Stage::default(), available);
+            assert!(layout.visible.width >= 0. && layout.visible.height >= 0., "{available:?}: {layout:?}");
+        }
+    }
+
+    #[test]
+    fn a_fitted_frame_leaves_a_gutter_at_the_sides_and_room_for_its_label_and_the_tools() {
+        for device in [Device::Desktop, Device::Tablet, Device::Phone] {
+            for available in [(725., 798.), (550., 700.), (1400., 500.)] {
+                let layout = Layout::new(&Stage { device, ..Stage::default() }, available);
+                let v = layout.visible;
+                assert_eq!((v.width, v.height), layout.frame, "{device:?} in {available:?}");
+                assert!(v.x >= GUTTER - 1. && v.x + v.width <= available.0 - GUTTER + 1., "{device:?} in {available:?}: {v:?}");
+                assert!(v.y >= ABOVE && v.y + v.height <= available.1 - BELOW, "{device:?} in {available:?}: {v:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_prototypes_pane_fits_a_desktop_frame_as_the_prototype_does() {
+        // Its stage is 725 × 808 with the tools' 62 px counted in, and draws the frame 26 px in and 160 px down.
+        let layout = Layout::new(&Stage::default(), (725., 808. - 62.));
+        assert_eq!(layout.percent, 52);
+        assert!(near((layout.visible.x, layout.visible.y), (30., 163.), 1.), "{:?}", layout.visible);
     }
 
     #[test]
     fn zoom_moves_ten_points_from_what_is_shown_and_stays_in_range() {
         let mut stage = Stage::default();
-        stage.zoom_in(PANE);
-        assert_eq!(stage.zoom, Zoom::Percent(80));
-        stage.zoom_out(PANE);
-        stage.zoom_out(PANE);
-        assert_eq!(stage.zoom, Zoom::Percent(60));
-        stage.zoom = Zoom::Percent(MAX_ZOOM);
-        stage.zoom_in(PANE);
-        assert_eq!(stage.zoom, Zoom::Percent(MAX_ZOOM));
-        stage.zoom = Zoom::Percent(MIN_ZOOM);
-        stage.zoom_out(PANE);
-        assert_eq!(stage.zoom, Zoom::Percent(MIN_ZOOM));
+        let fit = stage.percent(PANE);
+        stage.step(PANE, true);
+        assert_eq!(stage.zoom, Zoom::Percent(fit + 10.));
+        stage.step(PANE, false);
+        stage.step(PANE, false);
+        assert_eq!(stage.zoom, Zoom::Percent(fit - 10.));
+        let max = f32::from(MAX_ZOOM);
+        stage.zoom_to(PANE, max);
+        stage.step(PANE, true);
+        assert_eq!(stage.zoom, Zoom::Percent(max));
+        stage.zoom_to(PANE, 0.);
+        stage.step(PANE, false);
+        assert_eq!(stage.zoom, Zoom::Percent(MIN_ZOOM.into()));
     }
 
     #[test]
-    fn choosing_a_device_or_resetting_returns_to_fit() {
-        let mut stage = Stage { device: Device::Desktop, zoom: Zoom::Percent(150) };
+    fn choosing_a_device_or_resetting_returns_to_a_centred_fit() {
+        let mut stage = at(Device::Desktop, 150.);
+        stage.pan_by(PANE, (40., 30.));
         stage.set_device(Device::Phone);
-        assert_eq!(stage, Stage { device: Device::Phone, zoom: Zoom::Fit });
-        stage.zoom_in(PANE);
+        assert_eq!(stage, Stage { device: Device::Phone, ..Stage::default() });
+        stage.step(PANE, true);
+        stage.pan_by(PANE, (40., 30.));
         stage.reset();
-        assert_eq!(stage.zoom, Zoom::Fit);
+        assert_eq!(stage, Stage { device: Device::Phone, ..Stage::default() });
     }
 
     #[test]
     fn a_manual_zoom_holds_through_a_pane_resize_and_fit_follows_it() {
-        let manual = Stage { device: Device::Desktop, zoom: Zoom::Percent(90) };
-        assert_eq!(manual.percent((500., 400.)), 90);
-        assert_eq!(manual.percent((1600., 1200.)), 90);
+        let manual = at(Device::Desktop, 90.);
+        assert_eq!(manual.percent((500., 400.)), 90.);
+        assert_eq!(manual.percent((1600., 1200.)), 90.);
         let fit = Stage::default();
         assert_ne!(fit.percent((500., 400.)), fit.percent((1600., 1200.)));
+    }
+
+    #[test]
+    fn zooming_keeps_the_page_point_under_the_pointer_under_it() {
+        for pointer in [(450., 350.), (120., 90.), (700., 610.)] {
+            let mut stage = at(Device::Desktop, 60.);
+            let before = Placement::new(&stage, PANE).to_page(pointer);
+            for _ in 0..40 {
+                let percent = stage.percent(PANE) * 1.03;
+                stage.zoom_about(PANE, pointer, percent);
+            }
+            for _ in 0..15 {
+                let percent = stage.percent(PANE) / 1.03;
+                stage.zoom_about(PANE, pointer, percent);
+            }
+            let after = Placement::new(&stage, PANE);
+            assert!(near(after.to_page(pointer), before, 1.), "{pointer:?}: {before:?} became {:?}", after.to_page(pointer));
+        }
+    }
+
+    #[test]
+    fn a_zoom_or_pan_that_is_not_a_number_changes_nothing() {
+        let mut stage = at(Device::Desktop, 60.);
+        stage.zoom_about(PANE, (10., 10.), f32::NAN);
+        stage.pan_by(PANE, (f32::INFINITY, 0.));
+        assert_eq!(stage, at(Device::Desktop, 60.));
+    }
+
+    #[test]
+    fn a_stage_not_yet_laid_out_takes_a_zoom_without_moving() {
+        let mut stage = Stage::default();
+        stage.zoom_to((f32::INFINITY, f32::INFINITY), 80.);
+        assert_eq!(stage, at(Device::Desktop, 80.));
+    }
+
+    #[test]
+    fn panning_moves_the_frame_by_the_drag_and_leaves_the_fit_at_the_size_it_had() {
+        let mut stage = Stage::default();
+        let (fit, before) = (stage.percent(PANE), Placement::new(&stage, PANE));
+        stage.pan_by(PANE, (35., -20.));
+        let after = Placement::new(&stage, PANE);
+        assert_eq!(after.origin, (before.origin.0 + 35., before.origin.1 - 20.));
+        assert_eq!((stage.zoom, after.scale), (Zoom::Percent(fit), before.scale));
+    }
+
+    #[test]
+    fn some_of_the_frame_stays_on_the_stage_and_a_drag_back_answers_at_once() {
+        let mut stage = at(Device::Phone, 50.);
+        stage.pan_by(PANE, (9000., 9000.));
+        let far = Layout::new(&stage, PANE);
+        assert_eq!((far.visible.width, far.visible.height), (KEEP, KEEP));
+        stage.pan_by(PANE, (-10., -10.));
+        assert_eq!(Layout::new(&stage, PANE).visible.width, KEEP + 10.);
+        stage.pan_by(PANE, (-9000., -9000.));
+        let back = Layout::new(&stage, PANE);
+        assert_eq!((back.visible.width, back.visible.height), (KEEP, KEEP));
+        assert_eq!((back.visible.x, back.visible.y), (0., 0.));
     }
 
     #[test]
@@ -302,32 +504,54 @@ mod tests {
     }
 
     #[test]
-    fn a_phone_frame_is_centred_in_a_wide_pane() {
-        let stage = Stage { device: Device::Phone, zoom: Zoom::Percent(100) };
-        let placement = Placement::centred(&stage, (1000., 900.), (0., 0.));
-        assert!(close(placement.origin.0, 305.) && close(placement.origin.1, 28.), "{placement:?}");
-        let bar = placement.to_pane(Bounds { x: 0., y: 0., width: 390., height: 56. });
-        assert!(close(bar.x, 305.) && close(bar.width, 390.));
-    }
-
-    #[test]
-    fn a_frame_larger_than_the_pane_pins_to_the_corner_and_follows_the_scroll() {
-        let stage = Stage { device: Device::Desktop, zoom: Zoom::Percent(150) };
-        let at_rest = Placement::centred(&stage, PANE, (0., 0.));
-        assert_eq!(at_rest.origin, (0., 0.));
-        let scrolled = Placement::centred(&stage, PANE, (120., 300.));
-        assert_eq!(scrolled.origin, (-120., -300.));
-    }
-
-    #[test]
-    fn a_frame_that_fits_is_all_visible_and_one_that_does_not_is_cut_to_the_pane() {
-        let phone = Layout::new(&Stage { device: Device::Phone, zoom: Zoom::Percent(100) }, (1000., 900.), (0., 0.));
-        assert_eq!(phone.visible, Bounds { x: 305., y: 28., width: 390., height: 844. });
-        assert_eq!(phone.offset, (0., 0.));
-        let big = Layout::new(&Stage { device: Device::Desktop, zoom: Zoom::Percent(150) }, PANE, (120., 300.));
+    fn a_frame_larger_than_the_pane_is_centred_and_cut_to_it() {
+        let big = Layout::new(&at(Device::Desktop, 150.), PANE);
         assert_eq!(big.frame, (1920., 1290.));
         assert_eq!(big.visible, Bounds { x: 0., y: 0., width: 900., height: 700. });
-        assert_eq!(big.offset, (-120., -300.));
+        assert_eq!(big.offset, (-510., -281.));
+    }
+
+    #[test]
+    fn only_the_corners_the_pane_does_not_cut_are_the_frames_own() {
+        assert_eq!(Layout::new(&Stage::default(), PANE).corners(), [true; 4]);
+        assert_eq!(Layout::new(&at(Device::Desktop, 150.), PANE).corners(), [false; 4]);
+        let mut stage = Stage::default();
+        stage.pan_by(PANE, (500., 0.));
+        assert_eq!(Layout::new(&stage, PANE).corners(), [true, false, false, true]);
+    }
+
+    #[test]
+    fn a_stretched_page_covers_exactly_the_frame_it_stands_in_for() {
+        let mut stage = Stage::default();
+        let base = Layout::new(&stage, PANE);
+        stage.zoom_about(PANE, (700., 500.), 140.);
+        for now in [Layout::new(&stage, PANE), base] {
+            let s = now.stretch(&base);
+            let left = now.visible.x + s.view.x * s.scale + s.shift.0;
+            let bottom = now.visible.y + now.visible.height - (s.view.y * s.scale + s.shift.1);
+            assert!(near((left, bottom), (now.placement.origin.0, now.placement.origin.1 + now.frame.1), 0.01), "{now:?}");
+            assert!((s.view.width * s.scale - now.frame.0).abs() < 0.01);
+            let still = (now.visible.x + s.view.x, now.visible.y + now.visible.height - s.view.y - s.view.height);
+            assert!(near(still, base.placement.origin, 0.01), "the view itself moved to {still:?}");
+        }
+        let rest = base.stretch(&base);
+        assert_eq!((rest.scale, rest.shift), (1., (0., 0.)));
+    }
+
+    #[test]
+    fn a_glide_starts_and_ends_where_it_should_and_holds_the_zooms_point_all_the_way() {
+        let mut stage = at(Device::Desktop, 50.);
+        let from = Placement::new(&stage, PANE);
+        let held = from.to_page((300., 200.));
+        stage.zoom_about(PANE, (300., 200.), 200.);
+        let to = Placement::new(&stage, PANE);
+        assert_eq!((from.toward(&to, 0.), from.toward(&to, 1.).scale), (from, to.scale));
+        for step in 0..=10 {
+            let mid = from.toward(&to, step as f32 / 10.);
+            assert!(near(mid.to_page((300., 200.)), held, 2.), "{step}: {:?} for {held:?}", mid.to_page((300., 200.)));
+        }
+        let moved = Placement { origin: (from.origin.0 + 100., from.origin.1), ..from };
+        assert!(close(from.toward(&moved, 0.5).origin.0, from.origin.0 + 50.));
     }
 
     #[test]
@@ -336,17 +560,6 @@ mod tests {
         assert_eq!((layout.percent, layout.frame, layout.offset), (100, (768., 1024.), (0., 0.)));
         assert_eq!(layout.visible, Bounds { x: 0., y: 0., width: 768., height: 1024. });
         assert_eq!(layout.placement.to_pane(layout.visible), layout.visible);
-    }
-
-    #[test]
-    fn scrolling_is_held_to_the_frame_and_a_narrow_overflow_stays_centred_on_the_other_axis() {
-        let stage = Stage { device: Device::Desktop, zoom: Zoom::Percent(150) };
-        let far = Layout::new(&stage, PANE, (9000., 9000.));
-        assert_eq!(far.offset, (-1020., -590.));
-        let wide_pane = Layout::new(&stage, (2500., 700.), (50., 0.));
-        assert_eq!(wide_pane.visible.x, 290.);
-        assert_eq!(wide_pane.visible.width, 1920.);
-        assert_eq!(wide_pane.offset.0, 0.);
     }
 
     #[test]

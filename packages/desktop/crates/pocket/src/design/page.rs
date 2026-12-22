@@ -11,7 +11,7 @@ impl Render for Design {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col();
         if let Some(state) = self.state_in_place_of_library(cx) {
-            return page.child(state).children(self.dialog_view(cx));
+            return page.child(state);
         }
         let body = if self.view.cards.is_empty() { self.nothing_to_show(self.view.empty, cx).into_any_element() } else { self.design_grid(cx) };
         page.children(self.stale_banner(cx))
@@ -21,7 +21,6 @@ impl Render for Design {
             .child(body)
             .children(self.bulk_bar(cx))
             .children(self.floating_menu(cx))
-            .children(self.dialog_view(cx))
     }
 }
 
@@ -81,13 +80,15 @@ impl Desktop {
     pub(crate) fn design_page(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         self.drive_thumbs(cx);
         let names = self.design_names();
-        let width = window.viewport_size().width.as_f32() - self.lead_width(cx) - 2. * crate::desktop::chrome::INSET;
+        let size = window.viewport_size();
+        let width = page_width(size.width.as_f32() - self.lead_width(cx), theme::see_through() || caption::HAS_CAPTION);
         let design = self.browsers.design.clone();
-        let (crumb, right) = design.update(cx, |d, cx| {
+        let (crumb, right, dialog) = design.update(cx, |d, cx| {
             d.sync(&self.agents.design, &names);
             d.width = width;
             d.now_ms = crate::util::now_ms();
-            d.bar(cx)
+            let (crumb, right) = d.bar(cx);
+            (crumb, right, d.dialog_view(size, cx))
         });
         let bar = self.detail_bar(crumb, right, cx).h(px(48.)).border_color(HAIRLINE);
         let palette = (self.overlay == Some(Overlay::Palette)).then(|| {
@@ -97,7 +98,19 @@ impl Desktop {
                 .child(ui::scrim("design-command-scrim").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx))))
                 .child(self.palette_view(cx))
         });
-        div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().bg(CANVAS).child(bar).child(design).children(palette).children(caption::corner())
+        div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .bg(CANVAS)
+            .child(bar)
+            .child(design)
+            .children(dialog)
+            .children(palette)
+            .children(caption::corner())
     }
 
     pub(crate) fn escape_design(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -262,6 +275,11 @@ impl Desktop {
     }
 }
 
+/// The library's width in the `room` beside the sidebar, less the inset and hairline a `framed` page has on each side.
+fn page_width(room: f32, framed: bool) -> f32 {
+    if framed { room - 2. * (crate::desktop::chrome::INSET + 1.) } else { room }
+}
+
 /// What a refused save says on the pane, which keeps the draft.
 fn refusal_text(code: Code, message: &str) -> String {
     match code {
@@ -316,8 +334,14 @@ fn refusal(code: Code, message: &str, doing: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{acked, refusal};
+    use super::{acked, page_width, refusal};
     use agents::design::{Code, Pending};
+
+    #[test]
+    fn a_framed_library_gives_up_18_px_and_a_bare_one_fills_the_room() {
+        assert_eq!(page_width(872., true), 854.);
+        assert_eq!(page_width(872., false), 872.);
+    }
 
     #[test]
     fn a_conflict_says_the_library_moved_and_a_missing_design_names_what_was_attempted() {

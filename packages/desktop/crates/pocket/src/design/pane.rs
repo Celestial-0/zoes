@@ -6,7 +6,7 @@ use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use agents::design::{Design as Record, Pending};
 use gpui_kit::*;
-use workspace::tree::{Edge, PaneId};
+use workspace::tree::{Divider, Edge, Node, PaneId, Tree};
 use workspace::{Place, Tab};
 
 /// A window narrower than this shows the chat or the design, not both.
@@ -35,6 +35,22 @@ fn unheld(panes: impl Iterator<Item = (Slot, bool)>, held: &[Slot]) -> (Vec<Slot
 /// The pane that fills the window when the chat button is pressed: the chat, if the design does now, else the design.
 fn chat_toggle(zoomed: Option<PaneId>, design: PaneId, chat: PaneId) -> PaneId {
     if zoomed == Some(design) { chat } else { design }
+}
+
+/// The chat's share of the width a design opened beside it splits, and the least the design takes of it.
+const CHAT_SHARE: f32 = 0.36;
+const DESIGN_MIN_W: f32 = 410.;
+
+/// Gives a design just split from the only pane, `len` wide, most of the room. Panes the user already arranged keep theirs.
+fn seat_beside_chat(tree: &mut Tree<Tab>, len: f32) {
+    if !matches!(&tree.root, Node::Split { children, .. } if matches!(children[..], [Node::Pane(_), Node::Pane(_)])) {
+        return;
+    }
+    let min_w = |p: &workspace::tree::Pane<Tab>| {
+        let design = p.tabs.iter().any(|t| matches!(t, Tab::Design { .. }));
+        if design { DESIGN_MIN_W } else { crate::panels::min_w(&Default::default(), p.id, true) }
+    };
+    tree.resize(&Divider { path: Vec::new(), i: 0 }, len * CHAT_SHARE, len, min_w);
 }
 
 impl Desktop {
@@ -96,9 +112,14 @@ impl Desktop {
         }
         let narrow = f32::from(window.viewport_size().width) < NARROW;
         let (host, id) = slot.clone();
+        let across = self.panels.read(cx).bounds.w;
         let opened = self.workspace(&tree, cx, |w| {
             let at = w.term_pane();
+            let alone = w.tree.panes().len() == 1;
             w.open_design(&host, &id, Place::Split(at, Edge::Right));
+            if alone && w.tree.panes().len() == 2 {
+                seat_beside_chat(&mut w.tree, across);
+            }
             let (pane, _) = w.design_tab(&host, &id)?;
             if narrow && w.tree.panes().len() > 1 {
                 w.tree.zoomed = Some(pane);
@@ -138,12 +159,19 @@ impl Desktop {
             return div().flex_1().flex().items_center().justify_center().text_color(theme::TEXT_3).child("This design isn't open. Open it from Designs.");
         };
         let covered = self.covers_pages(cx) || !self.toasts.read(cx).covering().is_empty();
-        let (capturing, zoomed) = (self.capturing, self.place(cx).and_then(|t| self.workspaces.read(cx).get(&t)).is_some_and(|w| w.tree.zoomed.is_some()));
+        let capturing = self.capturing;
         editor.update(cx, |e, cx| {
-            (e.covered, e.capturing, e.zoomed) = (covered, capturing, zoomed);
+            (e.covered, e.capturing) = (covered || e.zoom_menu, capturing);
             e.ensure_shot(window, cx);
         });
         div().flex_1().min_h_0().min_w_0().flex().flex_col().child(editor)
+    }
+
+    /// The design's controls at its strip's right end.
+    pub(crate) fn design_strip(&mut self, host: &str, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let editor = self.browsers.design.read(cx).editors.get(&(host.to_string(), id.to_string())).cloned()?;
+        let narrow = f32::from(window.viewport_size().width) < NARROW;
+        Some(editor.update(cx, |e, cx| e.controls(narrow, cx)).into_any_element())
     }
 
     fn on_editor_event(&mut self, slot: &Slot, ev: &EditorEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -174,8 +202,6 @@ impl Desktop {
                 self.retire_chips(slot, *rev, cx);
             }
             EditorEvent::Library => self.resume_design(window, cx),
-            EditorEvent::Close => self.close_design_tab(slot, cx),
-            EditorEvent::Focus => self.toggle_design_focus(slot, cx),
             EditorEvent::Chat => self.toggle_design_chat(slot, cx),
         }
         cx.notify();
@@ -210,17 +236,6 @@ impl Desktop {
     fn retire_chips(&mut self, slot: &Slot, rev: i64, cx: &mut Context<Self>) {
         let Some(agent) = self.browsers.design.read(cx).editors.get(slot).and_then(|e| e.read(cx).picked_into.clone()) else { return };
         self.chat_draft_edit(&agent, cx, |d| super::chip::retire(&mut d.elements, &slot.0, &slot.1, rev));
-    }
-
-    fn close_design_tab(&mut self, slot: &Slot, cx: &mut Context<Self>) {
-        let Some(tree) = self.place(cx) else { return };
-        let (host, id) = slot.clone();
-        self.workspace(&tree, cx, |w| {
-            if let Some((pane, i)) = w.design_tab(&host, &id) {
-                w.close(pane, i);
-            }
-        });
-        self.save_soon(cx);
     }
 
     fn toggle_design_focus(&mut self, slot: &Slot, cx: &mut Context<Self>) {
@@ -416,11 +431,48 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Slot, chat_toggle, design_slots, unheld};
+    use super::{Slot, chat_toggle, design_slots, seat_beside_chat, unheld};
     use workspace::Tab;
+    use workspace::tree::{Edge, Tree, UNIT};
 
     fn slot(id: &str) -> Slot {
         ("local".into(), id.into())
+    }
+
+    fn design(id: &str) -> Tab {
+        Tab::Design { host_id: "local".into(), design_id: id.into() }
+    }
+
+    fn chat_and_design() -> Tree<Tab> {
+        let mut tree = Tree::default();
+        let chat = tree.focused;
+        tree.push(chat, Tab::Term("chat".into()));
+        tree.split(chat, Edge::Right, design("a"));
+        tree
+    }
+
+    fn widths(tree: &Tree<Tab>, len: f32) -> Vec<f32> {
+        tree.layout(UNIT).iter().map(|(_, r)| (r.w * len).round()).collect()
+    }
+
+    #[test]
+    fn a_design_opened_beside_the_only_chat_takes_most_of_the_width() {
+        let mut tree = chat_and_design();
+        seat_beside_chat(&mut tree, 1500.);
+        assert_eq!(widths(&tree, 1500.), [540., 960.]);
+        let mut tree = chat_and_design();
+        seat_beside_chat(&mut tree, 1000.);
+        assert_eq!(widths(&tree, 1000.), [400., 600.], "the chat keeps its minimum");
+    }
+
+    #[test]
+    fn panes_the_user_arranged_keep_their_sizes_when_a_design_joins_them() {
+        let mut tree = chat_and_design();
+        let last = tree.focused;
+        tree.split(last, Edge::Bottom, design("b"));
+        let before = widths(&tree, 1500.);
+        seat_beside_chat(&mut tree, 1500.);
+        assert_eq!(widths(&tree, 1500.), before);
     }
 
     #[test]

@@ -108,7 +108,6 @@ pub(crate) struct Design {
     pub(super) filters: Filters,
     view: View,
     pub(super) picks: Picks,
-    pub(super) selecting: bool,
     load: Load,
     stale: bool,
     offered: bool,
@@ -180,7 +179,6 @@ impl Design {
             filters: Filters::default(),
             view: View::build(&[], &[], &Filters::default(), |_| None),
             picks: Picks::default(),
-            selecting: false,
             load: Load::Idle,
             stale: false,
             offered: false,
@@ -279,7 +277,6 @@ impl Design {
         self.filters.scope = Scope::All;
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
         self.filters.query.clear();
-        self.selecting = false;
         self.picks.clear();
         self.rebuild();
         cx.notify();
@@ -298,8 +295,7 @@ impl Design {
     pub(crate) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.dialog.take().is_some() || self.menu.take().is_some() {
             cx.emit(DesignEvent::FocusRoot);
-        } else if self.selecting || !self.picks.is_empty() {
-            self.selecting = false;
+        } else if self.picks.active() {
             self.picks.clear();
         } else if !self.filters.query.is_empty() {
             self.search.update(cx, |s, cx| s.set_value("", window, cx));
@@ -412,7 +408,6 @@ impl Design {
     /// A move or deletion came back: the selection is spent.
     pub(crate) fn moved(&mut self, cx: &mut Context<Self>) {
         self.picks.clear();
-        self.selecting = false;
         cx.notify();
     }
 

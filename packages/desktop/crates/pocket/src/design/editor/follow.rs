@@ -5,10 +5,9 @@
 use super::Editor;
 use agents::design::agent::Activity;
 use agents::design::follow::{self, Ended, Page, Plan, Why};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 use std::time::Duration;
-use theme::*;
+use theme::provider_name;
 use web::design::{Viewport, aim};
 
 /// How long the page gets to answer a measure.
@@ -45,8 +44,9 @@ impl Aim {
 
 impl Editor {
     /// An activity of the chat this design is bound to, which the gate took.
-    pub(crate) fn agent_activity(&mut self, a: &Activity, name: &str, cx: &mut Context<Self>) {
-        self.follow_name = name.into();
+    pub(crate) fn agent_activity(&mut self, a: &Activity, provider: &str, cx: &mut Context<Self>) {
+        let name = if provider.is_empty() { "The agent" } else { provider_name(provider) };
+        (self.follow_provider, self.follow_name) = (provider.into(), name.into());
         if self.follow.activity(a) == Ended::Failed {
             self.notice = Some(format!("{name} couldn't finish its work on this design."));
         }
@@ -155,24 +155,12 @@ impl Editor {
         }
     }
 
-    /// The line the header says while an agent works, and the trouble it has finding what it named.
+    /// The line the footer says while an agent works, and the trouble it has finding what it named.
     pub(super) fn follow_line(&self) -> Option<String> {
         let phase = self.follow.phase()?;
         let plan = self.follow.plan(Page { rev: self.editing.rev(), ready: self.ready });
         let why = if let Plan::Quiet(why) = plan { Some(why) } else { None };
         let found = !matches!(self.aim, Aim::Missing(_));
         Some(follow::status(&self.follow_name, phase, self.follow.selector(), found, why.filter(|w| matches!(w, Why::Paused | Why::Picked))))
-    }
-
-    pub(super) fn follow_chip(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let line = self.follow_line()?;
-        let paused = self.follow.paused();
-        let label = if paused { "Resume following" } else { "Pause following" };
-        let button = ui::icon_button_sized("design-follow", if paused { "play" } else { "status-paused" }, 24., TEXT_2)
-            .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_follow(cx)));
-        Some(
-            div().min_w_0().flex().items_center().gap(px(2.)).child(div().min_w_0().truncate().text_size(px(12.)).text_color(ACCENT).child(line)).child(button),
-        )
     }
 }

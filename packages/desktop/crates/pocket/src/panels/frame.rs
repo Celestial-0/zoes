@@ -167,6 +167,7 @@ impl Desktop {
             Some(Tab::Term(t)) => {
                 self.summary(t).map(|a| a.id.clone()).and_then(|a| self.delegated_panel(&a, window, cx)).map(|v| v.update(cx, |v, cx| v.trigger(cx)))
             }
+            Some(Tab::Design { host_id, design_id }) => self.design_strip(host_id, design_id, window, cx),
             _ => None,
         };
         let chat = pane.tabs.iter().any(|t| matches!(t, Tab::Term(t) if self.chat_shown(t)));

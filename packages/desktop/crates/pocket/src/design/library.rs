@@ -48,6 +48,18 @@ pub(crate) enum Sort {
     Project,
 }
 
+impl Sort {
+    pub(crate) const ALL: [Sort; 3] = [Sort::Recent, Sort::Name, Sort::Project];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Sort::Recent => "Recent activity",
+            Sort::Name => "Name",
+            Sort::Project => "Project",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Filters {
     /// Project ids, any of them; none is every project.
@@ -221,16 +233,26 @@ pub(crate) fn project_counts(designs: &[Design]) -> HashMap<String, usize> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Picks {
     pub(crate) picked: HashSet<String>,
+    /// Whether Select was pressed; picking a design selects without it.
+    selecting: bool,
     anchor: Option<String>,
 }
 
 impl Picks {
-    pub(crate) fn contains(&self, id: &str) -> bool {
-        self.picked.contains(id)
+    /// Whether the library is in selection: asked for with Select, or holding any pick.
+    pub(crate) fn active(&self) -> bool {
+        self.selecting || !self.picked.is_empty()
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.picked.is_empty()
+    /// Select, or Done when in selection already.
+    pub(crate) fn press_select(&mut self) {
+        let selecting = !self.active();
+        self.clear();
+        self.selecting = selecting;
+    }
+
+    pub(crate) fn contains(&self, id: &str) -> bool {
+        self.picked.contains(id)
     }
 
     pub(crate) fn toggle(&mut self, id: &str) {
@@ -255,6 +277,7 @@ impl Picks {
         self.anchor = self.anchor.take().filter(|id| shown.contains(id.as_str()));
     }
 
+    /// Drops every pick and leaves selection.
     pub(crate) fn clear(&mut self) {
         *self = Self::default();
     }
@@ -402,6 +425,31 @@ mod tests {
             assert_eq!(g.columns, 1, "{width}");
             assert!(g.cell >= 0. && g.preview_height >= 0., "{width}");
         }
+    }
+
+    #[test]
+    fn selection_lasts_while_select_is_on_or_any_design_is_picked_and_clearing_ends_both() {
+        let mut p = Picks::default();
+        assert!(!p.active());
+        p.toggle("a");
+        assert!(p.active(), "a modifier pick selects without Select");
+        p.toggle("a");
+        assert!(!p.active(), "the last such pick taken back ends it");
+        p.press_select();
+        p.toggle("a");
+        p.toggle("a");
+        assert!(p.active(), "Select holds with nothing picked");
+        p.toggle("b");
+        p.clear();
+        assert!(!p.active());
+    }
+
+    #[test]
+    fn done_drops_picks_made_without_select() {
+        let mut p = Picks::default();
+        p.toggle("a");
+        p.press_select();
+        assert_eq!(p, Picks::default());
     }
 
     #[test]
@@ -777,7 +825,7 @@ mod tests {
         let mut picks = Picks::default();
         picks.toggle("a");
         picks.clear();
-        assert!(picks.is_empty());
+        assert!(picks.picked.is_empty());
         picks.range_to(&["a", "b"], "b");
         assert_eq!(picks.targets(&["a", "b"]), ["b"]);
     }

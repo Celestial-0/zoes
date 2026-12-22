@@ -782,6 +782,29 @@ const STEPS: &[(&str, Step)] = &[
             e.apply(window, cx);
         });
     }),
+    ("design-narrow", |d, _, cx| {
+        let (Some(tree), w) = (d.place(cx), d.panels.read(cx).bounds.w) else { return };
+        d.workspace(&tree, cx, |ws| {
+            if let workspace::tree::Node::Split { sizes, .. } = &mut ws.tree.root {
+                *sizes = vec![1. - 410. / w, 410. / w];
+            }
+        });
+    }),
+    ("design-tablet", |d, _, cx| {
+        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.set_device(web::design::Device::Tablet, cx));
+    }),
+    ("design-preview", |d, _, cx| {
+        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.set_mode(web::design::Mode::Preview, cx));
+    }),
+    ("design-source", |d, window, cx| {
+        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.toggle_source(window, cx));
+    }),
+    ("design-zoom-menu", |d, window, cx| {
+        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.open_zoom_menu(window, cx));
+    }),
+    ("design-pick-color", |d, window, cx| {
+        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.color_for_capture("#e44a2c", window, cx));
+    }),
     ("design-undo", |d, _, cx| d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.undo(cx))),
     ("design-save-page", |d, _, cx| {
         if let Some(agent) = d.session().map(str::to_string) {
@@ -795,6 +818,18 @@ const STEPS: &[(&str, Step)] = &[
             p.toggle_project("p-home", cx);
         });
     }),
+    ("design-folder", |d, window, cx| {
+        d.open_design(None, window, cx);
+        d.browsers.design.update(cx, |p, cx| p.pick_scope(crate::design::library::Scope::Folder(format!("{FIXTURE_DESIGN}0000000000f1")), cx));
+    }),
+    ("design-filter", |d, window, cx| {
+        d.open_design(None, window, cx);
+        d.browsers.design.update(cx, |p, cx| p.open_filter(cx));
+    }),
+    ("design-new-folder", |d, window, cx| {
+        d.open_design(None, window, cx);
+        d.browsers.design.update(cx, |p, cx| p.open_dialog(crate::design::Dialog::New { designs: Vec::new() }, window, cx));
+    }),
     ("design-empty-folder", |d, window, cx| {
         d.open_design(None, window, cx);
         d.browsers.design.update(cx, |p, cx| p.pick_scope(crate::design::library::Scope::Folder(format!("{FIXTURE_DESIGN}0000000000f4")), cx));
@@ -803,7 +838,7 @@ const STEPS: &[(&str, Step)] = &[
         d.open_design(None, window, cx);
         d.browsers.design.update(cx, |p, cx| {
             let ids = [1, 5].map(|n| format!("{FIXTURE_DESIGN}{n:012}"));
-            p.selecting = true;
+            p.picks.press_select();
             ids.iter().for_each(|id| p.picks.toggle(id));
             p.menu = Some(crate::design::Menu::Move { ids: ids.to_vec(), at: point(px(640.), px(420.)) });
             cx.notify();
@@ -819,7 +854,7 @@ const STEPS: &[(&str, Step)] = &[
     ("design-selected", |d, window, cx| {
         d.open_design(None, window, cx);
         d.browsers.design.update(cx, |p, cx| {
-            p.selecting = true;
+            p.picks.press_select();
             [1, 2, 4].iter().for_each(|n| p.picks.toggle(&format!("{FIXTURE_DESIGN}{n:012}")));
             cx.notify();
         });

@@ -35,6 +35,59 @@ pub(crate) fn edit(action: Action, value: &str, pick: &Pick) -> Result<Edit, &'s
     }
 }
 
+/// What the edit bar calls an element with `tag`.
+pub(crate) fn kind(tag: &str) -> &'static str {
+    match tag.to_ascii_lowercase().as_str() {
+        "h1" => "Headline",
+        "h2" | "h3" | "h4" | "h5" | "h6" => "Heading",
+        "p" | "blockquote" => "Paragraph",
+        "a" => "Link",
+        "button" => "Button",
+        "img" | "picture" | "svg" | "figure" => "Image",
+        "li" => "List item",
+        "nav" => "Navigation",
+        "header" => "Header",
+        "footer" => "Footer",
+        "span" | "b" | "strong" | "i" | "em" | "small" => "Text",
+        "input" | "textarea" | "select" => "Field",
+        _ => "Element",
+    }
+}
+
+/// Whether `action` with `value` typed would change something; `now` is the element's text.
+pub(crate) fn changes(action: Action, value: &str, now: Option<&str>) -> bool {
+    match action {
+        Action::Text => !value.trim().is_empty() && now.is_none_or(|n| n.trim() != value.trim()),
+        Action::Color => !value.trim().is_empty(),
+        Action::Larger | Action::Smaller => true,
+    }
+}
+
+/// The size an element goes from and to, for the actions that step it.
+pub(crate) fn step(action: Action, px: f32) -> Option<String> {
+    let larger = match action {
+        Action::Larger => true,
+        Action::Smaller => false,
+        Action::Text | Action::Color => return None,
+    };
+    Some(format!("{} → {} px", px.round(), patch::stepped_font(px, larger)))
+}
+
+/// The colour a hex value typed so far names, as `0xRRGGBBAA`, for its swatch. Other CSS colours have none.
+pub(crate) fn hex(value: &str) -> Option<u32> {
+    let digits = value.trim().strip_prefix('#')?;
+    if !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let long: String = match digits.len() {
+        3 | 4 => digits.chars().flat_map(|c| [c, c]).collect(),
+        6 | 8 => digits.into(),
+        _ => return None,
+    };
+    let n = u32::from_str_radix(&long, 16).ok()?;
+    Some(if long.len() == 6 { n << 8 | 0xff } else { n })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Inspection {
     /// Why the source can't be patched for the element, if so.
@@ -130,6 +183,32 @@ mod tests {
         assert!(applied(PAGE.as_bytes(), &p, Action::Text, "  ").is_err());
         assert!(applied(PAGE.as_bytes(), &p, Action::Color, "").is_err());
         assert!(Action::Text.takes_value() && !Action::Larger.takes_value());
+    }
+
+    #[test]
+    fn apply_waits_for_a_text_that_differs_or_a_colour_and_a_step_is_always_ready() {
+        assert!(!changes(Action::Text, "Kyoto ", Some("Kyoto")) && !changes(Action::Text, " ", Some("Kyoto")));
+        assert!(changes(Action::Text, "Osaka", Some("Kyoto")));
+        assert!(!changes(Action::Color, "", None) && changes(Action::Color, "navy", None));
+        assert!(changes(Action::Larger, "", None));
+    }
+
+    #[test]
+    fn a_step_says_the_size_it_goes_from_and_to() {
+        assert_eq!(step(Action::Larger, 64.), Some("64 → 72 px".into()));
+        assert_eq!(step(Action::Smaller, 64.), Some("64 → 57 px".into()));
+        assert_eq!(step(Action::Color, 64.), None);
+    }
+
+    #[test]
+    fn a_swatch_shows_a_whole_hex_colour_and_nothing_while_it_is_half_typed() {
+        assert_eq!((hex("#fc8"), hex(" #ffcc88 "), hex("#ffcc8880")), (Some(0xffcc88ff), Some(0xffcc88ff), Some(0xffcc8880)));
+        assert_eq!([hex("#ffcc8"), hex("#"), hex("navy"), hex("#ggg"), hex("")], [None; 5]);
+    }
+
+    #[test]
+    fn an_element_is_named_by_what_it_is_to_a_reader() {
+        assert_eq!((kind("h1"), kind("H2"), kind("a"), kind("section")), ("Headline", "Heading", "Link", "Element"));
     }
 
     #[test]

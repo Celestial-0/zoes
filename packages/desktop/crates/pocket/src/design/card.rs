@@ -6,7 +6,28 @@ use gpui_kit::*;
 use theme::*;
 
 /// Room under a preview for its title and its line of details.
-pub(super) const CAPTION_H: f32 = 50.;
+pub(super) const CAPTION_H: f32 = 37.;
+/// Between a preview and its caption.
+pub(super) const CAPTION_GAP: f32 = 8.;
+const RADIUS: f32 = 9.;
+const CARD: &str = "design-card";
+
+/// A checkbox in the page's action colour; the caller dresses the empty one for what it sits on.
+pub(super) fn tick(on: bool, size: f32) -> Div {
+    div()
+        .size(px(size))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(size * 0.29))
+        .when(on, |d| d.bg(INDIGO).child(icon("check", 11., ON_INDIGO)))
+}
+
+/// A pick's mark over a preview, legible on any picture.
+fn pick_mark(on: bool) -> Div {
+    tick(on, 17.).border_1().border_color(rgba(0xffffffcc)).when(!on, |d| d.bg(rgba(0x16161688)))
+}
 
 /// A page's outline drawn as grey bars, in the preview's place: no web view is made for a card.
 fn placeholder(width: f32, height: f32) -> Div {
@@ -31,25 +52,32 @@ impl Design {
         let (open, drag_id, menu_id) = (c.id.clone(), c.id.clone(), c.id.clone());
         let title = c.title.clone();
         let tip = c.title.clone();
-        let details = match &c.folder {
-            Some(folder) => format!("{} · {}", c.project, folder),
-            None => c.project.clone(),
-        };
+        let details = format!("{} · {}", c.project, c.folder.as_deref().unwrap_or(agents::design::UNFILED));
+        let frame = div()
+            .absolute()
+            .inset_0()
+            .rounded(px(RADIUS))
+            .map(|d| if picked { d.border_2().border_color(INDIGO) } else { d.border_1().border_color(SEPARATOR) })
+            .group_hover(CARD, |s| s.border_2().border_color(INDIGO));
         let preview = div()
             .relative()
             .w(px(g.cell))
             .h(px(g.preview_height))
             .flex_none()
             .overflow_hidden()
-            .rounded(px(9.))
-            .bg(SURFACE)
-            .shadow(vec![ui::ring(if picked { ACCENT } else { SEPARATOR }, if picked { 2. } else { 1. })])
+            .rounded(px(RADIUS))
+            .bg(FILL_2)
             .child(match self.record(&c.id).and_then(|r| self.thumbs.get(&super::thumbs::Key::new(&super::pane::host_of(r), &r.id, r.content_rev))) {
-                Some(shot) => img(shot).size_full().into_any_element(),
+                Some(shot) => img(shot).size_full().rounded(px(RADIUS)).into_any_element(),
                 None => placeholder(g.cell, g.preview_height).into_any_element(),
             })
-            .when(self.selecting || picked, |d| d.child(div().absolute().top(px(8.)).left(px(8.)).child(ui::checkbox(picked))));
-        let more = ui::icon_button_sized(SharedString::from(format!("design-move-{id}")), "folder", 22., TEXT_3)
+            .child(frame)
+            .when(self.picks.active(), |d| d.child(div().absolute().top(px(8.)).left(px(8.)).child(pick_mark(picked))));
+        let more = ui::glyph_frame(SharedString::from(format!("design-move-{id}")), 23., 24., 7.)
+            .absolute()
+            .top(px(-3.))
+            .right_0()
+            .child(icon("more", 14., TEXT_2))
             .tooltip(|window, cx| Tooltip::new("Move to…").build(window, cx))
             .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                 cx.stop_propagation();
@@ -57,30 +85,43 @@ impl Design {
                 cx.notify();
             }));
         let caption = div()
+            .relative()
             .w_full()
             .h(px(CAPTION_H))
+            .px(px(2.))
             .flex()
             .flex_col()
-            .gap(px(2.))
-            .child(div().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(title))
+            .gap(px(3.))
+            .child(
+                div()
+                    .when(!self.picks.active(), |d| d.pr(px(22.)))
+                    .truncate()
+                    .text_size(px(13.))
+                    .line_height(px(18.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(TEXT)
+                    .child(title),
+            )
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(6.))
                     .text_size(px(11.5))
+                    .line_height(px(16.))
                     .text_color(if c.project_available { TEXT_3 } else { TEXT_4 })
                     .child(div().flex_1().min_w_0().truncate().child(details))
-                    .child(div().flex_none().text_color(TEXT_4).child(crate::util::ago_long(c.updated_at, self.now_ms)))
-                    .child(more),
-            );
+                    .child(div().flex_none().text_size(px(11.)).text_color(TEXT_3).child(crate::util::ago_long(c.updated_at, self.now_ms))),
+            )
+            .children((!self.picks.active()).then_some(more));
         div()
             .id(SharedString::from(format!("design-card-{id}")))
+            .group(CARD)
             .w(px(g.cell))
             .flex()
             .flex_col()
             .flex_none()
-            .gap(px(8.))
+            .gap(px(CAPTION_GAP))
             .cursor_pointer()
             .child(preview)
             .child(caption)
@@ -101,7 +142,7 @@ impl Design {
         let visible: Vec<&str> = visible.iter().map(String::as_str).collect();
         if modifiers.shift {
             self.picks.range_to(&visible, id);
-        } else if modifiers.secondary(cx) || self.selecting {
+        } else if modifiers.secondary(cx) || self.picks.active() {
             self.picks.toggle(id);
         } else {
             return cx.emit(DesignEvent::Open(id.to_string()));
