@@ -46,7 +46,7 @@ impl Pill {
 
 /// What the zoom menu offers: a percentage, or the fit when none, and its shortcut.
 const ZOOMS: [(Option<u16>, &str, Option<&str>); 5] =
-    [(None, "Fit", Some("⌘0")), (Some(50), "50%", None), (Some(100), "100%", Some("⌘1")), (Some(150), "150%", None), (Some(200), "200%", None)];
+    [(None, "Fit", Some("⌘0")), (Some(50), "50%", None), (Some(100), "100%", Some("⇧0")), (Some(150), "150%", None), (Some(200), "200%", None)];
 
 /// Whether the menu checks the entry for `entry`: the fit while it holds, else the percentage shown.
 fn chosen(entry: Option<u16>, fit: bool, percent: Option<u16>) -> bool {
@@ -99,6 +99,32 @@ fn footer(news: News, rest: String, hint: Option<&str>, width: f32) -> Footer {
     }
 }
 
+/// What the pane shows, for what its footer says when nothing else is up.
+enum Shows {
+    /// The source, in a build that can't draw the page.
+    OnlySource,
+    Source {
+        shortened: bool,
+    },
+    Preview,
+    Page {
+        rev: i64,
+        /// Whether a click picks an element.
+        picks: bool,
+    },
+}
+
+/// The footer's own line in a pane `width` wide, and a hint.
+fn quiet(shows: Shows, width: f32) -> (String, Option<&'static str>) {
+    match shows {
+        Shows::OnlySource => ("This build can't draw designs, so you see the source. Export gives you the file.".into(), Some("Read only")),
+        Shows::Source { shortened: true } => ("Source".into(), Some("Read only · long data URIs are shortened")),
+        Shows::Source { shortened: false } => ("Source".into(), Some("Read only")),
+        Shows::Preview => ("Preview".into(), (width > 510.).then_some("Follow links in the page")),
+        Shows::Page { rev, picks } => (format!("Revision {rev}"), picks.then_some("Click an element to add it to chat")),
+    }
+}
+
 fn trouble(phase: &Phase) -> Option<String> {
     match phase {
         Phase::Failed(why) => Some(format!("Couldn't save: {why}")),
@@ -122,8 +148,19 @@ fn rule(space: f32) -> Div {
     div().w(px(1.)).h(px(15.)).mx(px(space)).flex_none().bg(SEPARATOR_STRONG)
 }
 
+/// The fill of the tool, device or action in use: the fill tokens all but vanish on a light bar.
+fn chosen_fill() -> Hsla {
+    Hsla::from(TEXT).opacity(0.12)
+}
+
 fn pick(id: &'static str, glyph: &'static str, width: f32, on: bool, says: String) -> Stateful<Div> {
-    ui::glyph_frame(id, width, BUTTON_H, 8.).when(on, |d| d.bg(FILL_3)).child(icon(glyph, 16., if on { TEXT } else { TEXT_2 })).tooltip(tip(says))
+    // The play glyph is drawn smaller in its box than the others.
+    let size = if glyph == "play" { 19. } else { 16. };
+    ui::glyph_frame(id, width, BUTTON_H, 8.)
+        .relative()
+        .children(on.then(|| div().absolute().inset_0().rounded(px(8.)).bg(chosen_fill())))
+        .child(icon(glyph, size, if on { TEXT } else { TEXT_2 }))
+        .tooltip(tip(says))
 }
 
 fn keyed(name: &str, keys: &str) -> String {
@@ -162,7 +199,7 @@ impl Editor {
                 pick(id, glyph, pill.button, false, keyed(name, keys)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.zoom(Some(up), cx)))
             })
         };
-        let (minus, plus) = (step("design-zoom-out", "minus", "Zoom out", "⌘-", false), step("design-zoom-in", "plus", "Zoom in", "⌘+", true));
+        let (minus, plus) = (step("design-zoom-out", "minus", "Zoom out", "⌘-", false), step("design-zoom-in", "plus", "Zoom in", "⌘=", true));
         let bar = floating(div())
             .flex()
             .items_center()
@@ -185,9 +222,9 @@ impl Editor {
             .text_color(if open { TEXT } else { TEXT_2 })
             .when(open, |d| d.bg(FILL_3))
             .when(!open, |d| d.tooltip(tip("Zoom")))
-            .on_hover(cx.listener(|this, near: &bool, window, cx| this.near_zoom(*near, window, cx)))
+            .on_hover(cx.listener(|this, near: &bool, _, cx| this.near_zoom(*near, cx)))
             .child(self.percent().map_or("Fit".to_string(), |p| format!("{p}%")));
-        let trigger = ui::popover_trigger(trigger, open, cx.listener(|this, _: &MouseDownEvent, window, cx| this.open_zoom_menu(window, cx)));
+        let trigger = ui::popover_trigger(trigger, open, cx.listener(|this, _: &MouseDownEvent, _, cx| this.open_zoom_menu(cx)));
         div().relative().flex_none().child(trigger).children(open.then(|| {
             div()
                 .absolute()
@@ -221,12 +258,13 @@ impl Editor {
     }
 
     pub(super) fn status(&self, cx: &mut Context<Self>) -> Div {
-        let hint = match (self.viewing_source, self.mode(), self.selected.is_some()) {
-            (true, ..) => Some("Read only"),
-            (false, Mode::Select, false) if self.tool() == Tool::Select => Some("Click an element to add it to chat"),
-            _ => None,
+        let shows = match (self.viewing_source, self.mode()) {
+            (true, _) if !web::design::SUPPORTED => Shows::OnlySource,
+            (true, _) => Shows::Source { shortened: self.source_shortened },
+            (false, Mode::Preview) => Shows::Preview,
+            (false, Mode::Select) => Shows::Page { rev: self.rev(), picks: self.tool() == Tool::Select },
         };
-        let rest = if self.viewing_source { "Source".to_string() } else { format!("Revision {}", self.rev()) };
+        let (rest, hint) = quiet(shows, self.width());
         let news = News {
             trouble: trouble(self.phase()),
             editing: self.selected.as_ref().filter(|_| !self.viewing_source).map(|s| format!("Editing {}", edit::kind(&s.pick.tag).to_lowercase())),
@@ -260,7 +298,7 @@ impl Editor {
                 let (id, glyph, label) =
                     if self.follow.paused() { ("design-resume", "play", "Resume following") } else { ("design-pause", "pause", "Pause following") };
                 let toggle = ui::glyph_frame(id, 22., 22., 6.)
-                    .child(icon(glyph, 12., TEXT_2))
+                    .child(icon(glyph, 14., TEXT_2))
                     .tooltip(tip(label))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_follow(cx)));
                 let mark = if self.follow_provider.is_empty() {
@@ -381,7 +419,7 @@ impl Editor {
                 .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if on { TEXT } else { TEXT_2 })
-                .when(on, |d| d.bg(FILL_3))
+                .when(on, |d| d.bg(chosen_fill()))
                 .when(!on, |d| d.hover(|s| s.bg(FILL_2)))
                 .when(short != label, |d| d.tooltip(tip(label)))
                 .child(short)
@@ -435,7 +473,7 @@ impl Editor {
 
 #[cfg(test)]
 mod tests {
-    use super::{Footer, Left, News, Pill, ZOOMS, chosen, footer};
+    use super::{Footer, Left, News, Pill, Shows, ZOOMS, chosen, footer, quiet};
 
     #[test]
     fn the_pill_fits_every_pane_a_split_can_make() {
@@ -451,6 +489,21 @@ mod tests {
         assert_eq!(checked(true, Some(100)), ["Fit"]);
         assert_eq!(checked(false, Some(100)), ["100%"]);
         assert!(checked(false, Some(63)).is_empty());
+    }
+
+    #[test]
+    fn the_footer_names_what_the_pane_shows_and_hints_at_what_it_takes() {
+        assert_eq!(quiet(Shows::Preview, 700.), ("Preview".into(), Some("Follow links in the page")));
+        assert_eq!(quiet(Shows::Preview, 500.).1, None);
+        assert_eq!(quiet(Shows::Page { rev: 3, picks: true }, 500.), ("Revision 3".into(), Some("Click an element to add it to chat")));
+        assert_eq!(quiet(Shows::Page { rev: 3, picks: false }, 700.).1, None);
+    }
+
+    #[test]
+    fn the_source_says_its_data_uris_are_shortened_only_when_they_are() {
+        assert_eq!(quiet(Shows::Source { shortened: true }, 700.).1, Some("Read only · long data URIs are shortened"));
+        assert_eq!(quiet(Shows::Source { shortened: false }, 700.).1, Some("Read only"));
+        assert!(quiet(Shows::OnlySource, 700.).0.contains("can't draw designs"));
     }
 
     fn says(news: News, width: f32) -> Footer {

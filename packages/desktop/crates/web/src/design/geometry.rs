@@ -72,13 +72,14 @@ pub struct Stage {
     pub pan: (f32, f32),
 }
 
-/// The largest whole percentage at which `viewport` fits `room`, never above 100.
-pub fn fit_percent(viewport: Viewport, room: (f32, f32)) -> u16 {
+/// The percentage at which `viewport` is as wide as fits `room` in whole pixels, never above 100.
+pub fn fit_percent(viewport: Viewport, room: (f32, f32)) -> f32 {
     if room.0.is_nan() || room.1.is_nan() {
-        return MIN_ZOOM;
+        return MIN_ZOOM.into();
     }
-    let ratio = (room.0 / viewport.width as f32).min(room.1 / viewport.height as f32);
-    ((ratio * 100.).floor() as u16).clamp(MIN_ZOOM, 100)
+    let width = viewport.width as f32;
+    let widest = room.0.min(room.1 * width / viewport.height as f32).floor();
+    (widest / width * 100.).clamp(MIN_ZOOM.into(), 100.)
 }
 
 impl Stage {
@@ -88,7 +89,7 @@ impl Stage {
 
     pub fn percent(&self, available: (f32, f32)) -> f32 {
         match self.zoom {
-            Zoom::Fit => fit_percent(self.viewport(), (available.0 - 2. * GUTTER, available.1 - ABOVE - BELOW - SLACK)).into(),
+            Zoom::Fit => fit_percent(self.viewport(), (available.0 - 2. * GUTTER, available.1 - ABOVE - BELOW - SLACK)),
             Zoom::Percent(p) => p.clamp(MIN_ZOOM.into(), MAX_ZOOM.into()),
         }
     }
@@ -350,19 +351,25 @@ mod tests {
     }
 
     #[test]
-    fn fit_picks_the_largest_whole_percent_that_fits_and_never_enlarges() {
-        let desktop = Device::Desktop.viewport();
-        assert_eq!(fit_percent(desktop, (640., 430.)), 50);
-        assert_eq!(fit_percent(desktop, (900., 700.)), 70);
-        assert_eq!(fit_percent(desktop, (4000., 4000.)), 100);
-        assert_eq!(fit_percent(Device::Phone.viewport(), (900., 700.)), 82);
+    fn fit_takes_all_the_room_and_never_enlarges() {
+        // A whole percentage would leave up to 12 px of a desktop frame's width unused.
+        for (device, room, frame) in [
+            (Device::Desktop, (649., 660.), (649., 437.)),
+            (Device::Desktop, (649.7, 660.), (649., 437.)),
+            (Device::Desktop, (2000., 660.), (982., 660.)),
+            (Device::Phone, (900., 700.), (323., 700.)),
+            (Device::Desktop, (4000., 4000.), (1280., 860.)),
+        ] {
+            let stage = at(device, fit_percent(device.viewport(), room));
+            assert_eq!(stage.frame(PANE), frame, "{device:?} in {room:?}");
+        }
     }
 
     #[test]
     fn fit_survives_a_pane_with_no_room() {
-        assert_eq!(fit_percent(Device::Desktop.viewport(), (0., 0.)), MIN_ZOOM);
-        assert_eq!(fit_percent(Device::Desktop.viewport(), (f32::NAN, 500.)), MIN_ZOOM);
-        assert_eq!(fit_percent(Device::Desktop.viewport(), (f32::INFINITY, f32::INFINITY)), 100);
+        assert_eq!(fit_percent(Device::Desktop.viewport(), (0., 0.)), 10.);
+        assert_eq!(fit_percent(Device::Desktop.viewport(), (f32::NAN, 500.)), 10.);
+        assert_eq!(fit_percent(Device::Desktop.viewport(), (f32::INFINITY, f32::INFINITY)), 100.);
         for available in [(0., 0.), (10., 10.), (60., 5.)] {
             let layout = Layout::new(&Stage::default(), available);
             assert!(layout.visible.width >= 0. && layout.visible.height >= 0., "{available:?}: {layout:?}");
@@ -376,7 +383,7 @@ mod tests {
                 let layout = Layout::new(&Stage { device, ..Stage::default() }, available);
                 let v = layout.visible;
                 assert_eq!((v.width, v.height), layout.frame, "{device:?} in {available:?}");
-                assert!(v.x >= GUTTER - 1. && v.x + v.width <= available.0 - GUTTER + 1., "{device:?} in {available:?}: {v:?}");
+                assert!(v.x >= GUTTER && v.x + v.width <= available.0 - GUTTER, "{device:?} in {available:?}: {v:?}");
                 assert!(v.y >= ABOVE && v.y + v.height <= available.1 - BELOW, "{device:?} in {available:?}: {v:?}");
             }
         }
@@ -386,8 +393,8 @@ mod tests {
     fn the_prototypes_pane_fits_a_desktop_frame_as_the_prototype_does() {
         // Its stage is 725 × 808 with the tools' 62 px counted in, and draws the frame 26 px in and 160 px down.
         let layout = Layout::new(&Stage::default(), (725., 808. - 62.));
-        assert_eq!(layout.percent, 52);
-        assert!(near((layout.visible.x, layout.visible.y), (30., 163.), 1.), "{:?}", layout.visible);
+        assert_eq!(layout.percent, 53);
+        assert!(near((layout.visible.x, layout.visible.y), (26., 160.), 1.), "{:?}", layout.visible);
     }
 
     #[test]
@@ -395,10 +402,10 @@ mod tests {
         let mut stage = Stage::default();
         let fit = stage.percent(PANE);
         stage.step(PANE, true);
-        assert_eq!(stage.zoom, Zoom::Percent(fit + 10.));
+        assert_eq!(stage.zoom, Zoom::Percent(fit.round() + 10.));
         stage.step(PANE, false);
         stage.step(PANE, false);
-        assert_eq!(stage.zoom, Zoom::Percent(fit - 10.));
+        assert_eq!(stage.zoom, Zoom::Percent(fit.round() - 10.));
         let max = f32::from(MAX_ZOOM);
         stage.zoom_to(PANE, max);
         stage.step(PANE, true);

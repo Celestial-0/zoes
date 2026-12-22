@@ -45,6 +45,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     ok &= sizing(&parent, &mut report)?;
     ok &= canvas(&parent, &mut report)?;
     ok &= hand(&parent, &window, &mut report)?;
+    ok &= typing(&parent, &window, &mut report)?;
     ok &= selection(&parent, &out, &mut report)?;
     ok &= stepping(&parent, &mut report)?;
     ok &= pointer(&parent, &out, &mut report)?;
@@ -550,15 +551,19 @@ fn canvas(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::err
         ("=", ", metaKey: true"),
         ("-", ", metaKey: true"),
         ("0", ", metaKey: true"),
+        (")", ", code: 'Digit0', shiftKey: true"),
+        ("!", ", code: 'Digit1', shiftKey: true"),
         ("1", ", metaKey: true"),
+        ("0", ", code: 'Digit0'"),
         ("x", ""),
         ("c", ", metaKey: true"),
         ("v", ", metaKey: true"),
     ] {
         heard.extend(done(&surface, &events, &key(k, options)));
     }
-    let want = [Shortcut::Select, Shortcut::Hand, Shortcut::Preview, Shortcut::In, Shortcut::Out, Shortcut::Fit, Shortcut::Actual].map(Gesture::Key);
-    check(report, heard == want, "V H P and Cmd with = - 0 1 are reported, and X, Cmd+C and Cmd+V aren't", &heard)?;
+    let want =
+        [Shortcut::Select, Shortcut::Hand, Shortcut::Preview, Shortcut::In, Shortcut::Out, Shortcut::Fit, Shortcut::Actual, Shortcut::Fit].map(Gesture::Key);
+    check(report, heard == want, "V H P, Cmd with = - 0 and Shift with 0 1 are reported, and X, 0, Cmd+1, Cmd+C and Cmd+V aren't", &heard)?;
     let got = done(&surface, &events, &format!("{} {}", key(" ", ""), key(" ", "").replace("keydown", "keyup")));
     check(report, got == [Gesture::Hold(true), Gesture::Hold(false)], "Space down and up holds and drops the hand", &got)?;
 
@@ -578,13 +583,13 @@ fn canvas(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::err
 fn hand(parent: &Parent, window: &objc2_app_kit::NSWindow, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
     use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
     use objc2_foundation::NSPoint;
-    writeln!(report, "== A drag made of real AppKit events (Preview mode, middle of the page) ==")?;
+    writeln!(report, "== A drag made of real AppKit events (Select mode, middle of the page) ==")?;
     let mut ok = true;
     for percent in [50., 100.] {
         let (surface, events) = open_surface(parent)?;
         lay(&surface, &at(Device::Desktop, percent));
-        surface.load(binding(), KYOTO.as_bytes(), Mode::Preview);
-        until("the Kyoto preview", 20, || ready(&events))?;
+        surface.load(binding(), KYOTO.as_bytes(), Mode::Select);
+        until("the Kyoto page", 20, || ready(&events))?;
         surface.grip(true);
         pump(300);
         let content = window.contentView().ok_or("no content view")?;
@@ -630,6 +635,77 @@ fn hand(parent: &Parent, window: &objc2_app_kit::NSWindow, report: &mut String) 
     Ok(ok)
 }
 
+const FORM: &str = "<!doctype html><body><input id=i><script>window.heard = []; addEventListener('keydown', e => setTimeout(() => heard.push([e.key, e.defaultPrevented])));</script>";
+
+/// Keys made by AppKit and given to a previewed page with a field: the page keeps all but the canvas's own with Cmd.
+fn typing(parent: &Parent, window: &objc2_app_kit::NSWindow, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+    use objc2_foundation::{NSPoint, NSString};
+    writeln!(report, "== Real AppKit keys in Preview (a page with a field) ==")?;
+    let (surface, events) = open_surface(parent)?;
+    lay(&surface, &at(Device::Desktop, 50.));
+    surface.load(binding(), FORM.as_bytes(), Mode::Preview);
+    until("the form", 20, || ready(&events))?;
+    pump(300);
+    let view = window.contentView().and_then(|v| v.hitTest(NSPoint::new(450., 420.))).ok_or("no view under the pointer")?;
+    window.makeFirstResponder(Some(&view));
+    let press = |chars: &str, code: u16, flags: NSEventModifierFlags| -> Result<(), Box<dyn std::error::Error>> {
+        let chars = NSString::from_str(chars);
+        for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
+            let event =
+                NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+                    kind,
+                    NSPoint::new(450., 420.),
+                    flags,
+                    0.,
+                    window.windowNumber(),
+                    None,
+                    &chars,
+                    &chars,
+                    false,
+                    code,
+                )
+                .ok_or("no event")?;
+            if kind == NSEventType::KeyDown {
+                view.keyDown(&event)
+            } else {
+                view.keyUp(&event)
+            }
+            pump(60);
+        }
+        Ok(())
+    };
+    let (plain, shift) = (NSEventModifierFlags::empty(), NSEventModifierFlags::Shift);
+    let own = [(" ", 49, plain), ("v", 9, plain), ("h", 4, plain), ("p", 35, plain), (")", 29, shift), ("!", 18, shift)];
+    let mut ok = true;
+    for (place, focus, want) in [("in a field", "i.focus(); 1", " vhp)!"), ("outside it", "i.blur(); i.value = ''; heard.length = 0; 1", "")] {
+        probe(&surface, focus);
+        let from = events.borrow().len();
+        for (chars, code, flags) in own {
+            press(chars, code, flags)?;
+        }
+        let got = gestures(&events, from);
+        let typed = probe(&surface, "i.value").and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+        let heard = probe(&surface, "JSON.stringify(heard)").and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+        let left = heard.matches("false").count() == own.len() && !heard.contains("true");
+        let pass = got.is_empty() && typed == want && left;
+        ok &= pass;
+        writeln!(
+            report,
+            "  {} {place}, Space V H P Shift+0 Shift+1 are the page's: typed {typed:?}, heard {heard}, reported {got:?}",
+            if pass { "ok  " } else { "FAIL" }
+        )?;
+    }
+    let from = events.borrow().len();
+    press("=", 24, NSEventModifierFlags::Command)?;
+    let got = gestures(&events, from);
+    let pass = got == [Gesture::Key(Shortcut::In)];
+    ok &= pass;
+    writeln!(report, "  {} Cmd+= still zooms: {got:?}", if pass { "ok  " } else { "FAIL" })?;
+    writeln!(report)?;
+    Ok(ok)
+}
+
 fn selection(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
     writeln!(report, "== Selection box (Select mode, Kyoto fixture) ==")?;
     let mut ok = true;
@@ -656,8 +732,8 @@ fn selection(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, B
     pump(200);
     let seen = state();
     check(report, same(&list(&seen["box"]), &real()), "a click boxes the element", &list(&seen["box"]))?;
-    check(report, seen["handles"].as_array().is_some_and(|h| h.len() == 4), "with four corner handles and its size", &seen["says"].as_str())?;
-    check(report, seen["hover"].is_null(), "and no hover box on top of it", &seen["hover"].is_null())?;
+    check(report, seen["handles"].as_array().is_some_and(|h| h.len() == 4), "with four corner handles", &seen["handles"])?;
+    check(report, seen["hover"].is_null() && seen["tip"].is_null(), "and no hover box or label over the page's own words", &seen["tip"])?;
     let shown = block_on(surface.snapshot_with_overlays(wait))?;
     std::fs::write(out.join("selected.png"), &shown.png)?;
     let hidden = block_on(surface.snapshot(wait))?;

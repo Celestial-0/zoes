@@ -18,7 +18,6 @@
   let box = null;
   let tip = null;
   let picked = null;
-  let badge = null;
   let cursor = null;
   let outline = null;
   let bubble = null;
@@ -60,13 +59,12 @@
       .bubble{position:absolute;white-space:nowrap;padding:4px 10px;border-radius:4px 12px 12px 12px;font:600 12px/16px -apple-system,system-ui,sans-serif;color:#fff;background:#6557da}
     </style>
     <div class="box"></div><div class="mark outline"><i></i><i></i><i></i><i></i></div>
-    <div class="mark picked"><i></i><i></i><i></i><i></i></div><div class="tip badge"></div><div class="tip name"></div>
+    <div class="mark picked"><i></i><i></i><i></i><i></i></div><div class="tip"></div>
     <div class="cursor"><div class="arrow"><svg viewBox="0 0 26 28"><path d="M2 2L23 16L13 17L8 26Z" fill="#7062e6" stroke="#fff" stroke-width="1.45"/></svg><div class="bubble"></div></div></div>`;
     host.style.setProperty('--u', 1 / scale);
     box = root.querySelector('.box');
-    tip = root.querySelector('.name');
+    tip = root.querySelector('.tip');
     picked = root.querySelector('.picked');
-    badge = root.querySelector('.badge');
     outline = root.querySelector('.outline');
     cursor = root.querySelector('.cursor');
     bubble = root.querySelector('.bubble');
@@ -118,17 +116,15 @@
     return el instanceof HTMLElement ? el : null;
   };
 
-  const sized = (r) => Math.round(r.width) + ' × ' + Math.round(r.height);
-
   // Puts a label of the screen's own size by a box, inside the viewport.
-  const beside = (node, r, text, below) => {
+  const beside = (node, r, text) => {
     const u = 1 / scale;
     node.textContent = text;
     node.style.display = 'block';
     const [w, h] = [node.offsetWidth * u, node.offsetHeight * u];
-    const [over, under] = [r.top - h - 6 * u, r.bottom + 8 * u];
-    const top = below ? (under + h <= innerHeight ? under : over) : over >= 0 ? over : under;
-    node.style.left = Math.min(Math.max(0, below ? r.left + (r.width - w) / 2 : r.left), Math.max(0, innerWidth - w)) + 'px';
+    const over = r.top - h - 6 * u;
+    const top = over >= 0 ? over : r.bottom + 8 * u;
+    node.style.left = Math.min(Math.max(0, r.left), Math.max(0, innerWidth - w)) + 'px';
     node.style.top = Math.min(Math.max(0, top), Math.max(0, innerHeight - h)) + 'px';
   };
 
@@ -143,7 +139,7 @@
     const r = el.getBoundingClientRect();
     place(r, box);
     box.style.display = 'block';
-    beside(tip, r, tagOf(el) + '  ' + sized(r), false);
+    beside(tip, r, tagOf(el) + '  ' + Math.round(r.width) + ' × ' + Math.round(r.height));
   };
 
   const select = (el) => {
@@ -151,13 +147,11 @@
     if (!selected && !root) return;
     ensure();
     if (!selected) {
-      picked.style.display = badge.style.display = 'none';
+      picked.style.display = 'none';
       return;
     }
-    const r = selected.getBoundingClientRect();
-    place(r, picked);
+    place(selected.getBoundingClientRect(), picked);
     picked.style.display = 'block';
-    beside(badge, r, sized(r), true);
   };
 
   // The viewport is the device's whatever the system's scrollbar setting, so a page lays out at the width it is shown at.
@@ -222,7 +216,8 @@
   }, { capture: true, passive: false });
   addEventListener('gestureend', (e) => heard(e) && take(e), { capture: true, passive: false });
 
-  const grabs = (e) => e.button === 1 || (e.button === 0 && (hand || space));
+  // In Preview a drag, and every key without ⌘, is the page's own.
+  const grabs = (e) => mode === 'select' && (e.button === 1 || (e.button === 0 && (hand || space)));
   addEventListener('pointerdown', (e) => {
     if (!heard(e)) return;
     post({ kind: 'press' });
@@ -259,31 +254,31 @@
     const el = e.target instanceof Element ? e.target : null;
     return !!el && (el.isContentEditable || !!el.closest('input,textarea,select,[contenteditable]'));
   };
-  const pressable = (e) => e.target instanceof Element && !!e.target.closest('a,button,summary,audio,video,[tabindex],[role]');
   const hold = (down) => {
     if (space !== down) post({ kind: 'hold', down });
     space = down;
     grip();
   };
-  const SCALE = { '=': 'in', '+': 'in', '-': 'out', _: 'out', 0: 'fit', 1: 'actual' };
+  const SCALE = { '=': 'in', '+': 'in', '-': 'out', _: 'out', 0: 'fit' };
   const TOOL = { v: 'select', h: 'hand', p: 'preview' };
+  const SHIFTED = { Digit0: 'actual', Digit1: 'fit' };
   addEventListener('keydown', (e) => {
     if (!heard(e)) return;
     const command = e.metaKey && !e.ctrlKey && !e.altKey;
-    const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
-    const key = command ? SCALE[e.key] : mode === 'select' && plain && !typing(e) ? TOOL[e.key.toLowerCase()] : undefined;
+    const bare = mode === 'select' && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e);
+    const key = command ? SCALE[e.key] : !bare ? undefined : e.shiftKey ? SHIFTED[e.code] : TOOL[e.key.toLowerCase()];
     if (key) {
       take(e);
       if (!e.repeat || command) post({ kind: 'key', key });
-    } else if (e.key === ' ' && plain && !typing(e) && (mode === 'select' || !pressable(e))) {
-      // Stops the page scrolling under the hand; in Preview its own scripts still hear the key.
+    } else if (e.key === ' ' && bare && !e.shiftKey) {
+      // Stops the page scrolling under the hand.
       e.preventDefault();
       if (!e.repeat) hold(true);
     }
   }, true);
   // Space may have gone down with the keys in the app, and come up here once a press brought them to the page.
   addEventListener('keyup', (e) => {
-    if (heard(e) && e.key === ' ' && !typing(e)) {
+    if (mode === 'select' && e.key === ' ' && !typing(e)) {
       space = false;
       post({ kind: 'hold', down: false });
       grip();

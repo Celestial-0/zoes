@@ -7,6 +7,7 @@ use theme::*;
 
 mod bot_face;
 mod change_size;
+mod dot_grid;
 pub mod ease;
 pub mod mascot;
 mod morph;
@@ -20,6 +21,7 @@ mod step_mark;
 mod switch;
 pub use bot_face::{Eyes, Face, FaceTone, Light, bot_face};
 pub use change_size::change_size;
+pub use dot_grid::{DOT, DOT_STEP, DotGrid};
 pub use mascot::{Acc, Body, Look, Mood, hopping, mascot};
 pub use morph::{MORPH, morph};
 pub use own_view::{OwnView, own_view};

@@ -58,15 +58,12 @@ impl EventEmitter<DesignEvent> for Design {}
 pub(super) enum Menu {
     Filter,
     Sort,
-    /// Where to move `ids`, opened from a card or the bulk bar.
-    Move {
-        ids: Vec<String>,
-        at: Point<Pixels>,
-    },
-    Folder {
-        id: String,
-        at: Point<Pixels>,
-    },
+    /// Where to move the design of this card.
+    Move(String),
+    /// Where to move the picked designs, opened from the bulk bar.
+    MovePicked,
+    /// What to do with this folder.
+    Folder(String),
 }
 
 /// A dialog over the page, at most one.
@@ -95,7 +92,17 @@ impl Render for DragDesigns {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         use theme::*;
         let label = if self.ids.len() == 1 { self.title.clone() } else { format!("{} designs", self.ids.len()) };
-        div().h(px(28.)).px(px(10.)).flex().items_center().rounded(px(8.)).bg(POPOVER).text_size(px(12.5)).text_color(TEXT).child(label)
+        div()
+            .h(px(28.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .rounded(px(8.))
+            .bg(POPOVER)
+            .shadow(vec![ui::ring(SEPARATOR_STRONG, 1.), ui::shadow(SHADOW, 4., 12.)])
+            .text_size(px(12.5))
+            .text_color(TEXT)
+            .child(label)
     }
 }
 
@@ -145,7 +152,7 @@ pub(crate) struct Design {
 impl Design {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search designs"));
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Folder name"));
+        let name = cx.new(|cx| InputState::new(window, cx));
         let subs = vec![
             cx.subscribe(&search, |this, input, ev: &InputEvent, cx| {
                 match ev {
@@ -234,6 +241,15 @@ impl Design {
         self.view = View::build(&self.designs, &self.folders, &self.filters, |id| names.get(id).cloned());
         let visible = self.view.visible_ids();
         self.picks.keep(&visible);
+        let hangs = match &self.menu {
+            Some(Menu::Move(id)) => visible.contains(&id.as_str()),
+            Some(Menu::MovePicked) => !self.picks.picked.is_empty(),
+            Some(Menu::Folder(id)) => self.folders.iter().any(|f| &f.id == id),
+            Some(Menu::Filter | Menu::Sort) | None => true,
+        };
+        if !hangs {
+            self.menu = None;
+        }
     }
 
     /// Forgets what the new catalog no longer holds: a folder in scope, a dialog on a folder that went.

@@ -1,4 +1,5 @@
 use super::library::{Card, Grid};
+use super::menus::{Side, hung};
 use super::{Design, DesignEvent, DragDesigns, Menu};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -10,7 +11,14 @@ pub(super) const CAPTION_H: f32 = 37.;
 /// Between a preview and its caption.
 pub(super) const CAPTION_GAP: f32 = 8.;
 const RADIUS: f32 = 9.;
+/// How tall the ellipsis of a card or a folder is, which its menu hangs clear of.
+pub(super) const MORE_H: f32 = 24.;
 const CARD: &str = "design-card";
+
+/// The line around a card or a tile. On white the usual separator is lost beside a pale page.
+pub(super) fn edge() -> Token {
+    if is_dark() { SEPARATOR } else { SEPARATOR_STRONG }
+}
 
 /// A checkbox in the page's action colour; the caller dresses the empty one for what it sits on.
 pub(super) fn tick(on: bool, size: f32) -> Div {
@@ -20,13 +28,13 @@ pub(super) fn tick(on: bool, size: f32) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded(px(size * 0.29))
-        .when(on, |d| d.bg(INDIGO).child(icon("check", 11., ON_INDIGO)))
+        .rounded(px(size * 0.28))
+        .when(on, |d| d.bg(INDIGO).child(icon("check", size * 0.67, ON_INDIGO)))
 }
 
 /// A pick's mark over a preview, legible on any picture.
 fn pick_mark(on: bool) -> Div {
-    tick(on, 17.).border_1().border_color(rgba(0xffffffcc)).when(!on, |d| d.bg(rgba(0x16161688)))
+    tick(on, 18.).border_1().border_color(rgba(0xffffffcc)).when(!on, |d| d.bg(rgba(0x16161688)))
 }
 
 /// A page's outline drawn as grey bars, in the preview's place: no web view is made for a card.
@@ -49,7 +57,7 @@ impl Design {
     pub(super) fn design_card(&self, c: &Card, g: &Grid, cx: &mut Context<Self>) -> Stateful<Div> {
         let picked = self.picks.contains(&c.id);
         let id = c.id.clone();
-        let (open, drag_id, menu_id) = (c.id.clone(), c.id.clone(), c.id.clone());
+        let (open, drag_id) = (c.id.clone(), c.id.clone());
         let title = c.title.clone();
         let tip = c.title.clone();
         let details = format!("{} · {}", c.project, c.folder.as_deref().unwrap_or(agents::design::UNFILED));
@@ -57,7 +65,7 @@ impl Design {
             .absolute()
             .inset_0()
             .rounded(px(RADIUS))
-            .map(|d| if picked { d.border_2().border_color(INDIGO) } else { d.border_1().border_color(SEPARATOR) })
+            .map(|d| if picked { d.border_2().border_color(INDIGO) } else { d.border_1().border_color(edge()) })
             .group_hover(CARD, |s| s.border_2().border_color(INDIGO));
         let preview = div()
             .relative()
@@ -67,23 +75,24 @@ impl Design {
             .overflow_hidden()
             .rounded(px(RADIUS))
             .bg(FILL_2)
-            .child(match self.record(&c.id).and_then(|r| self.thumbs.get(&super::thumbs::Key::new(&super::pane::host_of(r), &r.id, r.content_rev))) {
+            .child(match self.thumbs.get(&c.into()) {
                 Some(shot) => img(shot).size_full().rounded(px(RADIUS)).into_any_element(),
                 None => placeholder(g.cell, g.preview_height).into_any_element(),
             })
             .child(frame)
             .when(self.picks.active(), |d| d.child(div().absolute().top(px(8.)).left(px(8.)).child(pick_mark(picked))));
-        let more = ui::glyph_frame(SharedString::from(format!("design-move-{id}")), 23., 24., 7.)
+        let menu = Menu::Move(id.clone());
+        let moving = self.menu.as_ref() == Some(&menu);
+        let button = ui::glyph_frame(SharedString::from(format!("design-move-{id}")), 23., MORE_H, 7.)
+            .when(moving, |d| d.bg(FILL_3))
+            .child(icon("more", 14., TEXT_2))
+            .tooltip(|window, cx| Tooltip::new("Move to…").build(window, cx));
+        let more = div()
             .absolute()
             .top(px(-3.))
             .right_0()
-            .child(icon("more", 14., TEXT_2))
-            .tooltip(|window, cx| Tooltip::new("Move to…").build(window, cx))
-            .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                this.menu = Some(Menu::Move { ids: vec![menu_id.clone()], at: e.position() });
-                cx.notify();
-            }));
+            .child(self.menu_trigger(button, menu, cx))
+            .children(moving.then(|| hung(Side::Below, MORE_H, self.move_menu(std::slice::from_ref(&c.id), cx))));
         let caption = div()
             .relative()
             .w_full()
@@ -109,7 +118,7 @@ impl Design {
                     .gap(px(6.))
                     .text_size(px(11.5))
                     .line_height(px(16.))
-                    .text_color(if c.project_available { TEXT_3 } else { TEXT_4 })
+                    .text_color(if c.project_available || !is_dark() { TEXT_3 } else { TEXT_4 })
                     .child(div().flex_1().min_w_0().truncate().child(details))
                     .child(div().flex_none().text_size(px(11.)).text_color(TEXT_3).child(crate::util::ago_long(c.updated_at, self.now_ms))),
             )

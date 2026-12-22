@@ -37,9 +37,9 @@ impl Design {
                     1 => Some("1 design will move into it. It stays in its original project.".to_string()),
                     n => Some(format!("{n} designs will move into it. Each stays in its original project.")),
                 };
-                sheet("New folder", self.name_body(note), [cancel, go("Create", Variant::Primary)])
+                sheet("New folder", self.name_body(note, cx), [cancel, go("Create", Variant::Primary)])
             }
-            Dialog::Rename { .. } => sheet("Rename folder", self.name_body(None), [cancel, go("Rename", Variant::Primary)]),
+            Dialog::Rename { .. } => sheet("Rename folder", self.name_body(None, cx), [cancel, go("Rename", Variant::Primary)]),
             Dialog::Delete { id } => {
                 let name = self.folder_name(id).unwrap_or("this folder").to_string();
                 let members = self.members_of(id);
@@ -68,7 +68,7 @@ impl Design {
     }
 
     /// The name field over what is wrong with the name, or else `note`.
-    fn name_body(&self, note: Option<String>) -> Vec<AnyElement> {
+    fn name_body(&self, note: Option<String>, cx: &App) -> Vec<AnyElement> {
         let ring = if self.name_problem.is_some() { FAILED.into() } else { Hsla::from(INDIGO).opacity(0.47) };
         let field = div()
             .h(px(36.))
@@ -81,7 +81,17 @@ impl Design {
             .border_color(SEPARATOR_STRONG)
             .shadow(vec![ui::ring(ring, 2.)])
             .text_size(px(13.))
-            .child(div().flex_1().min_w_0().child(Input::new(&self.name).appearance(false).p_0()));
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    // The input's own placeholder is as bright as body text on this sheet, and reads as a name already typed.
+                    .children(
+                        self.name.read(cx).value().is_empty().then(|| div().absolute().inset_0().flex().items_center().text_color(TEXT_4).child("Folder name")),
+                    )
+                    .child(Input::new(&self.name).appearance(false).p_0()),
+            );
         let note = note.unwrap_or_else(|| "Designs from different projects can share a folder. Each stays in its original project.".to_string());
         let (line, ink) = self.name_problem.map_or((note, TEXT_3), |p| (p.to_string(), FAILED_TEXT));
         let under = div().mt(px(10.)).min_h(px(34.)).text_size(px(12.)).line_height(px(17.)).text_color(ink).child(line);

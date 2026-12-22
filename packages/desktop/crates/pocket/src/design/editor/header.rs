@@ -112,7 +112,7 @@ impl Editor {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(2.))
+            .gap(px(4.))
             .when(room.all, |d| d.child(back))
             .when(room.quiet || problem, |d| {
                 d.child(

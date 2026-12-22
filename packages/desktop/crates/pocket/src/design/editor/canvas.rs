@@ -2,9 +2,10 @@
 //! native and is moved by [`Editor::place`] as the stage paints, so any number of events make one move a frame.
 
 use super::Editor;
-use crate::actions::{JumpToTab, ResetZoom, ZoomIn, ZoomOut};
+use crate::actions::{ResetZoom, ZoomIn, ZoomOut};
 use gpui_kit::*;
 use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 use web::design::{Device, Gesture, Layout, Mode, Placement, Shortcut, Stage, Tool, Zoom};
 
@@ -37,12 +38,12 @@ pub(super) struct Canvas {
     /// Where the hand last was, in the window's own pixels.
     drag: Option<(f32, f32)>,
     glide: Option<Glide>,
-    /// A wheel or pinch is going on.
-    zooming: bool,
+    /// When a wheel or pinch last spoke, until a button or key zooms.
+    pinched: Option<Instant>,
     settle: Option<Task<()>>,
     /// The page has a selection box on it.
     marked: Cell<bool>,
-    pub(super) dots: super::stage::Dots,
+    pub(super) dots: Rc<ui::DotGrid>,
 }
 
 impl Canvas {
@@ -65,8 +66,13 @@ impl Canvas {
                 let eased = 1. - (1. - t).powi(3);
                 (rest.midway(g.from.toward(&rest.placement, eased), area.size), false)
             }
-            None => (rest, !self.zooming),
+            None => (rest, self.unsettled(now).is_none()),
         })
+    }
+
+    /// How long a wheel or pinch still has to say more, if one is going on.
+    fn unsettled(&self, now: Instant) -> Option<Duration> {
+        SETTLE.checked_sub(now.duration_since(self.pinched?)).filter(|left| !left.is_zero())
     }
 
     /// Whether a glide is still under way at `now`; a finished one is forgotten.
@@ -80,7 +86,7 @@ impl Canvas {
         let from = self.shown(now).map(|(layout, _)| layout.placement);
         let size = self.size();
         change(&mut self.stage, size);
-        self.zooming = false;
+        self.pinched = None;
         self.glide = from.filter(|_| !still).map(|from| Glide { from, since: now });
     }
 
@@ -89,16 +95,21 @@ impl Canvas {
         self.stage.pan_by(self.size(), by);
     }
 
-    fn pinch(&mut self, at: (f32, f32), by: f32) {
+    fn pinch(&mut self, now: Instant, at: (f32, f32), by: f32) {
         self.glide = None;
-        self.zooming = true;
+        self.pinched = Some(now);
         let percent = self.stage.percent(self.size()) * by;
         self.stage.zoom_about(self.size(), at, percent);
     }
 
-    /// Whether a press moves the canvas.
+    /// Whether a press moves the canvas: in Preview it is the page's.
     pub(super) fn grips(&self, mode: Mode) -> bool {
-        self.held || (self.tool == Tool::Hand && mode == Mode::Select)
+        mode == Mode::Select && (self.held || self.tool == Tool::Hand)
+    }
+
+    /// Drops the hand Space holds: a new page never hears that key come up.
+    pub(super) fn let_go(&mut self) {
+        self.held = false;
     }
 
     pub(super) fn dragging(&self) -> bool {
@@ -118,15 +129,18 @@ fn wheel_zoom(dy: f32) -> f32 {
     (dy * 0.01).exp().clamp(0.25, 4.)
 }
 
-/// What a key pressed on the stage asks for.
-fn shortcut(key: &str, modifiers: &Modifiers) -> Option<Shortcut> {
-    if modifiers.modified() {
+/// What a key pressed on the stage without ⌘ asks for: nothing in Preview, where it is the page's.
+fn shortcut(key: &str, modifiers: &Modifiers, mode: Mode) -> Option<Shortcut> {
+    if mode == Mode::Preview || modifiers.modified() {
         return None;
     }
     match key {
         "v" => Some(Shortcut::Select),
         "h" => Some(Shortcut::Hand),
         "p" => Some(Shortcut::Preview),
+        // macOS names Shift+0 and Shift+1 by what they type, and leaves Shift out.
+        ")" => Some(Shortcut::Actual),
+        "!" => Some(Shortcut::Fit),
         _ => None,
     }
 }
@@ -160,12 +174,21 @@ impl Editor {
             Some(up) => stage.step(area, up),
             None => stage.reset(),
         });
+        self.outdate_shot();
         cx.notify();
     }
 
     pub(super) fn zoom_to(&mut self, percent: u16, cx: &mut Context<Self>) {
         self.canvas.go(Instant::now(), cx.reduce_motion(), |stage, area| stage.zoom_to(area, percent.into()));
+        self.outdate_shot();
         cx.notify();
+    }
+
+    /// Drops the picture taken ahead of the zoom menu, whose overlays are drawn for the size the page had.
+    fn outdate_shot(&mut self) {
+        if !self.capturing && !self.zoom_menu {
+            self.shot = None;
+        }
     }
 
     pub(super) fn fit_device(&mut self, device: Device) {
@@ -217,15 +240,20 @@ impl Editor {
     }
 
     fn pinch(&mut self, at: (f32, f32), by: f32, cx: &mut Context<Self>) {
-        self.canvas.pinch(at, by);
-        self.canvas.settle = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SETTLE).await;
-            this.update(cx, |e, cx| {
-                e.canvas.zooming = false;
-                cx.notify();
-            })
-            .ok();
-        }));
+        self.canvas.pinch(Instant::now(), at, by);
+        self.outdate_shot();
+        if self.canvas.settle.is_none() {
+            self.canvas.settle = Some(cx.spawn(async move |this, cx| {
+                while let Ok(Some(left)) = this.update(cx, |e, _| e.canvas.unsettled(Instant::now())) {
+                    cx.background_executor().timer(left).await;
+                }
+                this.update(cx, |e, cx| {
+                    e.canvas.settle = None;
+                    cx.notify();
+                })
+                .ok();
+            }));
+        }
         cx.notify();
     }
 
@@ -234,17 +262,17 @@ impl Editor {
         if self.viewing_source || !self.focus.is_focused(window) {
             return false;
         }
-        if e.keystroke.key == "space" && !e.keystroke.modifiers.modified() {
+        if self.mode() == Mode::Select && e.keystroke.key == "space" && !e.keystroke.modifiers.modified() {
             self.canvas.held = true;
             cx.notify();
             return true;
         }
-        let Some(key) = shortcut(&e.keystroke.key, &e.keystroke.modifiers) else { return false };
+        let Some(key) = shortcut(&e.keystroke.key, &e.keystroke.modifiers, self.mode()) else { return false };
         self.take_shortcut(key, cx);
         true
     }
 
-    /// `root` with the canvas's keys, which are the app's own zoom and tab shortcuts while the pane is focused.
+    /// `root` with the canvas's keys, which are the app's own zoom shortcuts while the pane is focused.
     pub(super) fn canvas_keys(&self, root: Div, cx: &mut Context<Self>) -> Div {
         if self.viewing_source {
             return root;
@@ -252,7 +280,6 @@ impl Editor {
         root.on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(Some(true), cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(Some(false), cx)))
             .on_action(cx.listener(|this, _: &ResetZoom, _, cx| this.zoom(None, cx)))
-            .on_action(cx.listener(|this, tab: &JumpToTab, _, cx| if tab.0 == 1 { this.zoom_to(100, cx) } else { cx.propagate() }))
             .on_key_up(cx.listener(|this, e: &KeyUpEvent, _, cx| {
                 if e.keystroke.key == "space" && this.canvas.held {
                     this.canvas.held = false;
@@ -329,9 +356,9 @@ impl Editor {
 
 #[cfg(test)]
 mod tests {
-    use super::{Area, Canvas, GLIDE, shortcut, wheel_zoom};
+    use super::{Area, Canvas, GLIDE, SETTLE, shortcut, wheel_zoom};
     use gpui_kit::Modifiers;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
     use web::design::{Mode, Shortcut, Tool};
 
     const AREA: Area = Area { origin: (700., 90.), size: (725., 746.) };
@@ -375,14 +402,40 @@ mod tests {
     }
 
     #[test]
-    fn a_pinch_is_not_at_rest_until_it_settles_and_a_drag_always_is() {
-        let (mut canvas, now) = (canvas(), Instant::now());
+    fn a_pinch_settles_once_it_has_said_nothing_for_its_whole_window_and_a_drag_is_always_settled() {
+        let (mut canvas, start) = (canvas(), Instant::now());
+        let (rests, tick) = (|canvas: &Canvas, at| canvas.shown(at).unwrap().1, Duration::from_millis(1));
         canvas.pan((10., 0.));
-        assert!(canvas.shown(now).unwrap().1);
-        canvas.pinch((300., 300.), 1.2);
-        assert!(!canvas.shown(now).unwrap().1);
-        canvas.zooming = false;
-        assert!(canvas.shown(now).unwrap().1);
+        assert!(rests(&canvas, start));
+        canvas.pinch(start, (300., 300.), 1.2);
+        assert!(!rests(&canvas, start) && !rests(&canvas, start + SETTLE - tick));
+        let again = start + SETTLE - tick;
+        canvas.pinch(again, (300., 300.), 1.1);
+        assert!(!rests(&canvas, start + SETTLE), "the first event's window ended the second's");
+        assert_eq!(canvas.unsettled(start + SETTLE), Some(SETTLE - tick));
+        assert!(!rests(&canvas, again + SETTLE - tick) && rests(&canvas, again + SETTLE));
+    }
+
+    #[test]
+    fn a_buttons_zoom_ends_the_pinch_before_it() {
+        let (mut canvas, now) = (canvas(), Instant::now());
+        canvas.pinch(now, (300., 300.), 1.2);
+        canvas.go(now, true, |stage, area| stage.zoom_to(area, 100.));
+        assert!(canvas.unsettled(now).is_none() && canvas.shown(now).unwrap().1);
+    }
+
+    #[test]
+    fn a_pan_or_a_pinch_during_a_glide_ends_it_at_the_size_it_was_going_to() {
+        let (start, mid) = (Instant::now(), Instant::now() + GLIDE / 2);
+        let mut panned = canvas();
+        panned.go(start, false, |stage, area| stage.zoom_to(area, 100.));
+        panned.pan((10., 0.));
+        assert!(!panned.gliding(mid));
+        assert!(matches!(panned.shown(mid), Some((layout, true)) if layout.percent == 100));
+        let mut pinched = canvas();
+        pinched.go(start, false, |stage, area| stage.zoom_to(area, 100.));
+        pinched.pinch(mid, (300., 300.), 1.5);
+        assert!(!pinched.gliding(mid) && pinched.shown(mid).unwrap().0.percent == 150);
     }
 
     #[test]
@@ -397,13 +450,15 @@ mod tests {
     }
 
     #[test]
-    fn the_hand_grips_in_select_mode_and_space_makes_any_pointer_a_hand() {
+    fn the_hand_and_space_grip_in_select_mode_only() {
         let mut canvas = canvas();
         assert!(!canvas.grips(Mode::Select));
         canvas.tool = Tool::Hand;
         assert!(canvas.grips(Mode::Select) && !canvas.grips(Mode::Preview));
         (canvas.tool, canvas.held) = (Tool::Select, true);
-        assert!(canvas.grips(Mode::Select) && canvas.grips(Mode::Preview));
+        assert!(canvas.grips(Mode::Select) && !canvas.grips(Mode::Preview));
+        canvas.let_go();
+        assert!(!canvas.grips(Mode::Select));
     }
 
     #[test]
@@ -414,9 +469,14 @@ mod tests {
     }
 
     #[test]
-    fn a_letter_picks_its_tool_only_without_modifiers() {
-        let none = Modifiers::default();
-        assert_eq!(["v", "h", "p", "x"].map(|k| shortcut(k, &none)), [Some(Shortcut::Select), Some(Shortcut::Hand), Some(Shortcut::Preview), None]);
-        assert_eq!(shortcut("v", &Modifiers { platform: true, ..none }), None);
+    fn a_bare_key_is_the_canvass_in_select_mode_and_the_pages_in_preview() {
+        let (none, command) = (Modifiers::default(), Modifiers { platform: true, ..Modifiers::default() });
+        let map = [("v", Shortcut::Select), ("h", Shortcut::Hand), ("p", Shortcut::Preview), (")", Shortcut::Actual), ("!", Shortcut::Fit)];
+        for (key, want) in map {
+            assert_eq!(shortcut(key, &none, Mode::Select), Some(want), "{key}");
+            assert_eq!(shortcut(key, &command, Mode::Select), None, "{key}");
+            assert_eq!(shortcut(key, &none, Mode::Preview), None, "{key}");
+        }
+        assert_eq!(["0", "1", "x", "space"].map(|key| shortcut(key, &none, Mode::Select)), [None; 4]);
     }
 }

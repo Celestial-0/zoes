@@ -80,9 +80,9 @@ pub enum Shortcut {
 }
 
 impl Shortcut {
-    /// A page in Preview may use its letters itself.
-    fn picks_a_tool(self) -> bool {
-        matches!(self, Self::Select | Self::Hand | Self::Preview)
+    /// Whether it is a key pressed with ⌘, the only kind a page in Preview doesn't get for itself.
+    fn commands(self) -> bool {
+        matches!(self, Self::In | Self::Out | Self::Fit)
     }
 }
 
@@ -197,15 +197,15 @@ impl Bridge {
                 }
                 Ok(Report::Canvas(Gesture::Zoom { at: (x as f32, y as f32), by: by as f32 }))
             }
-            Raw::Pan { dx, dy, .. } => {
+            Raw::Pan { dx, dy, .. } if self.mode == Mode::Select => {
                 if !(dx.abs() <= MAX_DRAG && dy.abs() <= MAX_DRAG) {
                     return Err(Reject::BadGesture);
                 }
                 Ok(Report::Canvas(Gesture::Pan { by: (dx as f32, dy as f32) }))
             }
-            Raw::Hold { down, .. } => Ok(Report::Canvas(Gesture::Hold(down))),
+            Raw::Hold { down, .. } if self.mode == Mode::Select => Ok(Report::Canvas(Gesture::Hold(down))),
             Raw::Press { .. } => Ok(Report::Canvas(Gesture::Press)),
-            Raw::Key { key, .. } if self.mode == Mode::Select || !key.picks_a_tool() => Ok(Report::Canvas(Gesture::Key(key))),
+            Raw::Key { key, .. } if self.mode == Mode::Select || key.commands() => Ok(Report::Canvas(Gesture::Key(key))),
             _ => Err(Reject::WrongMode),
         }
     }
@@ -403,15 +403,14 @@ mod tests {
     }
 
     #[test]
-    fn a_page_in_either_mode_can_ask_to_zoom_pan_and_hold_the_hand() {
+    fn a_page_in_either_mode_can_ask_to_zoom() {
         for mode in [Mode::Select, Mode::Preview] {
             for (body, want) in [
                 (r#"{"kind":"zoom","t":"tok","x":640,"y":430.5,"by":1.25}"#, Gesture::Zoom { at: (640., 430.5), by: 1.25 }),
-                (r#"{"kind":"pan","t":"tok","dx":-12,"dy":4}"#, Gesture::Pan { by: (-12., 4.) }),
-                (r#"{"kind":"hold","t":"tok","down":true}"#, Gesture::Hold(true)),
                 (r#"{"kind":"press","t":"tok"}"#, Gesture::Press),
                 (r#"{"kind":"key","t":"tok","key":"in"}"#, Gesture::Key(Shortcut::In)),
-                (r#"{"kind":"key","t":"tok","key":"actual"}"#, Gesture::Key(Shortcut::Actual)),
+                (r#"{"kind":"key","t":"tok","key":"out"}"#, Gesture::Key(Shortcut::Out)),
+                (r#"{"kind":"key","t":"tok","key":"fit"}"#, Gesture::Key(Shortcut::Fit)),
             ] {
                 assert_eq!(bridge(mode).accept(body), Ok(Report::Canvas(want)), "{mode:?} {body}");
             }
@@ -419,11 +418,17 @@ mod tests {
     }
 
     #[test]
-    fn the_letter_shortcuts_are_heard_only_where_the_page_has_no_scripts_to_use_them() {
-        for key in ["select", "hand", "preview"] {
-            let body = format!(r#"{{"kind":"key","t":"tok","key":"{key}"}}"#);
-            assert!(matches!(bridge(Mode::Select).accept(&body), Ok(Report::Canvas(Gesture::Key(_)))), "{key}");
-            assert_eq!(bridge(Mode::Preview).accept(&body), Err(Reject::WrongMode), "{key}");
+    fn a_page_in_preview_keeps_its_drags_and_its_keys_without_a_command() {
+        for (body, want) in [
+            (r#"{"kind":"pan","t":"tok","dx":-12,"dy":4}"#, Gesture::Pan { by: (-12., 4.) }),
+            (r#"{"kind":"hold","t":"tok","down":true}"#, Gesture::Hold(true)),
+            (r#"{"kind":"key","t":"tok","key":"select"}"#, Gesture::Key(Shortcut::Select)),
+            (r#"{"kind":"key","t":"tok","key":"hand"}"#, Gesture::Key(Shortcut::Hand)),
+            (r#"{"kind":"key","t":"tok","key":"preview"}"#, Gesture::Key(Shortcut::Preview)),
+            (r#"{"kind":"key","t":"tok","key":"actual"}"#, Gesture::Key(Shortcut::Actual)),
+        ] {
+            assert_eq!(bridge(Mode::Select).accept(body), Ok(Report::Canvas(want)), "{body}");
+            assert_eq!(bridge(Mode::Preview).accept(body), Err(Reject::WrongMode), "{body}");
         }
     }
 

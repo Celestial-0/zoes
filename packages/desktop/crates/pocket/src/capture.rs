@@ -528,6 +528,9 @@ const STEPS: &[(&str, Step)] = &[
     ("worktree", |d, _, cx| d.worktree = d.cwd(cx).and_then(|cwd| d.worktree_of(&cwd)).map(|w| w.path.clone())),
     ("focus", |d, window, cx| d.toggle_focus(&ToggleFocus, window, cx)),
     ("sidebar", |d, window, cx| d.toggle_sidebar(&ToggleSidebar, window, cx)),
+    // The window at its smallest, and the sidebar dragged to its widest: what narrows a page the most.
+    ("window-min", |_, window, _| window.resize(crate::desktop::geometry::MIN_WINDOW)),
+    ("sidebar-wide", |d, _, cx| d.drag_edge(crate::desktop::chrome::Column::Projects, 420., cx)),
     // The collapsed sidebar's drawer out, as resting on the window's left edge brings it; run after `sidebar`.
     ("drawer", |d, _, cx| {
         d.sidebar.update(cx, |s, _| s.drawer.open = true);
@@ -790,6 +793,9 @@ const STEPS: &[(&str, Step)] = &[
             }
         });
     }),
+    ("design-offline", |d, _, cx| d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.disconnected(cx))),
+    ("design-pause", |d, _, cx| d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.toggle_follow(cx))),
+    ("design-small-window", |_, window, _| window.resize(size(px(740.), px(800.)))),
     ("design-tablet", |d, _, cx| {
         d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.set_device(web::design::Device::Tablet, cx));
     }),
@@ -799,8 +805,8 @@ const STEPS: &[(&str, Step)] = &[
     ("design-source", |d, window, cx| {
         d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.toggle_source(window, cx));
     }),
-    ("design-zoom-menu", |d, window, cx| {
-        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.open_zoom_menu(window, cx));
+    ("design-zoom-menu", |d, _, cx| {
+        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.open_zoom_menu(cx));
     }),
     ("design-pick-color", |d, window, cx| {
         d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.color_for_capture("#e44a2c", window, cx));
@@ -840,7 +846,7 @@ const STEPS: &[(&str, Step)] = &[
             let ids = [1, 5].map(|n| format!("{FIXTURE_DESIGN}{n:012}"));
             p.picks.press_select();
             ids.iter().for_each(|id| p.picks.toggle(id));
-            p.menu = Some(crate::design::Menu::Move { ids: ids.to_vec(), at: point(px(640.), px(420.)) });
+            p.menu = Some(crate::design::Menu::MovePicked);
             cx.notify();
         });
     }),

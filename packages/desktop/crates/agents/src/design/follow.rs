@@ -107,6 +107,15 @@ impl Follow {
             _ => Plan::Aim(selector.clone()),
         }
     }
+
+    /// The line the pane shows of the agent `name`: that following it is paused, for as long as it is, else what it does
+    /// now. `found` is whether the page has the element. None with nothing to say.
+    pub fn line(&self, name: &str, found: bool) -> Option<String> {
+        if self.paused {
+            return Some(format!("{name} · Paused"));
+        }
+        self.op.as_ref().map(|op| status(name, op, found))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,26 +125,24 @@ pub enum Ended {
     Failed,
 }
 
-/// The line the pane shows while `name` works: what it is doing, and to what.
-pub fn status(name: &str, phase: Phase, selector: Option<&str>, found: bool, why: Option<Why>) -> String {
-    let doing = match phase {
-        Phase::Inspect => "is looking at",
-        Phase::Edit => "is editing",
-        Phase::Saved => "saved a change to",
-        _ => "is working on",
+fn status(name: &str, op: &Op, found: bool) -> String {
+    let doing = match op.phase {
+        Phase::Inspect => "Looking at",
+        Phase::Edit => "Editing",
+        Phase::Saved => return format!("{name} · Saved"),
+        _ => "Working on",
     };
-    let on = match (selector, found) {
-        (Some(s), true) => format!(" {s}"),
-        (Some(_), false) if why.is_none() => " an element it can't find in this page".to_string(),
-        (Some(s), false) => format!(" {s}"),
-        (None, _) => " this design".to_string(),
-    };
-    let tail = match why {
-        Some(Why::Paused) => " · following paused",
-        Some(Why::Picked) => " · waiting while you edit",
-        _ => "",
-    };
-    format!("{name} {doing}{on}{tail}")
+    match op.selector.as_deref().map(label) {
+        Some(on) if !found => format!("{name} · Can't find {on} in this page"),
+        Some(on) => format!("{name} · {doing} {on}"),
+        None => format!("{name} · {doing} this design"),
+    }
+}
+
+/// What a reader would call the element: the words of an id that is made of them ("#explore-button"), else the selector.
+fn label(selector: &str) -> String {
+    let words = selector.strip_prefix('#').filter(|id| id.split(['-', '_']).all(|w| !w.is_empty() && w.chars().all(char::is_alphabetic)));
+    words.map_or_else(|| selector.to_string(), |id| id.replace(['-', '_'], " ").to_lowercase())
 }
 
 #[cfg(test)]
@@ -246,17 +253,36 @@ mod tests {
         assert_eq!(f.plan(PAGE), Plan::Idle);
     }
 
-    #[test]
-    fn the_status_names_the_agent_what_it_does_and_to_what() {
-        assert_eq!(status("Codex", Phase::Inspect, Some("#hero"), true, None), "Codex is looking at #hero");
-        assert_eq!(status("Codex", Phase::Edit, None, false, Some(Why::NoTarget)), "Codex is editing this design");
-        assert_eq!(status("Codex", Phase::Saved, Some("#hero"), true, None), "Codex saved a change to #hero");
+    fn says(phase: Phase, selector: Option<&str>, found: bool) -> String {
+        let mut f = Follow::default();
+        f.activity(&act("op", 1, phase, 8, selector));
+        f.line("Codex", found).unwrap()
     }
 
     #[test]
-    fn the_status_says_when_the_element_is_not_in_the_page_and_when_the_follow_is_held_back() {
-        assert_eq!(status("Codex", Phase::Inspect, Some("#gone"), false, None), "Codex is looking at an element it can't find in this page");
-        assert!(status("Codex", Phase::Inspect, Some("#a"), false, Some(Why::Paused)).ends_with("following paused"));
-        assert!(status("Codex", Phase::Inspect, Some("#a"), false, Some(Why::Picked)).ends_with("waiting while you edit"));
+    fn the_line_names_the_agent_what_it_does_and_to_what() {
+        assert_eq!(says(Phase::Inspect, Some("#hero"), true), "Codex · Looking at hero");
+        assert_eq!(says(Phase::Edit, None, true), "Codex · Editing this design");
+        assert_eq!(says(Phase::Saved, Some("#hero"), true), "Codex · Saved");
+        assert_eq!(says(Phase::Inspect, Some("#gone"), false), "Codex · Can't find gone in this page");
+    }
+
+    #[test]
+    fn the_line_calls_an_element_by_the_words_of_its_id_or_else_by_its_selector() {
+        assert_eq!(says(Phase::Edit, Some("#explore-Button"), true), "Codex · Editing explore button");
+        for selector in ["#x7f2", "#a--b", "#hero > p", "nav a", ".cta"] {
+            assert_eq!(says(Phase::Edit, Some(selector), true), format!("Codex · Editing {selector}"));
+        }
+    }
+
+    #[test]
+    fn a_pause_is_said_even_after_the_operation_ends_and_an_idle_agent_says_nothing() {
+        let mut f = working(Some("#hero"));
+        f.set_paused(true);
+        assert_eq!(f.line("Codex", true).as_deref(), Some("Codex · Paused"));
+        f.activity(&act("op", 2, Phase::Done, 8, None));
+        assert_eq!(f.line("Codex", true).as_deref(), Some("Codex · Paused"), "or it could not be resumed");
+        f.set_paused(false);
+        assert_eq!(f.line("Codex", true), None);
     }
 }

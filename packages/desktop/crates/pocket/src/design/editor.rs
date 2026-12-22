@@ -19,6 +19,7 @@ use gpui_kit::*;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 use web::design::{Binding, Blocked, DesignSurface, Device, Event, Layout, Mode, Pick, Reject};
 
 /// What the pane asks of the desktop, which owns the connection to pocketd and the chats.
@@ -31,10 +32,15 @@ pub(crate) enum EditorEvent {
     /// A revision landed: chips of older ones are void, and the library's picture of the design is stale.
     Saved(i64),
     Library,
+    /// The library, showing the designs of this one's project.
+    Project,
     Chat,
 }
 
 impl EventEmitter<EditorEvent> for Editor {}
+
+/// How long the page gets to give the picture that stands in for it.
+const PICTURE_WITHIN: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Reading {
@@ -80,7 +86,7 @@ pub(crate) struct Editor {
     /// Edits and pick lookups under way off the UI thread.
     working: usize,
     /// What the picture in `shot` is of, and whether one is being taken.
-    shot_of: Option<(i64, Device, Mode, Option<String>)>,
+    shot_of: Option<(i64, Device, Mode, Option<String>, u16)>,
     shooting: bool,
     /// The pane's width as last laid out.
     pane_width: Rc<Cell<f32>>,
@@ -260,7 +266,7 @@ impl Editor {
 
     fn place(&self, area: &canvas::Area, layout: &Layout, settled: bool) {
         self.sync_page();
-        let hidden = self.covered || self.viewing_source || self.capturing || self.zoom_menu;
+        let hidden = self.covered || self.viewing_source || self.capturing || self.gives_way();
         if let (Some(surface), false) = (&self.surface, hidden) {
             let rect = web::Rect { x: area.origin.0, y: area.origin.1, width: area.size.0, height: area.size.1 };
             surface.place(rect, layout, settled);
@@ -420,7 +426,7 @@ impl Editor {
 
     fn after_commit(&mut self, cx: &mut Context<Self>) {
         self.selected = None;
-        self.shot = None;
+        (self.shot, self.zoom_menu) = (None, false);
         cx.emit(EditorEvent::Saved(self.editing.rev()));
         self.follow_sync(cx);
     }
@@ -491,6 +497,7 @@ impl Editor {
     pub(crate) fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
         if self.mode != mode {
             self.mode = mode;
+            self.canvas.let_go();
             self.selected = None;
             self.show_page(cx);
         }
@@ -552,7 +559,7 @@ impl Editor {
         .detach();
     }
 
-    /// Takes a picture of the page for where the native one can't be drawn into the window (captures), or when asked for.
+    /// Takes a picture of the page for a capture of the window, which the native one can't be drawn into.
     pub(crate) fn snapshot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(parent) = self.parent else { return };
         let (binding, doc, viewport) = (self.binding(), self.editing.doc().clone(), self.device.viewport());
@@ -565,7 +572,6 @@ impl Editor {
             this.update(cx, |e, cx| {
                 e.shooting = false;
                 match taken {
-                    Ok(_) if !e.wants_shot() => {}
                     Ok(c) => e.shot = super::thumbs::image_of(&c.png, u32::MAX),
                     Err(why) => e.notice = Some(why.to_string()),
                 }
@@ -581,25 +587,44 @@ impl Editor {
         self.capturing || self.zoom_menu || self.zoom_near
     }
 
-    fn picture_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.capturing && self.shot.is_none() && !self.shooting {
-            self.shooting = true;
-            self.snapshot(window, cx);
-        }
+    /// Whether the page is off the window for the zoom menu: once its picture is there to stand in, as a page off the
+    /// window gives none.
+    fn gives_way(&self) -> bool {
+        self.zoom_menu && !self.shooting
     }
 
-    pub(super) fn near_zoom(&mut self, near: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// Takes the picture that stands in for the page as it shows now: scrolled, and with its selection box or pointer.
+    fn picture_page(&mut self, cx: &mut Context<Self>) {
+        let Some(surface) = self.surface.clone().filter(|_| !self.capturing && self.shot.is_none() && !self.shooting) else { return };
+        self.shooting = true;
+        let of = (self.page_gen, self.device);
+        cx.spawn(async move |this, cx| {
+            let taken = surface.snapshot_with_overlays(PICTURE_WITHIN).await.ok();
+            let picture = cx.background_spawn(async move { taken.and_then(|c| super::thumbs::image_of(&c.png, u32::MAX)) }).await;
+            this.update(cx, |e, cx| {
+                e.shooting = false;
+                if e.wants_shot() && of == (e.page_gen, e.device) {
+                    e.shot = picture;
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn near_zoom(&mut self, near: bool, cx: &mut Context<Self>) {
         self.zoom_near = near;
         if near {
-            self.picture_page(window, cx);
+            self.picture_page(cx);
         } else {
             self.drop_shot();
         }
     }
 
-    pub(crate) fn open_zoom_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_zoom_menu(&mut self, cx: &mut Context<Self>) {
         self.zoom_menu = true;
-        self.picture_page(window, cx);
+        self.picture_page(cx);
         cx.notify();
     }
 
@@ -620,10 +645,12 @@ impl Editor {
         self.editing.busy() || self.reading.is_some() || self.shooting || self.working > 0
     }
 
-    /// In a capture, where native pages don't show in the window's picture, takes the page's picture once per revision, device and mode.
+    /// In a capture, where native pages don't show in the window's picture, takes the page's picture once per revision, device, mode and
+    /// size: what is drawn over the page keeps its own size whatever the page's.
     pub(crate) fn ensure_shot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(percent) = self.percent() else { return };
         let marked = self.pointed().map(|p| p.selector).or_else(|| self.selected.as_ref().map(|s| s.pick.selector.clone()));
-        let wanted = (self.editing.rev(), self.device, self.mode, marked);
+        let wanted = (self.editing.rev(), self.device, self.mode, marked, percent);
         if !self.capturing || self.viewing_source || self.shot_of.as_ref() == Some(&wanted) || self.shooting {
             return;
         }

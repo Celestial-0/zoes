@@ -17,10 +17,13 @@ pub(crate) struct Grid {
     pub gap: f32,
 }
 
+/// Up to this width the library tightens its insets and the toolbar drops its words.
+pub(crate) const NARROW: f32 = 650.;
+/// Up to this width it keeps two small columns, and the toolbar only its controls.
+pub(crate) const COMPACT: f32 = 480.;
+
 /// The grid of design cells for a library `width` px wide, measured after the sidebar.
 pub(crate) fn grid(width: f32) -> Grid {
-    const COMPACT: f32 = 480.;
-    const NARROW: f32 = 650.;
     const SMALLEST_CELL: f32 = 120.;
     let (inset, gap, min) = if width <= NARROW { (12., 10., 152.) } else { (20., 14., 180.) };
     let inner = (width - 2. * inset).max(0.);
@@ -107,6 +110,8 @@ pub(crate) struct Card {
     pub project_available: bool,
     pub folder: Option<String>,
     pub updated_at: i64,
+    pub origin_host_id: String,
+    pub content_rev: i64,
 }
 
 /// Why there is nothing to show, which tells the screen what to offer.
@@ -169,6 +174,8 @@ impl View {
                     title: d.title.clone(),
                     project,
                     project_available,
+                    origin_host_id: d.origin_host_id.clone(),
+                    content_rev: d.content_rev,
                     folder: folder.map(str::to_string),
                     updated_at: d.updated_at,
                 })

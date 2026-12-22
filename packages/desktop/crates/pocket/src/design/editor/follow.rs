@@ -4,7 +4,7 @@
 
 use super::Editor;
 use agents::design::agent::Activity;
-use agents::design::follow::{self, Ended, Page, Plan, Why};
+use agents::design::follow::{Ended, Page, Plan};
 use gpui_kit::*;
 use std::time::Duration;
 use theme::provider_name;
@@ -61,7 +61,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn toggle_follow(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_follow(&mut self, cx: &mut Context<Self>) {
         let paused = !self.follow.paused();
         self.follow.set_paused(paused);
         self.follow_sync(cx);
@@ -155,12 +155,7 @@ impl Editor {
         }
     }
 
-    /// The line the footer says while an agent works, and the trouble it has finding what it named.
     pub(super) fn follow_line(&self) -> Option<String> {
-        let phase = self.follow.phase()?;
-        let plan = self.follow.plan(Page { rev: self.editing.rev(), ready: self.ready });
-        let why = if let Plan::Quiet(why) = plan { Some(why) } else { None };
-        let found = !matches!(self.aim, Aim::Missing(_));
-        Some(follow::status(&self.follow_name, phase, self.follow.selector(), found, why.filter(|w| matches!(w, Why::Paused | Why::Picked))))
+        self.follow.line(&self.follow_name, !matches!(self.aim, Aim::Missing(_)))
     }
 }

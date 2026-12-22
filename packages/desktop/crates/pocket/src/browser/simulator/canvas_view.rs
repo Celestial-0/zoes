@@ -129,7 +129,7 @@ pub(crate) struct SimCanvas {
     slide: Glide,
     focus: FocusHandle,
     /// The dot grid's tile, with the colour and scale it was made for.
-    dots: Option<(Rgba, f32, Arc<RenderImage>)>,
+    dots: Rc<ui::DotGrid>,
     devices_open: bool,
     devices_slide: Glide,
     filter: Entity<InputState>,
@@ -195,7 +195,7 @@ impl SimCanvas {
             drawer: false,
             slide: Glide::from(0.).response(0.4),
             focus: cx.focus_handle(),
-            dots: None,
+            dots: Rc::default(),
             devices_open: true,
             devices_slide: Glide::from(0.).response(0.4),
             filter,
@@ -620,14 +620,6 @@ impl SimCanvas {
         self.does(step, inputs, cx);
     }
 
-    fn dot_tile(&mut self, window: &Window) -> Arc<RenderImage> {
-        let (color, scale) = (Rgba::from(Hsla::from(FILL_3)), window.scale_factor());
-        match &self.dots {
-            Some((c, s, tile)) if *c == color && *s == scale => tile.clone(),
-            _ => self.dots.insert((color, scale, dot_tile(color, scale))).2.clone(),
-        }
-    }
-
     fn toggle_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
         self.menu = if self.menu == Some(menu) { None } else { Some(menu) };
         cx.notify();
@@ -1011,7 +1003,7 @@ impl Render for SimCanvas {
         let stage = self.stage.clone();
         let this = cx.entity().downgrade();
         let pan = self.canvas.pan;
-        let tile = self.dot_tile(window);
+        let dots = self.dots.clone();
         let watch = canvas(
             move |b, window, cx| {
                 if stage.get().map(|s| s.size) != Some(b.size) {
@@ -1022,7 +1014,7 @@ impl Render for SimCanvas {
                     stage.set(Some(b));
                 }
             },
-            move |b, _, window, _| paint_dots(b, pan, &tile, window),
+            move |b, _, window, _| dots.paint(b, (pan.x, pan.y), window),
         )
         .absolute()
         .inset_0();
@@ -1084,42 +1076,6 @@ impl Render for SimCanvas {
                 .children(drawer)
                 .children(devices_drawer),
         )
-    }
-}
-
-/// The dot grid's spacing, and the side of the tile it is drawn from.
-const DOT_STEP: f32 = 16.;
-const TILE: f32 = 256.;
-
-/// A tile of the dot grid at `scale` device pixels a point. Drawn a few times a frame, where a quad per dot would
-/// cost milliseconds.
-fn dot_tile(color: Rgba, scale: f32) -> Arc<RenderImage> {
-    let side = (TILE * scale).round() as u32;
-    let dot = (1.5 * scale).round().max(1.) as u32;
-    let bgra = image::Rgba([color.b, color.g, color.r, color.a].map(|c| (c * 255.).round() as u8));
-    let mut buffer = image::RgbaImage::new(side, side);
-    let n = (TILE / DOT_STEP) as u32;
-    for (i, j) in (0..n).flat_map(|i| (0..n).map(move |j| (i, j))) {
-        let (x, y) = ((i as f32 * DOT_STEP * scale) as u32, (j as f32 * DOT_STEP * scale) as u32);
-        for (dx, dy) in (0..dot).flat_map(|dx| (0..dot).map(move |dy| (dx, dy))) {
-            buffer.put_pixel(x + dx, y + dy, bgra);
-        }
-    }
-    Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]))
-}
-
-/// The dot grid over `b`, moving with the canvas as it pans.
-fn paint_dots(b: Bounds<Pixels>, pan: Pt, tile: &Arc<RenderImage>, window: &mut Window) {
-    let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
-    let mut y = pan.y.rem_euclid(TILE) - TILE;
-    while y < h {
-        let mut x = pan.x.rem_euclid(TILE) - TILE;
-        while x < w {
-            let at = Bounds::new(point(b.origin.x + px(x.round()), b.origin.y + px(y.round())), size(px(TILE), px(TILE)));
-            let _ = window.paint_image(b, at, Corners::default(), tile.clone(), 0, false);
-            x += TILE;
-        }
-        y += TILE;
     }
 }
 

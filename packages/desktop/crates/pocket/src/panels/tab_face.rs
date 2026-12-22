@@ -199,7 +199,7 @@ impl Lead {
                 let icon = if loading { spinner(format!("tab-loading:{id}"), 13., ink).into_any_element() } else { icon(glyph, 14., ink).into_any_element() };
                 row.child(lead(icon)).children(label(text))
             }
-            Kind::Design { text } => row.child(lead(icon("pen-tool", 14., ink).into_any_element())).children(label(text)),
+            Kind::Design { text } => row.child(lead(icon("pen-tool", 14., INDIGO).into_any_element())).children(label(text)),
             Kind::Commit { text } => {
                 row.child(lead(icon("diff-multiple", 14., ink).into_any_element())).children(label(text).map(|l| l.when(preview, |d| d.italic())))
             }

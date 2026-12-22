@@ -1,9 +1,13 @@
+use super::menus::{Side, hung};
 use super::{Design, Menu};
 use crate::board::parts::bar_button;
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 use ui::Variant;
+
+const BUTTON_H: f32 = 26.;
 
 impl Design {
     /// The picked designs that are on screen, in the order shown: the only ones a bulk change may reach.
@@ -12,8 +16,9 @@ impl Design {
     }
 
     pub(super) fn bulk_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let ids = self.picked_visible();
-        if ids.is_empty() {
+        // `Picks::keep` drops what leaves the screen, so every pick is one shown.
+        let count = self.picks.picked.len();
+        if count == 0 {
             return None;
         }
         let clear = ui::glyph_frame("design-bulk-clear", 22., 22., 7.)
@@ -23,14 +28,17 @@ impl Design {
                 this.picks.clear();
                 cx.notify();
             }));
-        let count = ids.len();
-        let target = ids;
-        let move_to = bar_button("design-bulk-move", Variant::Ghost, Some("folder"), "Move to…").h(px(26.)).text_color(TEXT).on_click(cx.listener(
-            move |this, e: &ClickEvent, _, cx| {
-                this.menu = Some(Menu::Move { ids: target.clone(), at: e.position() });
-                cx.notify();
-            },
-        ));
+        let open = self.menu == Some(Menu::MovePicked);
+        let button = bar_button("design-bulk-move", Variant::Ghost, Some("folder"), "Move to…")
+            .h(px(BUTTON_H))
+            .gap(px(6.))
+            .font_weight(FontWeight::NORMAL)
+            .text_color(TEXT)
+            .when(open, |d| d.bg(FILL_3));
+        let move_to = div()
+            .relative()
+            .child(self.menu_trigger(button, Menu::MovePicked, cx))
+            .children(open.then(|| hung(Side::Above, BUTTON_H, self.move_menu(&self.picked_visible(), cx))));
         let bar = div()
             .h(px(38.))
             .pl(px(12.))
@@ -42,7 +50,7 @@ impl Design {
             .bg(POPOVER)
             .shadow(vec![ui::ring(SEPARATOR_STRONG, 1.), ui::shadow(rgba(0x00000073), 14., 34.)])
             .text_size(px(12.5))
-            .child(div().text_color(TEXT).mr(px(2.)).child(format!("{count} selected")))
+            .child(div().text_color(TEXT).child(format!("{count} selected")))
             .child(clear)
             .child(div().w(px(1.)).h(px(15.)).mx(px(3.)).bg(SEPARATOR))
             .child(move_to);

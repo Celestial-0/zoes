@@ -9,6 +9,33 @@ use theme::*;
 /// Ten projects; a longer list scrolls inside the picker.
 const FILTER_MAX_H: f32 = 10. * 28.;
 
+/// Six folders and half of the next, which says the list scrolls; the menu still fits on one side of its button in the smallest window.
+const MOVE_MAX_H: f32 = 6.5 * 32.;
+
+/// Which side of its button a menu opens on, when there is room there.
+#[derive(Clone, Copy)]
+pub(super) enum Side {
+    Above,
+    Below,
+}
+
+/// `menu` hung clear of the right end of its `relative` parent, a button `height` px tall; it opens on the other side when `side` has no room.
+pub(super) fn hung(side: Side, height: f32, menu: impl IntoElement) -> Div {
+    let (corner, anchor, gap) = match side {
+        Side::Above => (Anchor::TopRight, Anchor::BottomRight, -6.),
+        Side::Below => (Anchor::BottomRight, Anchor::TopRight, 6.),
+    };
+    let button = Bounds::new(Point::default(), size(px(0.), px(height)));
+    let menu = anchored()
+        .position_mode(AnchoredPositionMode::Local)
+        .attach(button, corner)
+        .anchor(anchor)
+        .offset(point(px(0.), px(gap)))
+        .snap_to_window_with_margin(px(8.))
+        .child(menu);
+    div().absolute().top_0().right_0().child(deferred(menu).with_priority(1))
+}
+
 fn pop(id: &'static str) -> Stateful<Div> {
     ui::pop(div().id(id)).w(px(240.)).p(px(5.)).flex().flex_col().occlude()
 }
@@ -49,7 +76,7 @@ impl Design {
                     .hover(|s| s.bg(FILL_2))
                     .child(div().flex_1().min_w_0().truncate().child(name))
                     .children((count > 0).then(|| div().flex_none().text_size(px(11.5)).text_color(TEXT_3).child(count.to_string())))
-                    .child(tick(on, 14.).when(!on, |d| d.bg(SURFACE).shadow(vec![ui::ring(SEPARATOR_STRONG, 1.)])))
+                    .child(tick(on, 13.).when(!on, |d| d.border_1().border_color(TEXT_4)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_project(&id, cx)))
             })
             .collect();
@@ -90,7 +117,7 @@ impl Design {
     }
 
     /// Where `ids` can go: each folder but the one they are all in, Unfiled when one is in a folder, and a new folder.
-    fn move_menu(&self, ids: &[String], at: Point<Pixels>, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn move_menu(&self, ids: &[String], cx: &mut Context<Self>) -> impl IntoElement {
         let moving: Vec<&agents::design::Design> = ids.iter().filter_map(|id| self.record(id)).collect();
         let targets = library::move_targets(&moving, &self.folders);
         let send = |folder: Option<String>, ids: Vec<String>| {
@@ -105,8 +132,9 @@ impl Design {
             .iter()
             .enumerate()
             .map(|(i, f)| {
-                let at = self.folders.iter().position(|shown| shown.id == f.id);
-                ui::menu_pick(("design-move-to", i), folder_glyph(at, 15.), &f.name, false).on_click(send(Some(f.id.clone()), ids.to_vec())).into_any_element()
+                ui::menu_pick(("design-move-to", i), folder_glyph(Some(&f.id), 15.), &f.name, false)
+                    .on_click(send(Some(f.id.clone()), ids.to_vec()))
+                    .into_any_element()
             })
             .collect();
         if targets.unfiled {
@@ -117,17 +145,18 @@ impl Design {
             );
         }
         let new = ids.to_vec();
-        rows.push(ui::menu_divider().into_any_element());
-        rows.push(
-            ui::menu_row("design-move-new", "folder-plus", "New folder…", None)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_dialog(Dialog::New { designs: new.clone() }, window, cx)))
-                .into_any_element(),
-        );
+        let create = ui::menu_row("design-move-new", "folder-plus", "New folder…", None)
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_dialog(Dialog::New { designs: new.clone() }, window, cx)));
         let head = menu_head(if ids.len() == 1 { "Move to".to_string() } else { format!("Move {} designs to", ids.len()) });
-        floating(at, pop("design-move-menu").on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.close_menu(cx))).child(head).children(rows))
+        pop("design-move-menu")
+            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.close_menu(cx)))
+            .child(head)
+            .child(div().id("design-move-folders").max_h(px(MOVE_MAX_H)).overflow_y_scroll().flex().flex_col().children(rows))
+            .child(ui::menu_divider())
+            .child(create)
     }
 
-    fn folder_menu(&self, id: &str, at: Point<Pixels>, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn folder_menu(&self, id: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let (rename, delete) = (id.to_string(), id.to_string());
         let rows = [
             ui::menu_row("design-folder-rename", "pencil", "Rename", None)
@@ -138,7 +167,7 @@ impl Design {
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_dialog(Dialog::Delete { id: delete.clone() }, window, cx)))
                 .into_any_element(),
         ];
-        floating(at, pop("design-folder-menu").w(px(180.)).on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.close_menu(cx))).children(rows))
+        pop("design-folder-menu").w(px(180.)).on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.close_menu(cx))).children(rows)
     }
 
     pub(super) fn close_menu(&mut self, cx: &mut Context<Self>) {
@@ -147,17 +176,16 @@ impl Design {
         }
     }
 
-    /// The menu opened at a point: the filter and sort menus hang from their triggers instead.
-    pub(super) fn floating_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        match self.menu.clone()? {
-            Menu::Move { ids, at } => Some(self.move_menu(&ids, at, cx).into_any_element()),
-            Menu::Folder { id, at } => Some(self.folder_menu(&id, at, cx).into_any_element()),
-            Menu::Filter | Menu::Sort => None,
-        }
+    /// Makes `button` open `menu`, and shut it on a second press.
+    pub(super) fn menu_trigger(&self, button: Stateful<Div>, menu: Menu, cx: &mut Context<Self>) -> Stateful<Div> {
+        let open = self.menu.as_ref() == Some(&menu);
+        ui::popover_trigger(
+            button,
+            open,
+            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                this.menu = Some(menu.clone());
+                cx.notify();
+            }),
+        )
     }
-}
-
-/// `menu` over the page with its corner at `at`, kept inside the window.
-fn floating(at: Point<Pixels>, menu: impl IntoElement) -> AnyElement {
-    deferred(anchored().position(at).anchor(Anchor::TopLeft).snap_to_window_with_margin(px(8.)).child(menu)).with_priority(2).into_any_element()
 }

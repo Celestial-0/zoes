@@ -26,6 +26,12 @@ impl Key {
     }
 }
 
+impl From<&super::library::Card> for Key {
+    fn from(c: &super::library::Card) -> Self {
+        Self::new(if c.origin_host_id.is_empty() { "local" } else { &c.origin_host_id }, &c.id, c.content_rev)
+    }
+}
+
 pub(crate) struct Thumbs<T = Arc<RenderImage>> {
     ready: VecDeque<(Key, T)>,
     /// What the screen shows now, in order; what is not here is dropped from the queue.

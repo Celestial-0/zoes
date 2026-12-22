@@ -27,7 +27,7 @@ fn head_control(id: &'static str, pad: f32) -> Stateful<Div> {
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(5.))
+        .gap(px(4.))
         .rounded(px(7.))
         .cursor_pointer()
         .whitespace_nowrap()
@@ -73,7 +73,7 @@ impl Design {
                 .text_color(TEXT_3)
                 .when(sort_open, |d| d.bg(FILL_3).text_color(TEXT))
                 .hover(|s| s.bg(FILL_3).text_color(TEXT))
-                .child(icon("arrow-down-wide-narrow", 15., TEXT_3))
+                .child(icon("arrow-down-wide-narrow", 16., TEXT_3))
                 .child(self.filters.sort.label())
                 .child(icon("chevron-down", 12., TEXT_3)),
             sort_open,
@@ -83,7 +83,7 @@ impl Design {
             }),
         );
         let select =
-            head_control("design-select", 7.).text_color(TEXT).hover(|s| s.bg(FILL_3)).child(if self.picks.active() { "Done" } else { "Select" }).on_click(
+            head_control("design-select", 5.).text_color(TEXT).hover(|s| s.bg(FILL_3)).child(if self.picks.active() { "Done" } else { "Select" }).on_click(
                 cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.picks.press_select();
                     cx.notify();
@@ -112,7 +112,8 @@ impl Design {
             }))
             .child(div().flex_none().text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(total.to_string()))
             .child(div().flex_1())
-            .child(div().relative().flex_none().child(sort).children(sort_open.then(|| self.sort_menu(cx))))
+            // The control's own padding, so its chevron and not its hover box stands off the divider.
+            .child(div().relative().flex_none().mr(px(-6.)).child(sort).children(sort_open.then(|| self.sort_menu(cx))))
             .child(div().flex_none().w(px(1.)).h(px(15.)).bg(SEPARATOR))
             .child(select)
     }
@@ -138,15 +139,8 @@ impl Design {
 
     /// Notes which designs the rows on screen hold, so their pictures are made; the desktop is told only when that changed.
     fn want_pictures(&mut self, rows: &Range<usize>, columns: usize, cx: &mut Context<Self>) {
-        let wanted: Vec<super::thumbs::Key> = self
-            .view
-            .cards
-            .iter()
-            .skip(rows.start * columns)
-            .take(rows.len() * columns)
-            .filter_map(|c| self.record(&c.id))
-            .map(|r| super::thumbs::Key::new(&super::pane::host_of(r), &r.id, r.content_rev))
-            .collect();
+        let wanted: Vec<super::thumbs::Key> =
+            self.view.cards.iter().skip(rows.start * columns).take(rows.len() * columns).map(super::thumbs::Key::from).collect();
         if wanted != self.wanted {
             self.wanted = wanted;
             cx.emit(DesignEvent::Pictures);

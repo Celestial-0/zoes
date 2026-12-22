@@ -161,7 +161,7 @@ impl Desktop {
         let covered = self.covers_pages(cx) || !self.toasts.read(cx).covering().is_empty();
         let capturing = self.capturing;
         editor.update(cx, |e, cx| {
-            (e.covered, e.capturing) = (covered || e.zoom_menu, capturing);
+            (e.covered, e.capturing) = (covered, capturing);
             e.ensure_shot(window, cx);
         });
         div().flex_1().min_h_0().min_w_0().flex().flex_col().child(editor)
@@ -202,6 +202,10 @@ impl Desktop {
                 self.retire_chips(slot, *rev, cx);
             }
             EditorEvent::Library => self.resume_design(window, cx),
+            EditorEvent::Project => {
+                let project = self.agents.design.design(&slot.1).and_then(|d| d.project_id.clone());
+                self.open_design(project.map(|p| vec![p]), window, cx);
+            }
             EditorEvent::Chat => self.toggle_design_chat(slot, cx),
         }
         cx.notify();

@@ -20,7 +20,6 @@ impl Render for Design {
             .child(self.results_header(cx))
             .child(body)
             .children(self.bulk_bar(cx))
-            .children(self.floating_menu(cx))
     }
 }
 
