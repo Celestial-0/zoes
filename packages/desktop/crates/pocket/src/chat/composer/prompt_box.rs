@@ -157,7 +157,7 @@ impl ComposerState {
             .children(self.goal_pill(agent, view_only, cx))
             .child(self.model_pill(&pill, cx))
             .children(map)
-            .child(div().flex_1())
+            .child(div().flex_1().min_w_0().truncate().text_right().text_size(px(12.)).text_color(TEXT_4).children(ghost.map(|_| "Tab to use the suggestion")))
             .children(access.map(|shown| self.access_pill(&agent.id, shown, cx)))
             .children(voice)
             .children(send);

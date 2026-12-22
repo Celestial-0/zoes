@@ -11,7 +11,8 @@ pub(super) fn stop_square(color: impl Into<Hsla>) -> Div {
     div().size(px(10.)).rounded(px(2.5)).bg(color.into())
 }
 
-fn button(id: ElementId, tip: &'static str) -> Stateful<Div> {
+fn button(id: ElementId, tip: impl Into<SharedString>) -> Stateful<Div> {
+    let tip = tip.into();
     div()
         .id(id)
         .h(px(SIZE))
@@ -22,7 +23,7 @@ fn button(id: ElementId, tip: &'static str) -> Stateful<Div> {
         .justify_center()
         .gap(px(6.))
         .rounded_full()
-        .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
 }
 
 pub(super) fn transferring(id: ElementId, reduce_motion: bool) -> Stateful<Div> {
@@ -47,7 +48,7 @@ pub(crate) fn send_button(id: ElementId, action: Action, empty: bool, blocked: b
             button(id, "Stop · esc").relative().bg(TEXT).child(ring).child(stop_square(ON_TEXT))
         }
         Action::Stopping => button(id, "Stopping…").bg(TEXT).child(stop_square(ON_TEXT)),
-        Action::Steer => button(id, "Send now · ⏎").bg(TEXT).child(icon("arrow-up", 16., ON_TEXT)),
+        Action::Steer => button(id, format!("Send now · ⏎, queue · {}", ui::os_keys("⌘⏎"))).bg(TEXT).child(icon("arrow-up", 16., ON_TEXT)),
         Action::Queue => button(id, "Queue · ⏎")
             .pl(px(14.))
             .pr(px(12.))
