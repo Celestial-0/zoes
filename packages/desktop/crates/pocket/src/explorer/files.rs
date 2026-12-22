@@ -1,4 +1,5 @@
 use crate::fs::{Fs, fs_at};
+use crate::util::TrashItem;
 use git::Exec;
 use hosts::remote::Client;
 use std::fs;
@@ -50,18 +51,27 @@ pub fn rename(path: &Path, name: &str) -> io::Result<PathBuf> {
 }
 
 /// Moves `trashed` back to `to`, unless something took its place meanwhile.
-pub fn restore(trashed: &Path, to: &Path) -> io::Result<()> {
+pub fn restore(trashed: &TrashItem, to: &Path) -> io::Result<()> {
     if let Fs::Remote(host) = fs_at(to) {
         if host.stat(&text(to))?.is_some() {
             return Err(io::Error::new(ErrorKind::AlreadyExists, "taken"));
         }
-        return host.rename(&text(trashed), &text(to));
+        return host.rename(&text(&trashed.path), &text(to));
     }
     fs_at(to).local()?;
-    if to.symlink_metadata().is_ok() {
-        return Err(io::Error::new(ErrorKind::AlreadyExists, "taken"));
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        trashed.check_original()?;
+        renameat_with(CWD, &trashed.path, CWD, to, RenameFlags::NOREPLACE).map_err(Into::into)
     }
-    fs::rename(trashed, to)
+    #[cfg(not(target_os = "linux"))]
+    {
+        if to.symlink_metadata().is_ok() {
+            return Err(io::Error::new(ErrorKind::AlreadyExists, "taken"));
+        }
+        fs::rename(&trashed.path, to)
+    }
 }
 
 fn create_on(host: &Client, path: &Path, folder: bool) -> io::Result<()> {
@@ -77,7 +87,7 @@ fn text(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{create, rename, restore};
+    use super::{TrashItem, create, rename, restore};
     use std::fs;
     use std::io::ErrorKind;
     use std::path::PathBuf;
@@ -138,13 +148,37 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    fn trashed(path: PathBuf) -> TrashItem {
+        TrashItem {
+            #[cfg(target_os = "linux")]
+            original: Some(std::sync::Arc::new(fs::File::open(&path).unwrap())),
+            path,
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn undo_leaves_a_replacement_in_the_trash() {
+        let dir = temp("restore-reused");
+        let path = dir.join("trashed");
+        fs::write(&path, "old").unwrap();
+        let item = trashed(path.clone());
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, "replacement").unwrap();
+        assert_eq!(restore(&item, &dir.join("a.rs")).unwrap_err().kind(), ErrorKind::NotFound);
+        assert_eq!(fs::read_to_string(path).unwrap(), "replacement");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn restoring_puts_a_file_back_unless_its_place_was_taken() {
         let dir = temp("restore");
         fs::write(dir.join("trashed"), "old").unwrap();
         fs::write(dir.join("taken.rs"), "new").unwrap();
-        assert_eq!(restore(&dir.join("trashed"), &dir.join("taken.rs")).unwrap_err().kind(), ErrorKind::AlreadyExists);
-        restore(&dir.join("trashed"), &dir.join("a.rs")).unwrap();
+        let item = trashed(dir.join("trashed"));
+        assert_eq!(restore(&item, &dir.join("taken.rs")).unwrap_err().kind(), ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(dir.join("taken.rs")).unwrap(), "new");
+        restore(&item, &dir.join("a.rs")).unwrap();
         assert_eq!(fs::read_to_string(dir.join("a.rs")).unwrap(), "old");
         fs::remove_dir_all(&dir).unwrap();
     }

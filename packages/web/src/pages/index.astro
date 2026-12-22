@@ -1,55 +1,247 @@
 ---
 import Head from "../components/Head.astro";
-import LandingNav from "../components/LandingNav.astro";
-import Aurora from "../components/Aurora.astro";
-import DesktopDemo from "../components/DesktopDemo.astro";
-import FeatureSlides from "../components/FeatureSlides.astro";
-import Workflows from "../components/Workflows.astro";
-import AuroraFooter from "../components/AuroraFooter.astro";
----
+import SiteFooter from "../components/SiteFooter.astro";
+import Sky from "../components/orbit/Sky.astro";
+import World from "../components/orbit/World.astro";
+import Launch from "../components/orbit/Launch.astro";
+import Features from "../components/orbit/Features.astro";
+import { icon } from "../lib/ui.js";
 
+const repo = "https://github.com/usezoes/zoes";
+const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
+---
 <!doctype html>
 <html lang="en">
-	<head>
-		<Head
-			title="Zoes · One workspace for your coding agents"
-			description="Run Claude Code, Codex, and more in parallel. Review changes and open pull requests on your Mac, or approve requests from your iPhone."
-			path="/"
-			themeColor="#ffecd7"
-			rss
-		/>
-		<link rel="stylesheet" href="/site.css" />
-		<link rel="preload" href="/aurora/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin />
-		<link rel="preload" href="/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin />
-		<link rel="preload" href="/aurora/observatory.webp" as="image" />
-		<link rel="stylesheet" href="/ui/kit.css" />
-	</head>
-	<body>
-		<LandingNav />
-		<main>
-			<Aurora>
-				<DesktopDemo />
-			</Aurora>
-			<FeatureSlides />
-			<Workflows />
-		</main>
-		<AuroraFooter />
-		<script is:inline type="module">
-			import { fit } from "/ui/fit.js";
-			fit();
-		</script>
-	</body>
+<head>
+	<Head title="Zoes – Run coding agents in parallel" path="/" themeColor="#090410" rss
+		description="Run Claude Code, Codex, and more in one desktop workspace. Give each coding agent a Git worktree, answer requests, and review changes alongside the chat.">
+		<link rel="stylesheet" href="/site.css">
+		{["base", "status", "window", "sidebar", "chat", "composer", "changes", "delegated", "automations", "phone"].map(name => (
+			<link rel="stylesheet" href={`/ui/${name}.css`}>
+		))}
+	</Head>
+</head>
+<body>
+	<a class="s-skip" href="#main">Skip to content</a>
+	<main>
+		<section class="hero" aria-labelledby="title">
+			<Sky />
+			<header>
+				<a class="logo" href="/"><img src="/orbit/mark.svg" width="36" height="36" alt="">Zoes</a>
+				<nav aria-label="Main">
+					<a href="#features">Features</a>
+					<a href="#download">Download</a>
+					<a href="/docs/">Docs</a>
+					<a href="/blog/">Blog</a>
+				</nav>
+				<a class="pill github" href={repo}>
+					<Fragment set:html={icon("github-mark", 18)} />GitHub
+					<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+						<path d="M3 13 13 3M4 3h9v9"/>
+					</svg>
+				</a>
+			</header>
+			<div class="intro" id="main">
+				<h1 id="title">
+					Your agents.
+					<span>One workspace.<svg viewBox="560 852 968 56" fill="none" aria-hidden="true">
+						<path d="M567 882Q1054 844 1518 881Q1368 881 1248 899" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="8"/>
+					</svg></span>
+				</h1>
+				<p>Run Claude Code, Codex, and more coding agents in parallel.</p>
+				<div class="actions">
+					<a class="pill primary" id="get" href="#download">
+						<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<path d="M12 3v12m-5-5 5 5 5-5M4 16v3q0 2 2 2h12q2 0 2-2v-3"/>
+						</svg>
+						<Fragment set:html={icon("apple", 21)} /><span>Download Zoes</span>
+					</a>
+					<button class="pill" id="watch" aria-haspopup="dialog"><Fragment set:html={icon("play", 20)} />Watch video</button>
+				</div>
+			</div>
+			<World />
+		</section>
+		<Launch />
+		<Features />
+		<section id="download">
+			<img src="/orbit/keyboard.webp" loading="lazy" width="1920" height="1080" alt="">
+			<div>
+				<h2>Get Zoes.</h2>
+				<p>Free and open source under the <a href={`${repo}/blob/main/LICENSE`}>MIT license</a>.</p>
+				<div class="actions">
+					<a class="pill primary" href="/download/mac"><Fragment set:html={icon("apple", 20)} />macOS</a>
+					<a class="pill" href="/download/windows">Windows</a>
+					<a class="pill" href="/download/linux">Linux</a>
+				</div>
+				<a href="/docs/install">Installation guide →</a>
+			</div>
+		</section>
+	</main>
+	<SiteFooter />
+	<dialog aria-label="Meet Zoes" closedby="any">
+		<form method="dialog"><button class="pill" aria-label="Close video"><Fragment set:html={icon("x", 20)} /></button></form>
+		<video controls playsinline src={film} preload="none" aria-label="Meet Zoes, an eight-second introduction to running coding agents in parallel"></video>
+	</dialog>
+</body>
 </html>
 
+<script>
+	import "../components/orbit/reveal";
+
+	const get = document.querySelector<HTMLAnchorElement>("#get")!;
+	const ua = navigator.userAgent;
+	const os = /Windows/.test(ua) ? "windows" : /Linux x86_64/.test(ua) ? "linux"
+		: /Macintosh/.test(ua) && navigator.maxTouchPoints < 2 ? "mac" : null;
+	if (os) {
+		get.href = "/download/" + os;
+		get.querySelector("span:last-child")!.textContent = "Download for " + { mac: "Mac", windows: "Windows", linux: "Linux" }[os];
+	}
+	const dialog = document.querySelector("dialog")!;
+	const video = dialog.querySelector("video")!;
+	document.querySelector("#watch")!.addEventListener("click", () => {
+		dialog.showModal();
+		video.currentTime = 0;
+		video.play();
+	});
+	dialog.addEventListener("close", () => video.pause());
+</script>
+
 <style>
-	body {
-		--site-ink: #101918;
-		--site-selection: #a8e1d5;
-		margin: 0;
-		background: #faf9f5;
-		color: var(--site-ink);
-		font: 500 16px "Plus Jakarta Sans", system-ui, sans-serif;
-		letter-spacing: -.016em;
-		-webkit-font-smoothing: antialiased;
+	html {
+		--ink: #0c0913;
+		--lilac: #d3b5fc;
+		--ease-out: cubic-bezier(.23, 1, .32, 1);
+		--move: cubic-bezier(.77, 0, .175, 1);
+		background: #090410;
+		scroll-padding-top: 0;
+		scrollbar-width: thin;
+	}
+	main { color: #fffdfb; }
+	.hero {
+		display: flex;
+		flex-direction: column;
+		position: relative;
+		overflow: clip;
+		min-height: min(100svh, 1180px);
+		background: radial-gradient(ellipse 74% 55% at 50% 69%, #201f54, transparent),
+			radial-gradient(ellipse 55% 55% at 50% 22%, #1a1232, transparent), #080615;
+	}
+	header, nav, .logo, .actions, .pill { display: flex; align-items: center; }
+	header {
+		position: relative;
+		z-index: 1;
+		justify-content: space-between;
+		width: min(89%, 1360px);
+		height: clamp(80px, 10svh, 106px);
+		margin-inline: auto;
+	}
+	header a { text-decoration: none; }
+	.logo { gap: 9px; font-size: 30px; font-weight: 620; letter-spacing: -.055em; }
+	nav { gap: clamp(24px, 3vw, 48px); font-size: 15px; font-weight: 500; color: #e4dfea; }
+	@media (min-width: 761px) {
+		nav { position: absolute; left: 50%; translate: -50%; }
+	}
+	nav a { padding-block: 10px; transition: color 160ms ease; }
+	.intro {
+		position: relative;
+		z-index: 1;
+		margin-block: auto;
+		text-align: center;
+		padding: 2svh 4% 3svh;
+	}
+	h1, h2 { margin: 0; font-size: clamp(72px, min(7.45vw, 11.2svh), 128px); font-weight: 570; letter-spacing: -.049em; line-height: 1; }
+	h1 { font-size: clamp(68px, min(7.45vw, 9.8svh), 120px); }
+	h1 span { position: relative; display: block; width: fit-content; margin: auto; color: var(--lilac); }
+	h1 svg { position: absolute; width: 67%; right: 0; top: 102%; }
+	p { font-size: clamp(17px, 1.4vw, 21px); line-height: 1.45; letter-spacing: -.02em; color: #d7d0e0; text-wrap: balance; }
+	.intro p { margin: clamp(34px, 4.2svh, 52px) 0 0; }
+	.actions { justify-content: center; gap: 14px; margin-top: clamp(22px, 2.8svh, 34px); }
+	.pill {
+		gap: 9px;
+		justify-content: center;
+		height: 55px;
+		padding-inline: 25px;
+		border-radius: 100px;
+		font: 560 17px/1 Geist, sans-serif;
+		letter-spacing: -.018em;
+		text-decoration: none;
+		color: inherit;
+		cursor: pointer;
+		background: #ffffff0c;
+		border: 1px solid #ffffff36;
+		transition: background-color 160ms ease, transform 160ms var(--ease-out);
+	}
+	.primary { color: var(--ink); background: var(--lilac); border: 0; }
+	#get[href="/download/mac"] > svg, #get:not([href="/download/mac"]) :global(.z-icon) { display: none; }
+	.github { font-size: 15px; height: 41px; padding-inline: 16px; gap: 8px; }
+	.github svg { opacity: .7; }
+	#download {
+		position: relative;
+		isolation: isolate;
+		overflow: clip;
+		padding: clamp(80px, 9vw, 160px) max(7%, (100vw - 1160px) / 2);
+		background: var(--ink);
+	}
+	#download img {
+		position: absolute;
+		inset: 0 0 0 auto;
+		width: 62%;
+		height: 100%;
+		object-fit: cover;
+		z-index: -1;
+		mask-image: linear-gradient(to right, transparent, black 40%);
+	}
+	#download .actions { justify-content: start; flex-wrap: wrap; margin: 28px 0 20px; }
+	#download .pill { height: 46px; font-size: 16px; }
+	#download div > a:not(.pill) { color: var(--lilac); text-decoration: none; }
+	html:has(dialog[open]) { overflow: hidden; }
+	dialog { overflow: visible; background: transparent; color: white; border: none; padding: 0; width: min(90vw, 144svh, 1200px); }
+	dialog::backdrop { background: #080511e6; backdrop-filter: blur(16px); }
+	dialog .pill { position: absolute; bottom: calc(100% + 12px); right: 0; width: 42px; height: 42px; padding: 0; }
+	video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; background: var(--ink); }
+	@media (hover: hover) and (pointer: fine) {
+		nav a:hover { color: var(--lilac); }
+		.pill:hover { background: #ffffff20; }
+		.primary:hover { background: #e2ceff; }
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		:global([data-waiting]:not(:focus-within)) { opacity: 0; }
+		html { scroll-behavior: smooth; }
+		.pill:active { transform: scale(.97); }
+		h1 svg { animation: draw 520ms 240ms var(--ease-out) backwards; }
+		h1, .intro p, .intro .actions { animation: enter 600ms var(--ease-out) backwards; }
+		.intro p { animation-delay: 70ms; }
+		.intro .actions { animation-delay: 140ms; }
+	}
+	@keyframes draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+	@keyframes enter { from { opacity: 0; transform: translateY(12px); } }
+	@media (min-aspect-ratio: 5/3) {
+		header { height: clamp(68px, 9svh, 98px); }
+		.intro { padding-block: 1svh 2svh; }
+	}
+	@media (max-width: 820px) {
+		#download { padding: 68px 16px 48vw; text-align: center; }
+		#download img { width: 100%; top: auto; height: 50vw; mask-image: linear-gradient(transparent, black 33%); }
+		#download .actions { justify-content: center; gap: 8px; }
+		#download .pill { font-size: 15px; padding-inline: clamp(10px, 4vw, 16px); }
+		#download h2 { font-size: min(17vw, 72px); }
+	}
+	@media (max-width: 760px) {
+		header { height: 78px; }
+		.logo { font-size: 25px; gap: 6px; }
+		.logo img { width: 30px; height: 30px; }
+		nav { margin-left: auto; margin-right: 20px; }
+		nav a:not([href="/docs/"]) { display: none; }
+		.github { height: 38px; padding-inline: 13px; }
+		.github svg { display: none; }
+		h1 { font-size: 12.15vw; }
+		.intro { padding-block: 4svh; }
+		.intro p { max-width: 23em; margin-inline: auto; margin-top: max(30px, .46em + 4vw); }
+		.intro .actions { gap: 10px; }
+		.intro .pill { height: 49px; padding-inline: 18px; font-size: 15px; gap: 6px; }
+	}
+	@media (max-width: 480px) {
+		.intro .actions { flex-direction: column; }
+		.intro .pill { min-width: 218px; font-size: 16px; }
 	}
 </style>

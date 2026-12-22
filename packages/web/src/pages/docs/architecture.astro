@@ -32,7 +32,7 @@ import Docs from "../../layouts/Docs.astro";
 				<p class="eyebrow">Explanation</p>
 				<h1>About how Zoes runs on your machines</h1>
 				<p class="lede">Zoes has no Zoes account and no Zoes server that your sessions pass through. The program that runs your agents runs on your own machine, and the apps talk to it directly. The one service the project runs is a push relay for iPhone notifications, and it stores no device tokens.</p>
-				<p>All of it is in one MIT-licensed repository, <a href="https://github.com/mingo023/anywhere">mingo023/anywhere</a>. There is no paid tier and no license check in the code. This page says what runs where, and lists every connection Zoes makes to the network, so you can check that against the source.</p>
+				<p>All of it is in one MIT-licensed repository, <a href="https://github.com/usezoes/zoes">usezoes/zoes</a>. There is no license check in the code. This page says what runs where, and lists every connection Zoes makes to the network, so you can check that against the source.</p>
 
 				<h2 id="pocketd-runs-the-sessions">pocketd runs the sessions</h2>
 				<p>pocketd is a Go program, in <code>packages/pocketd</code>. It owns the terminals, the sessions, the Board, the automations, and the connection to the phone. The desktop app shows what pocketd runs. It doesn't run agents itself.</p>

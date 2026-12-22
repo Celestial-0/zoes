@@ -20,8 +20,10 @@ impl Desktop {
 
     fn split_focused(&mut self, edge: Edge, cx: &mut Context<Self>) {
         let Some(tree) = self.panel_tree(cx) else { return };
-        let bounds = self.panels.read(cx).bounds;
-        let (pane, can) = self.workspace(&tree, cx, |w| (w.tree.focused, w.tree.can_split(w.tree.focused, edge, bounds)));
+        let (bounds, chats) = self.panels.read(cx).room();
+        let chat_in = crate::terminals::tab_agent(&self.store.agents, &self.agents).is_some();
+        let (pane, can) =
+            self.workspace(&tree, cx, |w| (w.tree.focused, w.tree.can_split(w.tree.focused, edge, bounds, |p| super::min_w(&chats, p.id, chat_in))));
         if can {
             self.release_page(cx);
             self.open_tab(Place::Split(pane, edge), cx);

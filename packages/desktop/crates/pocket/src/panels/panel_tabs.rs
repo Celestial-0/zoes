@@ -1,3 +1,4 @@
+use super::min_w;
 use super::tools::{ToolTarget, corner, tool_target};
 use crate::actions::TogglePanel;
 use crate::desktop::Desktop;
@@ -9,9 +10,9 @@ impl Desktop {
     /// Brings `panel` into view for something that asks for it: shown where it is, else opened beside the focused pane.
     pub(crate) fn show_panel(&mut self, panel: Panel, cx: &mut Context<Self>) {
         let Some(tree) = self.place(cx) else { return };
-        let bounds = self.panels.read(cx).bounds;
+        let (bounds, chats) = self.panels.read(cx).room();
         self.workspace(&tree, cx, |w| {
-            let room = w.tree.can_split(w.tree.focused, Edge::Right, bounds);
+            let room = w.tree.can_split(w.tree.focused, Edge::Right, bounds, |p| min_w(&chats, p.id, panel == Panel::Sidechat));
             w.reveal_panel(panel, room);
         });
         self.panel_opened(panel, cx);
@@ -108,17 +109,18 @@ impl Desktop {
         let Place::Pane(Some(here)) = place else { return place };
         let Some(w) = self.place(cx).and_then(|tree| self.workspaces.read(cx).get(&tree)) else { return place };
         let chat = w.tree.pane(here).is_some_and(|p| p.tabs.iter().any(|t| matches!(t, Tab::Term(id) if self.summary(id).is_some())));
-        let bounds = self.panels.read(cx).bounds;
-        beside(here, chat, &w.tree.drawn_layout(bounds), bounds, w.tree.can_split(here, Edge::Right, bounds))
+        let (bounds, chats) = self.panels.read(cx).room();
+        beside(here, chat, &w.tree.drawn_layout(bounds), bounds, w.tree.can_split(here, Edge::Right, bounds, |p| min_w(&chats, p.id, false)))
     }
 
     /// A Tools menu tile: a single panel already open is shown where it is, else the tool opens beside a lone pane that has room, else in the corner pane.
     pub(crate) fn pick_tool(&mut self, panel: Panel, corner: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         self.panels.update(cx, |p, cx| p.close_menus(cx));
         let Some(tree) = self.place(cx) else { return };
-        let bounds = self.panels.read(cx).bounds;
-        let (open, drawn, room) =
-            self.workspace(&tree, cx, |w| (w.panel_tab(panel).is_some(), w.tree.drawn().len(), w.tree.can_split(corner, Edge::Right, bounds)));
+        let (bounds, chats) = self.panels.read(cx).room();
+        let (open, drawn, room) = self.workspace(&tree, cx, |w| {
+            (w.panel_tab(panel).is_some(), w.tree.drawn().len(), w.tree.can_split(corner, Edge::Right, bounds, |p| min_w(&chats, p.id, false)))
+        });
         match tool_target(drawn, corner, room) {
             _ if panel.is_tab() && open => self.pick_panel(panel, Place::Pane(None), window, cx),
             ToolTarget::Split(pane) => {

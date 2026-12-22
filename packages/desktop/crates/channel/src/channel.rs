@@ -32,6 +32,15 @@ pub fn version() -> &'static str {
     option_env!("ANYWHERE_VERSION").unwrap_or("dev")
 }
 
+/// The main commit CI built this Dev app from (`.github/workflows/dev-mac.yml`); `None` in every other build.
+pub fn commit() -> Option<&'static str> {
+    option_env!("ZOES_DEV_COMMIT")
+}
+
+pub fn updates_itself() -> bool {
+    is_release() || commit().is_some()
+}
+
 pub fn home_dir_name() -> &'static str {
     identity(is_release()).home_dir_name
 }

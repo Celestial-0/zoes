@@ -6,6 +6,7 @@ use crate::settings::catalog::Setting;
 use crate::settings::dropdown::{Choice as Pick, Row, dropdown, picks};
 use crate::settings::toasts::{Toast, Undo};
 use crate::settings::{Settings, SettingsEvent, action, deferred::with_window, group, row};
+use crate::util::TrashItem;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use store::{Sound, Sounds, Store};
@@ -54,16 +55,16 @@ fn playable(path: &Path) -> bool {
 }
 
 /// `from`'s name in `dir`, numbered past any other file already there.
-fn free_name(dir: &Path, from: &Path) -> PathBuf {
-    let stem = from.file_stem().unwrap_or_default().to_string_lossy();
-    let ext = from.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-    let mut to = dir.join(from.file_name().unwrap_or_default());
+fn free_name(dir: &Path, from: &Path) -> Option<String> {
+    let stem = from.file_stem()?.to_str()?;
+    let ext = from.extension()?.to_str()?;
+    let mut to = dir.join(from.file_name()?);
     let mut n = 1;
     while to != from && to.exists() {
         n += 1;
-        to = dir.join(format!("{stem} {n}{ext}"));
+        to = dir.join(format!("{stem} {n}.{ext}"));
     }
-    to
+    to.into_os_string().into_string().ok()
 }
 
 /// Copies each file into `dir`, returning the copies' paths or the names of files that failed.
@@ -72,12 +73,13 @@ fn copy_into(dir: &Path, files: Vec<PathBuf>) -> Vec<Result<String, String>> {
     files
         .into_iter()
         .map(|f| {
-            let to = free_name(dir, &f);
+            let name = || f.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let to = free_name(dir, &f).ok_or_else(name)?;
             // Copying a file onto itself empties it.
-            if f != to {
-                std::fs::copy(&f, &to).map_err(|_| f.file_name().unwrap_or_default().to_string_lossy().into_owned())?;
+            if f != Path::new(&to) {
+                std::fs::copy(&f, &to).map_err(|_| name())?;
             }
-            Ok(to.to_string_lossy().into_owned())
+            Ok(to)
         })
         .collect()
 }
@@ -191,8 +193,9 @@ impl Settings {
                 let Ok(landed) = moved else { return cx.emit(SettingsEvent::Error(format!("Couldn\u{2019}t move {name} to the Trash"))) };
                 let gone = path.clone();
                 s.write(None, cx, move |s, _| s.sounds.remove(&gone));
+                let message = if landed.is_some() { format!("Moved {name} to the Trash") } else { format!("Removed {name} from custom audio") };
                 let undo = Undo::new(move |d, _, cx| d.restore_sound(path.clone(), landed.clone(), held, cx));
-                s.toast(Toast::undo(format!("Moved {name} to the Trash"), undo), cx);
+                s.toast(Toast::undo(message, undo), cx);
             })
             .ok();
         })
@@ -220,9 +223,18 @@ fn bring_back(sounds: &mut Sounds, path: &str, held: Held) {
 
 /// Moves the file at `path` to the Trash if it is one the app copied into `dir`: where it landed, `None` when it isn't ours
 /// or is already gone, `Err` when the Trash refused it.
-fn trash_file(dir: &Path, path: &str) -> Result<Option<PathBuf>, ()> {
+fn trash_file(dir: &Path, path: &str) -> Result<Option<TrashItem>, ()> {
     let path = Path::new(path);
-    if !path.starts_with(dir) {
+    if path.parent() != Some(dir) || dir.is_symlink() || !playable(path) || !path.is_file() {
+        return Ok(None);
+    }
+    // Older imports stored a lossy name even when the copy on disk kept its original bytes.
+    if let Some(name) = path.file_name().and_then(|n| n.to_str()).filter(|n| n.contains(char::REPLACEMENT_CHARACTER))
+        && std::fs::read_dir(dir).map_err(|_| ())?.flatten().any(|entry| {
+            let file = entry.file_name();
+            file != name && file.to_string_lossy() == name
+        })
+    {
         return Ok(None);
     }
     crate::util::trash_for_undo(path)
@@ -230,7 +242,7 @@ fn trash_file(dir: &Path, path: &str) -> Result<Option<PathBuf>, ()> {
 
 impl Desktop {
     /// Brings a sound back from the Trash, unless something took its file's name meanwhile.
-    fn restore_sound(&mut self, path: String, trashed: Option<PathBuf>, held: Held, cx: &mut Context<Self>) {
+    fn restore_sound(&mut self, path: String, trashed: Option<TrashItem>, held: Held, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let from = PathBuf::from(&path);
             let restored = match trashed {
@@ -305,6 +317,27 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
+    fn adding_a_sound_rejects_a_name_that_would_point_to_another_file() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let dir = temp_dir("invalid-name");
+        let sounds = dir.join("sounds");
+        std::fs::create_dir_all(&sounds).unwrap();
+        let name = std::ffi::OsStr::from_bytes(b"tone-\xff.wav");
+        let other = sounds.join("tone-�.wav");
+        std::fs::write(&other, "old").unwrap();
+        std::fs::write(dir.join(name), "new").unwrap();
+        assert_eq!(copy_into(&sounds, vec![dir.join(name)]), [Err("tone-�.wav".into())]);
+        assert!(!sounds.join(name).exists());
+        std::fs::write(sounds.join(name), "occupied").unwrap();
+        assert!(matches!(trash_file(&sounds, &other.to_string_lossy()), Ok(None)));
+        assert_eq!(copy_into(&sounds, vec![dir.join(name)]), [Err("tone-�.wav".into())]);
+        assert_eq!(std::fs::read_to_string(other).unwrap(), "old");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn adding_a_second_file_of_the_same_name_keeps_both() {
         let (dir, from) = (temp_dir("same-name"), temp_dir("same-name-from"));
         std::fs::write(dir.join("a.mp3"), b"old").unwrap();
@@ -370,9 +403,11 @@ mod tests {
         let (dir, elsewhere) = (temp_dir("trash-own"), temp_dir("trash-other"));
         let theirs = elsewhere.join("a.mp3");
         std::fs::write(&theirs, b"a").unwrap();
-        assert_eq!(trash_file(&dir, &theirs.to_string_lossy()), Ok(None));
+        assert!(matches!(trash_file(&dir, &theirs.to_string_lossy()), Ok(None)));
+        let escaped = dir.join("..").join(elsewhere.file_name().unwrap()).join("a.mp3");
+        assert!(matches!(trash_file(&dir, &escaped.to_string_lossy()), Ok(None)));
         assert!(theirs.exists(), "a file outside the folder is left alone");
-        assert_eq!(trash_file(&dir, &dir.join("gone.mp3").to_string_lossy()), Ok(None));
+        assert!(matches!(trash_file(&dir, &dir.join("gone.mp3").to_string_lossy()), Ok(None)));
         std::fs::remove_dir_all(&dir).unwrap();
         std::fs::remove_dir_all(&elsewhere).unwrap();
     }

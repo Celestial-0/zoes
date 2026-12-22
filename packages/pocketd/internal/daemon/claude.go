@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"pocketd/internal/claude"
@@ -555,6 +556,10 @@ func (d *Daemon) tail(pr *presence, path, hookModel string, resumed bool, shown 
 	return d.tailWithin(pr, path, hookModel, resumed, shown, span{})
 }
 
+// replayPatience is how long, in all, reading what transcripts already hold waits for each client that falls behind,
+// until it catches up. A client that stopped reading costs it once, and is dropped as it would be without the wait.
+const replayPatience = time.Second
+
 // span bounds what tailWithin reads of a transcript shared with a fork.
 type span struct {
 	// upTo, when set, is where the lines followed end: a forked transcript
@@ -579,12 +584,22 @@ func (d *Daemon) tailWithin(pr *presence, path, hookModel string, resumed bool, 
 		defer close(done)
 		subs := claude.NewSubagents(path)
 		// A call's sub-agents are read only once the call is in, and before what follows it, so their items sit under it.
+		var replaying atomic.Bool
 		var record func([]timeline.Event)
+		// What a sub-agent already wrote comes at once too.
+		replayed := func(events []timeline.Event) {
+			d.Agents.Drain(ctx, replayPatience)
+			record(events)
+		}
 		record = func(events []timeline.Event) {
 			for _, e := range events {
 				pr.a.Record(e)
 				if e.Kind == "tool_start" {
-					subs.Spawned(e.ToolUseID, record)
+					add := record
+					if replaying.Load() {
+						add = replayed
+					}
+					subs.Spawned(e.ToolUseID, add)
 				}
 				if e.Kind == "tool_background" && e.Run != "" {
 					subs.Workflow(e.ToolUseID, e.Run)
@@ -593,7 +608,7 @@ func (d *Daemon) tailWithin(pr *presence, path, hookModel string, resumed bool, 
 		}
 		if shown > 0 {
 			items, _ := pr.a.Timeline.PageWithSubagents(0, math.MaxInt)
-			subs.Restored(items, record)
+			subs.Restored(items, replayed)
 		}
 		subagents := make(chan struct{})
 		kick := make(chan struct{}, 1)
@@ -612,6 +627,10 @@ func (d *Daemon) tailWithin(pr *presence, path, hookModel string, resumed bool, 
 		used, window := int64(-1), int64(0)
 		var turns claude.Turns
 		claude.Tail(ctx, path, func(line []byte) {
+			replaying.Store(read < replay)
+			if read < replay {
+				d.Agents.Drain(ctx, replayPatience)
+			}
 			pr.tailing.Lock()
 			defer pr.tailing.Unlock()
 			read += int64(len(line)) + 1
@@ -622,13 +641,14 @@ func (d *Daemon) tailWithin(pr *presence, path, hookModel string, resumed bool, 
 				replay = read
 			}
 			pr.tailed.Store(read)
-			events := turns.Map(line)
-			if g, ok := claude.Goal(line); ok {
+			said := claude.Parse(line)
+			events := turns.MapLine(said)
+			if g, ok := said.Goal(); ok {
 				pr.a.SetGoal(g)
 			}
-			if model := claude.Model(line); model != "" {
+			if model := said.Model(); model != "" {
 				pr.a.SetModel(model)
-				if u, ok := claude.Tokens(line); ok {
+				if u, ok := said.Tokens(); ok {
 					used, window = u, claude.ContextWindow(model, hookModel, u)
 				}
 			}

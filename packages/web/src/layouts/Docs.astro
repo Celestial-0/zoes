@@ -98,7 +98,7 @@ const hasStatus = body.includes('<span class="status');
 			<ul>
 				{toc.map((h) => <li class={h.level === 3 ? "sub" : undefined}><a href={`#${h.id}`}>{h.text}</a></li>)}
 			</ul>
-			<a class="d-edit" href={`https://github.com/mingo023/zoes/edit/main/${sourceOf(path)}`}>
+			<a class="d-edit" href={`https://github.com/usezoes/zoes/edit/main/${sourceOf(path)}`}>
 				Edit this page
 				<Fragment set:html={icon("external", 12, "currentColor")} />
 			</a>

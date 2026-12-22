@@ -32,7 +32,7 @@ import Docs from "../../layouts/Docs.astro";
 				<p class="eyebrow">How-to guide</p>
 				<h1>Install Zoes</h1>
 				<p class="lede">Install the desktop app on macOS, Linux, or Windows, then install the <code>zoes</code> command line tool if you want to start sessions from scripts and other agents.</p>
-				<p>Zoes is free and MIT licensed. Every download is on the <a href="https://github.com/mingo023/anywhere/releases">GitHub releases page</a>.</p>
+				<p>Zoes is MIT licensed. Every download is on the <a href="https://github.com/usezoes/zoes/releases">GitHub releases page</a>.</p>
 
 				<h2 id="install-on-macos">Install on macOS</h2>
 				<p>Zoes needs macOS 13 or later. The app is a universal binary for Apple silicon and Intel Macs, signed and notarized.</p>
@@ -42,9 +42,9 @@ import Docs from "../../layouts/Docs.astro";
 					<li>Open Zoes.</li>
 				</ol>
 				<p>Or install it with <a href="https://brew.sh">Homebrew</a>, which also puts the <code>zoes</code> command on your <code>PATH</code>:</p>
-				<pre><code>brew tap mingo023/tap
-brew trust --cask mingo023/tap/zoes
-brew install --cask mingo023/tap/zoes</code></pre>
+				<pre><code>brew tap usezoes/tap
+brew trust --cask usezoes/tap/zoes
+brew install --cask usezoes/tap/zoes</code></pre>
 				<p>Homebrew installs from other taps only once you tap and trust them.</p>
 				<p>Zoes still updates itself through Sparkle, so <code>brew upgrade</code> skips it unless you pass <code>--greedy</code>. To remove it, run <code>brew uninstall --cask zoes</code>. Add <code>--zap</code> to also delete <code>~/.zoes</code>, which holds your projects, settings and worktrees.</p>
 				<p>If Zoes is already in Applications, add <code>--force</code> to replace it. Your projects and settings in <code>~/.zoes</code> stay.</p>

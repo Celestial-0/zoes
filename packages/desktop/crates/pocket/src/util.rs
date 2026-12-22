@@ -85,18 +85,43 @@ pub fn list_dirs(dirs: Vec<PathBuf>, files: &store::prefs::files::Files) -> Hash
     dirs.into_iter().filter_map(|d| list_dir(&d, files).map(|l| (d, l))).collect()
 }
 
-/// Moves a file to the Trash for an Undo: where it landed, `None` when it was already gone, `Err` when the Trash refused it.
-pub fn trash_for_undo(path: &Path) -> Result<Option<PathBuf>, ()> {
+#[derive(Clone, Debug)]
+pub struct TrashItem {
+    pub path: PathBuf,
+    #[cfg(target_os = "linux")]
+    pub original: Option<std::sync::Arc<std::fs::File>>,
+}
+
+#[cfg(target_os = "linux")]
+impl TrashItem {
+    pub fn check_original(&self) -> std::io::Result<()> {
+        use std::io::ErrorKind;
+        use std::os::unix::fs::MetadataExt;
+        let original = self.original.as_ref().ok_or(ErrorKind::NotFound)?.metadata()?;
+        let current = self.path.symlink_metadata()?;
+        if (current.dev(), current.ino()) != (original.dev(), original.ino()) {
+            return Err(ErrorKind::NotFound.into());
+        }
+        Ok(())
+    }
+}
+
+/// Returns the Trash item for Undo, `None` if already gone, or `Err` if the move couldn't be confirmed.
+pub fn trash_for_undo(path: &Path) -> Result<Option<TrashItem>, ()> {
     if !path.exists() {
         return Ok(None);
     }
     trash(path).map(Some).ok_or(())
 }
 
-/// Moves `path` to the Trash, returning where it landed; `None` when it couldn't.
-pub fn trash(path: &Path) -> Option<PathBuf> {
+/// Moves `path` to the Trash. A missing destination doesn't rule out a successful move.
+pub fn trash(path: &Path) -> Option<TrashItem> {
     if let crate::fs::Fs::Remote(host) = fs_at(path) {
-        return host.trash(&path.to_string_lossy()).ok().map(PathBuf::from);
+        return Some(TrashItem {
+            path: host.trash(&path.to_string_lossy()).ok()?.into(),
+            #[cfg(target_os = "linux")]
+            original: None,
+        });
     }
     fs_at(path).local().ok()?;
     #[cfg(target_os = "macos")]
@@ -105,9 +130,19 @@ pub fn trash(path: &Path) -> Option<PathBuf> {
         let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
         let mut landed = None;
         NSFileManager::defaultManager().trashItemAtURL_resultingItemURL_error(&url, Some(&mut landed)).ok()?;
-        landed?.path().map(|p| PathBuf::from(p.to_string()))
+        Some(TrashItem { path: landed?.path()?.to_string().into() })
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::{Mode, OFlags, open};
+        // Keep the inode alive until Undo expires, even if the Trash is emptied and the name reused.
+        let original = open(path, OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty()).ok()?;
+        let path = daemon::trash_at(&daemon::sock_path(), path)?;
+        let item = TrashItem { path, original: Some(std::sync::Arc::new(original.into())) };
+        item.check_original().ok()?;
+        Some(item)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = path;
         None

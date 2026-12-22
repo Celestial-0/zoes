@@ -766,6 +766,8 @@ type Error struct {
 	Path string `json:"path,omitempty"`
 }
 
+func (e *Error) Error() string { return e.Message }
+
 func NewError(id, message string) Error { return Error{Type: "error", ID: id, Message: message} }
 
 // NewErrorCode is an error the client acts on by code, not by message.

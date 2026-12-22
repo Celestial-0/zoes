@@ -41,6 +41,7 @@
 // FIXTURE_HOST_GH=1 (with FIXTURE_HOST_FILES) gives devbox's app-ios a worktree, app-ios-login on fix/login, whose PR #42 only devbox's
 // `gh` account `work` can see, and app-ios has `work` chosen; its active account, `me`, can't see acme/app-ios.
 // FIXTURE_HOST_GH_LIMIT=n (with FIXTURE_HOST_GH) answers devbox's first n `gh pr view` runs (a poll makes two: the number, then the PR), then refuses each as a spent GraphQL rate limit.
+// FIXTURE_SIM_URL=<page> offers sim.v1 and answers sim.open with that page, such as a `zoes-device serve` address.
 // FIXTURE_HANDOFF=1 (sets FIXTURE_HOST_FILES and FIXTURE_HOST_AGENTS) makes devbox a real folder, <dir>/devbox, for handing "Fix stale terminal reveal"
 // off to: app-android gets an origin that devbox has cloned, the Codex session a conversation on disk, and devbox's exec and files run for real there
 // (its `codex login status` and `claude auth status` say signed in). A create there starts the agent in its worktree with a conversation of its own.
@@ -57,6 +58,7 @@
 // FIXTURE_BOAT_DELETE=fail refuses host.remove of a Boat machine, as Boat does while it can't delete the sandbox.
 // FIXTURE_MOVE_RUN=1 carries a session.move to devbox through packing, sending and opening to moved, as pocketd does: while it
 // opens, devbox lists the worktree /home/dev/.zoes/worktrees/app-android/move-<id>, and once moved starts "moved" there.
+// FIXTURE_MOVE_DETAIL=<output> (with FIXTURE_MOVE=failed) fails the move as an agent that exited 1 after printing <output>, or leaves it out when empty.
 // FIXTURE_MOVE_REFUSE=<reason> refuses every session.move with that reason, as pocketd does when it can't find the session.
 // FIXTURE_HOST_STATUS_FAILS=n refuses devbox's first n status asks, as a pocketd still starting does.
 // This Mac and devbox answer `stats` with readings a second apart however fast they're asked: devbox runs hot (CPU near 90%, memory
@@ -2084,13 +2086,14 @@ const hostLinksList = () => JSON.stringify({type:"host.links.list",links:[...hos
 const machineClients = new WeakSet<Ws>();
 const moveClients = new WeakSet<Ws>();
 const MOVE = process.env.FIXTURE_MOVE;
+const MOVE_DETAIL = process.env.FIXTURE_MOVE_DETAIL;
 if (MOVE) {const host=hosts.find(h=>h.id==="devbox");if(host)host.name="vps";}
 const sourceMove = () => summaries.find(a => a.id === "parser") ?? summaries[0];
 const moveStates = new Map<string, any>();
 if (MOVE && MOVE !== "picker" && MOVE !== "choice") {
   const a=sourceMove();
   const state=MOVE === "from-host" ? "moved" : MOVE;
-  moveStates.set("move-fixture", {requestId:"move-fixture",agentId:MOVE === "from-host" ? "devbox/old-parser" : a.id,machineId:MOVE === "from-host" ? "" : "devbox",machineName:MOVE === "from-host" ? "this Mac" : "vps",sourceMachine:MOVE === "from-host" ? "devbox" : "",sourceName:MOVE === "from-host" ? "vps" : "this Mac",sourcePath:MOVE === "from-host" ? "/home/dev/code/app-android-old" : a.cwd,provider:"claude",state,step:state === "failed" ? "sending" : state === "moved" ? "opening" : state === "waiting" ? "packing" : "sending",commits:3,files:4,bytes:217088,newAgentId:state === "moved" ? (MOVE === "from-host" ? a.id : "devbox/search") : undefined,newPath:state === "moved" ? (MOVE === "from-host" ? a.cwd : "/home/dev/code/app-android-search") : undefined,reason:state === "failed" ? "The connection to vps closed." : undefined,movedAt:state === "moved" ? new Date().setHours(14,32,0,0) : undefined,summaryOnly:false,canDelete:MOVE !== "from-host",oldDeleted:false,needsConfirm:false,held:state === "waiting" ? [{id:"held-fixture",text:"Run the tests before you continue."}] : [],askedBy:"owner:fixture",allowedBy:"owner:fixture"});
+  moveStates.set("move-fixture", {requestId:"move-fixture",agentId:MOVE === "from-host" ? "devbox/old-parser" : a.id,machineId:MOVE === "from-host" ? "" : "devbox",machineName:MOVE === "from-host" ? "this Mac" : "vps",sourceMachine:MOVE === "from-host" ? "devbox" : "",sourceName:MOVE === "from-host" ? "vps" : "this Mac",sourcePath:MOVE === "from-host" ? "/home/dev/code/app-android-old" : a.cwd,provider:"claude",state,step:state === "failed" ? "sending" : state === "moved" ? "opening" : state === "waiting" ? "packing" : "sending",commits:3,files:4,bytes:217088,newAgentId:state === "moved" ? (MOVE === "from-host" ? a.id : "devbox/search") : undefined,newPath:state === "moved" ? (MOVE === "from-host" ? a.cwd : "/home/dev/code/app-android-search") : undefined,reason:state === "failed" ? (MOVE_DETAIL === undefined ? "The connection to vps closed." : "The agent exited 1") : undefined,detail:state === "failed" ? MOVE_DETAIL || undefined : undefined,movedAt:state === "moved" ? new Date().setHours(14,32,0,0) : undefined,summaryOnly:false,canDelete:MOVE !== "from-host",oldDeleted:false,needsConfirm:false,held:state === "waiting" ? [{id:"held-fixture",text:"Run the tests before you continue."}] : [],askedBy:"owner:fixture",allowedBy:"owner:fixture"});
   if (state === "waiting") a.status="working";
 }
 // Steps a move through to moved, a phase every FIXTURE_MOVE_RUN_MS (default 900ms), listing devbox's staging worktree while it opens.
@@ -3030,7 +3033,7 @@ Bun.serve({
         if (moveClients.has(ws)) remoteState.push("session-move.v1");
         if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
         if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(DESIGN ? ["design.v1"] : []), ...(DESIGN_AGENT && f.caps?.includes("design-agent.v1") ? ["design-agent.v1"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(BOTS_V2 ? ["bots.v2"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(DESIGN ? ["design.v1"] : []), ...(DESIGN_AGENT && f.caps?.includes("design-agent.v1") ? ["design-agent.v1"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(BOTS_V2 ? ["bots.v2"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...(process.env.FIXTURE_SIM_URL && f.caps?.includes("sim.v1") ? ["sim.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: [...summaries.map(withRemote), ...(ONE_SIDEBAR ? [{ ...summaries[0], id: "10-0-4-12/holder", terminalId: "10-0-4-12/holder", title: "Holder survives a pocketd crash", cwd: "//10-0-4-12/home/dev/code/app-android-holder", status: "idle", chatOnly: true, attached: true }] : [])] }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
@@ -3071,6 +3074,10 @@ Bun.serve({
       }
       if (moveVerb(ws,f)) return;
       if (designVerb(ws, f)) return;
+      if (process.env.FIXTURE_SIM_URL && f.type === "sim.open") {
+        ws.send(JSON.stringify({ type: "sim.opened", id: f.id, url: process.env.FIXTURE_SIM_URL }));
+        return;
+      }
       if (f.type === "agent.prompt") {
         const m=[...moveStates.values()].find(m=>m.agentId===f.agentId && ["waiting","packing","sending","opening"].includes(m.state));
         if (m) {if (!moveClients.has(ws) || m.state!=="waiting") {ws.send(JSON.stringify({type:"error",id:f.id,message:"Prompts wait until the move finishes"}));return;}

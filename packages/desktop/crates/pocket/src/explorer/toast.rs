@@ -1,6 +1,7 @@
 use super::{Explorer, ExplorerEvent, Landing, files, name_of};
 use crate::desktop::Desktop;
 use crate::desktop::toast::{ToastEvent, Toasts};
+use crate::util::TrashItem;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -33,7 +34,7 @@ pub(crate) enum Notice {
 /// What the last trash moved, and the focused file it closed.
 pub struct Trashed {
     from: PathBuf,
-    to: PathBuf,
+    to: TrashItem,
     open: Option<String>,
 }
 
@@ -94,7 +95,7 @@ impl Explorer {
         .detach();
     }
 
-    pub(crate) fn trashed(&mut self, path: PathBuf, landed: Option<(PathBuf, Option<String>)>, cx: &mut Context<Self>) {
+    pub(crate) fn trashed(&mut self, path: PathBuf, landed: Option<(TrashItem, Option<String>)>, cx: &mut Context<Self>) {
         match landed {
             Some((to, open)) => {
                 self.undo = Some(Trashed { from: path.clone(), to, open });

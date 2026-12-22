@@ -1,6 +1,7 @@
 use crate::desktop::Desktop;
 use crate::explorer::toast::unrestored;
 use crate::settings::toasts::{Toast, Undo};
+use crate::util::TrashItem;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -257,7 +258,7 @@ impl Desktop {
     }
 
     /// Brings a theme back from the Trash, unless something took its file's name meanwhile.
-    fn restore_theme(&mut self, custom: Custom, from: PathBuf, to: PathBuf, held: Held, cx: &mut Context<Self>) {
+    fn restore_theme(&mut self, custom: Custom, from: PathBuf, to: TrashItem, held: Held, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let restored = cx.background_spawn(async move { crate::explorer::files::restore(&to, &from) }).await;
             this.update(cx, |d, cx| match restored {
@@ -413,7 +414,7 @@ mod tests {
 
     #[test]
     fn a_theme_file_that_is_already_gone_needs_no_trash() {
-        assert_eq!(crate::util::trash_for_undo(&home("gone").join("no-such.json")), Ok(None));
+        assert!(matches!(crate::util::trash_for_undo(&home("gone").join("no-such.json")), Ok(None)));
     }
 
     #[test]

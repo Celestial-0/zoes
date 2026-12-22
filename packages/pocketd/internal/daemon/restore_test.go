@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -737,10 +738,15 @@ func handedDown(t *testing.T, d *Daemon, script string) *terminal.Terminal {
 		t.Fatal(err)
 	}
 	t.Cleanup(term.Close)
-	// Spawn returns once the script's exec has begun, before its argv may show: wait that out, so one poll reads it.
+	// Spawn returns once the script's exec has begun, before its argv may show, or what it starts in turn: wait that
+	// out, until two looks read the same, so one poll reads it.
+	var was string
 	eventually(t, "the script running", func() bool {
 		_, procs, _ := foreground(term)
-		return len(procs) > 0 && !slices.ContainsFunc(procs, func(p proc.Proc) bool { return p.Partial })
+		now := fmt.Sprint(procs)
+		settled := now == was && len(procs) > 0 && !slices.ContainsFunc(procs, func(p proc.Proc) bool { return p.Partial })
+		was = now
+		return settled
 	})
 	saved := savedAgent(t.TempDir(), "claude").Terminals[0]
 	saved.TerminalID = term.Info().ID

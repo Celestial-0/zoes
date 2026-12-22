@@ -34,7 +34,7 @@ import Blog from "../../layouts/Blog.astro";
 		{
 			"@type": "FAQPage",
 			"mainEntity": [
-				{ "@type": "Question", "name": "Can I run several Codex agents on one repository?", "acceptedAnswer": { "@type": "Answer", "text": "To run multiple Codex CLI agents safely, start each one in its own git worktree so their edits stay on separate branches. Zoes, a free MIT Mac app, creates the worktree from a branch or pull request, runs Codex in a terminal or as a chat, and flags each session as Working, Needs you, Done or Failed." } },
+				{ "@type": "Question", "name": "Can I run several Codex agents on one repository?", "acceptedAnswer": { "@type": "Answer", "text": "To run multiple Codex CLI agents safely, start each one in its own git worktree so their edits stay on separate branches. Zoes, an MIT Mac app, creates the worktree from a branch or pull request, runs Codex in a terminal or as a chat, and flags each session as Working, Needs you, Done or Failed." } },
 				{ "@type": "Question", "name": "Can Codex and Claude Code work on the same project at once?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Give each agent its own worktree of the project. In Zoes, pick the agent on the new session page for each one. Both run in a terminal or as a chat and report their status from either, and a Claude Code or Codex chat can delegate part of its work to a session of the other agent." } },
 				{ "@type": "Question", "name": "How do I know when a Codex agent is done?", "acceptedAnswer": { "@type": "Answer", "text": "Zoes marks the session Done when a Codex turn ends and you haven't seen it yet, and shows it in the Inbox, on the Dock badge and in a macOS banner. Codex reports its status from a chat and from a terminal. From a script, zoes session wait exits with code 0 when the session is done." } }
 			]
@@ -50,7 +50,7 @@ import Blog from "../../layouts/Blog.astro";
 	]
 }
 	</script>
-	<p class="lede">To run multiple Codex CLI agents safely, start each one in its own git worktree so their edits stay on separate branches. Zoes, a free MIT Mac app, creates the worktree from a branch or pull request, runs Codex in a terminal or as a chat, and flags each session as Working, Needs you, Done or Failed.</p>
+	<p class="lede">To run multiple Codex CLI agents safely, start each one in its own git worktree so their edits stay on separate branches. Zoes, an MIT Mac app, creates the worktree from a branch or pull request, runs Codex in a terminal or as a chat, and flags each session as Working, Needs you, Done or Failed.</p>
 	<p>This is the Codex version of <a href="/blog/run-multiple-claude-code-agents-in-parallel">How to run multiple Claude Code agents in parallel</a>. The method is the same; the Codex-specific parts are below.</p>
 
 	<h2 id="why-one-worktree-per-agent">Why one worktree per Codex agent</h2>
@@ -98,8 +98,8 @@ cd ~/code/app-flaky-tests &amp;&amp; codex</code></pre>
 	</ul>
 
 	<div class="cta">
-		<p>Zoes is free and MIT licensed, and runs the Codex you already have.</p>
-		<a class="button primary" href="https://github.com/mingo023/anywhere">Star Zoes on GitHub</a>
+		<p>Zoes is MIT licensed, and runs the Codex you already have.</p>
+		<a class="button primary" href="https://github.com/usezoes/zoes">Star Zoes on GitHub</a>
 		<a class="button" href="/download/mac">Download for Mac</a>
 	</div>
 
@@ -115,7 +115,7 @@ cd ~/code/app-flaky-tests &amp;&amp; codex</code></pre>
 	<section class="faq" aria-labelledby="faq">
 		<h2 id="faq">FAQ</h2>
 		<h3>Can I run several Codex agents on one repository?</h3>
-		<p>To run multiple Codex CLI agents safely, start each one in its own git worktree so their edits stay on separate branches. Zoes, a free MIT Mac app, creates the worktree from a branch or pull request, runs Codex in a terminal or as a chat, and flags each session as Working, Needs you, Done or Failed.</p>
+		<p>To run multiple Codex CLI agents safely, start each one in its own git worktree so their edits stay on separate branches. Zoes, an MIT Mac app, creates the worktree from a branch or pull request, runs Codex in a terminal or as a chat, and flags each session as Working, Needs you, Done or Failed.</p>
 		<h3>Can Codex and Claude Code work on the same project at once?</h3>
 		<p>Yes. Give each agent its own worktree of the project. In Zoes, pick the agent on the new session page for each one. Both run in a terminal or as a chat and report their status from either, and a Claude Code or Codex chat can delegate part of its work to a session of the other agent.</p>
 		<h3>How do I know when a Codex agent is done?</h3>

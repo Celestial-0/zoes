@@ -1,8 +1,15 @@
+import type { Cover } from "../../components/Head.astro";
 import * as ui from "../../lib/ui.js";
 
 const f = ui.fixture;
 
-export type Figure = { html: string; caption: string };
+export type Figure = { html: string; caption: string; cover?: Cover };
+
+const illustrated = (cover: Cover, caption: string): Figure => ({
+	html: `<img class="b-shot" src="${cover.src}" width="${cover.width}" height="${cover.height}" decoding="async" alt="${cover.alt}">`,
+	cover,
+	caption,
+});
 
 const panel = (html: string, cls = "") => `<div class="z-ui b-panel ${cls}">${html}</div>`;
 
@@ -71,10 +78,15 @@ const cleanup: Figure = {
 	caption: "git worktree list shows every worktree, whichever tool made it. Paths here are demo data.",
 };
 
-const remote: Figure = {
-	html: `<div class="b-duo b-duo-move">${panel(ui.sidebar({ machine: f.MACHINES[0]!, projects: [{ name: "app-android", rows: [{ title: "Split restore hook into two files", provider: "claude", state: "moving", added: 42, removed: 17, selected: true }] }] }), "b-short")}<span class="b-arrow" aria-hidden="true">${ui.icon("arrow-right", 20, "text-3")}</span>${panel(ui.sidebar({ machine: f.MACHINES[1]!, projects: [{ name: "app-android", rows: [{ title: "Split restore hook into two files", provider: "claude", state: "working", added: 42, removed: 17, selected: true }] }] }), "b-short")}</div>`,
-	caption: "A session started on This Mac, moved to devbox. Other machines sit behind the pill at the top of the sidebar.",
-};
+const remote = illustrated(
+	{
+		src: "/assets/handoff/remote-transfer.webp",
+		width: 1730,
+		height: 909,
+		alt: "Zoes rides a paper plane marked with a chat bubble from a laptop to a stack of servers.",
+	},
+	"Zoes copies the conversation and uncommitted changes from your Mac to the remote host.",
+);
 
 const cli: Figure = {
 	html: panel(
@@ -107,15 +119,15 @@ const keepRunning: Figure = {
 	caption: "Close the window and the sessions keep going. When you come back, the sidebar says which one needs you.",
 };
 
-const best: Figure = {
-	html: panel(
-		`<div class="b-brands z-ui">${Object.keys(ui.BRANDS)
-			.map((id) => `<span class="b-brand">${ui.providerIcon(id, 18)}<span>${ui.BRANDS[id as keyof typeof ui.BRANDS].name}</span></span>`)
-			.join("")}</div>`,
-		"b-flush",
-	),
-	caption: "The ten agent CLIs Zoes runs. You install the ones you use.",
-};
+const best = illustrated(
+	{
+		src: "/assets/parallel-agents.webp",
+		width: 1730,
+		height: 909,
+		alt: "Four colorful Zoes agents ride side by side on keys marked with a terminal prompt.",
+	},
+	"We compared eight Mac apps for running agents side by side and reviewing their changes.",
+);
 
 const conductor: Figure = {
 	html: windowed(
@@ -134,13 +146,6 @@ const t3: Figure = {
 const crystal: Figure = {
 	html: panel(`<div class="b-center">${ui.newSession({ project: "app-android", branch: "main", text: "Retry failed webhook deliveries with backoff", caret: true })}</div>`),
 	caption: "The new session page, with Worktree picked.",
-};
-
-const free: Figure = {
-	html: `<div class="b-duo b-duo-3">${panel(`<div class="b-rail">${ui.rail({ active: "board" })}</div>`, "b-rail-panel")}${panel(
-		`<div class="b-menu">${ui.machineMenu({ machines: f.MACHINES, current: "This Mac" })}</div>`,
-	)}${panel(ui.terminal({ tabs: [{ label: "zsh", selected: true }], lines: [[["$ ", "text-3"], "zoes project list"], [["$ ", "text-3"]]] }), "b-term-s")}</div>`,
-	caption: "Automations, Board, other machines over SSH and the zoes command, all at $0.",
 };
 
 const native: Figure = {
@@ -171,6 +176,5 @@ export const FIGURES: Record<string, Figure> = {
 	"conductor-alternative": conductor,
 	"t3-code-alternative": t3,
 	"crystal-alternative": crystal,
-	"open-source-agent-workspace-no-paid-tier": free,
 	"native-mac-app-coding-agents-rust-gpui": native,
 };

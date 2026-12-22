@@ -44,7 +44,10 @@ pub const CWD: &str = "{cwd}";
 
 /// How a provider's CLI lists its models.
 pub struct Catalog {
-    /// Run after the provider's command.
+    /// The program beside the provider's command that lists them, when the command itself doesn't. pocketd's providers
+    /// package holds the same as `ACPCommand`, which runs the chats.
+    pub server: Option<&'static str>,
+    /// Run after the provider's command, or after `server`.
     pub args: &'static [&'static str],
     pub input: &'static str,
     /// The line that answers, from a server that runs on after it: `daemon::run_login_until` stops there. `None` when
@@ -58,7 +61,7 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    const NONE: Self = Self { args: &[], input: "", answer: None, parse: |_| Vec::new(), fallback: &[], partial: |_| false };
+    const NONE: Self = Self { server: None, args: &[], input: "", answer: None, parse: |_| Vec::new(), fallback: &[], partial: |_| false };
 
     /// The models `output` lists, or what a server answered instead of a list, as "Authentication required".
     pub fn read(&self, output: &str) -> Result<Vec<crate::ListedModel>, String> {
@@ -511,6 +514,7 @@ pub const ALL: [Builtin; 14] = [
         id: "vibe",
         command: "vibe",
         plan: true,
+        models: Catalog { server: Some("vibe-acp"), parse: catalogs::vibe, ..ACP_MODELS },
         resume_args: "--resume",
         install: Install { command: "uv tool install mistral-vibe", then: "run vibe once to sign in" },
         ..CHAT_ONLY_DEFAULTS
@@ -718,7 +722,7 @@ mod tests {
     #[test]
     fn a_server_s_catalog_says_which_line_answers_and_a_cli_that_exits_does_not() {
         let servers: Vec<&str> = ALL.iter().filter(|b| b.models.answer.is_some()).map(|b| b.id).collect();
-        assert_eq!(servers, ["cursor", "opencode", "pi", "omp", "hermes", "antigravity", "kimi", "cline"]);
+        assert_eq!(servers, ["cursor", "opencode", "pi", "omp", "hermes", "antigravity", "kimi", "cline", "vibe"]);
         let models = &known("pi").models;
         let answer =
             r#"{"type":"response","command":"get_available_models","success":true,"data":{"models":[{"id":"m","name":"M","provider":"p","reasoning":false}]}}"#;

@@ -173,6 +173,13 @@ func NewToolkit(h Host) *Toolkit {
 	return k
 }
 
+// Add lists more tools, such as those of a service only some hosts run. Call it before the toolkit serves.
+func (k *Toolkit) Add(ts ...Tool) {
+	for _, t := range ts {
+		k.tools[t.Name] = t
+	}
+}
+
 type listed struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`

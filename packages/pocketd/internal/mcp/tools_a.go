@@ -18,6 +18,7 @@ import (
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
+	"pocketd/internal/sharework"
 )
 
 // MaxWait bounds every wait a tool makes.
@@ -204,7 +205,7 @@ type target struct {
 }
 
 const targetSchema = `{"type":"object","properties":{"agent":{"type":"string","description":"Agent id from orchestrator_capabilities. Default: your own agent."},"model":{"type":"string"},"effort":{"type":"string"},` +
-	`"environmentId":{"type":"string","description":"A linked host id, or auto to place a task by free memory. Without it, runs where the caller runs."},"projectId":{"type":"string","description":"With environmentId: the host project, by path there or by name. Default: the one named like yours."}}}`
+	`"environmentId":{"type":"string","description":"A linked host id, or auto to place a task on the eligible Machine with the most free memory, passing over CPU-saturated ones. Without it, runs where the caller runs."},"projectId":{"type":"string","description":"With environmentId: the host project, by path there or by name. Default: the one named like yours."}}}`
 
 // onHost is the path of the project on t's host a session runs in: t.Project, else the one named like the caller's.
 func onHost(ctx context.Context, c *Call, t target, title string, worktree bool) (string, error) {
@@ -276,14 +277,16 @@ func windowsAbs(s string) bool {
 func groupA() []Tool {
 	return []Tool{
 		{Name: "orchestrator_capabilities", Group: "A",
-			Description: "What Zoes can run: agents with their models and access, who can delegate, the limits, and this session. Call before delegate_task.",
+			Description: "What Zoes can run: agents with their models and access, who can delegate, the limits, this session, and the Machines an auto task can go to. Call before delegate_task.",
 			Schema:      `{"type":"object","properties":{"search":{"type":"string","description":"Filter models by this text."}}}`,
 			Run:         capabilities},
 		{Name: "delegate_task", Group: "A",
 			Description: "Start a child session on any agent with a brief, in a new worktree by default. mode 'async' (default) wakes you with its report when it finishes; 'wait' returns the result if it lands within 45 s. The child runs with your access.",
 			Schema: `{"type":"object","required":["task"],"properties":{"task":{"type":"string","description":"The brief: the child's only prompt."},"target":` + targetSchema + `,"title":{"type":"string"},"role":{"type":"string","enum":["implementation","research","review","design","test","general"]},` +
 				`"bot":{"type":"string","description":"Any other bot on this host, by name (list_bots names them): the job lands in that bot's Home chat. Leave it out, or say dev, to start a worker that runs as you."},` +
-				`"project":{"type":"string","description":"Absolute path of the project (repo) the work runs in. Needed when you are in no project; otherwise yours."},"goal":{"type":"string","description":"The goal (goal_open) this work is for. With bot, the other bot answers for the goal from then on."},` +
+				`"project":{"type":"string","description":"Absolute path of the project (repo) the work runs in. Needed when you are in no project; otherwise yours."},` +
+				`"requires":{"type":"object","properties":{"os":{"type":"string","enum":["macos","linux"]}},"description":"With environmentId auto: only Machines that meet it take the task, e.g. {os: macos} for swift test."},` +
+				`"goal":{"type":"string","description":"The goal (goal_open) this work is for. With bot, the other bot answers for the goal from then on."},` +
 				`"isolation":{"type":"string","enum":["worktree","shared"],"description":"On this machine: 'worktree' (default) is a new worktree from your HEAD commit, or from the project's default branch when you are a bot, without uncommitted edits; 'shared' uses your checkout, which a bot's worker never gets. Remote and auto tasks receive your uncommitted code in their own worktree."},` +
 				`"mode":{"type":"string","enum":["async","wait"]},"completionWake":{"type":"string","enum":["settled_only","always"],"description":"'always' also wakes you when the task is cancelled."},"timeoutMs":{"type":"number","description":"wait only; at most 45000."},"clientRequestId":{"type":"string"}}}`,
 			Run: delegateTask},
@@ -377,12 +380,26 @@ func capabilities(ctx context.Context, c *Call) (any, error) {
 	if l := c.Host.Engine().Limits; l != nil {
 		limits = l()
 	}
-	return map[string]any{
+	out := map[string]any{
 		"self":   map[string]any{"threadId": c.Caller.ID, "agent": c.Caller.Provider, "access": c.Caller.Access, "depth": depth, "link": Link(c.Caller.ID)},
 		"agents": agents, "limits": limits,
 		"notes": []string{"A child runs with your access; an agent without it steps down to a narrower one.", "Waits return within 45 s.", "tool_search loads the other tools.",
-			"A bot hands work to any other bot by name with bot (list_bots names them), or leaves bot out for a worker that runs as itself."},
-	}, nil
+			"A bot hands work to any other bot by name with bot (list_bots names them), or leaves bot out for a worker that runs as itself.",
+		},
+	}
+	// A bot's tasks run beside it, whatever environment it names.
+	if !isBot(c) {
+		out["notes"] = append(out["notes"].([]string),
+			"To spread work across Machines, cut it into independent tasks and delegate each with target.environmentId auto: Zoes picks the Machine. machines, when listed, says how many can take work; don't probe them through the shell. Pin an environmentId only when the task needs that Machine; for an OS, add requires.os instead. Each remote task's code comes back as its resultBranch on your Machine: merge those branches yourself.")
+		if lister, ok := c.Host.(interface {
+			Machines(context.Context, string, string) []sharework.MachineInfo
+		}); ok {
+			if machines := lister.Machines(ctx, c.Caller.ID, c.Caller.Provider); len(machines) > 0 {
+				out["machines"] = machines
+			}
+		}
+	}
+	return out, nil
 }
 
 func delegateTask(ctx context.Context, c *Call) (any, error) {
@@ -399,6 +416,9 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 		Bot             string `json:"bot"`
 		Project         string `json:"project"`
 		Goal            string `json:"goal"`
+		Requires        struct {
+			OS string `json:"os"`
+		} `json:"requires"`
 	}
 	if err := c.args(&p); err != nil {
 		return nil, err
@@ -410,7 +430,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	// for a hand-off or a bot's worker changes nothing. A bot's worker runs on a harness its owner allows it, its own
 	// unless it names another (orch checks it).
 	if p.Bot != "" || c.Caller.Bot != nil {
-		p.Target.Environment = ""
+		p.Target.Environment, p.Requires.OS = "", ""
 		switch {
 		case p.Bot != "" && p.Target.Agent != "" && p.Target.Agent != providers.Claude.ID:
 			return nil, fail(orch.CodeInvalid, "A bot runs on the harness its owner picked; leave target.agent out")
@@ -445,7 +465,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	}
 	r, err := c.dispatch(orch.NewCommand(commandID(c, "delegate_task", p.ClientRequestID), orch.CmdDelegate, c.Caller.ID, orch.DelegatePayload{
 		Agent: agent, Model: p.Target.Model, Effort: p.Target.Effort, Title: p.Title, Brief: p.Task, Role: p.Role, Isolation: p.Isolation, Mode: p.Mode, CompletionWake: p.CompletionWake, ClientRequestID: p.ClientRequestID,
-		Environment: p.Target.Environment, HostProject: hostProject, OutsideGit: c.Host.OutsideGit(cmp.Or(p.Project, c.Caller.Cwd)), Bot: p.Bot, Project: p.Project, Goal: p.Goal}))
+		Environment: p.Target.Environment, HostProject: hostProject, OutsideGit: c.Host.OutsideGit(cmp.Or(p.Project, c.Caller.Cwd)), Bot: p.Bot, Project: p.Project, Goal: p.Goal, RequiresOS: p.Requires.OS}))
 	if err != nil {
 		return nil, err
 	}

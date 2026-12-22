@@ -622,7 +622,7 @@ impl Agents {
         self.caps.iter().any(|c| c == RETITLE_CAP) && !self.observe_only()
     }
 
-    /// pocketd streams this Mac's iOS Simulator to a page.
+    /// pocketd streams this machine's devices and simulators to a page.
     pub fn sim_offered(&self) -> bool {
         self.caps.iter().any(|c| c == SIM_CAP) && !self.observe_only()
     }

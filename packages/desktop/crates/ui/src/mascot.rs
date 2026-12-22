@@ -272,6 +272,8 @@ pub enum Mood {
     Oops,
     Asleep,
     Happy,
+    /// It watches work below it: eyes down, glancing side to side, standing still.
+    Watching,
 }
 
 const AMBER: u32 = 0xffb224;
@@ -294,6 +296,7 @@ fn pose(mood: Mood) -> Pose {
         Mood::Oops => p("mascot-eyes-squint", (2., 6.), Some(RED), 1., 0.4),
         Mood::Asleep => p("mascot-eyes-closed", (0., 0.), None, 0.22, 0.),
         Mood::Happy => p("mascot-eyes-happy", (0., 0.), None, 1., 0.5),
+        Mood::Watching => p("mascot-eyes", (glance(0.), 7.), None, 1., 0.4),
     }
 }
 
@@ -324,7 +327,8 @@ fn draw(look: Look, size: f32, mood: Mood, t: f32, motion: Motion) -> Div {
     let k = size / 166.;
     let wave = if motion.hello.is_some() { 0. } else { (std::f32::consts::TAU * t).sin() };
     let art = 200. * k;
-    let (left, top) = (-20. * k, (-8. - 1.6 * wave) * k);
+    let bob = if mood == Mood::Watching { 0. } else { wave };
+    let (left, top) = (-20. * k, (-8. - 1.6 * bob) * k);
     let sway =
         motion.hello.map_or(0., |t| 4. * (t * std::f32::consts::TAU / 1.8).sin()).to_radians() - motion.angle * 1.4 + ((1. - motion.sy) * 44.).to_radians();
     let antenna = |x: f32, y: f32| {
@@ -359,6 +363,11 @@ fn draw(look: Look, size: f32, mood: Mood, t: f32, motion: Motion) -> Div {
     } else if mood == Mood::Idle {
         p.look.0 -= 9. * ((t - 0.5).min(0.85 - t) * 18.).clamp(0., 1.);
         if (0.83..0.86).contains(&t) {
+            p.eyes = "mascot-eyes-closed";
+        }
+    } else if mood == Mood::Watching {
+        p.look.0 = glance(t);
+        if (WATCH_BLINK..WATCH_BLINK + 0.15 / WATCH.as_secs_f32()).contains(&t) {
             p.eyes = "mascot-eyes-closed";
         }
     }
@@ -433,6 +442,39 @@ fn draw(look: Look, size: f32, mood: Mood, t: f32, motion: Motion) -> Div {
         .children(sparks)
 }
 
+const WATCH: std::time::Duration = std::time::Duration::from_millis(3600);
+/// Where in a watch the eyes blink.
+const WATCH_BLINK: f32 = 2.4 / 3.6;
+
+/// Where the eyes look across, in the artwork's units, `t` through a watch: left, a quick glance right, back.
+fn glance(t: f32) -> f32 {
+    let s = t * WATCH.as_secs_f32();
+    let ease = |u: f32| 0.5 - 0.5 * (std::f32::consts::PI * u).cos();
+    match s {
+        s if s < 1.4 => -4.,
+        s if s < 1.64 => -4. + 7. * ease((s - 1.4) / 0.24),
+        s if s < 3.36 => 3.,
+        s => 3. - 7. * ease(((s - 3.36) / 0.24).min(1.)),
+    }
+}
+
+/// `look` watching work below it, `size` px square: it stands still, glances and blinks; drawn once when `still`.
+pub fn watching(id: impl Into<ElementId>, look: Look, size: f32, still: bool) -> AnyElement {
+    if still {
+        return mascot(look, size, Mood::Watching).into_any_element();
+    }
+    let id = id.into();
+    let key = SharedString::from(format!("{id:?}:{look:?}:{size}:watching"));
+    let content = move || {
+        let watch = Animation::new(WATCH).repeat().with_max_fps(24.);
+        div()
+            .size(px(size))
+            .with_animation("mascot-watch", watch, move |d, t| d.child(draw(look, size, Mood::Watching, t, Motion::sample(None, None))))
+            .into_any_element()
+    };
+    div().id(id).size(px(size)).flex_none().child(crate::own_view(key, content)).into_any_element()
+}
+
 /// How long one mascot's hop takes.
 const HOP: std::time::Duration = std::time::Duration::from_millis(900);
 
@@ -459,7 +501,13 @@ pub fn hopping(id: impl Into<ElementId>, look: Look, size: f32, index: usize, co
 
 #[cfg(test)]
 mod tests {
-    use super::{Acc, Body, Look, hop_lift};
+    use super::{Acc, Body, Look, glance, hop_lift};
+
+    #[test]
+    fn a_watch_looks_left_glances_right_and_comes_back() {
+        assert_eq!((glance(0.), glance(0.3), glance(0.6), glance(1.)), (-4., -4., 3., -4.));
+        assert!(glance(0.42) > -4. && glance(0.42) < 3.);
+    }
 
     #[test]
     fn a_hop_rises_then_lands_in_its_own_turn() {

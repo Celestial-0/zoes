@@ -16,7 +16,7 @@ import (
 
 // Read reports this machine. A process that exits mid-read is left out.
 func Read(procs bool) (Stats, error) {
-	st := Stats{T: time.Now().UnixMilli(), Cores: runtime.NumCPU()}
+	st := Stats{T: time.Now().UnixMilli(), Cores: runtime.NumCPU(), Arch: runtime.GOARCH}
 
 	b, err := os.ReadFile("/proc/stat")
 	if err != nil {

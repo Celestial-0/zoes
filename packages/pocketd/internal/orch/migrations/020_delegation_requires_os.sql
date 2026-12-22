@@ -1,0 +1,1 @@
+ALTER TABLE delegations ADD COLUMN requires_os TEXT NOT NULL DEFAULT '';

@@ -45,7 +45,7 @@ public enum Caps {
     public static let checkpoint = "checkpoint.v1"
     /// On a cloud machine's TLS port: `cloud.token {token}` keeps the link past its token's expiry.
     public static let cloud = "cloud.v1"
-    /// `sim.open`: the Mac's iOS Simulator page. Only a Mac offers it.
+    /// `sim.open`: the page of the machine's devices and simulators.
     public static let sim = "sim.v1"
 
     /// Everything the phone speaks, sent in every hello.

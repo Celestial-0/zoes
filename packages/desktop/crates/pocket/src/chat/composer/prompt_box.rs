@@ -74,11 +74,12 @@ impl ComposerState {
         });
         let released = || cx.listener(|this, _: &MouseUpEvent, _, _| this.pressing_send = false);
         // The id names the action so the tooltip of the button a send was clicked on doesn't stay on the Stop that replaced it.
+        let dictating = self.voice.owns(&voice::Target::Chat(agent.id.clone()));
         let send = if view_only {
             None
         } else if transfer.is_some_and(|h| h.sending()) {
             Some(send_button::transferring(id(format!("chat-handoff:{terminal}")), cx.reduce_motion()))
-        } else if shows_button(action, empty) {
+        } else if shows_button(action, empty) && !(dictating && matches!(action, chat::Action::Send | chat::Action::Steer | chat::Action::Queue)) {
             Some(
                 send_button::send_button(id(format!("chat-send:{terminal}:{action:?}")), action, empty, blocked)
                     .on_hover(left)
@@ -156,7 +157,7 @@ impl ComposerState {
             .children(self.goal_pill(agent, view_only, cx))
             .child(self.model_pill(&pill, cx))
             .children(map)
-            .child(div().flex_1())
+            .child(div().flex_1().min_w_0().truncate().text_right().text_size(px(12.)).text_color(TEXT_4).children(ghost.map(|_| "Tab to use the suggestion")))
             .children(access.map(|shown| self.access_pill(&agent.id, shown, cx)))
             .children(voice)
             .children(send);

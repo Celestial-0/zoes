@@ -1,0 +1,7 @@
+{
+	"name": "zoes-downloads",
+	"main": "worker.mjs",
+	"compatibility_date": "2026-11-22",
+	"workers_dev": false,
+	"routes": [{ "pattern": "dl.zoes.dev/v*", "zone_name": "zoes.dev" }]
+}

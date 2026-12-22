@@ -212,6 +212,7 @@ type Delegation struct {
 	ClientRequestID string `json:"clientRequestId,omitempty"`
 	Environment     string `json:"environmentId,omitempty"`
 	HostProject     string `json:"hostProject,omitempty"`
+	RequiresOS      string `json:"requiresOs,omitempty"`
 	// Bot is the member name the caller gave, or for a task from before bots had ids the role the
 	// child was hired as; empty for one that is no Bot.
 	Bot string `json:"bot,omitempty"`

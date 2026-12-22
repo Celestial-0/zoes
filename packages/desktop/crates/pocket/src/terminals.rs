@@ -320,7 +320,7 @@ impl Terminals {
 }
 
 /// The agent a new tab opens instead of a shell: the default one, when Settings say so and pocketd found one to run.
-fn tab_agent(prefs: &store::prefs::agents::Agents, live: &agents::Agents) -> Option<&'static str> {
+pub(crate) fn tab_agent(prefs: &store::prefs::agents::Agents, live: &agents::Agents) -> Option<&'static str> {
     (prefs.tabs_open_agent && !prefs.offered(live).is_empty()).then(|| prefs.default_agent(live))
 }
 
@@ -492,7 +492,7 @@ impl Desktop {
 
     /// ⌘N and the titlebar's +: the New session page for the project on screen, as its sidebar + opens it.
     pub(crate) fn start_session_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.new_session(None, true, window, cx);
+        self.new_session(None, false, window, cx);
         if let Some(p) = self.project.clone().filter(|p| self.new_form.read(cx).shown() && self.new_form.read(cx).project() != Some(p.as_str())) {
             self.pick_repo(p, window, cx);
         }

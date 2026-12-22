@@ -41,7 +41,6 @@ pub(crate) static FOCUS_LOG: std::sync::OnceLock<std::path::PathBuf> = std::sync
 pub(crate) const PLACEHOLDER: &str = "Ask a follow-up…";
 const BUSY_PLACEHOLDER: &str = "Send a follow-up into this turn…";
 const STOPPING_PLACEHOLDER: &str = "Queue a follow-up…";
-const GHOST_HINT: &str = "Tab to use the suggestion";
 pub(crate) const MAX_WIDTH: f32 = 904.;
 pub(crate) const RADIUS: f32 = 16.;
 pub(crate) const INPUT_TEXT_SIZE: f32 = 14.5;
@@ -75,15 +74,12 @@ pub(super) fn composer_mode(observe_only: bool, ask: Option<&Ask>) -> Mode {
     }
 }
 
-/// The footer's hint at what Enter does now.
-pub(super) fn hint(mode: Mode, working: bool, stopping: bool, empty: bool, can_queue: bool) -> Option<&'static str> {
+/// The footer's hint. It never depends on the draft: a hint that came or went with the typing would move the box.
+pub(super) fn hint(mode: Mode, working: bool, stopping: bool) -> Option<&'static str> {
     match mode {
         Mode::ViewOnly => None,
         Mode::Permission { .. } | Mode::Question { .. } => Some("Answer the request above to continue"),
-        Mode::Prompt if !working => None,
-        Mode::Prompt if stopping => Some("Stopping…"),
-        Mode::Prompt if empty || !can_queue => Some("Working · esc to stop"),
-        Mode::Prompt => Some("⏎ send into this turn · ⌘⏎ queue for after"),
+        Mode::Prompt => (working && stopping).then_some("Stopping…"),
     }
 }
 
@@ -553,7 +549,6 @@ impl ComposerState {
         let btw = matches!(mode, Mode::Prompt).then(|| self.btw_card(&agent.id, cx)).flatten();
         let context = (mode == Mode::Prompt).then(|| self.context_card(&agent.id, cx)).flatten();
         let asking = matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
-        let account = chip.map(|chip| self.account_chip(&chip, cx));
         let machine_note = offline.as_ref().map(|n| self.offline_machine(hosts::split(&agent.cwd).0.unwrap_or_default(), n, cx));
         let heading = moving.as_ref().filter(|m| m.waiting() || m.moving()).map(|m| m.machine_name.clone());
         let host = host.map(|h| {
@@ -569,9 +564,10 @@ impl ComposerState {
                 None => chip,
             }
         });
-        let hint = hint(mode, busy, stopping, empty, can_queue).or(ghost.is_some().then_some(GHOST_HINT));
-        let shows_context = project.is_some() || branch.is_some() || host.is_some() || account.is_some();
-        let (body, footer) = if prompting && shows_context {
+        let hint = hint(mode, busy, stopping);
+        let in_well = prompting && (project.is_some() || branch.is_some() || host.is_some() || chip.is_some());
+        let account = chip.map(|chip| self.account_chip(&chip, in_well, cx));
+        let (body, footer) = if in_well {
             let project = project.map(|name| {
                 div()
                     .min_w_0()
@@ -963,6 +959,10 @@ impl Desktop {
     /// While the agent works a send goes into the running turn, as the CLI's does; behind a stop, or to `queue`, it waits for the turn to end.
     fn chat_send(&mut self, terminal: &str, queue: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(a) = self.summary(terminal) else { return };
+        // The words heard so far are in the input until the dictation ends.
+        if self.chats.composer.read(cx).voice.owns(&voice::Target::Chat(a.id.clone())) {
+            return;
+        }
         if self.chat_mode(terminal, cx) != Mode::Prompt || self.offline_note(hosts::split(&a.cwd).0).is_some() {
             return;
         }
@@ -1345,7 +1345,7 @@ mod tests {
         let busy = busy(&agent("idle"), Some(&ended));
         assert!(!busy, "a send starts a new turn");
         assert_eq!(placeholder(busy, false, true), super::PLACEHOLDER);
-        assert_eq!(hint(Mode::Prompt, busy, false, true, true), None, "no esc to stop");
+        assert_eq!(hint(Mode::Prompt, busy, false), None, "no esc to stop");
         assert_eq!(chat::action(busy, false, true), Action::Send, "no Stop");
     }
 
@@ -1374,24 +1374,17 @@ mod tests {
     }
 
     #[test]
-    fn the_footer_hints_at_what_enter_does_now() {
-        assert_eq!(hint(Mode::Prompt, false, false, true, true), None);
-        assert_eq!(hint(Mode::Prompt, true, false, true, true), Some("Working · esc to stop"));
-        assert_eq!(hint(Mode::Prompt, true, false, false, true), Some("⏎ send into this turn · ⌘⏎ queue for after"));
-        assert_eq!(
-            hint(Mode::Prompt, true, false, false, false),
-            Some("Working · esc to stop"),
-            "an agent that can't take a send mid-turn has nothing to send"
-        );
-        assert_eq!(hint(Mode::Permission { answerable: true }, true, false, true, true), Some("Answer the request above to continue"));
-        assert_eq!(hint(Mode::ViewOnly, false, false, true, true), None);
+    fn the_footer_hints_at_an_ask_to_answer() {
+        assert_eq!(hint(Mode::Prompt, false, false), None);
+        assert_eq!(hint(Mode::Prompt, true, false), None, "a hint here would move the box");
+        assert_eq!(hint(Mode::Permission { answerable: true }, true, false), Some("Answer the request above to continue"));
+        assert_eq!(hint(Mode::ViewOnly, false, false), None);
     }
 
     #[test]
     fn a_turn_being_stopped_reads_stopping_and_takes_sends_only_into_the_queue() {
-        assert_eq!(hint(Mode::Prompt, true, true, true, true), Some("Stopping…"));
-        assert_eq!(hint(Mode::Prompt, true, true, false, true), Some("Stopping…"), "Enter queues instead of steering");
-        assert_eq!(hint(Mode::Prompt, false, true, true, true), None, "the turn ended");
+        assert_eq!(hint(Mode::Prompt, true, true), Some("Stopping…"));
+        assert_eq!(hint(Mode::Prompt, false, true), None, "the turn ended");
         assert_eq!(placeholder(true, true, true), "Queue a follow-up…");
         assert_eq!(placeholder(true, false, true), "Send a follow-up into this turn…");
     }

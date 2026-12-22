@@ -1248,7 +1248,7 @@ impl Desktop {
     /// The page a project's + opens: a session in a new Worktree or Local of `project`.
     pub(crate) fn new_place(&mut self, project: String, window: &mut Window, cx: &mut Context<Self>) {
         self.select_tree(project.clone(), None, cx);
-        self.new_worktree(&crate::actions::NewWorktree, window, cx);
+        self.new_session(None, false, window, cx);
         if self.new_form.read(cx).draft.repo.as_ref() != Some(&project) {
             self.pick_repo(project, window, cx);
         }

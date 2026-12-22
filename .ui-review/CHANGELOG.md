@@ -1,5 +1,14 @@
 # UI Review Changelog
 
+## 2026-12-20 · 577516325 · full · new `simulator` screen
+
+- passed: none
+- failed: none
+- skipped: simulator, browser-agent-glow, bot-create, bot-settings, botproto-dark, botproto-task-overview, botproto-task-activity, botproto-task-comments, botproto-task-overview-light, botproto-task-activity-light, botproto-task-comments-light, board, sessions, changes, split, inbox, explore, command-palette-k, new-session, add-repository, repositories-worktrees, compact, compact-sidebar-open, session-terminal-focus, automations, automations-page, automations-empty, automations-editor, settings-general, settings-appearance, settings-notifications, settings-keyboard, settings-keyboard-custom, settings-projects, settings-agents, settings-agent-claude, settings-agent-codex, settings-automations, settings-automations-stopped, settings-phone, settings-phone-empty, settings-project-edit, settings-sidebar, settings-terminal, settings-files, settings-browser, settings-git, settings-diff, settings-machines, settings-machines-add, settings-search, card, drawer, settings-accounts, settings-accounts-all, settings-accounts-add-menu, settings-accounts-machine-menu, settings-accounts-search, settings-accounts-signin
+- designs: simulator=cf0e1118ad5a
+- trigger: packages/desktop/crates/theme/src/theme.rs, packages/desktop/crates/ui/src/mascot.rs (blast radius); packages/desktop/crates/device/**, packages/desktop/crates/pocket/src/browser/simulator/** (new simulator screen)
+- note: nothing above had both a design and a capture path this run — simulator is new work with no capture step yet, and browser-agent-glow (blast-radius-triggered) has no headless capture step either, so neither could be rendered and diffed. See report for what each needs.
+
 ## 2026-12-19 · b217e533 (+ uncommitted) · new `browser-agent-glow` screen
 
 - passed: browser-agent-glow. Blob size, drift and easing, spark patches, rim, grid and the light/dark switch take the prototype's own values; checked in CEF on Linux on a light and a dark page

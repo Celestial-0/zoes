@@ -97,6 +97,10 @@ func TestRunNowLaunchesASessionAndRecordsItDone(t *testing.T) {
 		t.Fatalf("got %+v", done)
 	}
 	h.WaitScreen(done.TerminalID, "echo: review the diff")
+	list := h.Owner().WaitFor("the agent list", func(m Message) bool { return m.Type == "agent.list" })
+	if len(list.Agents) != 1 || list.Agents[0].ID != done.AgentID || !list.Agents[0].ChatOnly {
+		t.Fatalf("the run is no chat: %s", list.Raw)
+	}
 }
 
 func TestARunInANewWorktreeRecordsItsModeAndWorktree(t *testing.T) {

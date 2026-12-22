@@ -9,12 +9,15 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"pocketd/internal/agent"
 	"pocketd/internal/claude"
 	"pocketd/internal/handoff"
+	"pocketd/internal/hub"
 	"pocketd/internal/proto"
 	"pocketd/internal/state"
 	"pocketd/internal/terminal"
@@ -175,6 +178,33 @@ func under(pr *presence) (rows []string, status string) {
 		}
 	}
 	return rows, status
+}
+
+func TestAClientReadingAlongIsNotDroppedAsAnUpgradeCatchesUpWithALongSubAgent(t *testing.T) {
+	d, h := newDaemon(t), hub.New()
+	d.Agents = agent.NewRegistry(h)
+	sub := []string{subBrief, subFirst}
+	for i := range 1600 { // past what the hub keeps for a client
+		sub = append(sub, strings.Replace(subPwd, `"s2"`, `"p`+strconv.Itoa(i)+`"`, 1))
+	}
+	sub = append(sub, strings.Replace(subSecond, "second", "the last", 1))
+	path, _ := runningSubagent(t, d, sub, 2)
+	term, err := d.Terminals.Spawn(terminal.Spec{Cmd: fakeAgent(t, "claude"), Env: []string{"PATH=/bin:/usr/bin", "CLAUDE_CONFIG_DIR=" + os.Getenv("CLAUDE_CONFIG_DIR")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(term.Close)
+	saved := state.Terminal{TerminalID: term.Info().ID, LaunchDir: t.TempDir(), Cols: 80, Rows: 24, Provider: "claude", ConversationID: "s1",
+		TranscriptPath: path, Launch: &state.Launch{Access: "ask"}, AgentID: "a-1", CreatedAt: 7, Status: "working"}
+	msgs, stop := h.SubscribeSubagents()
+	defer stop()
+	d.expect(saved, term, "", &handoff.Agent{Phase: "working", Seq: 1, Read: written(path), Background: timeline.Background{Tasks: map[string]string{"a1": "t1"}, Lasting: []string{"t1"}}})
+	read := make(chan string)
+	go func() { read <- readAlongToTheLast(msgs) }()
+	waitPresent(t, d, term)
+	if problem := <-read; problem != "" {
+		t.Fatal(problem)
+	}
 }
 
 func TestAnUpgradeFollowsARunningSubAgentFromWhatTheStoreKeptAndItsNoticeEndsItsCall(t *testing.T) {

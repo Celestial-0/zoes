@@ -84,3 +84,22 @@ func TestAHostNeedsTheToggleAndTheTargetsPermission(t *testing.T) {
 		}
 	}
 }
+
+func TestPlacementPassesOverACPUSaturatedMachineWithMoreFreeMemory(t *testing.T) {
+	busy, idle := ready("busy", 64*AgentMemory), ready("idle", 4*AgentMemory)
+	busy.CPU, idle.CPU = 0.98, 0.05
+	if got, _ := Place([]Machine{busy, idle}, "other"); got != "idle" {
+		t.Fatal(got)
+	}
+	idle.CPU = 0.95
+	if got, _ := Place([]Machine{idle, busy}, "other"); got != "busy" {
+		t.Fatal(got)
+	}
+}
+func TestPlacementLeavesASaturatedCallerForAnIdleMachine(t *testing.T) {
+	caller, idle := ready("caller", 100*AgentMemory), ready("idle", 100*AgentMemory)
+	caller.CPU = 0.97
+	if got, _ := Place([]Machine{caller, idle}, "caller"); got != "idle" {
+		t.Fatal(got)
+	}
+}

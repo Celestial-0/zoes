@@ -1,0 +1,275 @@
+---
+import { sessions } from "./launch.js";
+
+const crew = [
+	{ avatar: "research", reply: "Found the bug!" },
+	{ avatar: "plan", reply: "I’ll split the work." },
+	{ avatar: "zoes", reply: "Ready to merge!" },
+	{ avatar: "build", reply: "Fixed the path!" },
+	{ avatar: "write", reply: "Tests passed!" },
+];
+---
+<div class="bridge" role="group" aria-label="Meet the agents">
+	<picture>
+		<source media="(max-aspect-ratio: 4/5)" srcset="/orbit/mission-mobile.webp" width="1254" height="1254">
+		<img src="/orbit/mission.webp" width="1839" height="855" fetchpriority="high" alt="">
+	</picture>
+	<span class="aurora"></span>
+	<svg class="steam" viewBox="0 0 24 52" fill="none" stroke="white" stroke-linecap="round" aria-hidden="true">
+		<path d="M10 49C22 31-5 28 9 8" />
+		<path d="M15 42C3 27 26 24 16 5" />
+	</svg>
+	{crew.map(({ avatar, reply }) => {
+		const { label, color, title } = sessions.find(session => session.avatar === avatar)!;
+		return (
+			<button id={`agent-${avatar}`} class={avatar} aria-label={`${label} — ${title}`} aria-controls="features" aria-pressed="false" style={`--color:${color}`}>
+				<span class="eyes"></span>
+				<span class="signal"></span>
+				<span class="reply">{reply}</span>
+			</button>
+		);
+	})}
+	<span class="typing"></span>
+</div>
+
+<script>
+	const bridge = document.querySelector<HTMLElement>(".bridge")!;
+	const hero = bridge.closest<HTMLElement>(".hero")!;
+	const agents = Array.from(bridge.querySelectorAll("button"));
+	const follow = matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+	const eyes = agents.map(button => button.querySelector<HTMLElement>(".eyes")!);
+	for (const pair of eyes) pair.style.setProperty("--cycle", `${11 + Math.random() * 2}s`);
+
+	function reset() {
+		for (const pair of eyes) pair.style.transform = "";
+	}
+	function lookAt(clientX: number, clientY: number) {
+		const faces = agents.map(button => button.getBoundingClientRect());
+		faces.forEach(({ x, y, width }, i) => {
+			const dx = clientX - x - width / 2;
+			const dy = clientY - y - width / 2;
+			const distance = Math.hypot(dx, dy, width / 2);
+			eyes[i].style.transform = `translate(${3 * dx / distance}%, ${2 * dy / distance}%)`;
+		});
+	}
+	hero.addEventListener("pointermove", event => {
+		if (follow.matches && event.pointerType !== "touch") lookAt(event.clientX, event.clientY);
+	});
+	hero.addEventListener("pointerleave", reset);
+	follow.addEventListener("change", reset);
+
+	let speaking: HTMLButtonElement | null = null;
+	function dismiss() {
+		speaking?.setAttribute("aria-pressed", "false");
+		speaking = null;
+		reset();
+	}
+	document.addEventListener("click", event => {
+		const button = agents.find(agent => event.target instanceof Node && agent.contains(event.target));
+		const close = button === speaking;
+		if (speaking) dismiss();
+		if (!button || close) return;
+		speaking = button;
+		button.setAttribute("aria-pressed", "true");
+		if (event.detail && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+			lookAt(event.clientX, event.clientY);
+		}
+	});
+	document.addEventListener("keydown", event => {
+		if (event.key === "Escape" && speaking) dismiss();
+	});
+</script>
+
+<style>
+	.bridge {
+		--unit: calc(100cqw / 1839);
+		--art: url("/orbit/mission.webp");
+		position: relative;
+		flex: none;
+		width: 100%;
+		container-type: inline-size;
+		margin-top: max(-15%, 46px - 18%);
+	}
+	picture { display: block; mask-image: linear-gradient(transparent, black 30%); }
+	img { width: 100%; height: auto; }
+
+	/* Eye center, hit radius and antenna center in the original artwork. */
+	.research { --x: 319; --y: 584; --r: 108; --ax: 315; --ay: 470; }
+	.plan { --x: 571; --y: 501; --r: 105; --ax: 595; --ay: 390; }
+	.zoes { --x: 952; --y: 528; --r: 200; --ax: 1013; --ay: 343; }
+	.build { --x: 1264; --y: 468; --r: 104; --ax: 1289; --ay: 374; }
+	.write { --x: 1516; --y: 599; --r: 109; --ax: 1587; --ay: 487; }
+	button {
+		position: absolute;
+		left: calc((var(--x) - var(--r)) * var(--unit));
+		top: calc((var(--y) - var(--r)) * var(--unit));
+		width: calc(2 * var(--r) * var(--unit));
+		aspect-ratio: 1;
+		border: 0;
+		border-radius: 50%;
+		padding: 0;
+		background: none;
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+	}
+	button > span { position: absolute; pointer-events: none; }
+	.signal {
+		left: calc((var(--r) + var(--ax) - var(--x)) * var(--unit));
+		top: calc((var(--r) + var(--ay) - var(--y)) * var(--unit));
+		translate: -50% -50%;
+		width: 52%;
+		border-radius: 50%;
+		pointer-events: auto;
+		aspect-ratio: 1;
+		background: radial-gradient(circle, #fff 3%, #7effdbb0 11%, #4affcd38 32%, transparent 68%);
+		opacity: 0;
+		transition: opacity 160ms ease;
+	}
+	.reply {
+		bottom: calc(100% + 16px);
+		left: 50%;
+		translate: -50%;
+		border-radius: 16px;
+		padding: 10px 15px;
+		color: var(--ink);
+		background: var(--color);
+		font: 570 clamp(13px, 1.05vw, 17px)/1.25 Geist, sans-serif;
+		white-space: nowrap;
+		letter-spacing: -.02em;
+		box-shadow: 0 4px 14px #06021f38;
+		opacity: 0;
+		transition: opacity 160ms ease;
+	}
+	.reply::after {
+		content: "";
+		position: absolute;
+		background: inherit;
+		width: 12px;
+		height: 12px;
+		bottom: -4px;
+		left: calc(50% - 6px);
+		rotate: 45deg;
+		border-radius: 2px;
+	}
+	button:is(:focus-visible, :active, [aria-pressed="true"]) .signal, [aria-pressed="true"] .reply { opacity: 1; }
+	button:focus-visible :is(.signal, .reply) { transition: none; }
+	.steam { display: none; }
+	@media (hover: hover) and (pointer: fine) {
+		button:hover .signal { opacity: 1; }
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.research { --fur: linear-gradient(225deg, #7297de 33%, #2a5091 49%, #193769 62%); --eye: 15.5% 22.4%; --tilt: -8deg; --delay: 4.6s; }
+		.plan { --fur: linear-gradient(205deg, #d85d19 41%, #a03c0c 61%); --eye: 12.2% 6.8%; --tilt: 4deg; --delay: 3.6s; --closed: .42; }
+		.zoes { --fur: linear-gradient(#241a28 42%, #211827 54%, #513a74 71%); --eye: 13.5% 22%; --tilt: 11deg; --delay: 1.2s; }
+		.build { --fur: linear-gradient(165deg, #078e74 32%, #025342 67%); --eye: 12% 19.5%; --tilt: -6deg; --delay: 2.4s; }
+		.write { --fur: linear-gradient(135deg, #bd5fb0 31%, #763581 47%, #572461 63%); --eye: 16% 22.8%; --tilt: 9deg; --delay: 5.5s; }
+		button::before, .eyes::after {
+			content: "";
+			position: absolute;
+			inset: 0;
+		}
+		/* Hide the eyes printed on the scene beneath the independently moving pair. */
+		button::before {
+			background: url("/orbit/fur.webp") center / 130%, var(--fur);
+			background-blend-mode: overlay;
+			mask-image: radial-gradient(ellipse 32% 23%, black 85%, transparent);
+		}
+		.eyes { inset: 0; transition: transform 160ms var(--ease-out); }
+		.eyes::after {
+			--offset: calc(11% * tan(var(--tilt)));
+			background: var(--art) calc((var(--r) - var(--x)) * var(--unit)) calc((var(--r) - var(--y)) * var(--unit)) / 100cqw auto no-repeat;
+			mask-image:
+				radial-gradient(ellipse var(--eye) at 39% calc(50% - var(--offset)), black 78%, transparent),
+				radial-gradient(ellipse var(--eye) at 61% calc(50% + var(--offset)), black 78%, transparent);
+			transform-origin: 50% 52%;
+			animation: blink var(--cycle, 12s) var(--move) var(--delay) infinite;
+		}
+		.reply {
+			transform-origin: bottom;
+			transform: translateY(15%) scale(.95);
+			transition: opacity 160ms ease, transform 200ms var(--ease-out);
+		}
+		[aria-pressed="true"] .reply { transform: none; }
+		.aurora, .typing, .steam { position: absolute; pointer-events: none; }
+		.aurora {
+			width: 22%;
+			height: 8%;
+			left: 4%;
+			top: 31%;
+			rotate: -10deg;
+			background: radial-gradient(ellipse, #6bf8d566, transparent 66%);
+			animation: shimmer 9s var(--move) infinite alternate;
+		}
+		.typing {
+			left: 23.9%;
+			top: 58.5%;
+			width: 13.25%;
+			aspect-ratio: 3;
+		}
+		.typing::before, .typing::after {
+			content: "";
+			position: absolute;
+			width: 54%;
+			aspect-ratio: 1.5;
+			background: url("/orbit/paw.webp") center / contain no-repeat;
+			mask-image: linear-gradient(49deg, transparent 29%, black 43%);
+			filter: drop-shadow(0 2px 2px #4b140860);
+			animation: type 5.6s var(--move) infinite;
+		}
+		.typing::before { left: -7%; }
+		.typing::after {
+			right: -7%;
+			top: -7%;
+			width: 49%;
+			scale: -1 1;
+			animation-delay: .16s;
+		}
+		.steam {
+			display: block;
+			left: 63.4%;
+			bottom: 16.8%;
+			width: 1.3%;
+			overflow: visible;
+			filter: blur(1px);
+		}
+		.steam path { stroke-width: 3; animation: rise 3s linear infinite; }
+		.steam path + path { animation-delay: -1.5s; }
+	}
+	@keyframes blink {
+		0%, 1.8%, 44%, 45.8%, 100% { transform: none; }
+		.7%, .9%, 44.7%, 44.9% { transform: rotate(var(--tilt)) scaleY(var(--closed, .18)) rotate(calc(-1 * var(--tilt))); }
+	}
+	@keyframes shimmer {
+		from { opacity: .1; transform: translateX(-14%); }
+		to { opacity: .85; transform: translateX(10%); }
+	}
+	@keyframes type {
+		0%, 6%, 13%, 19%, 25%, 43%, 49%, 55%, 63%, 100% { transform: translateY(2%) rotate(-4deg); }
+		3%, 10%, 16%, 22%, 46%, 52%, 59% { transform: translate(1%, -5%) rotate(-18deg); }
+		5%, 12%, 18%, 24%, 48%, 54%, 61% { transform: translate(2%, 5%); }
+	}
+	@keyframes rise {
+		0% { opacity: 0; transform: translateY(8%); }
+		35% { opacity: .36; }
+		100% { opacity: 0; transform: translate(-40%, -75%); }
+	}
+	@media (max-aspect-ratio: 4/5) {
+		.bridge {
+			--unit: calc(100cqw / 1254);
+			--art: url("/orbit/mission-mobile.webp");
+			margin-top: -33%;
+		}
+		picture { mask-image: linear-gradient(transparent, black 25%); }
+		.research { --x: 225; --y: 912; --r: 120; --ax: 205; --ay: 787; }
+		.plan { --x: 377; --y: 749; --r: 99; --ax: 391; --ay: 637; }
+		.zoes { --x: 650; --y: 874; --r: 182; --ax: 687; --ay: 692; }
+		.build { --x: 887; --y: 732; --r: 95; --ax: 919; --ay: 637; }
+		.write { --x: 1039; --y: 917; --r: 120; --ax: 1113; --ay: 794; }
+		.aurora { top: 42%; left: 7%; width: 29%; }
+		.typing { left: 20.3%; top: 59.9%; width: 17.7%; }
+		.steam { left: 63.3%; bottom: 16.5%; width: 2.4%; }
+		.reply { bottom: calc(100% + 20px); padding: 8px 10px; }
+		:is(.research, .write) .reply { top: calc(100% + 10px); bottom: auto; transform-origin: top; }
+		:is(.research, .write) .reply::after { top: -4px; }
+	}
+</style>

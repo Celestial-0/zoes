@@ -77,6 +77,9 @@ fn main() {
     if let Some(code) = web::subprocess() {
         std::process::exit(code);
     }
+    if let Some(code) = capture::ctl() {
+        std::process::exit(code);
+    }
     if channel::is_release() {
         std::thread::spawn(daemon::service::register_if_needed);
         #[cfg(not(target_os = "macos"))]
@@ -139,7 +142,7 @@ fn main() {
         // Names the app to the OS's notifications: unset, Linux labels banners with the binary's name, and Windows, with no
         // package identity to fall back on, shows none. macOS takes both from the bundle.
         cx.set_app_identity(channel::bundle_id(), "Zoes");
-        let check = channel::is_release().then(|| [MenuItem::action("Check for Updates…", actions::CheckForUpdates), MenuItem::separator()]);
+        let check = channel::updates_itself().then(|| [MenuItem::action("Check for Updates…", actions::CheckForUpdates), MenuItem::separator()]);
         cx.set_menus([Menu::new("Zoes").items(check.into_iter().flatten().chain([
             MenuItem::os_submenu("Services", SystemMenuType::Services),
             MenuItem::separator(),

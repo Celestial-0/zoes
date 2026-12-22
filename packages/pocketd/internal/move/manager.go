@@ -293,7 +293,7 @@ func (m *Manager) Change(id, action string) error {
 				return errors.New("This session is already moving")
 			}
 		}
-		j.View.State, j.View.Reason = "waiting", ""
+		j.View.State, j.View.Reason, j.View.Detail = "waiting", "", ""
 		j.Attempt++
 		j.Guarded = false
 		j.Interrupted = false
@@ -395,7 +395,13 @@ func (m *Manager) work(ctx context.Context, id string) {
 				}
 				continue
 			}
-			_ = m.update(id, func(j *job) { j.Checkpoint, j.View.State, j.View.Reason = j.View.State, "failed", err.Error() })
+			detail := ""
+			if e, ok := errors.AsType[*proto.Error](err); ok {
+				detail = e.Detail
+			}
+			_ = m.update(id, func(j *job) {
+				j.Checkpoint, j.View.State, j.View.Reason, j.View.Detail = j.View.State, "failed", err.Error(), detail
+			})
 			continue
 		}
 		if !pause(ctx) {

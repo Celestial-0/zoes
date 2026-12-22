@@ -121,15 +121,14 @@ func TestStopWithoutStartIsRefused(t *testing.T) {
 	}
 }
 
-func TestCliErrorLineAfterSpeakingBecomesTheError(t *testing.T) {
+func TestARecordingWithNoWordsStopsWithNothingSaid(t *testing.T) {
 	v := newVoice(t, fakeVar+"=nospeech")
 	ctx := context.Background()
 	if err := v.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	_, err := v.Stop(ctx)
-	if err == nil || err.Error() != "No speech detected" {
-		t.Errorf("got %v", err)
+	if text, err := v.Stop(ctx); text != "" || err != nil {
+		t.Errorf("got %q %v", text, err)
 	}
 	if v.stateNow() != idle {
 		t.Errorf("state %v, want the process dropped so the line doesn't stay on screen", v.stateNow())
@@ -277,5 +276,50 @@ func TestWordsThatReadLikeACliErrorAreStillTheTranscript(t *testing.T) {
 	v := newVoice(t, "ZOES_FAKE_TRANSCRIPT=No speech detected")
 	if got := dictate(t, v); got != "No speech detected" {
 		t.Fatalf("transcript = %q", got)
+	}
+}
+
+func TestHeardGrowsWithTheWordsWhileListeningAndEmptiesAfter(t *testing.T) {
+	v := newVoice(t, "ZOES_FAKE_TRANSCRIPT=old words|fix the build now", "ZOES_FAKE_WORD_MS=100")
+	dictate(t, v)
+	ctx := context.Background()
+	if err := v.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var seen []string
+	eventually(t, "every word heard", func() bool {
+		h := v.Heard()
+		if !strings.HasPrefix("fix the build now", h) {
+			t.Fatalf("heard %q, not what is being said", h)
+		}
+		if len(seen) == 0 || seen[len(seen)-1] != h {
+			seen = append(seen, h)
+		}
+		return h == "fix the build now"
+	})
+	if len(seen) < 3 {
+		t.Errorf("heard %q, want the words to come in as they are said", seen)
+	}
+	if text, err := v.Stop(ctx); err != nil || text != "fix the build now" {
+		t.Fatalf("stop: %q %v", text, err)
+	}
+	if h := v.Heard(); h != "" {
+		t.Errorf("heard %q after the stop", h)
+	}
+}
+
+func TestHeardReadsThePromptBoxAndItsWrappedRowsOnly(t *testing.T) {
+	screen := strings.Join([]string{
+		" ▐▛███▛█   Claude Code v2.1.353",
+		"❯ please fix the build and then run all",
+		"  the tests again▅",
+		strings.Repeat("─", 40),
+		"  ⏸ manual mode on · ? for shortcuts      listening…",
+	}, "\n")
+	if got := heard(screen); got != "please fix the build and then run all the tests again" {
+		t.Errorf("got %q", got)
+	}
+	if got := heard("❯ ▁\n" + strings.Repeat("─", 40) + "\n  listening…"); got != "" {
+		t.Errorf("an empty box heard %q", got)
 	}
 }

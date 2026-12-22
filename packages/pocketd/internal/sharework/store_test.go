@@ -6,6 +6,7 @@ import (
 
 	"pocketd/internal/proto"
 	"pocketd/internal/statedb"
+	"pocketd/internal/sysstat"
 )
 
 func service(t *testing.T) *Service {
@@ -127,5 +128,22 @@ func TestRestartingReleasesRelayPlacementsWithoutLiveRequests(t *testing.T) {
 	}
 	if _, ok, err := s.Reserve("local-queued", "auto", "caller", []Machine{m}); err != nil || !ok {
 		t.Fatalf("abandoned relay placements block the FIFO: placed=%v, err=%v", ok, err)
+	}
+}
+
+func TestTheMachineListCountsTasksAlreadyPlaced(t *testing.T) {
+	s := service(t)
+	ms := []Machine{ready("a", 16*AgentMemory)}
+	for _, id := range []string{"t1", "t2"} {
+		if _, ok, err := s.Reserve(id, "auto", "caller", ms); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+	}
+	got, err := s.WithPlaced(ms)
+	if err != nil || got[0].Running != 2 || ms[0].Running != 0 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if info := Info(got[0], sysstat.Stats{}, "a", false); info.Running != 2 || info.FreeMemoryGB != 28 {
+		t.Fatalf("%+v", info)
 	}
 }

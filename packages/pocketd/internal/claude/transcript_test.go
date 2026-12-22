@@ -975,3 +975,20 @@ func TestAMonitorWatchesInTheBackgroundUntilItsStreamEndsOrItExpires(t *testing.
 		t.Fatalf("still lasting: %v", tl.Lasting())
 	}
 }
+
+func TestATrimmedResultReadsAsTheWholeOne(t *testing.T) {
+	for _, raw := range []string{``, `null`, `"text"`, `[1]`, `7`, `{}`, `{"stdout":"x","backgroundTaskId":"b1"}`, `{"isAsync":true,"agentId":"a"}`,
+		`{"isAsync":"yes","agentId":"a","task_id":"t","task_type":"bash"}`, `{"taskType":"local_workflow","taskId":"w","runId":"r"}`,
+		`{"timeoutMs":5,"taskId":"m"}`, `{"timeoutMs":null,"taskId":"m"}`, `{"resumedAgentId":"z","isAsync":false}`, `{"task_id":"t","task_type":"bash"}`,
+		`{"agentId":4,"isAsync":true}`, `{"taskId":"<&>","timeoutMs":1}`} {
+		read := func(result json.RawMessage) []any {
+			l := line{ToolUseResult: result}
+			task, agent, ok := l.background()
+			stopped, was := l.stopped()
+			return []any{task, agent, ok, l.workflowRun(), l.resumed(), stopped, was}
+		}
+		if whole, small := read(json.RawMessage(raw)), read(trimmed(json.RawMessage(raw))); !reflect.DeepEqual(whole, small) {
+			t.Errorf("%s: %v, trimmed %v", raw, whole, small)
+		}
+	}
+}

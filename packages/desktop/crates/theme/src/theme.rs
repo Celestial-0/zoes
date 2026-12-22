@@ -1017,6 +1017,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "play",
     "plus",
     "pointer",
+    "power",
     "pr-branch",
     "priority-high",
     "priority-low",

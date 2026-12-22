@@ -87,7 +87,7 @@ func (d *Daemon) observe(t *terminal.Terminal) (midExec bool) {
 	}
 	switch {
 	case ok && pr == nil:
-		d.attach(d.startAgent(t, provider, p))
+		d.attach(d.startAgent(t, provider, proc.WithEnv(p)))
 	case !ok:
 		d.absent(t)
 	}
@@ -96,7 +96,7 @@ func (d *Daemon) observe(t *terminal.Terminal) (midExec bool) {
 
 // foreground lists the group even when it is the terminal's own process:
 // that is where a Pocket-spawned or exec'd agent runs. read is false when the
-// group couldn't be read.
+// group couldn't be read. The processes come without their environment, which only a new agent's start asks for.
 func foreground(t *terminal.Terminal) (text string, procs []proc.Proc, read bool) {
 	pgid, err := t.Pgrp()
 	if err != nil {
@@ -110,7 +110,7 @@ func foreground(t *terminal.Terminal) (text string, procs []proc.Proc, read bool
 		return "", nil, false
 	}
 	for _, pid := range pids {
-		if p, err := proc.Read(pid); err == nil {
+		if p, err := proc.ReadArgv(pid); err == nil {
 			procs = append(procs, p)
 		}
 	}

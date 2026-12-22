@@ -18,6 +18,7 @@ var Needs = map[string]Scope{
 	"ws:host.links.configure":    Own,
 	"ops:link.task":              Own,
 	"ops:port.dial":              Own,
+	"ops:sim.dial":               Own,
 	"ws:task.bridge":             Own,
 	"ws:task.result":             Own,
 	"ws:machine.tasks.list":      Own,
@@ -286,6 +287,7 @@ var Needs = map[string]Scope{
 	"ops:accounts.autoswitch":     Own,
 	"ops:voice.check":             Own,
 	"ops:voice.start":             Own,
+	"ops:voice.heard":             Own,
 	"ops:voice.stop":              Own,
 	"ops:voice.cancel":            Own,
 }

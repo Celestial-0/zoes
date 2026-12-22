@@ -238,6 +238,10 @@ impl Desktop {
             self.leave_unoffered_design();
             self.design_pump(window, cx);
         }
+        // After the event is taken in: what this pocketd offers is in it, and the one before may have offered more.
+        if connected && host.is_none() {
+            self.sim_reconnected();
+        }
         #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
         if host.is_none() {
             self.rest_browsers();

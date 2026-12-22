@@ -66,6 +66,8 @@ pub(crate) struct Dress {
     pub(super) arriving: Option<String>,
     /// Holds only a chat with nothing sent yet, so it shows no strip.
     pub(super) bare: bool,
+    /// Holds a chat, which needs more width than other panes.
+    pub(super) chat: bool,
     /// The shown session's strip, at the tab bar's right end.
     pub(super) session: Option<AnyElement>,
     /// Focuses the pane before the press reaches what is under it.
@@ -167,8 +169,17 @@ impl Desktop {
             }
             _ => None,
         };
+        let chat = pane.tabs.iter().any(|t| matches!(t, Tab::Term(t) if self.chat_shown(t)));
         let tabs = Faces { tabs, mirror: self.mirror(pane, cx) };
-        Dress { body, tabs, arriving, bare, session, press: Box::new(cx.listener(move |this, _: &MouseDownEvent, window, cx| this.focus_panel(p, window, cx))) }
+        Dress {
+            body,
+            tabs,
+            arriving,
+            bare,
+            chat,
+            session,
+            press: Box::new(cx.listener(move |this, _: &MouseDownEvent, window, cx| this.focus_panel(p, window, cx))),
+        }
     }
 
     /// The file the panel `active` previews beside its list, if it shows one.
@@ -227,7 +238,10 @@ impl Desktop {
                 self.diff_view(p, cx)
             }
             Some(Tab::Doc(doc @ Doc::Commit(_))) if self.loaded(p, &doc, cx) => self.commit_view(p, cx).into_any_element(),
-            Some(Tab::Web(id)) => self.browser_view(p, id, window, cx).into_any_element(),
+            Some(Tab::Web(id)) => match self.sim_screen_view(id) {
+                Some(screen) => screen,
+                None => self.browser_view(p, id, window, cx).into_any_element(),
+            },
             Some(Tab::Design { host_id, design_id }) => self.design_pane(&host_id, &design_id, window, cx).into_any_element(),
             Some(Tab::Panel(panel)) => self.panel_body(panel, cx),
             Some(Tab::Doc(_)) => div().flex_1().into_any_element(),
@@ -380,7 +394,7 @@ impl Desktop {
         });
         match active {
             Some(Tab::Term(id)) => self.focus_chat_or_terminal(id, window, cx),
-            Some(Tab::Web(_)) => window.focus(&self.browsers.focus, cx),
+            Some(Tab::Web(id)) => self.focus_web_tab(id, window, cx),
             Some(Tab::Design { host_id, design_id }) => self.focus_design(&host_id, &design_id, window, cx),
             Some(Tab::Doc(_) | Tab::Panel(_)) | None => window.focus(&self.root, cx),
         }

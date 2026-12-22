@@ -1,0 +1,142 @@
+---
+import { desktop, sessions } from "./launch.js";
+---
+<section id="features" aria-labelledby="launch">
+	<h2 id="launch">Four agents. One fix.</h2>
+	<p>Give each agent its own Git worktree so they can edit the same repo without overwriting each other’s changes.</p>
+	<div class="tasks" role="group" aria-label="Preview a session">
+		{sessions.map(({ label, avatar, color, title }, i) => (
+			<button aria-pressed={i === 0} data-title={title} data-avatar={avatar} style={`--color:${color}`}>
+				<img width="46" height="46" src={`/orbit/${avatar}.webp`} alt="">{label}
+			</button>
+		))}
+	</div>
+	<div class="desktop" aria-live="polite" set:html={desktop} />
+	<a href="/docs/agents">See all 14 supported agents →</a>
+</section>
+
+<script>
+	const section = document.querySelector<HTMLElement>("#features")!;
+	const tasks = section.querySelectorAll<HTMLButtonElement>(".tasks button");
+	const panels = section.querySelectorAll<HTMLElement>(".session");
+	const rows = section.querySelectorAll(".z-wt");
+	const tabs = section.querySelectorAll<HTMLButtonElement>(".z-tab");
+	const review = tasks.length - 1;
+	tabs[0].setAttribute("aria-label", "Session chat");
+	let active = 0;
+	function show(task: number, tab: number) {
+		active = task;
+		section.style.backgroundColor = tasks[task].style.getPropertyValue("--color");
+		tabs[0].querySelector(".z-truncate")!.textContent = tasks[task].dataset.title!;
+		tabs.forEach((button, i) => {
+			button.classList.toggle("z-on", i === tab);
+			button.setAttribute("aria-pressed", String(i === tab));
+		});
+		tasks.forEach((button, i) => {
+			button.setAttribute("aria-pressed", String(i === task));
+			rows[i].classList.toggle("z-on", i === task);
+		});
+		const visible = tab === 0 ? task : review + tab;
+		panels.forEach((panel, i) => panel.hidden = i !== visible);
+	}
+	tasks.forEach((task, i) => {
+		const select = () => show(i, i === review ? 1 : 0);
+		task.addEventListener("click", select);
+		rows[i].addEventListener("click", select);
+		document.getElementById(`agent-${task.dataset.avatar}`)!.addEventListener("click", select);
+	});
+	tabs.forEach((tab, i) => tab.addEventListener("click", () => show(i === 0 ? active : review, i)));
+	show(0, 0);
+</script>
+
+<style>
+	section {
+		text-align: center;
+		background: #ffc889;
+		padding: clamp(60px, 7vw, 112px) 5%;
+		color: var(--ink);
+		transition: background-color 250ms ease;
+	}
+	h2 { margin: 0; font-size: clamp(46px, 5vw, 84px); line-height: 1.02; font-weight: 580; letter-spacing: -.05em; text-wrap: balance; }
+	p { max-width: 590px; font-size: 19px; letter-spacing: -.015em; line-height: 1.5; margin: 22px auto 36px; text-wrap: balance; }
+	.tasks { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; }
+	button {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 2px 20px 2px 10px;
+		gap: 4px;
+		background: transparent;
+		color: inherit;
+		border: none;
+		cursor: pointer;
+		font: 550 19px/1 Geist, sans-serif;
+		letter-spacing: -.025em;
+		border-radius: 32px;
+		transition: background-color 160ms ease;
+	}
+	button:focus-visible, a:focus-visible { outline-color: var(--ink); }
+	button[aria-pressed="true"] { background: var(--ink); color: white; }
+	button:last-child[aria-pressed="true"] { background: #fff9; color: var(--ink); }
+	a { display: inline-block; margin-top: 42px; text-decoration: none; font-weight: 550; }
+	.desktop { max-width: 1032px; margin: 36px auto 0; }
+	.desktop :global(.z-window) {
+		--z-window: #161419f7;
+		--z-sans: Geist, sans-serif;
+		--z-mono: "Geist Mono", monospace;
+		width: 100%;
+		height: auto;
+		box-shadow: 0 26px 60px -26px #30104270, 0 3px 6px #30104226;
+	}
+	.desktop :global(.z-search) { white-space: nowrap; }
+	.desktop :global(.z-wt) { cursor: pointer; }
+	.desktop :global(.z-card) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+	.desktop :global(.z-strip) { height: 46px; gap: 5px; }
+	.desktop :global(.z-tab) { border: none; background: transparent; font-family: inherit; cursor: pointer; height: 32px; min-width: 0; max-width: 280px; }
+	.desktop :global(.z-tab:not(:first-child)) { flex: none; }
+	.desktop :global(.z-tab.z-on) { background: var(--z-fill-4); }
+	.desktop :global(.z-strip-btn), .desktop :global(.z-segmented) { display: none; }
+	.desktop :global(.session) { display: flex; flex-direction: column; grid-area: 2/1; min-height: 550px; }
+	.desktop :global(.session[hidden]) { visibility: hidden; }
+	.desktop :global(.z-transcript) { padding-top: 20px; flex: 1; }
+	.desktop :global(.dock) { padding: 0 28px 16px; }
+	.desktop :global(.z-diff + .z-diff) { border-top: 1px solid var(--z-separator); }
+	.desktop :global(.z-code) { white-space: pre-wrap; overflow-wrap: anywhere; }
+	.desktop :global(.pr) { font-size: 14px; line-height: 1.5; padding: clamp(16px, 3vw, 32px); }
+	.desktop :global(.pr h3) { font-size: 22px; letter-spacing: -.025em; margin: 12px 0; }
+	.desktop :global(.pr h4) { border-top: 1px solid var(--z-separator); margin: 20px 0 10px; padding-top: 16px; }
+	.desktop :global(.pr p), .desktop :global(.pr span:not(.z-icon)) { color: var(--z-text-3); }
+	.desktop :global(.pr code) { background: var(--z-fill-3); padding: 2px 6px; border-radius: 5px; }
+	.desktop :global(.pr div) { display: flex; align-items: center; gap: 8px; margin-block: 8px; }
+	.desktop :global(.verdict) { color: var(--z-success-text); font-weight: 600; }
+	@media (hover: hover) and (pointer: fine) {
+		button[aria-pressed="false"]:hover { background: #ffffff40; }
+		.desktop :global(.z-wt:hover), .desktop :global(.z-tab:not(.z-on):hover) { background: var(--z-fill-3); }
+		a:hover { text-decoration: underline; }
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.desktop :global(.session:not([hidden])) { animation: reveal 240ms var(--ease-out); }
+	}
+	@keyframes reveal { from { opacity: 0; transform: translateY(8px); } }
+	@media (max-width: 960px) {
+		.desktop :global(.z-side), .desktop :global(.z-rail), .desktop :global(.z-lights) { display: none; }
+	}
+	@media (max-width: 810px) {
+		p { font-size: 17px; }
+		.tasks { gap: 4px; }
+		button { font-size: 15px; padding-inline: 4px 12px; }
+		button img { width: 40px; height: 40px; }
+		.desktop :global(.z-cpill + .z-cpill), .desktop :global(.z-effort) { display: none; }
+		.desktop :global(.z-turn-row), .desktop :global(.dock) { padding-inline: 12px; }
+		.desktop :global(.z-bubble) { max-width: 95%; }
+	}
+	@media (max-width: 620px) {
+		.tasks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; }
+		button { flex-direction: column; padding: 3px 0 10px; border-radius: 16px; gap: 1px; font-size: clamp(11px, 3.2vw, 15px); }
+		.desktop :global(.z-tab:first-child .z-truncate) { display: none; }
+		.desktop :global(.z-tab:first-child)::after { content: "Chat"; }
+		.desktop :global(.z-tab) { flex: auto; justify-content: center; padding-inline: 6px; }
+		.desktop :global(.z-ln) { width: 24px; }
+		.desktop :global(.z-diff-dir) { display: none; }
+	}
+</style>

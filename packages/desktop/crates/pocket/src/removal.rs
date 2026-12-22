@@ -155,7 +155,8 @@ pub(crate) fn branch_deletable(branch: &str) -> bool {
 
 /// Purges a set-aside folder, or moves it to the Trash, then drops the folder that held it.
 pub(crate) fn dispose(aside: &Path, trash: bool) {
-    if !(trash && crate::util::trash(aside).is_some()) {
+    // Linux pocketd may have moved the folder before losing its reply. The name could already be in use again.
+    if !trash || (crate::util::trash(aside).is_none() && !cfg!(target_os = "linux")) {
         std::fs::remove_dir_all(aside).ok();
     }
     if let Some(holder) = aside.parent() {
@@ -448,6 +449,21 @@ mod tests {
         for kept in ["main", "master", "detached", ""] {
             assert!(!branch_deletable(kept), "{kept}");
         }
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_failed_trash_never_purges_the_folder() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let holder = std::env::temp_dir().join(format!("pocket-failed-trash-{}", std::process::id()));
+        let folder = holder.join(std::ffi::OsStr::from_bytes(b"scratch-\xff"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("notes");
+        std::fs::write(&file, "keep").unwrap();
+        dispose(&folder, true);
+        assert!(file.exists());
+        std::fs::remove_dir_all(holder).unwrap();
     }
 
     #[test]

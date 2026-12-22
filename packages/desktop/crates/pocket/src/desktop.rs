@@ -464,7 +464,7 @@ impl Desktop {
                 self.focus_pane(id, window, cx)
             }
             Some(Tab::Doc(doc)) => self.show_doc(pane, doc, cx),
-            Some(Tab::Web(_)) => window.focus(&self.browsers.focus, cx),
+            Some(Tab::Web(id)) => self.focus_web_tab(id, window, cx),
             Some(Tab::Design { host_id, design_id }) => self.focus_design(&host_id, &design_id, window, cx),
             Some(Tab::Panel(_)) => window.focus(&self.root, cx),
             None => {}
@@ -501,11 +501,11 @@ impl Desktop {
         let Some(tree) = self.place(cx) else { return };
         self.screen = Screen::Sessions;
         self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
-        let bounds = self.panels.read(cx).bounds;
+        let (bounds, chats) = self.panels.read(cx).room();
         let files = &self.store.files;
         let (pin, next) = (pin || !files.preview_tabs, files.new_tabs == store::prefs::files::NewTabs::AfterCurrent);
         let (pane, _) = self.workspace(&tree, cx, |w| {
-            let pane = w.doc_pane(bounds);
+            let pane = w.doc_pane(bounds, |p| crate::panels::min_w(&chats, p.id, false));
             w.place_doc(doc.clone(), pin, pane, next)
         });
         self.show_doc(pane, doc, cx);
@@ -645,9 +645,10 @@ impl Desktop {
         self.place(cx)
     }
 
-    /// Esc gives an expanded pane back only on the panes themselves: a dialog, another screen or a terminal keeps it.
-    fn escape_unzooms(&self, window: &Window) -> bool {
-        self.screen == Screen::Sessions && self.overlay.is_none() && !self.terminal.focus.is_focused(window)
+    /// Esc gives an expanded pane back only on the panes themselves: a dialog, another screen, a terminal or a device
+    /// being pinned on or recorded keeps it.
+    fn escape_unzooms(&self, window: &Window, cx: &App) -> bool {
+        self.screen == Screen::Sessions && self.overlay.is_none() && !self.terminal.focus.is_focused(window) && !self.sim_takes_escape(window, cx)
     }
 
     /// A git project's main checkout on screen with nothing open in it, once the saved layouts are back: the new session page stands in for its empty panes.
@@ -695,7 +696,10 @@ impl Desktop {
         }
         let mut panes = false;
         let body = match self.session_tree(cx) {
-            _ if self.shown_create(cx).is_some() => self.creating_page(window, cx),
+            _ if self.shown_create(cx).is_some() => {
+                panes = true;
+                self.creating_page(window, cx)
+            }
             Some(_) if self.idle_main(cx) => {
                 // Every way onto the main checkout ends here, and opening the page needs the window; re-checked since the frame may be stale by then.
                 cx.defer_in(window, |this, window, cx| {
@@ -953,7 +957,7 @@ impl Render for Desktop {
                     || this.chat_close_find(window, cx)
                     || this.session_panel_escape(window, cx)
                     || this.delegated_escape(window, cx)
-                    || this.escape_unzooms(window) && this.panels.update(cx, |p, cx| p.unzoom(cx))
+                    || this.escape_unzooms(window, cx) && this.panels.update(cx, |p, cx| p.unzoom(cx))
                 {
                     cx.notify();
                 } else if this.overlay.as_ref().is_some_and(|o| *o != Overlay::Palette) {

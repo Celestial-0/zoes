@@ -142,6 +142,7 @@ pub(crate) struct View {
     wheeled: Rc<Cell<Option<Instant>>>,
     /// The fold that last settled, and when: its label fades in.
     settled: Option<(String, Instant)>,
+    working_task: fold::Flip,
     copied: Option<(String, Task<()>)>,
     expanded: HashSet<String>,
     /// The row last shown more or less of, and when.
@@ -257,6 +258,7 @@ impl View {
             scrolled,
             wheeled,
             settled: None,
+            working_task: fold::Flip::default(),
             copied: None,
             expanded: HashSet::new(),
             toggled: None,
@@ -513,6 +515,9 @@ impl View {
             }
             self.find_again(changed.start);
         }
+        let t = &self.session.transcript;
+        let task = self.session.live_tail().and_then(|f| fold::task(t.turns[chat::folded(t, f)].iter().flat_map(|turn| &turn.blocks)));
+        self.working_task.set(task, Instant::now());
         self.session.outgoing.released()
     }
 
@@ -674,6 +679,11 @@ fn shown(t: &Transcript, row: &Row, fold_open: bool) -> bool {
         Row::Tasks { .. } => fold_open,
         _ => true,
     }
+}
+
+/// Whether the live line, shut, stands for `row`: a phase, unless a sub-agent in it runs on or failed.
+fn hides_under_live(t: &Transcript, row: &Row) -> bool {
+    matches!(row, Row::Phase { turn, blocks } if !t.turns[*turn].blocks[blocks.clone()].iter().any(|b| failed_agent(b) || chat::running_agent(b)))
 }
 
 fn failed_agent(b: &Block) -> bool {
@@ -1057,7 +1067,8 @@ impl View {
         let fold_id = fold.map(|f| format!("{}#fold", t.turns[f].id));
         let fold_live = fold.is_some_and(|f| chat::at_work_on(t, chat::folded(t, f)));
         let fold_open = fold_id.as_ref().is_none_or(|f| fold_live || s.open(f, false));
-        if !shown(t, &row, fold_open) {
+        let live_shut = fold.is_some() && fold == s.live_tail() && fold_id.as_ref().is_some_and(|f| !s.open(f, false));
+        if !shown(t, &row, fold_open) || (live_shut && hides_under_live(t, &row)) {
             return div().id(SharedString::from(id)).into_any_element();
         }
         let agent = view.agent.clone();
@@ -1432,7 +1443,14 @@ impl View {
                 div()
             }
             Row::Live { turn } => {
-                fold::live(&id, fold::live_label(who, &model, &live_state(t, chat::folded(t, *turn), ask, s.outgoing.stopping(), now_ms())), cx.reduce_motion())
+                let fold = format!("{}#fold", t.turns[*turn].id);
+                let (open, on_toggle) = (s.open(&fold, false), toggle(&fold, false, cx));
+                match live_state(t, chat::folded(t, *turn), ask, s.outgoing.stopping(), now_ms()) {
+                    live @ Live::Working { .. } => {
+                        fold::working(&id, &view.working_task, fold::live_label(who, &model, &live), open, cx.reduce_motion(), on_toggle)
+                    }
+                    live => fold::live_fold(&id, fold::live_label(who, &model, &live), open, cx.reduce_motion(), on_toggle),
+                }
             }
             Row::Working if s.outgoing.compacting() => working::compacting(),
             Row::Working if s.outgoing.trail() == Some(agents::PromptState::Resending) => working::resending(),
@@ -1530,8 +1548,8 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::{
-        Live, answer, code_span, content_width, easing, in_fold, live_state, moved_at, notice_label, phase_live, reaches_top, shown, stream_in, tells_scroll,
-        took,
+        Live, answer, code_span, content_width, easing, hides_under_live, in_fold, live_state, moved_at, notice_label, phase_live, reaches_top, shown,
+        stream_in, tells_scroll, took,
     };
     use chat::{Block, End, Message, Row, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
     use std::collections::HashMap;
@@ -1687,6 +1705,17 @@ mod tests {
         assert!(!shown(&t, &phase(0..2), false));
         assert!(shown(&t, &phase(2..3), false));
         assert!(shown(&t, &phase(0..2), true));
+    }
+
+    #[test]
+    fn the_shut_live_line_stands_for_its_phases_but_not_a_running_or_failed_sub_agent() {
+        let agent = |status| tool(ToolKind::Agent(SubAgent::default()), status, 1);
+        let t = turn(vec![shell(1), agent(ToolStatus::Running), agent(ToolStatus::Failed)], None);
+        let phase = |blocks| Row::Phase { turn: 0, blocks };
+        assert!(hides_under_live(&t, &phase(0..1)));
+        assert!(!hides_under_live(&t, &phase(1..2)), "a running sub-agent stays in reach");
+        assert!(!hides_under_live(&t, &phase(2..3)));
+        assert!(!hides_under_live(&t, &Row::Text { turn: 0, block: 0, range: 0..1 }));
     }
 
     #[test]

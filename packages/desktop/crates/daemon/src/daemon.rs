@@ -39,6 +39,7 @@ pub struct Msg {
     pub rows: u16,
     pub code: i32,
     pub data: Option<String>,
+    pub trashed: Option<PathBuf>,
     pub items: Vec<Info>,
     pub error: String,
     pub text: String,
@@ -142,6 +143,14 @@ pub fn request_at(path: &Path, msg: &Value) -> Result<Msg, String> {
 /// `request_at`, waiting up to `timeout` for the reply.
 pub fn request_at_with_timeout(path: &Path, msg: &Value, timeout: Duration) -> Result<Msg, String> {
     request_to(&Endpoint::local(path), msg, timeout)
+}
+
+/// Returns the local Trash path for Undo. A lost reply doesn't tell us whether the move happened.
+#[cfg(unix)]
+pub fn trash_at(sock: &Path, path: &Path) -> Option<PathBuf> {
+    let msg = json!({"op": "fs.trash", "path": path.to_str()?});
+    let reply = request_at_with_timeout(sock, &msg, Duration::from_secs(30)).ok()?;
+    reply.trashed.filter(|p| reply.ev == "fs.trash" && p.is_absolute())
 }
 
 /// What pocketd answers an auth line whose token it doesn't know.
@@ -406,8 +415,8 @@ fn login_command(_shell: &str, argv: &[&str], env: &[(String, String)]) -> Comma
     cmd
 }
 
-/// `program` looked up on `path` by PATHEXT, as `Command` alone only tries `.exe` and npm installs a CLI as a `.cmd`.
-#[cfg(windows)]
+/// `program` looked up on `path`, or as given when it isn't there. On Windows PATHEXT counts too, as `Command` alone only
+/// tries `.exe` and npm installs a CLI as a `.cmd`.
 pub fn found(program: &str, path: Option<&str>) -> std::ffi::OsString {
     which::which_in(program, path, ".").map_or_else(|_| program.into(), |p| p.into_os_string())
 }
@@ -1116,6 +1125,49 @@ mod tests {
         let _ln = UnixListener::bind(&path).unwrap();
         let endpoint = Endpoint { path, token: Some("t1".into()) };
         assert_eq!(endpoint.connect(Duration::from_millis(100)).unwrap_err(), "pocketd didn't answer in time");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn trash_keeps_backslashes_and_only_offers_undo_for_an_absolute_destination() {
+        let socket = sock("trash");
+        let file = Path::new(r"/w/a\b.txt");
+        assert_eq!(trash_at(&socket, file), None);
+        let listener = UnixListener::bind(&socket).unwrap();
+        let landed = Path::new(r"/Trash/files/a\b.txt");
+        for (reply, expected) in [
+            (Some(json!({"ev": "fs.trash", "trashed": landed})), Some(landed)),
+            (Some(json!({"ev": "error", "error": "no such file"})), None),
+            (Some(json!({"ev": "fs.trash"})), None),
+            (Some(json!({"ev": "fs.trash", "trashed": "relative"})), None),
+            (None, None),
+        ] {
+            std::thread::scope(|scope| {
+                let moved = scope.spawn(|| trash_at(&socket, file));
+                let (peer, _) = listener.accept().unwrap();
+                assert_eq!(read_line(&peer), json!({"op": "fs.trash", "path": file}));
+                if let Some(reply) = reply {
+                    writeln!(&peer, "{reply}").unwrap();
+                }
+                drop(peer);
+                assert_eq!(moved.join().unwrap().as_deref(), expected);
+            });
+        }
+        std::fs::remove_file(socket).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_name_that_isnt_utf8_is_never_sent_to_pocketd() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let socket = sock("trash-non-utf8");
+        let listener = UnixListener::bind(&socket).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let file = Path::new(std::ffi::OsStr::from_bytes(b"/w/note-\xff"));
+        assert_eq!(trash_at(&socket, file), None);
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        std::fs::remove_file(socket).unwrap();
     }
 
     #[test]

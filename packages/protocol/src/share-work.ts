@@ -17,6 +17,7 @@ export const TaskRequest = Schema.Struct({
   effort: Schema.optional(Schema.String),
   title: Schema.String,
   brief: Schema.String,
+  os: Schema.optional(Schema.Literal("macos", "linux")),
 });
 export const TaskResult = Schema.Struct({
   access: Schema.optional(Schema.Literal("ask", "edits", "auto", "full")),

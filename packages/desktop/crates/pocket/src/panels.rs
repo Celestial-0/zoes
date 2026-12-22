@@ -28,7 +28,7 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use theme::*;
-use workspace::tree::{Axis, Divider, Node, Pane, PaneId, Rect};
+use workspace::tree::{Axis, Divider, MIN_W, Node, Pane, PaneId, Rect};
 use workspace::{Doc, Place, Tab, Workspaces};
 
 #[derive(Default)]
@@ -101,6 +101,8 @@ pub(crate) struct Panels {
     born: Option<(PaneId, Glide)>,
     /// The panes last drawn without a strip, which a held tab can't join by their top.
     bare: HashSet<PaneId>,
+    /// The panes last drawn holding a chat.
+    chats: HashSet<PaneId>,
     /// The zoomed pane last synced, to tell when it changes.
     zoom_seen: Option<PaneId>,
     /// The pane flying into the card or out of it.
@@ -144,6 +146,7 @@ impl Panels {
             panes: Vec::new(),
             born: None,
             bare: HashSet::new(),
+            chats: HashSet::new(),
             zoom_seen: None,
             flip: None,
             entered: None,
@@ -273,6 +276,11 @@ impl Panels {
         }
     }
 
+    /// The main area as last drawn and the panes in it holding a chat, which decide where a pane has room to split.
+    pub(crate) fn room(&self) -> (Rect, HashSet<PaneId>) {
+        (self.bounds, self.chats.clone())
+    }
+
     pub(crate) fn hide(&mut self) {
         self.drag = None;
     }
@@ -296,6 +304,7 @@ impl Panels {
             self.row = None;
         }
         self.bare = draw.panes.iter().filter(|(_, d)| d.bare).map(|(p, _)| *p).collect();
+        self.chats = draw.panes.iter().filter(|(_, d)| d.chat).map(|(p, _)| *p).collect();
         let (root, zoomed) = {
             let t = &self.workspaces.read(cx)[tree.as_str()].tree;
             (t.root.clone(), t.zoomed.and_then(|z| t.pane(z)).cloned())
@@ -538,7 +547,8 @@ impl Panels {
         d.pointer = at.0;
         // Before its strip is laid out the tab has no middle; aiming then would read as away and park every page for a frame.
         let Some(mid) = d.mid() else { return };
-        let aim = drop::aim(&layout, at, Some(*from), tabs, mid, &self.slots, &self.bare);
+        let chat_in = self.chats.contains(from) && matches!(t.pane(*from).and_then(|p| p.tabs.get(d.from)), Some(Tab::Term(_)));
+        let aim = drop::aim(&layout, at, Some((*from, tabs)), mid, &self.slots, &self.bare, |p| min_w(&self.chats, p, chat_in));
         d.away = aim != Some(Aim::Home);
         (self.aim, self.at) = (aim, Some(at));
         cx.notify();
@@ -553,7 +563,8 @@ impl Panels {
         let (Some(w), Some(panel)) = (self.workspaces.read(cx).get(tree), self.row) else { return };
         // An open panel moves like its tab, so it can't split off the pane it alone fills.
         let from = w.panel_tab(panel).and_then(|(p, _)| Some((p, w.tree.pane(p)?.tabs.len())));
-        let aim = drop::aim(&w.tree.drawn_layout(self.bounds), at, from.map(|(p, _)| p), from.map_or(0, |(_, n)| n), at.0, &self.slots, &self.bare);
+        let chat_in = panel == workspace::Panel::Sidechat;
+        let aim = drop::aim(&w.tree.drawn_layout(self.bounds), at, from, at.0, &self.slots, &self.bare, |p| min_w(&self.chats, p, chat_in));
         (self.aim, self.at) = (aim, Some(at));
         cx.notify();
     }
@@ -615,6 +626,14 @@ fn growing(sizes: &[f32], born: usize, t: f32) -> Vec<f32> {
     let spare = sizes[born] * (1. - t);
     let rest = sizes.iter().sum::<f32>() - sizes[born];
     sizes.iter().enumerate().map(|(j, &s)| if j == born { s - spare } else { s + spare * s / rest }).collect()
+}
+
+/// The narrowest a chat's pane may get: below it the composer's controls overlap and its text wraps a few words a line.
+const CHAT_MIN_W: f32 = 400.;
+
+/// The narrowest pane `p` may get: wider when it is in `chats` or a chat comes into it.
+pub(crate) fn min_w(chats: &HashSet<PaneId>, p: PaneId, chat_in: bool) -> f32 {
+    if chat_in || chats.contains(&p) { CHAT_MIN_W } else { MIN_W }
 }
 
 pub(crate) fn rect(b: Bounds<Pixels>) -> Rect {

@@ -12,7 +12,9 @@ import (
 	"pocketd/internal/hosts"
 	"pocketd/internal/launch"
 	"pocketd/internal/machinepolicy"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	sessionmove "pocketd/internal/move"
@@ -53,7 +55,7 @@ func (h *Host) taskProject(ctx context.Context, source sessionmove.Source, id, h
 	return "", errors.New("The caller's project is missing on that machine")
 }
 
-func (h *Host) taskMachines(ctx context.Context, p orch.LaunchPayload, source sessionmove.Source) ([]sharework.Machine, error) {
+func (h *Host) taskMachineIDs(p orch.LaunchPayload) []string {
 	ids := []string{""}
 	if h.Hosts != nil {
 		for _, host := range h.Hosts.List() {
@@ -63,61 +65,72 @@ func (h *Host) taskMachines(ctx context.Context, p orch.LaunchPayload, source se
 			ids = append(ids, host.ID)
 		}
 	}
+	return slices.DeleteFunc(ids, func(id string) bool { return p.Env != "auto" && p.Env != id })
+}
+
+func (h *Host) taskMachines(ctx context.Context, p orch.LaunchPayload, source sessionmove.Source) ([]sharework.Machine, error) {
 	var out []sharework.Machine
-	for _, id := range ids {
-		if p.Env != "auto" && p.Env != id {
-			continue
-		}
-		policy, err := h.Policy.Get(id)
+	for _, id := range h.taskMachineIDs(p) {
+		m, reading, ok, err := h.taskMachine(ctx, p, source, id)
 		if err != nil {
 			return nil, err
 		}
-		allowed := id == source.Machine || policy.AgentsFromOthers != "nothing"
-		if !allowed {
-			continue
+		if ok && (p.RequiresOS == "" || sharework.OS(reading) == p.RequiresOS) {
+			out = append(out, m)
 		}
-		reading, signed, err := h.TaskRuntime.Reading(ctx, id, p.Agent)
-		if err != nil {
-			if p.Env != "auto" {
-				return nil, err
-			}
-			continue
-		}
-		settings, err := h.Tasks.Get(id, reading.Mem.Total)
-		if err != nil {
-			return nil, err
-		}
-		_, projectErr := h.taskProject(ctx, source, id, p.HostProject)
-		if projectErr != nil && p.Env != "auto" {
-			name, _ := h.TaskRuntime.Name(id)
-			return nil, fmt.Errorf("%s has no project %q: %w", name, cmp.Or(p.HostProject, source.Summary.Project), projectErr)
-		}
-		var used uint64
-		for _, part := range reading.Mem.Parts {
-			if !part.Cache {
-				used += part.Bytes
-			}
-		}
-		agents := h.Registry.List()
-		if id != "" {
-			raw, err := h.Hosts.Call(ctx, id, "agent.list", map[string]any{"type": "agent.list"})
-			if err != nil {
-				continue
-			}
-			var list proto.AgentList
-			if err = json.Unmarshal(raw, &list); err != nil {
-				continue
-			}
-			agents = list.Agents
-		}
-		running, err := h.Tasks.Unreserved(id, agents)
-		if err != nil {
-			return nil, err
-		}
-		m := sharework.Machine{ID: id, Online: true, Allowed: allowed, SignedIn: signed || p.Env != "auto", Project: projectErr == nil, HighPressure: reading.Mem.Pressure == "high", Free: reading.Mem.Total - min(used, reading.Mem.Total), CPU: h.Tasks.Observe(id, reading), Limit: settings.Limit, Running: running}
-		out = append(out, m)
 	}
 	return out, nil
+}
+
+func (h *Host) taskMachine(ctx context.Context, p orch.LaunchPayload, source sessionmove.Source, id string) (m sharework.Machine, reading sysstat.Stats, ok bool, err error) {
+	policy, err := h.Policy.Get(id)
+	if err != nil {
+		return m, reading, false, err
+	}
+	allowed := id == source.Machine || policy.AgentsFromOthers != "nothing"
+	if !allowed {
+		return m, reading, false, nil
+	}
+	reading, signed, err := h.TaskRuntime.Reading(ctx, id, p.Agent)
+	if err != nil {
+		if p.Env != "auto" {
+			return m, reading, false, err
+		}
+		return m, reading, false, nil
+	}
+	settings, err := h.Tasks.Get(id, reading.Mem.Total)
+	if err != nil {
+		return m, reading, false, err
+	}
+	_, projectErr := h.taskProject(ctx, source, id, p.HostProject)
+	if projectErr != nil && p.Env != "auto" {
+		name, _ := h.TaskRuntime.Name(id)
+		return m, reading, false, fmt.Errorf("%s has no project %q: %w", name, cmp.Or(p.HostProject, source.Summary.Project), projectErr)
+	}
+	var used uint64
+	for _, part := range reading.Mem.Parts {
+		if !part.Cache {
+			used += part.Bytes
+		}
+	}
+	agents := h.Registry.List()
+	if id != "" {
+		raw, err := h.Hosts.Call(ctx, id, "agent.list", map[string]any{"type": "agent.list"})
+		if err != nil {
+			return m, reading, false, nil
+		}
+		var list proto.AgentList
+		if err = json.Unmarshal(raw, &list); err != nil {
+			return m, reading, false, nil
+		}
+		agents = list.Agents
+	}
+	running, err := h.Tasks.Unreserved(id, agents)
+	if err != nil {
+		return m, reading, false, err
+	}
+	m = sharework.Machine{ID: id, Online: true, Allowed: allowed, SignedIn: signed || p.Env != "auto", Project: projectErr == nil, HighPressure: reading.Mem.Pressure == "high", Free: reading.Mem.Total - min(used, reading.Mem.Total), CPU: h.Tasks.Observe(id, reading), Limit: settings.Limit, Running: running}
+	return m, reading, true, nil
 }
 
 func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPayload) (map[string]any, error) {
@@ -135,7 +148,7 @@ func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPaylo
 		if len(tasks) > 0 && tasks[0].Terminal() {
 			return nil, context.Canceled
 		}
-		result, err := h.Tasks.Relay(ctx, proto.TaskRequest{Type: "task.request", RequestID: p.TaskID, Caller: p.Parent, MachineID: p.Env, ProjectID: p.HostProject, Agent: p.Agent, Model: p.Model, Effort: p.Effort, Title: p.Title, Brief: p.Prompt})
+		result, err := h.Tasks.Relay(ctx, proto.TaskRequest{Type: "task.request", RequestID: p.TaskID, Caller: p.Parent, MachineID: p.Env, ProjectID: p.HostProject, Agent: p.Agent, Model: p.Model, Effort: p.Effort, Title: p.Title, Brief: p.Prompt, OS: p.RequiresOS})
 		if err != nil {
 			return nil, err
 		}
@@ -150,6 +163,9 @@ func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPaylo
 		return nil, err
 	}
 	machine, err := h.Tasks.Acquire(ctx, p.TaskID, p.Env, source.Machine, func(ctx context.Context) ([]sharework.Machine, error) { return h.taskMachines(ctx, p, source) })
+	if errors.Is(err, sharework.ErrNoMachine) && p.RequiresOS != "" {
+		return nil, fmt.Errorf("No %s machine can take this task", osLabel(p.RequiresOS))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -313,12 +329,12 @@ func (h *Host) HostTask(ctx context.Context, host string, r proto.TaskRequest) {
 	}
 	caller := hosts.Tag(host, r.Caller)
 	source, ok := h.Hosts.Summary(caller)
-	if !ok || strings.TrimSpace(r.Brief) == "" || len(r.Brief) > 400000 || !AgentInfo(r.Agent).Known {
+	if !ok || strings.TrimSpace(r.Brief) == "" || len(r.Brief) > 400000 || !AgentInfo(r.Agent).Known || !sharework.KnownOS(r.OS) {
 		result.Error = "Invalid host task request"
 		return
 	}
 	id := "through-" + host + "-" + r.RequestID
-	p := orch.LaunchPayload{TaskID: id, Parent: caller, Agent: r.Agent, Model: r.Model, Effort: r.Effort, Access: source.Access, Prompt: r.Brief, Title: r.Title, Env: r.MachineID, HostProject: r.ProjectID, Chat: true, Checkout: "worktree", Project: source.Project, Cwd: source.Cwd}
+	p := orch.LaunchPayload{TaskID: id, Parent: caller, Agent: r.Agent, Model: r.Model, Effort: r.Effort, Access: source.Access, Prompt: r.Brief, Title: r.Title, Env: r.MachineID, HostProject: r.ProjectID, RequiresOS: r.OS, Chat: true, Checkout: "worktree", Project: source.Project, Cwd: source.Cwd}
 	h.runHostTask(ctx, p, &result)
 }
 
@@ -473,4 +489,60 @@ func (h *Host) CheckTaskFollowUp(cmd orch.Command) error {
 		return &orch.Failure{Code: orch.CodeConflict, Message: fmt.Sprintf("Its worktree on %s was removed when its result came back. Send a new task.", cmp.Or(name, saved.Machine, "this Mac"))}
 	}
 	return nil
+}
+
+func osLabel(os string) string {
+	if os == sharework.MacOS {
+		return "macOS"
+	}
+	return "Linux"
+}
+
+// Machines lists none on a host that relays its tasks through the Mac, which places them from its own list.
+func (h *Host) Machines(ctx context.Context, caller, agent string) []sharework.MachineInfo {
+	if h.Tasks == nil || h.Tasks.HasBridge() {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	source, err := h.TaskRuntime.Source(ctx, caller)
+	if err != nil {
+		return nil
+	}
+	p := orch.LaunchPayload{Env: "auto", Agent: agent}
+	ids := h.taskMachineIDs(p)
+	machines := make([]sharework.Machine, len(ids))
+	readings := make([]sysstat.Stats, len(ids))
+	read := make([]bool, len(ids))
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		wg.Go(func() {
+			var err error
+			machines[i], readings[i], read[i], err = h.taskMachine(ctx, p, source, id)
+			if err != nil {
+				log.Printf("share-work: read machine %q for the list: %v", id, err)
+			}
+		})
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	// Reading this Mac's own stats takes no context, so the deadline holds only by not waiting for it.
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return nil
+	}
+	machines, err = h.Tasks.WithPlaced(machines)
+	if err != nil {
+		log.Printf("share-work: count placed tasks for the list: %v", err)
+		return nil
+	}
+	var out []sharework.MachineInfo
+	for i, m := range machines {
+		if read[i] {
+			name, _ := h.TaskRuntime.Name(m.ID)
+			out = append(out, sharework.Info(m, readings[i], name, m.ID == source.Machine))
+		}
+	}
+	return out
 }

@@ -1,0 +1,12 @@
+# The account chip under a new chat, then its masked email revealed.
+fixture sessions
+key cmd-n
+click #new-session-body #input-state
+type Start
+key enter
+wait 1200
+click 479 872
+pause
+click 562 633
+pause
+shot chat-account-reveal

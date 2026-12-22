@@ -40,10 +40,11 @@ type Session struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 
-	mu       sync.Mutex
-	ready    bool
-	queued   []func()
-	streamed map[string]bool
+	mu     sync.Mutex
+	ready  bool
+	queued []func()
+	// streamed holds the messages that came as deltas, each with the end of its text not shown yet (see fileLinks).
+	streamed map[string]string
 	details  map[string]proto.ToolDetail
 	// midTurn is a turn that was under way at replay: deltas of a message it
 	// started before then would show only its tail, so its completion shows it.
@@ -159,7 +160,7 @@ func Open(ctx context.Context, sock, threadID, agentID string, sink Sink, b *bro
 func NewSession(agentID string, sink Sink, b *broker.Broker) *Session {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Session{agentID: agentID, sink: sink, broker: b, ctx: ctx, cancel: cancel,
-		streamed: map[string]bool{}, details: map[string]proto.ToolDetail{}, live: map[string]bool{},
+		streamed: map[string]string{}, details: map[string]proto.ToolDetail{}, live: map[string]bool{},
 		agents: map[string]string{}, said: map[string]string{}, kids: map[string][]turn{}}
 }
 
@@ -357,8 +358,11 @@ func (s *Session) Notify(method string, params json.RawMessage) {
 			if s.midTurn && !s.live[p.ItemID] {
 				return
 			}
-			s.streamed[p.ItemID] = true
-			s.sink.Apply(timeline.Event{Kind: "assistant_text", Text: p.Delta})
+			text, held := fileLinks(s.streamed[p.ItemID] + p.Delta)
+			s.streamed[p.ItemID] = held
+			if text != "" {
+				s.sink.Apply(timeline.Event{Kind: "assistant_text", Text: text})
+			}
 		case "turn/started":
 			s.turning, s.begun = true, false
 			if p.Turn.ID != "" && !slices.Contains(s.turns, p.Turn.ID) {
@@ -475,12 +479,14 @@ func (s *Session) completed(it item, parent string) {
 	switch it.Type {
 	case "agentMessage":
 		if parent != "" {
-			s.said[parent] = it.Text
+			text, held := fileLinks(it.Text)
+			s.said[parent] = text + held
 		}
-		if !s.streamed[it.ID] {
-			s.apply(parent, timeline.Event{Kind: "assistant_text", Text: it.Text})
+		if _, streamed := s.streamed[it.ID]; !streamed {
+			text, held := fileLinks(it.Text)
+			s.apply(parent, timeline.Event{Kind: "assistant_text", Text: text + held})
 		}
-		delete(s.streamed, it.ID)
+		s.release(it.ID)
 	case "reasoning":
 		if text := strings.Join(it.Summary, "\n"); text != "" {
 			s.apply(parent, timeline.Event{Kind: "thinking", Text: text})
@@ -521,8 +527,37 @@ func output(it item) *string {
 	return &text
 }
 
+// release shows what a streamed message still held back, as nothing more of it comes.
+func (s *Session) release(id string) {
+	if held := s.streamed[id]; held != "" {
+		s.sink.Apply(timeline.Event{Kind: "assistant_text", Text: held})
+	}
+	delete(s.streamed, id)
+}
+
+// sandboxLinks are the starts of the links Codex writes to a file it made, [text](sandbox:/path), with what clients can
+// open in their place: the path itself.
+var sandboxLinks = [][2]string{{"](sandbox:/", "](/"}, {"](<sandbox:/", "](</"}}
+
+// fileLinks is text with its sandbox: links naming the file. held is its end, kept back when it may be the start of one.
+func fileLinks(text string) (shown, held string) {
+	for _, l := range sandboxLinks {
+		text = strings.ReplaceAll(text, l[0], l[1])
+		for n := min(len(l[0])-1, len(text)); n > len(held); n-- {
+			if strings.HasSuffix(text, l[0][:n]) {
+				held = l[0][:n]
+			}
+		}
+	}
+	return text[:len(text)-len(held)], held
+}
+
 // turnDone ends turn t, live when it ended just now rather than in a replay.
 func (s *Session) turnDone(t turn, live bool) {
+	// An interrupted message never completes.
+	for id := range s.streamed {
+		s.release(id)
+	}
 	e := timeline.Event{Kind: "result", OK: t.Status == "completed", DurationMs: t.DurationMs}
 	if t.Error != nil {
 		e.Error = t.Error.Message

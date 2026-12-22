@@ -151,10 +151,14 @@ impl Session {
         self.folds.insert(id.into(), !open);
     }
 
-    /// The fold over row `ix` when it shows shut, to open so the row shows; none while work going on holds it open.
+    /// The fold over row `ix` when it shows shut, to open so the row shows; none while work going on holds it open, but
+    /// the live line's fold shows shut until opened.
     pub fn shut_fold_over(&self, ix: usize) -> Option<String> {
         let t = &self.transcript;
-        let f = self.rows[ix].turn().and_then(|turn| crate::fold_of(t, turn)).filter(|&f| !crate::at_work_on(t, crate::folded(t, f)))?;
+        let f = self.rows[ix]
+            .turn()
+            .and_then(|turn| crate::fold_of(t, turn))
+            .filter(|&f| self.live_tail() == Some(f) || !crate::at_work_on(t, crate::folded(t, f)))?;
         Some(format!("{}#fold", t.turns[f].id)).filter(|id| !self.open(id, false))
     }
 
@@ -225,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn showing_a_row_opens_the_shut_fold_over_it_and_its_shut_phase_but_no_fold_work_holds_open() {
+    fn showing_a_row_opens_the_shut_fold_over_it_and_its_shut_phase_even_the_live_lines() {
         let backend = for_provider("claude");
         let mut s = Session::default();
         let items = vec![item(1, json!({"kind": "user", "text": "go"})), bash(2, "t1", "ok"), item(3, json!({"kind": "result", "ok": true}))];
@@ -241,7 +245,7 @@ mod tests {
         let mut s = Session::default();
         s.update(backend, 1, &[item(1, json!({"kind": "user", "text": "go"})), item(2, task), item(3, json!({"kind": "result", "ok": true}))], false, 0);
         let agent = s.rows.iter().position(|r| matches!(r, Row::Phase { .. })).unwrap();
-        assert_eq!(s.shut_fold_over(agent), None, "its sub-agent still at work holds the fold open");
+        assert_eq!(s.shut_fold_over(agent).as_deref(), Some("i1#fold"), "the live line's fold shows shut though its sub-agent works on");
     }
 
     fn wake(seq: i64, child: &str, said: &str) -> Vec<Item> {

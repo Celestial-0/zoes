@@ -1,0 +1,1095 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simulator · Zoes</title>
+<style>
+:root {
+  color-scheme:dark; --secondary:#adadad; --nav:#0e0e0e; --pane:#121212; --text:#ebebeb; --body:#bcbcbc; --sub:#9b9b9b; --win:#121212; --surface:#141414;
+  --drawer:#141414c2; --shadow:#0000000a; --highlight:#ffffff0f; --card:#ebebeb0b; --pop:#232323; --glass:#2a2a2acc; --sep:#ebebeb14; --line:#ebebeb24; --fill:#ebebeb14;
+  --ink:#171717; --accent:#d4d4d4; --good:#3dd68c; --warn:#ffb224; --bad:#ff9592; --dots:#ebebeb24;
+  --mono:"Geist Mono",ui-monospace,Menlo,monospace; --ease-out:cubic-bezier(.23,1,.32,1);
+}
+:root.light {
+  color-scheme:light; --secondary:#5d5d66; --nav:#f8f8f9; --pane:#fafafa; --text:#111113; --body:#3f3f46; --sub:#65656d; --win:#f4f4f5; --surface:#fafafa;
+  --drawer:#f4f4f5d9; --shadow:#00000024; --highlight:#fffffff2; --card:white; --pop:white; --glass:#ffffff9e; --sep:#11111317; --line:#1111131f; --fill:#1111130e;
+  --ink:white; --accent:#0b5fb5; --good:#136b44; --warn:#ad5700; --bad:#cd2b31; --dots:#1111131f;
+}
+* {box-sizing:border-box}
+body {margin:0;height:100vh;display:flex;background:var(--nav);color:var(--text);font:13px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-font-smoothing:antialiased}
+button,input,select {font:inherit;color:inherit;accent-color:var(--accent)}
+button,select {border:0;border-radius:7px;cursor:pointer;background:transparent}
+button {display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 8px;min-height:28px;transition:transform 120ms var(--ease-out)}
+button:active:enabled {transform:scale(.97)}
+button:disabled {opacity:.4;cursor:default}
+:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+svg {display:block;flex:none}
+[hidden] {display:none!important}
+@media (hover:hover) and (pointer:fine) {
+  button:enabled:hover,select:hover {background-color:var(--fill);color:var(--text)}
+  button.primary:hover {background:var(--accent);color:var(--ink);filter:brightness(1.1)}
+}
+#side {width:320px;flex:none;position:relative;font-size:13.5px;white-space:nowrap;overflow:hidden}
+.machines,.finder,.sidehead,.project,.session,.strip,.compose>div {display:flex;align-items:center}
+.machines {height:42px;padding:0 10px 0 76px;color:var(--secondary)}
+.machines strong {font-weight:600;margin:0 8px 0 11px;color:var(--text)}
+.machines button,.strip .square {width:28px;padding:0}
+.inbox {position:relative;margin:0 3px 0 auto}
+.inbox b {position:absolute;top:-8px;right:-8px;background:var(--warn);color:var(--ink);border-radius:50%;text-align:center;font-size:11px;line-height:16px;width:16px}
+.rail {position:absolute;inset:59px auto 21px 15px;color:var(--secondary);display:flex;flex-direction:column;gap:24px;align-items:center}
+#projects {margin-left:48px;height:calc(100% - 42px);padding:7px 8px;overflow:auto;scrollbar-width:none}
+.finder {height:33px;margin:1px 4px 12px;padding:0 12px;gap:9px;color:var(--secondary);box-shadow:0 0 0 .5px var(--line);border-radius:10px}
+.finder input {padding:0;background:none;border:none;min-width:0;flex:1}
+.finder input::placeholder {color:var(--secondary)}
+.finder small {font-size:11.5px}
+.sidehead {height:32px;margin:0 6px 10px;gap:8px;color:var(--sub);font:700 11px system-ui,sans-serif;letter-spacing:.25px}
+.sidehead + .sidehead {margin-bottom:2px}
+.sidehead {padding-right:7px}
+.project {width:100%;justify-content:flex-start;gap:7px;padding:0 6px;height:33px;font-weight:500}
+.projectGroup + .projectGroup {margin-top:7px}
+.tile {display:grid;place-items:center;width:20px;height:20px;border-radius:5px;box-shadow:inset 0 0 0 .5px var(--line);background:var(--fill);color:var(--secondary);font-size:10px;font-weight:600}
+.session {height:32px;gap:10px;margin-bottom:1px;padding:0 6px 0 19px;border-radius:8px;color:var(--body)}
+.session svg {color:var(--sub)}
+.session.current,.strip .current {background:var(--fill);color:var(--text)}
+.diff {font:11px var(--mono);margin-left:auto;color:var(--good)}
+.diff i {color:var(--bad);font-style:normal}
+.matrix {display:inline-block;width:12px;height:12px;flex:none;color:var(--warn);background:radial-gradient(circle,currentColor 1.25px,transparent 1.45px) center/4px 4px}
+.matrix.busy {color:#9eaaff;mask-image:linear-gradient(135deg,#000 12%,#0001 52%)}
+.matrix.fail {color:var(--bad);mask-image:linear-gradient(45deg,black 25%,#0002 25% 40%,black 40% 60%,#0002 60% 75%,black 75%)}
+#workspace {margin:8px;min-width:0;flex:1;display:flex;background:var(--pane);border:1px solid var(--sep);border-radius:12px;overflow:hidden}
+#simPane,#thread {flex:1;position:relative;min-width:0;container-type:inline-size;overflow:hidden}
+#thread,.split #sessionTab,.reading #simulator,.split .chatReturn,#restoreSide {display:none}
+.split #thread,.reading #thread {display:flex;flex-direction:column}
+.split #thread {border-right:1px solid var(--sep);flex:1 0 400px}
+.split #simPane {flex:0 1 560px}
+.reading #simPane {display:none}
+.strip {height:40px;flex:none;padding:0 6px;gap:2px;border-bottom:1px solid var(--sep);color:var(--secondary)}
+.strip button {white-space:nowrap;height:28px;gap:6px;padding:0 8px;min-width:0}
+.strip .square {flex:none}
+.strip button span {overflow:hidden;text-overflow:ellipsis}
+.strip .current {flex:none}
+.strip .square:last-child {margin-left:-2px;margin-right:-2px}
+#sessionTab {margin-left:5px}
+#sideToggle svg,#restoreSide svg {transform:scaleX(-1)}
+.hideSide #side {display:none}
+.hideSide #restoreSide {display:flex}
+.chatBody {flex:1;overflow:auto;padding:22px clamp(16px,5%,40px);max-width:780px;align-self:center;line-height:1.62;font-size:14px}
+.bubble {background:var(--fill);max-width:83%;margin:0 0 24px auto;border-radius:15px;padding:10px 14px}
+.chatBody small {font-size:12px;color:var(--secondary)}
+.changes {border:1px solid var(--sep);padding:8px 12px;margin:14px 0;border-radius:10px;font-size:12px}
+.changes div {display:flex;align-items:center;gap:7px;height:28px}
+.compose {border:1px solid var(--sep);box-shadow:0 1px 3px #0001;max-width:740px;margin:16px auto;width:calc(100% - 32px);padding:12px;color:var(--sub);background:var(--card);border-radius:16px}
+.compose>div {margin-top:29px;gap:9px;font-size:12px}
+#simulator {position:absolute;inset:40px 0 0;overflow:hidden}
+main,#stage,#field,.device,.phone,.screen,.scenery,.ring,.tag,.handle,#empty,.mask {position:absolute}
+main,#stage,#field {inset:0;overflow:hidden}
+main {top:40px}
+#field {touch-action:none;cursor:grab;background:radial-gradient(circle,var(--dots) .95px,transparent 1.2px) center/22px 22px var(--surface)}
+#field:active {cursor:grabbing}
+.device {width:424px;height:888px;transform-origin:0 0;cursor:pointer;outline:none}
+.phone,.ring {inset:0;border-radius:74px}
+.phone {background:linear-gradient(115deg,#a2a0a0,#323033 16%,#8b8988 29%,#454444 52%,#aaa 80%,#444);
+  box-shadow:0 24px 56px #0005,0 3px 10px #0005,inset 0 0 0 1px #ffffff40,inset 0 0 0 3px #0004}
+.phone:before {content:"";position:absolute;inset:5px;background:#050505;box-shadow:0 0 0 1px #000;border-radius:inherit}
+.keys {position:absolute;left:-4px;width:5px;height:60px;top:222px;border-radius:3px;background:linear-gradient(#777,#333,#666);box-shadow:0 77px #505052,0 -78px 0 -1px #515152,427px 39px #555}
+.pixel .keys {left:auto;right:-4px;box-shadow:0 89px #555}
+.pixel .phone,.pixel .ring {border-radius:55px}
+.ring {inset:-10px;border:3px solid var(--accent);border-radius:84px;pointer-events:none}
+.pixel .ring {border-radius:65px}
+.device:focus-visible .phone {outline:3px solid var(--accent);outline-offset:5px}
+.tag {left:50%;bottom:calc(100% + 17px);height:34px;display:flex;align-items:center;white-space:nowrap;font-size:19px;font-weight:600;color:var(--body);padding:0 17px;transform:translateX(-50%);border-radius:24px}
+.chosen .tag {background:var(--accent);color:var(--ink)}
+.close {position:absolute;left:calc(100% + 7px);color:var(--text);height:32px;width:32px;border-radius:50%;background:var(--fill)}
+.handle {bottom:10px;right:10px;width:45px;height:45px;cursor:nwse-resize;touch-action:none}
+.pixel .handle {bottom:1px;right:1px}
+.handle:after {content:"";position:absolute;inset:11px;border-radius:50%;border:4px solid var(--accent);background:white;box-shadow:0 2px 6px #0003}
+.device:not(.chosen) :is(.handle,.close) {display:none}
+.screen {inset:16px 14px;background:#101827;overflow:hidden;border-radius:60px;color:white;font-size:16px;isolation:isolate}
+.pixel .screen {border-radius:42px;inset:14px 12px}
+.bare .phone,.bare .phone:before {background:transparent;box-shadow:none}
+.bare .keys,.bare .cut {display:none}
+.bare .ring {inset:5px}
+.bare .handle {bottom:22px;right:22px}
+.scenery {inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.status {position:relative;display:flex;justify-content:space-between;align-items:center;padding:0 29px 0 49px;height:56px;font-size:17px;font-weight:600}
+.pixel .status {padding:0 26px;height:49px;font-size:15px;font-weight:500}
+.cut {background:#020202;width:121px;height:35px;border-radius:32px;position:absolute;left:50%;transform:translateX(-50%);top:11px}
+.cut:after {content:"";position:absolute;background:radial-gradient(circle at 40% 60%,#182043,#030306 60%);width:14px;height:14px;border-radius:50%;top:10px;right:10px}
+.pixel .cut {width:23px;height:23px;top:13px}
+.pixel .cut:after {top:5px;right:5px}
+.screen:after {content:"";position:absolute;bottom:9px;left:33%;width:34%;height:5px;border-radius:5px;background:#fff}
+.weather {text-align:center;text-shadow:0 1px 12px #26152435}
+.city {font-size:1.65em;font-weight:550;margin-top:27px;letter-spacing:-.5px}
+.temp {font-size:6.3em;font-weight:290;line-height:1.1;letter-spacing:-5px;padding-left:22px}
+.condition {font-size:1.23em;font-weight:550}
+.hilo {font-weight:500;line-height:1.8}
+.forecast {position:absolute;bottom:78px;left:18px;right:18px;text-align:left}
+.pane {background:#ffffff19;border:1px solid #ffffff29;border-radius:24px;padding:14px 18px;margin-top:12px;backdrop-filter:blur(18px) saturate(115%);overflow:hidden}
+.pane small {display:flex;align-items:center;gap:6px;color:#ffffffce;font-weight:600;text-transform:uppercase;letter-spacing:.65px;font-size:12px;border-bottom:1px solid #ffffff30;padding-bottom:9px}
+.hours,.foot,.day {display:flex;align-items:center;justify-content:space-between;font-weight:550}
+.hours {padding-top:12px;font-size:.94em}
+.hours span {display:grid;justify-items:center;gap:9px}
+.hours b {font-size:1.2em;font-weight:550}
+.day {height:42px;gap:18px;font-size:1.1em}
+.day span {width:59px}
+.day i {flex:1;background:#0003;border-radius:6px}
+.day em {display:block;height:5px;background:linear-gradient(90deg,#60dbce,#fdd967);border-radius:6px}
+.day b {opacity:.65;font-weight:500}
+.foot {position:absolute;bottom:34px;left:31px;right:31px}
+.pages {display:flex;align-items:center;gap:9px}
+.pages i {height:7px;width:7px;border-radius:50%;background:#ffffff75}
+.pages i.on {background:white}
+.night .day em {background:linear-gradient(90deg,#76affc,#63e5cf)}
+.device.contrast .pane {background:#000b}
+.device.borders .pane {border:2px solid white}
+.device.opaque .pane {background:#222939}
+.land .phone {transform:rotate(90deg)}
+.land .screen {width:856px;height:396px;inset:50% auto auto 50%;transform:translate(-50%,-50%) rotate(-90deg)}
+.land .weather {width:50%}
+.land .forecast {left:51%;bottom:34px}
+.land .foot {right:55%}
+.land .city {margin-top:0}
+.land .scenery {object-position:center 45%}
+.land .cut {left:20px;top:180px;transform:translateX(-50%) rotate(90deg)}
+.mask,#empty {inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;gap:10px}
+.mask {background:#08090bec;font-size:19px;padding:28px;z-index:2}
+.mask button {background:#ffffff21;min-height:44px;padding:0 18px;border-radius:22px}
+#empty {cursor:default;inset:20% 10%;color:var(--sub)}
+#empty b {font-size:17px;color:var(--text);letter-spacing:-.4px}
+.primary {background:var(--accent);color:var(--ink);font-weight:600;padding:0 12px}
+#empty button {margin-top:6px;height:33px}
+#empty svg {color:var(--body)}
+#empty button svg {color:inherit}
+
+header,#dock,.group,.bar,.row,.tabs {display:flex;align-items:center}
+header {position:absolute;inset:0 0 auto;z-index:3;height:40px;padding:0 8px;gap:2px;background:var(--pane);border-bottom:1px solid var(--sep);white-space:nowrap}
+header button,.tabs button {width:28px;height:26px;min-height:26px;padding:0;color:var(--secondary);border-radius:6px}
+header button {flex:none;font-size:12px;gap:5px}
+header button svg {width:15px;height:15px}
+header [data-do=panel] {width:auto;padding:0 8px}
+header .group {position:absolute;left:50%;transform:translateX(-50%);gap:2px}
+.sp {flex:1}
+.sep {height:16px;width:1px;background:var(--line);margin:0 6px}
+#count {margin-left:8px;color:var(--secondary);font-size:12px;display:flex;align-items:center;gap:6px}
+#actual {width:51px;font-size:12px;font-variant-numeric:tabular-nums}
+button.active,.tabs button.active {color:var(--text);background:var(--fill)}
+#dock {position:absolute;left:50%;transform:translateX(-50%);bottom:16px;gap:8px;z-index:2}
+#dock .group,#notice,#entry {border-radius:30px;background:var(--glass);box-shadow:0 4px 18px #0002,0 1px 3px #0001,inset 0 0 0 1px var(--line);backdrop-filter:blur(20px) saturate(1.6);padding:5px}
+#dock button {width:32px;height:32px;border-radius:50%}
+#dock svg {width:17px;height:17px}
+#notice,#entry {position:absolute;z-index:5;left:50%;bottom:81px;transform:translateX(-50%);padding:9px 16px;font-size:12px}
+#entry {border:0;width:240px;background:var(--pop)}
+#notice {pointer-events:none;opacity:0;transition:opacity 150ms ease}
+#notice.show {opacity:1}
+aside {
+  position:absolute;inset:52px 12px 12px auto;width:min(324px,calc(100% - 24px));z-index:4;
+  display:flex;flex-direction:column;overflow:hidden;border-radius:16px;
+  background:var(--pop);border:1px solid var(--line);
+  box-shadow:0 12px 32px #0002,0 2px 6px var(--shadow),inset 0 1px var(--highlight);
+  transform:translateX(calc(100% + 12px));opacity:0
+}
+@supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
+  aside {background:var(--drawer);-webkit-backdrop-filter:blur(30px) saturate(1.4);backdrop-filter:blur(30px) saturate(1.4)}
+}
+.tabs {height:40px;flex:none;padding:0 10px;justify-content:space-between;border-bottom:1px solid var(--sep);position:relative}
+.tabs button {position:relative;flex:1;max-width:35px}
+.tabs button.active {background:transparent}
+#indicator {position:absolute;width:calc((100% - 20px)/9);height:26px;border-radius:6px;background:var(--fill);transition:transform 250ms cubic-bezier(.77,0,.175,1)}
+.bar {padding:12px 14px 10px;gap:6px;font-size:13px;font-weight:620;letter-spacing:-.2px}
+.bar select {min-width:0;max-width:145px;padding-left:0}
+.bar button {width:24px;min-height:24px;padding:0;border-radius:50%;color:var(--secondary)}
+select {font-size:12px;padding:4px;color:var(--body);font-weight:450;max-width:148px;text-overflow:ellipsis}
+#content {overflow:auto;padding:0 12px 10px;scrollbar-width:thin;flex:1;overscroll-behavior:contain}
+section {background:var(--card);box-shadow:0 0 0 1px var(--sep);border-radius:12px;margin:2px 0 14px;padding:0 11px}
+.row {min-height:35px;gap:8px;padding:5px 0;font-size:12.5px}
+.row + .row {border-top:1px solid var(--sep)}
+.row>svg {color:var(--body)}
+.row>button,.soft {min-height:24px;font-size:12px;background:var(--fill)}
+.row label {flex:1;display:flex;gap:6px;align-items:center}
+.row select {margin-right:-4px}
+.row .value {color:var(--body);font-size:12px;text-align:right;overflow-wrap:break-word;user-select:text;max-width:160px}
+.row input[type=range] {width:106px;margin:0;height:16px}
+input[type=checkbox] {appearance:none;margin:0;width:30px;height:18px;background:var(--line);padding:2px;border-radius:20px;cursor:pointer}
+input[type=checkbox]:checked {background:var(--text)}
+input[type=checkbox]:before {display:block;content:"";background:var(--text);width:14px;height:14px;border-radius:50%;box-shadow:0 1px 2px #0004;transition:transform 150ms var(--ease-out)}
+input:checked:before {transform:translateX(12px);background:var(--ink)}
+.light input[type=checkbox]:not(:checked):before {background:white}
+h3 {font-size:12px;color:var(--sub);font-weight:550;margin:14px 4px 7px;display:flex;align-items:center;gap:6px}
+#menu {position:fixed;inset:auto;margin:0;width:242px;background:var(--pop);color:var(--text);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 40px #0003,0 2px 7px #0002;padding:5px;max-height:90vh;overflow:auto}
+#menu button {width:100%;justify-content:flex-start;gap:9px;height:31px;font-size:12.5px}
+#menu small {margin-left:auto;color:var(--sub)}
+#menu h3 {margin:7px 9px 4px;font-size:11px}
+hr {border:0;border-top:1px solid var(--sep);margin:5px}
+.search,textarea {width:100%;border:1px solid var(--line);background:var(--fill);padding:7px 9px;border-radius:8px;margin:2px 0 10px;resize:vertical}
+.search:focus,textarea:focus {background:var(--card)}
+.detail {display:flex;gap:11px;align-items:center;padding:13px 0}
+.logo {display:grid;place-items:center;width:39px;height:39px;background:linear-gradient(#715fb8,#f39364);border-radius:10px;color:white}
+.detail small,summary small {display:block;color:var(--sub);margin-top:2px}
+section p,.copy {color:var(--body);line-height:1.55;font-size:12px;padding:10px 0;margin:0}
+code,.log {font:11px/1.6 var(--mono);overflow-wrap:break-word;user-select:text}
+.log {border-bottom:1px solid var(--sep);padding:9px 0}
+.log small {color:var(--sub);font-size:11px}
+details {border-bottom:1px solid var(--sep);padding:10px 0;font-size:12px}
+details:last-child {border:none}
+summary {cursor:pointer}
+summary span {float:right}
+option {background:var(--pop);color:var(--text)}
+.good {color:var(--good)}
+.bad {color:var(--bad)}
+.warn {color:var(--warn)}
+.wide {width:100%;min-height:32px}
+.pin {position:absolute;display:grid;place-items:center;background:#ffb224;border:2px solid white;border-radius:50%;width:34px;height:34px;color:black;font-weight:bold;transform:translate(-50%,-50%)}
+#field.draw .device {cursor:crosshair}
+#tip {position:fixed;background:var(--pop);border:1px solid var(--line);padding:5px 9px;border-radius:7px;box-shadow:0 4px 16px #0003;z-index:6;font-size:12px;white-space:nowrap;pointer-events:none}
+@media(max-width:1200px){#side {width:282px}.session {padding-left:10px;gap:7px}.machines {padding-left:51px}.diff {font-size:10px}}
+@media(max-width:960px){#side {width:250px}#projects {margin-left:34px}.rail {left:9px}.session .diff {display:none}.machines {padding-left:26px}}
+@media(max-width:759px){#side {display:none}}
+@media(max-width:1190px){.split #side {display:none}}
+@media(max-width:830px){.split:not(.reading) #thread {display:none}.split #simPane {flex:1}.split #sessionTab,.split .chatReturn {display:flex}}
+@container (width < 760px){
+  header .group {position:static;transform:none}
+  header {padding:0 6px;overflow:auto;scrollbar-width:none}
+  #count {margin-right:auto;margin-left:6px}
+}
+@container (max-width:520px){#count {display:none}header [data-do=panel] {font-size:0;gap:0}header .sep {margin:0 3px}}
+@container (max-width:392px){#sessionTab span,#sessionTab .matrix {display:none}#dock {gap:3px}#dock button {width:29px}}
+@media(prefers-reduced-motion:reduce){* {transition:none!important}button:active:enabled {transform:none}}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){:root,:root.light {--glass:var(--pop);--drawer:var(--pop);--line:var(--sub)}.pane {background:#1c2439}}
+
+.proto-picker {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(10, 10, 10, 0.82);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  backdrop-filter: blur(12px) saturate(1.4);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08) inset,
+    0 8px 24px rgba(0, 0, 0, 0.24),
+    0 2px 6px rgba(0, 0, 0, 0.12);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.proto-picker-highlight {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  will-change: transform;
+}
+
+/* The slide is enabled only after first paint (data-ready), so load doesn't animate. */
+.proto-picker[data-ready] .proto-picker-highlight {
+  transition:
+    transform 250ms cubic-bezier(0.23, 1, 0.32, 1),
+    width 250ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .proto-picker[data-ready] .proto-picker-highlight { transition: none; }
+}
+
+.proto-picker-item {
+  position: relative; /* sits above the highlight */
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  font: inherit;
+  cursor: pointer;
+  transition: color 150ms ease-out;
+}
+
+.proto-picker-item:hover {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.proto-picker-item:active {
+  transform: scale(0.97);
+}
+
+.proto-picker-item:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.4);
+  outline-offset: 2px;
+}
+
+.proto-picker-item[data-active] {
+  color: #fff;
+}
+
+.proto-picker-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.proto-picker-replay {
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+.proto-picker[data-position="top"] {
+  bottom: auto;
+  top: 24px;
+}
+
+</style>
+<div id="side"></div>
+<div id="workspace">
+  <div id="thread"></div>
+  <div id="simPane">
+    <div id="strip" class="strip"></div>
+    <div id="simulator">
+<header></header>
+<main>
+  <div id="field"><div id="stage"></div><div id="empty"></div></div>
+  <div id="dock"></div>
+  <div id="notice" role="status"></div>
+  <input id="entry" placeholder="Type on device, then press Enter" hidden>
+</main>
+<aside id="inspector" aria-label="Device inspector" inert>
+  <div class="tabs"><div id="indicator"></div></div>
+  <div class="bar"></div>
+  <div id="content"></div>
+</aside>
+    </div>
+  </div>
+</div>
+<div id="menu" popover="manual"></div>
+<div id="tip" hidden></div>
+<div id="compare" hidden><nav data-position="top" class="proto-picker" aria-label="Prototype variants">
+  <span class="proto-picker-highlight" aria-hidden="true"></span>
+  <button class="proto-picker-item" data-active aria-current="true">Row</button>
+  <button class="proto-picker-item">Focus</button>
+  <button class="proto-picker-item">Stack</button>
+  <span class="proto-picker-divider" aria-hidden="true"></span>
+  <button class="proto-picker-item proto-picker-replay" aria-label="Replay animation (R)">↻</button>
+</nav>
+</div>
+<script>
+const $ = s => document.querySelector(s)
+const field=$('#field'), panel=$('aside'), dock=$('#dock'), menu=$('#menu'), content=$('#content')
+const reduce=matchMedia('(prefers-reduced-motion: reduce)')
+const paths={
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6',
+  inbox:'M2 13l5-9h10l5 9v6q0 1-2 1H4q-2 0-2-2zM2 13h6l2 3h4l2-3h6',
+  down:'M7 10l5 5 5-5', up:'M12 20V4m-7 7 7-7 7 7',
+  branch:'M8 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M8 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M5 9v6m1 0c3-6 11 0 12-6',
+  folder:'M12 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l3 3h8q2 0 2 2v2m-4 2v8m-4-4h8',
+  sort:'M5 4v15m-4-4 4 4 4-4m1-10h12m-10 5h7m-7 5h4',
+  agent:'M7 19a4 4 0 0 1-1-8 6 6 0 0 1 12 0 4 4 0 0 1-1 8zM10 11l.6 3M14 11l.6 3',
+  target:'M21 9a10 10 0 1 1-6-6M17 12a5 5 0 1 1-5-5m0 5 9-9',
+  gear:'M10 3h4l1 3 2 1 3-1 2 4-3 2v2l2 2-2 3-3-1-2 1-1 3H9l-1-3-2-1-3 1-2-4 3-2v-2L2 9l2-4 3 1 2-1zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  phone:'M8 2h8q3 0 3 3v14q0 3-3 3H8q-3 0-3-3V5q0-3 3-3M10 19h4',
+  sim:'M12 18H5q-2 0-2-2V5q0-2 2-2h9q2 0 2 2v1M6 21h4M15 9h5q1 0 1 1v10q0 1-1 1h-5q-1 0-1-1V10q0-1 1-1',
+  focus:'M3 4h11v16H3zM17 4h5v6h-5zM17 14h5v6h-5z',
+  keyboard:'M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2M6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2M10 12h.2M14 12h.2M18 12h.2M8 15.5h8',
+  minus:'M5 12h14',plus:'M5 12h14M12 5v14',close:'M6 6l12 12M18 6 6 18',
+  fit:'M4 9V4h5M15 4h5v5M4 15v5h5M15 20h5v-5M9 12h6',
+  collapse:'M3 3l7 7H4m6 0V4M21 21l-7-7h6m-6 0v6',
+  expand:'M10 10 3 3h6M3 3v6M14 14l7 7h-6m6 0v-6',
+  more:'M4 12h.1m7.9 0h.1m7.9 0h.1',
+  sidebar:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M14 4v16',
+  row:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M9 4v16m6-16v16',
+  stack:'M3 4h18v6H3zM3 14h18v6H3z',
+  home:'M4 3h5q1 0 1 1v5q0 1-1 1H4q-1 0-1-1V4q0-1 1-1M15 3h5q1 0 1 1v5q0 1-1 1h-5q-1 0-1-1V4q0-1 1-1M4 14h5q1 0 1 1v5q0 1-1 1H4q-1 0-1-1v-5q0-1 1-1M15 14h5q1 0 1 1v5q0 1-1 1h-5q-1 0-1-1v-5q0-1 1-1',
+  shot:'M3 8h4l2-3h6l2 3h4v12H3zM15.5 13.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0',
+  record:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  draw:'M14 3A9.5 9.5 0 1 0 21 10M9 15l1-4 9-9 3 3-9 9z',
+  rotate:'M8 5h8v14H8zM3 10v5q0 6 6 6l-2-2m2 2-2 2M21 14V9q0-6-6-6l2 2m-2-2 2-2',
+  Settings:'M3 6h3m4 0h11M3 12h11m4 0h3M3 18h5m4 0h9M6 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0M14 12a2 2 0 1 0 4 0 2 2 0 0 0-4 0M8 18a2 2 0 1 0 4 0 2 2 0 0 0-4 0',
+  Info:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v6m0-10v.4',
+  Logs:'M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h6',
+  Network:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18',
+  Build:'M3 19 14 8l3 3L6 22zM7 5q5-4 9 0l6 6-4 4-2-2 1-2-6-6z',
+  Actions:'M14 2 4 14h7l-1 8 10-13h-7z',
+  Accessibility:'M14 4a2 2 0 1 1-4 0 2 2 0 0 1 4 0M3 8q9 3 18 0M12 10v4L7 22m5-8 5 8',
+  AI:'M10 3Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 3M19 1v6m-3-3h6',
+  glass:'M4 4h12v4M8 16H4V4m4 4h12v12H8z',
+  text:'M2 19l4-10 4 10m-6-4h4m3 4 5-15 6 15m-9-5h7',
+  half:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 3v18M9 5v14M6 8v8',
+  motion:'M2 7h6m-7 5h6m-5 5h6M22 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0',
+  borders:'M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M3 11v2m18-2v2M11 3h2m-2 18h2',
+  location:'M3 11 21 3l-8 18-2-8z',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 6v6l4 2',
+  sound:'M3 9h4l6-5v16l-6-5H3zM16 9q3 3 0 6m3-9q5 6 0 12',
+  output:'M3 14V11a9 9 0 0 1 18 0v3M3 13h4v8H3zM17 13h4v8h-4z',
+  mic:'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4',
+  face:'M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M8 9v2m8-2v2M9 15q3 3 6 0',
+  image:'M3 4h18v16H3zM3 17l5-5 4 4 4-6 5 7M8 8h.2',
+  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2',
+  moon:'M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11',
+  cloud:'M7 19a5 5 0 0 1-1-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8z',
+  map:'M2 6l7-3 6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15',
+  list:'M8 5h13M8 12h13M8 19h13M3 5h.3M3 12h.3M3 19h.3',
+  check:'M4 12l5 5L20 6',copy:'M8 8h12v13H8zM4 16V3h11',
+  offline:'M2 2l20 20M5 9l-3 3m20 0q-5-6-12-5M6 16l4-3m2 7h.1'
+}
+paths.Apps=paths.home
+const icon=(id,size=17,fill='none')=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="${id==='more'?4:1.7}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[id]}"/></svg>`
+const clamp=(n,lo,hi)=>Math.max(lo,Math.min(n,hi))
+const names=['iPhone 17','Pixel 9','iPhone 17 Pro','iPhone 16']
+const devices=names.map((name,i)=>({name,i,android:i===1,os:i===1?'Android 16':i===3?'iOS 18.5':'iOS 26.2',size:1,settings:{Appearance:'Light','Text Size':i===1?1:3,Sound:60},pins:[],night:i%2===1}))
+let running=[0,1], selected=null, opened=false, compact=false, framed=true, tab='Settings', scenario='', drawing=false
+let zoom=1, panX=0, panY=0, fit=true, layout=0, recording=null
+const target=()=>devices[selected??running[0]]
+const viewWidth=()=>field.clientWidth
+const centerY=()=>field.clientHeight/2-12
+
+function landscape(night) {
+  const c=document.createElement('canvas'), g=c.getContext('2d')
+  c.width=800;c.height=1720;g.scale(2,2)
+  let seed=night?13:41
+  const rand=()=> (seed=seed*16807%2147483647)/2147483647
+  const grad=(y,h,colors)=>{
+    const v=g.createLinearGradient(0,y,0,y+h)
+    colors.forEach((color,i)=>v.addColorStop(i/(colors.length-1),color))
+    g.fillStyle=v;g.fillRect(0,y,400,h)
+  }
+  grad(0,435,night?['#061333','#122f66','#325eaf','#888cda','#f4b4b8']:['#45588e','#986c95','#e78575','#ffb361','#ffe191'])
+  if(night) for(let i=0;i<240;i++){
+    g.fillStyle='rgba(255,255,255,'+rand()+')';g.beginPath();g.arc(rand()*400,rand()*335,rand()**4*1+.25,0,7);g.fill()
+  }
+  const x=night?317:88, y=night?233:332, r=night?21:36
+  const glow=g.createRadialGradient(x,y,0,x,y,r*4)
+  glow.addColorStop(0,night?'#c5eaff66':'#ffe586');glow.addColorStop(1,'#ffb67900')
+  g.fillStyle=glow;g.fillRect(0,0,400,430)
+  g.fillStyle=night?'#e5f6ff':'#fff3bd'
+  g.beginPath()
+  if(night){
+    g.arc(x,y,r,-.34,5.05)
+    g.quadraticCurveTo(x-4,y+5,x+20,y-7)
+  } else g.arc(x,y,r,0,7)
+  g.fill()
+  function ridge(pts,color,trees=0) {
+    g.fillStyle=color
+    for(let i=1;i<pts.length;i++){
+      const [a,b]=pts[i-1], [dx,dy]=pts[i]
+      let rough=0
+      for(let u=a;u<dx;u+=.5){
+        rough=rough*.88+(rand()-.5)*2.7
+        const h=b+(dy-b)*(u-a)/(dx-a)+rough
+        if(h>435)continue
+        g.fillRect(u,h,1,436-h)
+        if(trees&&rand()<.32){
+          const tall=trees*(.2+rand()**2)
+          for(let t=0;t<tall;t++){
+            const w=t*(.04+rand()*.13)
+            g.fillRect(u-w,h-tall+t,w*2+.5,2)
+          }
+        }
+      }
+    }
+  }
+  ridge([[0,300],[71,368],[124,343],[147,352],[189,310],[201,318],[241,280],[273,315],[313,326],[380,278],[400,280]],night?'#6669ab':'#e59264')
+  ridge([[0,333],[38,351],[84,373],[153,359],[174,366],[243,327],[264,331],[336,306],[400,337]],night?'#424f94':'#c96755')
+  ridge([[0,338],[77,366],[120,395],[185,406],[247,382],[330,363],[400,300]],night?'#223971':'#944554',10)
+  ridge([[0,324],[43,366],[129,409],[213,426],[298,404],[400,365]],night?'#142750':'#592f47',17)
+  grad(427,300,night?['#818acc','#243f81','#15234c','#101737']:['#ffbc7c','#b9585b','#5e354c','#331e35'])
+  for(let j=0;j<140;j++) {
+    const w=rand()*j*.26
+    g.fillStyle=night?'#c1e1ff66':'#ffea9466';g.fillRect(x+(rand()-.5)*(25+j*.6)-w/2,427+j,w,rand()*1.6)
+  }
+  for(let i=0;i<2;i++){
+    g.save();if(i){g.translate(400,0);g.scale(-1,1)}
+    ridge([[0,i?384:352],[25,406],[61,428],[115,445]],night?'#0c1737':'#341f37',43)
+    g.restore()
+  }
+  for(let j=0;j<1400;j++) {
+    g.fillStyle=rand()<.5?'#ffffff15':'#150d341a';g.fillRect(rand()*400,427+rand()*173,rand()*26,rand()*1.8)
+  }
+  grad(455,405,night?['#19275d00','#0b1636cd','#0b122a']:['#2a183300','#361e34dd','#201628'])
+  const pixels=g.getImageData(0,0,800,1720)
+  for(let i=0;i<pixels.data.length;i+=4){
+    const noise=(rand()-.5)*12
+    for(let k=0;k<3;k++) pixels.data[i+k]+=noise
+  }
+  g.putImageData(pixels,0,0)
+  return c.toDataURL('image/jpeg',.94)
+}
+const skies=[landscape(false),landscape(true)]
+function weather(d) {
+  const n=d.night, t=n?12:24
+  const glyph=i=>i==='cloud'?icon(i,23,'white'):`<span style="color:${i==='sun'?'#ffd46a':'#d1e8ff'}">${icon(i,22,'currentColor')}</span>`
+  return `<div class="weather"><div class="city">${n?'Banff':'Yosemite'}</div>
+    <div class="temp">${t}°</div><div class="condition">${n?'Clear Night':'Sunny'}</div>
+    <div class="hilo">H:${t+3}° &nbsp; L:${t-8}°</div>
+    <div class="forecast">
+    <div class="pane"><small>${icon('clock',15)}Hourly forecast</small><div class="hours">
+    ${['Now','7 PM','8 PM','9 PM','10 PM','11 PM'].map((hour,i)=>`<span>${hour}${glyph(i===3||i===4?'cloud':n||i>1?'moon':'sun')}<b>${t-i}°</b></span>`).join('')}</div></div>
+    <div class="pane"><small>${icon('stack',15)}3-day forecast</small>
+    ${['Today','Mon','Tue'].map((s,i)=>`<div class="day"><span>${s}</span>${glyph(i===1?'cloud':'sun')}<b>${t-8-i}°</b><i><em style="margin:0 ${10*i}% 0 ${20-i*10}%"></em></i>${t+3-i}°</div>`).join('')}</div></div>
+    <div class="foot">${icon('map',24)}<div class="pages">${icon('location',15,'white')}<i class="${n?'on':''}"></i><i></i></div>${icon('list',24)}</div></div>`
+}
+function screen(d) {
+  const s=d.settings, el=d.el
+  el.classList.toggle('night',d.night)
+  for(const [name,key] of [['contrast','Increase Contrast'],['borders','Show Borders'],['opaque','Reduce Transparency']]) el.classList.toggle(name,!!s[key])
+  const display=el.querySelector('.screen')
+  display.style.filter=s['Color filter']==='Grayscale'?'grayscale(1)':''
+  display.style.fontSize=16+Number(s['Text Size'])-(d.android?1:3)+'px'
+  const lost=d.lost, dark=s.Appearance==='Dark'
+  display.innerHTML=`<img class="scenery" alt="" style="filter:brightness(${dark?.62:1})" src="${skies[+d.night]}">
+   <div class="status">6:42<div class="cut"></div><svg width="74" height="20" viewBox="0 0 74 20" fill="white"><path d="M1 16v-4h3v4zm5 0V9h3v7zm5 0V6h3v10zm5 0V3h3v13zM24 7q10-9 20 0l-2 2q-8-7-16 0zm4 4q6-6 12 0l-2 2q-4-4-8 0zm4 3q2-2 4 0l-2 3z"/><rect x="49" y="4" width="22" height="12" rx="3" stroke="white" fill="none"/><rect x="51" y="6" width="17" height="8" rx="2"/><path d="M73 8v4" stroke="white"/></svg></div>
+   ${d.home?`<div class="mask" style="background:none">${icon('sun',58)}<button data-do="resume">Open Weather</button></div>`:weather(d)}
+   ${d.pins.map(([x,y],i)=>`<div class="pin" style="left:${x}%;top:${y}%">${i+1}</div>`).join('')}
+   ${lost||d.boot?`<div class="mask">${icon(lost?'offline':'phone',40)}<b>${lost?'Device disconnected':'Starting '+d.name+'…'}</b>${lost?'<button data-do="retry">Reconnect</button>':''}</div>`:''}`
+}
+function make(d) {
+  d.el=document.createElement('div')
+  d.el.className='device'+(d.android?' pixel':'')
+  d.el.tabIndex=0
+  d.el.setAttribute('aria-label',d.name)
+  d.el.innerHTML=`<div class="phone"><i class="keys"></i><div class="screen"></div></div><div class="ring"></div><div class="tag">${d.name}<button class="close" aria-label="Close ${d.name}" data-do="close">${icon('close',20)}</button></div><div class="handle" title="Drag to resize"></div>`
+  $('#stage').append(d.el)
+  d.m={};screen(d)
+}
+
+let frame=0,last=0,slide={x:0,v:0},drag
+function move(s,to,instant=false){
+  s.to=to
+  if(instant||reduce.matches||s.x==null){s.x=to;s.v=0}
+  if(!frame){last=performance.now();frame=requestAnimationFrame(paint)}
+}
+function spring(s,dt){
+  const delta=s.x-s.to, a=(s.v||0)+30*delta, decay=Math.exp(-30*dt)
+  s.x=s.to+(delta+a*dt)*decay
+  s.v=(s.v-30*a*dt)*decay
+  if(reduce.matches||Math.abs(s.x-s.to)+Math.abs(s.v)/30<.0005){s.x=s.to;s.v=0;return false}
+  return true
+}
+function paint(now){
+  const dt=Math.max(0,(now-last)/1000);last=now
+  let busy=spring(slide,dt)
+  const remaining=1-slide.x
+  panel.style.transform=`translateX(calc(${remaining*100}% + ${remaining*12}px))`
+  panel.style.opacity=slide.x
+  for(const d of devices){
+    if(!d.el)continue
+    const {x,y,k,life,sel,angle}=d.m
+    for(const s of Object.values(d.m))busy=spring(s,dt)||busy
+    if(!life.x&&!life.to){d.el.remove();d.el=null;continue}
+    const scale=k.x*(.92+.08*life.x)
+    d.el.style.transform=`translate(${x.x-212*scale}px,${y.x-444*scale+(1-life.x)*22}px) scale(${scale})`
+    d.el.style.opacity=life.x
+    d.el.querySelector('.phone').style.transform=`rotate(${angle.x}deg)`
+    const ring=d.el.querySelector('.ring')
+    ring.style.transform=`rotate(${angle.x}deg) scale(${.975+sel.x*.025})`
+    ring.style.opacity=sel.x
+    const tag=d.el.querySelector('.tag')
+    tag.style.transform=`translate(-50%,${d.land?232:0}px) scale(${clamp(.65/k.x,.8,1.4)*(.96+.04*sel.x)})`
+    d.el.querySelector('.handle').style.transform=d.land?'translate(232px,-232px)':''
+  }
+  frame=busy?requestAnimationFrame(paint):0
+}
+function arrange(instant=false) {
+  if(document.body.classList.contains('reading'))return
+  const W=viewWidth(), H=field.clientHeight, stack=layout===2, gap=stack?130:105
+  const list=running.map(i=>devices[i])
+  const sizes=list.map(d=>{
+    const size=d.size*(layout===1&&d!==target()? .44:1)
+    return {size,w:(d.land?888:424)*size,h:(d.land?424:888)*size}
+  })
+  const span=key=>sizes.reduce((a,b)=>a+b[key]+gap,-gap)
+  const width=stack?Math.max(1,...sizes.map(s=>s.w)):span('w')
+  const height=stack?span('h'):Math.max(1,...sizes.map(s=>s.h))
+  if(fit&&list.length)zoom=clamp(Math.min((W-70)/width,(H-164)/height),.12,1.25)
+  let offset=-(stack?height:width)/2
+  list.forEach((d,j)=>{
+    if(!d.el)make(d)
+    const {size,w,h}=sizes[j], m=d.m
+    const X=W/2+panX+(stack?0:(offset+w/2)*zoom)
+    const Y=centerY()+panY+(stack?(offset+h/2)*zoom:0)
+    offset+=(stack?h:w)+gap
+    if(!m.life)m.life={x:0,v:0}
+    d.el.inert=false
+    d.el.classList.toggle('chosen',selected===d.i)
+    d.el.classList.toggle('land',!!d.land)
+    d.el.style.zIndex=selected===d.i?1:0
+    for(const [key,value] of Object.entries({x:X,y:Y,k:size*zoom,sel:+(selected===d.i),angle:d.land?90:0,life:1})){
+      if(!m[key])m[key]={}
+      move(m[key],value,instant)
+    }
+  })
+  for(const d of devices)if(d.el&&!list.includes(d)){d.el.inert=true;move(d.m.life,0,instant)}
+  $('#actual').textContent=Math.round(zoom*100)+'%'
+  field.style.backgroundSize=22*zoom/.7+'px '+22*zoom/.7+'px'
+  field.style.backgroundPosition=`calc(50% + ${panX}px) calc(50% + ${panY}px)`
+}
+function center(){fit=true;panX=panY=0;arrange()}
+let pinchStart
+function zoomAt(scale,e){
+  const rect=field.getBoundingClientRect()
+  magnify(scale,e.clientX-rect.left,e.clientY-rect.top)
+}
+field.addEventListener('gesturestart',e=>{e.preventDefault();pinchStart=zoom})
+field.addEventListener('gesturechange',e=>{e.preventDefault();zoomAt(pinchStart*e.scale,e)})
+function magnify(to,x=viewWidth()/2,y=centerY()){
+  fit=false
+  const z=clamp(to,.12,2.5),ratio=z/zoom
+  panX=panX*ratio+(x-viewWidth()/2)*(1-ratio)
+  panY=panY*ratio+(y-centerY())*(1-ratio)
+  zoom=z;arrange()
+}
+field.onwheel=e=>{
+  e.preventDefault()
+  if(e.ctrlKey||e.metaKey||(!e.deltaX&&Number.isInteger(e.deltaY)&&Math.abs(e.deltaY)>=50))zoomAt(zoom*Math.exp(-e.deltaY*(e.ctrlKey?.01:.002)),e)
+  else {panX-=e.deltaX;panY-=e.deltaY;arrange(true)}
+}
+field.onpointerdown=e=>{
+  if(e.target.closest('button,#empty')||e.button>1)return
+  const d=devices.find(d=>d.el?.contains(e.target))
+  if(d&&e.button===0){
+    if(selected!==d.i){selected=d.i;refresh()}
+    if(drawing&&!d.lost&&e.target.closest('.screen')){
+      const b=d.el.querySelector('.screen').getBoundingClientRect()
+      d.pins.push([100*(e.clientX-b.x)/b.width,100*(e.clientY-b.y)/b.height]);screen(d);return
+    }
+    if(!e.target.closest('.handle'))return
+  }
+  const resize=e.button===0&&d
+  drag={x:e.clientX,y:e.clientY,panX,panY,d:resize,k:resize&&d.m.k.x,cx:resize&&d.m.x.x,cy:resize&&d.m.y.x}
+  field.setPointerCapture(e.pointerId)
+}
+field.onpointermove=e=>{
+  if(!drag)return
+  const {d,x,y,k,cx,cy}=drag, dx=e.clientX-x,dy=e.clientY-y
+  if(d){
+    const w=d.land?888:424,h=d.land?424:888
+    const scale=clamp(k+(dx*w+dy*h)/(w*w+h*h),.42*zoom,1.9*zoom)
+    fit=false;d.size=scale/zoom
+    move(d.m.k,scale,true);move(d.m.x,cx+(scale-k)*w/2,true);move(d.m.y,cy+(scale-k)*h/2,true)
+  }else{panX=drag.panX+dx;panY=drag.panY+dy;arrange(true)}
+}
+field.onpointerup=field.onpointercancel=e=>{
+  if(!drag)return
+  if(!drag.d&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4){selected=null;opened=false;drawing=false;refresh()}
+  drag=null;arrange()
+}
+window.onresize=()=>{dismiss();arrange(true)}
+
+const tabs=['Settings','Info','Apps','Logs','Network','Build','Actions','Accessibility','AI']
+const btn=(action,label,glyph='',extra='')=>`<button data-do="${action}" ${extra}>${glyph?icon(glyph,16):''}${label}</button>`
+const tool=(id,name,glyph=id,on=false,off=false)=>`<button data-do="${id}" aria-label="${name}" data-tip="${name}" class="${on?'active':''}" ${off?'disabled':''}>${icon(glyph)}</button>`
+const group=(...rows)=>`<section>${rows.join('')}</section>`
+const heading=title=>`<h3>${title}</h3>`
+const options=(values,choice)=>values.map(v=>`<option ${v===choice?'selected':''}>${v}</option>`).join('')
+const line=(title,value)=>`<div class="row"><label>${title}</label><span class="value">${value}</span></div>`
+function setting(glyph,name,choices=null) {
+  const d=target(), value=d.settings[name]
+  const attr=`aria-label="${name}" data-setting="${name}"`
+  const control=Array.isArray(choices)?`<select ${attr}>${options(choices,value)}</select>`:
+    typeof choices==='number'?`<input ${attr} type="range" min="0" max="${choices}" value="${value}">`:
+    typeof choices==='string'?btn('preview-'+name,choices):
+    `<input ${attr} type="checkbox" role="switch" ${value?'checked':''}>`
+  return `<div class="row">${icon(glyph,16)}<label>${name}</label>${control}</div>`
+}
+const logs=[
+ ['Info','Weather opened the forecast view'],['Info','Loaded 3 saved locations'],['Debug','Refreshing the hourly forecast'],['Info','GET /v2/hourly · 200 · 126 ms'],['Warning','Location permission is off'],['Debug','Using the last saved location'],['Error','Radar tiles unavailable · 503'],['Info','Showing cached radar tiles']
+]
+let paused=false,filter='All',capture=true
+function inspector(d){
+  const android=d.android, app=d.home?'Launcher':'Weather'
+  const appID=android?'com.skylab.weather':'com.skylab.Weather'
+  const appCard=`<div class="detail"><div class="logo">${icon(d.home?'home':'sun',25)}</div><div><b>${app}</b><small>${d.home?'Home screen':appID}</small></div></div>`
+  const usage=group(appCard,line('Process ID','4831'),line('CPU','6.4%'),line('Memory','82 MB'))
+  const search=label=>`<input class="search" type="search" placeholder="${label}" aria-label="${label}">`
+  const action=(name,label)=>`<div class="row"><label>${name}</label>${btn('preview-'+name,label)}</div>`
+  if(d.lost)return heading('Connection lost')+group(`<p>${d.name} stopped sending frames. Check that the ${android?'emulator':'simulator'} is running and try again.</p>`,btn('retry','Reconnect','','class="primary wide"'),'<p>Other devices are still available.</p>')
+  if(d.boot)return group('<p>Waiting for the first frame…</p>')
+  switch(tab){
+    case 'Settings':return group(
+      setting('half','Appearance',['Light','Dark']),
+      android?'':setting('glass','Liquid Glass',['Clear','Tinted']),
+      setting('text','Text Size',android?6:11),
+      setting('motion','Reduce Motion'),setting('half','Increase Contrast'),setting('borders','Show Borders'),
+      android?'':setting('glass','Reduce Transparency'),setting('clock','Slow Animations')
+    )+group(setting('location','Location',['None','San Francisco','London','Tokyo']),setting('clock','Time Zone',['Automatic','Los Angeles','London','Tokyo']))+
+    group(setting('sound','Sound',100),setting('output','Output',['System','Speakers','Headphones']),setting('mic','Input',['System','Mac microphone']))+
+    heading('Biometrics')+group(setting('face',android?'Fingerprint':'Face ID',['Simulate…','Match','No match']))+
+    heading(android?'Emulator Data':'Simulator Data')+group(setting('list','Contacts','Manage…'),setting('image','Photo Library','Manage…'))
+    case 'Info':return heading('Device')+group(line('Model',d.name),line('System',d.os),line('Connection',android?'Emulator':'Simulator'),line('Identifier',android?'emulator-5554':'D39A14CE-8813-4382-885D-AB43FBB23C65'))+
+    heading('Display')+group(line('Resolution',android?'1080 × 2424':'1206 × 2622'),line('Orientation',d.land?'Landscape':'Portrait'),line('Stream','H.264 · 60 fps'),line('Bitrate','6.2 Mbps'))+heading('Foreground app')+usage
+    case 'Apps':return heading('Foreground app')+usage+heading('Installed apps')+search('Search installed apps')+
+      group(...['Weather','Calendar','Maps','Photos','Notes'].map((a,i)=>`<div class="row match">${icon(['sun','stack','map','image','Logs'][i])}<label>${a}</label>${btn('preview-'+a,!i&&!d.home?'Terminate':'Launch')}</div>`))+
+      btn('preview-Install','Install '+(android?'APK':'app'),'plus','class="wide soft"')
+    case 'Logs':return heading('System log')+search('Filter messages')+
+    `<div class="row"><select aria-label="Log level" id="level">${options(['All','Info','Debug','Warning','Error'],filter)}</select><span class="sp"></span>${btn('pause',paused?'Resume':'Pause')}</div>`+
+    logs.map(([level,msg],i)=>`<div class="log match" ${filter!=='All'&&level!==filter?'hidden':''}><small>18:42:0${i} &nbsp; <span class="${level==='Error'?'bad':level==='Warning'?'warn':'good'}">${level}</span> &nbsp; Weather</small><br>${msg}</div>`).join('')+
+    heading('Crash reports')+group('<details><summary>Weather · Yesterday</summary><p>Unexpected nil value in RadarView. Main thread, frame 3.</p></details>')
+    case 'Network':return heading('HTTP requests')+search('Filter by path or status')+`<div class="row">${capture?'Capturing traffic':'Capture paused'}<span class="sp"></span>${btn('capture',capture?'Pause':'Resume')}</div>`+
+      group(...['locations','hourly','daily','radar','alerts','map/tiles'].map((a,i)=>`<details class="match"><summary><span class="${i===3?'bad':'good'}">${i===3?503:200}</span>GET &nbsp; /v2/${a}<small>api.skylab.test · ${[82,126,144,252,72,194][i]} ms</small></summary><p>Content-Type &nbsp; application/json<br>Cache-Control &nbsp; max-age=300</p><code>${i===3?'{"error":"Service unavailable"}':'{"status":"ok"}'}</code></details>`))
+    case 'Build':return heading('Build & Run')+group(line('Project',android?'Weather · Gradle':'Weather.xcodeproj'),setting('Build',android?'Variant':'Scheme',['Weather','Weather Beta']),setting('Settings','Configuration',['Debug','Release']),line('Destination',d.name))+
+    btn('build',d.building?'Cancel build':'Build and run','Build','class="wide primary"')+heading('Recent builds')+
+    group(d.built?line('Just now','Succeeded · 2 s'):'',line('Today, 6:32 PM','Succeeded · 18 s'),line('Today, 6:18 PM','Failed · 9 s'),line('Yesterday','Succeeded · 26 s'))
+    case 'Actions':return heading('Device input')+group(`<div class="row">${btn('home','Home','home')}${btn('shot','Screenshot','shot')}${btn('keyboard','Type','keyboard')}</div>`)+
+    heading('Weather')+group(setting('location','Location access',['Ask','Allow','Deny']),setting('mic','Microphone',['Ask','Allow','Deny']),action('Status bar','Override…'),android?'':action('Keychain','Reset…'))+
+    heading('Push notification')+'<textarea aria-label="Push notification" rows="4">Rain expected in 10 minutes.</textarea>'+btn('push','Send notification','','class="wide primary"')
+    case 'Accessibility':return heading('UI tree')+search('Find an element')+
+      group(...(d.home?['Open Weather']:['Weather',d.night?'Banff':'Yosemite',d.night?'12 degrees':'24 degrees','Hourly forecast','3-day forecast','Map','Saved locations']).map((s,i)=>`<div class="row match" style="padding-left:${i?14:0}px">${icon(i?'text':'phone',15)}<label>${s}</label>${btn('highlight-'+i,'Inspect')}</div>`))+
+      heading('Display')+group(android?'':setting('Accessibility','VoiceOver'),setting('half','Color filter',['None','Grayscale','Red/Green','Green/Red','Blue/Yellow']))+
+      heading('Screen audit')+btn('audit','Check labels and touch targets','','class="wide soft"')+(d.audit?group('<p>Two controls are smaller than 44 points. Check Map and Saved locations.</p>'):'')
+    case 'AI':return heading('Agent connection')+group(setting('AI','MCP server'),line('Connected agents',d.settings['MCP server']?'1 · Codex':'None'))+
+    heading('Available device tools')+group(...['Read UI tree','Take screenshot','Tap and swipe','Send text and keys','Read foreground app','Change settings',...(android?['Rotate device']:[])].map(s=>line(s,'Available')))+
+    heading('Agent activity')+group(d.settings['MCP server']?line('Codex','Read UI tree · Now'):'<p>Enable the server to let an agent inspect this device.</p>')
+  }
+}
+function showPanel(animate=false){
+  if(slide.to!==Number(opened))move(slide,Number(opened))
+  panel.inert=!opened
+  if(!opened)return
+  const d=target()
+  $('.bar').innerHTML=`${tab}<span aria-hidden="true">·</span><select aria-label="Inspect device" id="pick">${options(running.map(i=>names[i]),d.name)}</select><span class="sp"></span>${tool('panel','Close inspector','close')}`
+  $('#indicator').style.transform=`translateX(${100*tabs.indexOf(tab)}%)`
+  document.querySelectorAll('.tabs button').forEach((b,i)=>{b.classList.toggle('active',tabs[i]===tab);b.setAttribute('aria-pressed',tabs[i]===tab)})
+  content.innerHTML=inspector(d)+'<p id="noResults" hidden>No matches</p>'
+  if(animate){
+    content.scrollTop=0
+    content.getAnimations().forEach(a=>a.cancel())
+    content.animate([{opacity:.3,transform:reduce.matches?'none':'translateY(4px)'},{opacity:1,transform:'none'}],{duration:150,easing:'cubic-bezier(.23,1,.32,1)'})
+  }
+}
+panel.oninput=e=>{
+  const el=e.target, d=target(), key=el.dataset.setting
+  if(key){
+    d.settings[key]=el.type==='checkbox'?el.checked:el.value
+    screen(d)
+    if(key==='MCP server')showPanel()
+    if(key==='Color filter')note('Color filter · '+el.value)
+    if(['Face ID','Fingerprint'].includes(key))note(key+' · '+el.value)
+  }
+  if(el.matches('.search')){
+    let found=0
+    for(const row of content.querySelectorAll('.match')){
+      row.hidden=!row.textContent.toLowerCase().includes(el.value.toLowerCase())||(tab==='Logs'&&filter!=='All'&&!row.textContent.includes(filter))
+      if(!row.hidden)found++
+    }
+    $('#noResults').hidden=!!found
+  }
+}
+panel.onchange=e=>{
+  if(e.target.id==='pick'){selected=names.indexOf(e.target.value);refresh()}
+  if(e.target.id==='level'){filter=e.target.value;$('.search').dispatchEvent(new Event('input',{bubbles:true}))}
+}
+
+const commands={idb_companion:'brew install facebook/fb/idb-companion',adb:'brew install --cask android-platform-tools'}
+function state(mode){
+  scenario=mode
+  $('#entry').hidden=true
+  for(const d of devices){d.lost=false;d.boot=false;d.land=false;d.size=1;d.home=false;d.pins=[];clearTimeout(d.timer)}
+  running=mode==='ready'||mode==='lost'?[0,1]:[]
+  selected=mode==='lost'?0:null;opened=mode==='lost'
+  devices[0].lost=opened
+  for(const d of devices)if(d.el)screen(d)
+  drawing=false;recording=null;compact=false;tab='Settings'
+  if(layout)setActive(0)
+  else {panX=panY=0;fit=true;refresh()}
+}
+function blank(){
+  const missing=commands[scenario], empty=$('#empty')
+  empty.hidden=!!running.length
+  if(empty.hidden)return
+  empty.innerHTML=missing?`${icon('Build',32)}<b>${scenario} is missing</b>Install it on this Mac to connect ${scenario==='adb'?'Android devices':'iOS simulators'}.<code>${missing}</code><div>${btn('copy','Copy command','copy','class="soft"')} ${btn('retry','Check again','','class="primary"')}</div>`:
+    `${icon('sim',36)}<b>${scenario==='empty'?'No devices booted':'No devices on canvas'}</b>${scenario==='empty'?'Start a simulator or connect an Android device.':'Add a running device or start a simulator.'}${btn('add','Add device','plus','class="primary"')}`
+}
+let timer
+function note(text){
+  const el=$('#notice')
+  el.textContent=text;el.classList.add('show')
+  clearTimeout(timer);timer=setTimeout(()=>el.classList.remove('show'),2200)
+}
+function attach(i){
+  const d=devices[i]
+  if(!running.includes(i))running.push(i)
+  selected=i;scenario='';d.lost=false;d.boot=true
+  clearTimeout(d.timer)
+  if(d.el)screen(d)
+  center();refresh()
+  d.timer=setTimeout(()=>{d.boot=false;if(d.el)screen(d);refresh()},1100)
+}
+$('.tabs').insertAdjacentHTML('beforeend',tabs.map(t=>tool(t,t)).join(''))
+const matrix=state=>state==='branch'?icon('branch',12):`<i class="matrix ${state}"></i>`
+const diff=(a,b)=>`<span class="diff">+${a} <i>−${b}</i></span>`
+const projects=[
+  ['app-android',['fix/restore-handoff','',42,17],['refactor/restore-hook','busy'],['chore/migrate-hooks','busy'],['fix/ota-resume','branch',84,51],['chore/rn-081','fail'],['feat/haptics','branch',84,51]],
+  ['app-ios',['Local','']],['app-hook',['Local','busy']],['marketing',['Local','busy']],['cs']
+]
+const square=(key,label,glyph,id='')=>btn(key,'',glyph,`class="square" aria-label="${label}" data-tip="${label}" ${id?`id="${id}"`:''}`)
+$('#side').innerHTML=`<div class="machines">${square('side','Hide sidebar','sidebar','sideToggle')}<strong>All machines</strong>${icon('down',13)}<div class="inbox">${icon('inbox',18)}<b>3</b></div></div>
+  <div class="rail">${icon('target',18)}${icon('home',18)}${icon('Actions',18)}<div class="sp"></div>${icon('gear',18)}</div>
+  <div id="projects"><label class="finder">${icon('search',16)}<input type="search" placeholder="Search all machines" aria-label="Search all machines"><small>⌘K</small></label>
+    <div class="sidehead">THREADS<span class="sp"></span>${icon('plus',16)}</div>
+    <div class="sidehead">PROJECTS<span class="sp"></span>${icon('search',16)}${icon('sort',16)}${icon('folder',16)}</div>
+    ${projects.map(([name,...sessions])=>`<div class="projectGroup">
+      <button class="project" aria-expanded="true"><span class="tile">${name.startsWith('app-')?name[4].toUpperCase():name[0].toUpperCase()}</span>${name}</button>
+      <div>${sessions.map(([label,status,a,b])=>`<div class="session ${label==='fix/restore-handoff'?'current':''}">${matrix(status)}${label}${a?diff(a,b):''}</div>`).join('')}</div>
+    </div>`).join('')}
+  </div>`
+$('#projects').onclick=e=>{
+  const project=e.target.closest('.project')
+  if(!project)return
+  const rows=project.nextElementSibling
+  rows.hidden=!rows.hidden
+  project.setAttribute('aria-expanded',!rows.hidden)
+}
+$('.finder input').oninput=e=>{
+  const query=e.target.value.trim().toLowerCase()
+  for(const group of document.querySelectorAll('.projectGroup'))group.hidden=!group.textContent.toLowerCase().includes(query)
+}
+const sessionFace=icon('agent',15)+'<span>Fix stale terminal reveal</span>'+matrix('')
+const simFace=icon('phone',15)+'Simulator'
+const splitName=()=>document.body.classList.contains('split')?'Merge tabs':'Split beside chat'
+function strips(){
+  $('#strip').innerHTML=square('side','Show sidebar','sidebar','restoreSide')+
+    btn('session',sessionFace,'','id="sessionTab"')+btn('sim',simFace,'','class="current" aria-current="page"')+
+    square('plusTab','New tab','plus')+'<span class="sp"></span>'+square('tools','Pane layout','home')+square('split',splitName(),'sidebar')
+  $('#thread .strip').innerHTML=btn('session',sessionFace,'','class="current"')+
+    btn('sim',simFace,'','class="chatReturn"')+square('plusTab','New tab','plus')+'<span class="sp"></span>'+square('split',splitName(),'sidebar')
+}
+$('#thread').innerHTML=`<div class="strip"></div><div class="chatBody">
+  <div class="bubble">When I reopen the app, the terminal briefly shows the previous session. Can you fix that?</div>
+  <small>${matrix('')} &nbsp; Worked for 2m 14s</small>
+  <p>I traced the flash to the restore step. The app was showing the cached terminal before it checked which session owned it.</p>
+  <p>The terminal now stays hidden until the active session is ready. I added a test for switching sessions during restore.</p>
+  <div class="changes"><div>2 files changed ${diff(42,17)}</div><div>${icon('Logs',14)} TerminalView.kt ${diff(26,14)}</div><div>${icon('Logs',14)} RestoreTest.kt ${diff(16,3)}</div></div>
+  <small>✓ &nbsp; 12 tests passed</small></div>
+  <div class="compose">Ask a follow-up<div>${icon('plus')} Codex ${icon('down',12)} <span class="sp"></span>${icon('mic')}${icon('up')}</div></div>`
+document.body.classList.toggle('split',location.hash==='#split')
+strips()
+window.onhashchange=()=>{
+  if(document.body.classList.contains('split')!==(location.hash==='#split'))workspace('split')
+}
+function workspace(key){
+  const cls=document.body.classList
+  if(key==='side')cls.toggle('hideSide')
+  if(key==='split'){
+    cls.remove('reading')
+    const split=cls.toggle('split')
+    if(location.protocol.startsWith('http'))history.replaceState(null,'',location.pathname+location.search+(split?'#split':''))
+  }
+  if(key==='session'&&(!cls.contains('split')||innerWidth<=830))cls.add('reading')
+  if(key==='sim')cls.remove('reading')
+  strips()
+  if(!cls.contains('reading'))arrange(true)
+}
+function toolbar(){
+  const d=target(), off=!d||d.lost||d.boot
+  const count=running.filter(i=>!devices[i].lost&&!devices[i].boot).length
+  $('header').innerHTML=`<span id="count">${count?count+' running':d?.boot?'Starting…':'No device'}</span>`+
+    `<div class="group">${tool('focus','Toggle focused layout','focus',layout===1)}${tool('keyboard','Keyboard','keyboard',!$('#entry').hidden,off)}<i class="sep"></i>${tool('minus','Zoom out')}${tool('fit','Fit devices') }${btn('actual','100%','','id="actual" data-tip="Actual size · 100%" aria-label="Actual size"')}${tool('plus','Zoom in')}<i class="sep"></i>${tool('frame','Device frames','phone',framed)}</div><span class="sp"></span>`+
+    tool('compact',compact?'Expand controls':'Collapse controls',compact?'expand':'collapse')+tool('more','More')+btn('panel','Inspector','sidebar',`aria-controls="inspector" aria-expanded="${opened}" class="${opened?'active':''}" ${d?'':'disabled'}`)
+  dock.hidden=compact||!d
+  if(compact)$('header .group').hidden=true
+  dock.innerHTML=`<div class="group">${tool('add','Add device','plus')}${tool('layout','Arrange devices',['row','focus','stack'][layout])}</div>
+    <div class="group">${tool('home','Home','home',false,off)}${tool('shot','Screenshot','shot',false,off)}${tool('record',recording?'Stop recording':'Record','record',!!recording,off)}${tool('draw','Annotate','draw',drawing,off)}</div>
+    <div class="group">${tool('rotate','Rotate','rotate',false,off)}</div>`
+  if(recording)$('#dock [data-do=record]').style.color='var(--bad)'
+}
+function refresh(){
+  if(!running.length){opened=false;$('#entry').hidden=true}
+  if(target()?.lost||target()?.boot)$('#entry').hidden=true
+  field.classList.toggle('draw',drawing)
+  blank();toolbar();showPanel();arrange()
+}
+let trigger=null
+function dismiss(){
+  if(menu.matches(':popover-open'))menu.hidePopover()
+  trigger=null
+}
+function popup(b,html){
+  if(trigger===b){dismiss();return}
+  dismiss();trigger=b
+  menu.innerHTML=html
+  const box=b.getBoundingClientRect(), above=box.top>innerHeight/2
+  menu.showPopover()
+  const left=clamp(box.x+box.width/2-menu.offsetWidth/2,8,innerWidth-menu.offsetWidth-8)
+  menu.style.left=left+'px'
+  menu.style.top=clamp(above?box.top-menu.offsetHeight-8:box.bottom+8,8,innerHeight-menu.offsetHeight-8)+'px'
+  if(!reduce.matches)menu.animate([{opacity:0,transform:'scale(.95)',transformOrigin:(box.x-left+box.width/2)+'px '+(above?'100%':'0')},{opacity:1,transform:'none'}],{duration:150,easing:'cubic-bezier(.23,1,.32,1)'})
+}
+document.addEventListener('pointerdown',e=>{
+  clearTimeout(tipTimer);$('#tip').hidden=true
+  if(!menu.contains(e.target)&&!trigger?.contains(e.target))dismiss()
+},true)
+const layouts=['Row','Focus','Stack']
+function menus(key,b){
+  if(key==='tools'||key==='plusTab')return popup(b,btn('session',sessionFace)+btn('sim',simFace)+'<hr>'+btn('split',splitName(),'sidebar'))
+  if(key==='more')return popup(b,
+    btn('split',splitName(),'sidebar')+
+    btn('theme',document.documentElement.classList.contains('light')?'Dark theme':'Light theme','half')+
+    btn('compare',$('#compare').hidden?'Compare layouts':'Hide layout picker','row')+
+    '<hr><h3>Preview states</h3>'+[['ready','Two devices'],['empty','No device booted'],['idb_companion','Missing idb_companion'],['adb','Missing adb'],['lost','Disconnected']].map(([k,v])=>btn('state-'+k,v,k==='ready'?'sim':k==='empty'?'phone':k==='lost'?'offline':'Build')).join(''))
+  if(key==='layout')return popup(b,layouts.map((l,i)=>btn('layout-'+i,l+(i===layout?'<small>✓</small>':''),l.toLowerCase())).join(''))
+  if(key==='add')return popup(b,'<h3>Devices</h3>'+devices.map(d=>btn('add-'+d.i,d.name+'<small>'+(running.includes(d.i)?'On canvas':d.android?'Connect':d.os)+'</small>','phone')).join(''))
+}
+function choose(i){
+  if(!running.includes(i))return attach(i)
+  selected=i;refresh()
+}
+function action(key,b){
+  const d=target()
+  if(['more','layout','add','tools','plusTab'].includes(key))return menus(key,b)
+  dismiss()
+  if(['side','split','sim','session'].includes(key))return workspace(key)
+  if(tabs.includes(key)){tab=key;showPanel(true);return}
+  if(key.startsWith('state-'))return state(key.slice(6))
+  if(key.startsWith('layout-'))return setActive(+key.slice(7))
+  if(key.startsWith('add-'))return choose(+key.slice(4))
+  if(key.startsWith('highlight-')){
+    const el=d.el.querySelectorAll('.weather,.city,.temp,.pane,.foot svg,.mask button')[+key.slice(10)]
+    if(el)el.animate([{outline:'3px solid #ffb224'},{outline:'3px solid transparent'}],{duration:1400})
+    return note(b.parentNode.textContent.replace('Inspect','')+' · UI tree')
+  }
+  if(key.startsWith('preview-')){
+    const name=key.slice(8)
+    if(name==='Weather'){d.home=!d.home;screen(d);showPanel();return}
+    return popup(b,`<h3>${name}</h3><p class="copy">${b.textContent.replace('…','')} on ${d.name}</p>${btn('done','Simulate action','check')}`)
+  }
+  switch(key){
+    case 'done':return note('Action simulated')
+    case 'theme':document.documentElement.classList.toggle('light');return
+    case 'compare':$('#compare').hidden=!$('#compare').hidden;moveHighlight();return
+    case 'copy':navigator.clipboard.writeText(commands[scenario]).then(()=>note('Command copied'),()=>note('Select the command to copy'));return
+    case 'retry':return commands[scenario]?state('empty'):attach(d.i)
+    case 'focus':return setActive(layout===1?0:1)
+    case 'fit':return center()
+    case 'minus':return magnify(zoom/1.2)
+    case 'plus':return magnify(zoom*1.2)
+    case 'actual':panX=panY=0;return magnify(1)
+    case 'compact':compact=!compact;if(compact)opened=false;break
+    case 'panel':opened=!opened;if(opened)selected=d.i;break
+    case 'frame':framed=!framed;field.classList.toggle('bare',!framed);break
+    case 'close':
+      $('#entry').hidden=true
+      clearTimeout(d.timer);d.boot=false
+      running=running.filter(i=>i!==d.i);selected=opened?running[0]??null:null
+      if(recording?.id===d.i)recording=null
+      scenario='';drawing=false;center();break
+    case 'keyboard':
+      $('#entry').hidden=!$('#entry').hidden
+      if(!$('#entry').hidden){selected=d.i;$('#entry').focus()}
+      break
+    case 'home':case 'resume':d.home=key==='home';screen(d);break
+    case 'rotate':d.land=!d.land;selected=d.i;center();break
+    case 'record':
+      if(recording){note('Recording stopped · '+Math.ceil((Date.now()-recording.start)/1000)+' s preview');recording=null}
+      else{recording={id:d.i,start:Date.now()};note('Recording '+d.name+' · Preview')}
+      break
+    case 'shot':return popup(b,`<h3>${d.name} · Screenshot</h3><div style="height:325px;overflow:hidden;margin:8px"><div style="position:relative;width:396px;height:856px;transform:scale(.38);transform-origin:left top;left:30px"><div class="screen" style="inset:0">${d.el.querySelector('.screen').innerHTML}</div></div></div>${btn('annotate','Annotate','draw')}`)
+    case 'annotate':case 'draw':
+      selected=d.i;drawing=key==='annotate'||!drawing
+      if(drawing)note('Click a screen to add pins · Esc to finish')
+      else if(d.pins.length){field.classList.remove('draw');b.classList.remove('active');return popup(b,btn('clear','Clear annotations','close')+btn('keep','Keep pins','check'))}
+      break
+    case 'clear':d.pins=[];screen(d);break
+    case 'pause':paused=!paused;break
+    case 'capture':capture=!capture;break
+    case 'build':
+      d.building=!d.building;clearTimeout(d.buildTimer)
+      if(d.building)d.buildTimer=setTimeout(()=>{d.built=true;d.building=false;note('Build succeeded · '+d.name);if(opened)showPanel()},2000)
+      break
+    case 'push':return note(content.querySelector('textarea').value)
+    case 'audit':d.audit=true;break
+  }
+  refresh()
+}
+document.onclick=e=>{
+  const b=e.target.closest('[data-do]')
+  if(b)action(b.dataset.do,b)
+}
+document.addEventListener('keydown',e=>{
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('.finder input').focus();return}
+  if(e.key==='Escape'){
+    if(!trigger)opened=false
+    dismiss();drawing=false;field.classList.remove('draw');$('#entry').hidden=true;$('#compare').hidden=true;refresh()
+  }
+  if(e.target.id==='entry'&&e.key==='Enter'){note('Sent to '+target().name+' · '+e.target.value);e.target.value='';e.target.hidden=true;refresh()}
+  if(e.key==='Enter'&&e.target.matches('.device'))choose(devices.find(d=>d.el===e.target).i)
+})
+let tipTimer
+document.onpointerover=e=>{
+  clearTimeout(tipTimer)
+  const tip=$('#tip'),b=e.target.closest('[data-tip]')
+  tip.hidden=true
+  if(!b||e.pointerType==='touch'||trigger)return
+  tipTimer=setTimeout(()=>{
+    if(!b.isConnected)return
+    const r=b.getBoundingClientRect()
+    tip.textContent=b.dataset.tip;tip.hidden=false
+    tip.style.left=clamp(r.x+r.width/2-tip.offsetWidth/2,6,innerWidth-tip.offsetWidth-6)+'px'
+    tip.style.top=(r.y>innerHeight/2?r.y-tip.offsetHeight-7:r.bottom+7)+'px'
+  },450)
+}
+const variants=layouts.map((_,i)=>()=>{layout=i;panX=panY=0;fit=true;refresh();arrange(true);return ''})
+
+const picker = document.querySelector('.proto-picker');
+const highlight = picker.querySelector('.proto-picker-highlight');
+const items = [...picker.querySelectorAll('.proto-picker-item:not(.proto-picker-replay)')];
+const replay = picker.querySelector('.proto-picker-replay');
+let current = 0;
+
+function moveHighlight() {
+  const el = items[current];
+  highlight.style.width = el.offsetWidth + 'px';
+  highlight.style.transform = `translateX(${el.offsetLeft}px)`;
+}
+
+function mount(i) {
+  const replaying=i===layout
+  variants[i]()
+  if(replaying&&!reduce.matches) for(const d of devices) if(d.el&&running.includes(d.i))d.m.life.x=0
+}
+
+function setActive(i) {
+  if (i < 0 || i >= variants.length) return;
+  current = i;
+  items.forEach((el, j) => {
+    el.toggleAttribute('data-active', j === i);
+    if (j === i) el.setAttribute('aria-current', 'true');
+    else el.removeAttribute('aria-current');
+  });
+  moveHighlight();
+  const url = new URL(location);
+  url.searchParams.set('v', i + 1);
+  if (location.protocol.startsWith('http')) history.replaceState(null, '', url);
+  mount(i);
+}
+
+items.forEach((el, i) => el.addEventListener('click', () => setActive(i)));
+replay?.addEventListener('click', () => mount(current));
+window.addEventListener('resize', moveHighlight);
+
+document.addEventListener('keydown', (e) => {
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const num = parseInt(e.key, 10);
+  if (num >= 1 && num <= variants.length) setActive(num - 1);
+  else if (e.key === 'ArrowRight') setActive((current + 1) % variants.length);
+  else if (e.key === 'ArrowLeft') setActive((current - 1 + variants.length) % variants.length);
+  else if (e.key === 'r' || e.key === 'R') mount(current);
+});
+
+setActive((parseInt(new URLSearchParams(location.search).get('v'), 10) || 1) - 1);
+// Enable the slide only after first paint, so load doesn't animate.
+requestAnimationFrame(() => requestAnimationFrame(() => picker.setAttribute('data-ready', '')));
+
+</script>
+</html>

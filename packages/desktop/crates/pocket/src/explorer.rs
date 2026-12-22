@@ -14,7 +14,7 @@ use crate::chat::Route;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Overlay, id};
 use crate::fs::fs_for;
-use crate::util::{list_dir, list_dirs};
+use crate::util::{TrashItem, list_dir, list_dirs};
 use git::{FileStat, Repo};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -104,7 +104,7 @@ pub(crate) enum ExplorerEvent {
     },
     Trashed {
         path: PathBuf,
-        to: Option<PathBuf>,
+        to: Option<TrashItem>,
     },
     Failed(String),
     /// The file previewed beside the list changed, which the pane's tab strip shows.

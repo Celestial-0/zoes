@@ -50,15 +50,13 @@ const app = {
 	"@id": `${site}/#app`,
 	name: "Zoes",
 	alternateName: "Zoes coding agent workspace",
-	description: "Free, open-source coding agent workspace for running Claude Code, Codex, Cursor and more coding agents side by side.",
+	description: "Open-source coding agent workspace for running Claude Code, Codex, Cursor and more coding agents side by side.",
 	url: site,
 	applicationCategory: "DeveloperApplication",
 	operatingSystem: "macOS, Linux",
-	offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-	isAccessibleForFree: true,
 	license: "https://opensource.org/licenses/MIT",
 	downloadUrl: "https://zoes.dev/download/mac",
-	sameAs: ["https://github.com/mingo023/anywhere", "https://x.com/immint023"],
+	sameAs: ["https://github.com/usezoes/zoes", "https://x.com/immint023"],
 };
 
 const website = { "@type": "WebSite", "@id": `${site}/#website`, name: "Zoes, coding agent workspace", url: site };

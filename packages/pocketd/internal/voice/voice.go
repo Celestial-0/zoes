@@ -34,10 +34,13 @@ var (
 	errTimeout      = errors.New("timed out")
 )
 
+// noSpeech is the CLI's line when the recording held no words, which Stop reports as nothing said.
+const noSpeech = "No speech detected"
+
 var cliErrors = []string{
 	"Voice input is failing repeatedly",
 	"No audio detected from microphone",
-	"No speech detected",
+	noSpeech,
 	"Voice mode needs SoX",
 	"Voice mode couldn't read your Claude.ai sign-in",
 	"Claude Code can't use the microphone",
@@ -254,6 +257,9 @@ func (v *Voice) Stop(ctx context.Context) (string, error) {
 			return fmt.Errorf("Claude Code didn't return the dictated text%s", quoteFirst(screen))
 		})
 		v.abandon(gen, sess)
+		if strings.HasPrefix(err.Error(), noSpeech) {
+			return "", nil
+		}
 		return "", err
 	}
 	v.mu.Lock()
@@ -265,6 +271,40 @@ func (v *Voice) Stop(ctx context.Context) (string, error) {
 	v.expire(v.t.warm)
 	return text, nil
 }
+
+// Heard is the words claude shows while it listens, before it settles them; empty when it isn't listening.
+func (v *Voice) Heard() string {
+	v.mu.Lock()
+	sess, on := v.sess, v.state == holding
+	v.mu.Unlock()
+	if !on {
+		return ""
+	}
+	return heard(sess.screen())
+}
+
+// heard is the prompt box's text: the row that starts with ❯ and the rows it wraps onto, up to the rule under it,
+// less the bar that stands for the cursor while claude listens.
+func heard(screen string) string {
+	var words []string
+	in := false
+	for line := range strings.Lines(screen) {
+		line = strings.TrimSpace(line)
+		if rest, ok := strings.CutPrefix(line, "❯"); ok && !in {
+			in, line = true, rest
+		} else if !in {
+			continue
+		} else if strings.HasPrefix(line, "─") {
+			break
+		}
+		if line = strings.TrimSpace(line); line != "" {
+			words = append(words, line)
+		}
+	}
+	return strings.TrimSpace(strings.TrimRight(strings.Join(words, " "), levelBars))
+}
+
+const levelBars = "▁▂▃▄▅▆▇█ "
 
 // Cancel drops a dictation in progress, and what it recorded with it. A warm claude with none is left alone.
 func (v *Voice) Cancel(context.Context) error {

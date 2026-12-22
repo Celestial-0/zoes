@@ -23,10 +23,11 @@ impl Panels {
     }
 
     pub(super) fn resize_split(&mut self, d: &Divider, at: f32, len: f32, cx: &mut Context<Self>) {
+        let chats = &self.chats;
         let moved = self.edit(cx, |w| {
             let t = &mut w.tree;
             let before = t.layout(UNIT);
-            t.resize(d, at, len);
+            t.resize(d, at, len, |p| super::min_w(chats, p.id, false));
             t.layout(UNIT) != before
         });
         // A drag move comes every frame, moved or not; notifying on each would redraw forever.

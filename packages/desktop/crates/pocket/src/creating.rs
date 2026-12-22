@@ -1,11 +1,14 @@
+mod sky;
+
 use crate::desktop::Desktop;
-use crate::desktop::chrome::Screen;
+use crate::desktop::chrome::{CARD_RADIUS, Screen};
 use crate::util::basename;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::{Value, json};
-use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use theme::*;
 
@@ -49,6 +52,7 @@ impl Step {
     }
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Mark {
     Done,
@@ -146,7 +150,9 @@ impl Create {
         }
     }
 
+    /// The steps pocketd never reached were skipped.
     pub(crate) fn finish(&mut self, agent: String, now: Instant) {
+        self.lines.truncate(self.at + 1);
         if let Some(l) = self.lines.get_mut(self.at) {
             l.took = Some(now - self.step_started);
         }
@@ -164,7 +170,9 @@ impl Create {
         (self.failed, self.ended) = (Some((message, detail)), Some(now));
     }
 
+    #[cfg(test)]
     pub(crate) fn steps(&self) -> impl Iterator<Item = (Step, Mark, Option<Duration>, &str)> {
+        use std::cmp::Ordering;
         self.lines.iter().enumerate().map(|(i, l)| {
             let mark = match i.cmp(&self.at) {
                 Ordering::Less => Mark::Done,
@@ -174,6 +182,19 @@ impl Create {
             };
             (l.step, mark, l.took, l.note.as_str())
         })
+    }
+
+    /// The step on screen, and the one it took over from with when, for the flip between them.
+    fn status(&self) -> (&'static str, Option<(&'static str, Instant)>) {
+        match self.lines.get(self.at) {
+            Some(l) => (l.step.label(), self.at.checked_sub(1).map(|i| (self.lines[i].step.label(), self.step_started))),
+            None => (READY, self.lines.last().map(|l| (l.step.label(), self.ended.unwrap_or(self.step_started)))),
+        }
+    }
+
+    /// The latest note pocketd left on a step reached so far.
+    fn note(&self) -> Option<&str> {
+        self.lines.iter().take(self.at + 1).rev().map(|l| l.note.as_str()).find(|n| !n.is_empty())
     }
 
     pub(crate) fn elapsed(&self, now: Instant) -> Duration {
@@ -200,9 +221,7 @@ pub(crate) fn clock(d: Duration) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
-fn took(d: Duration) -> String {
-    if d.as_secs() < 60 { format!("{:.1}s", d.as_secs_f32()) } else { clock(d) }
-}
+const READY: &str = "Session ready";
 
 const RISE: Duration = Duration::from_millis(240);
 /// A finished create's page stays this long, so its last check reads, before it leaves.
@@ -221,10 +240,15 @@ pub(crate) const DOCK: Part = (60., 14.);
 pub(crate) const THINKING: Part = (140., 8.);
 const TITLE: Part = (0., 8.);
 const BRANCH: Part = (40., 8.);
-const STEPS: Part = (80., 8.);
-/// The first step row; each next one rises `STAGGER` ms after the one above it.
-const STEP: Part = (120., 8.);
-const STAGGER: f32 = 30.;
+const STATUS: Part = (80., 8.);
+/// How long a new step's label takes to rise in, and the old one to leave, and how far each moves.
+const FLIP_IN: Duration = Duration::from_millis(250);
+const FLIP_OUT: Duration = Duration::from_millis(200);
+const FLIP_BY: f32 = 10.;
+/// Reduced motion cross-fades the labels instead.
+const FADE: Duration = Duration::from_millis(150);
+const ZOE: ui::Look = ui::Look { acc: ui::Acc::None, body: ui::Body::Mint };
+const ZOE_SIZE: f32 = 106.;
 
 /// A part's opacity and how far it still sits below its place.
 #[derive(Debug, PartialEq)]
@@ -248,6 +272,29 @@ pub(crate) fn rise(since: Duration, (delay, by): Part, reduce_motion: bool) -> O
     let t = ((ms - delay) / RISE.as_secs_f32() / 1000.).clamp(0., 1.);
     let t = (ms < delay + RISE.as_secs_f32() * 1000.).then(|| ease_out_quint()(t))?;
     Some(Rise { opacity: t, offset: by * (1. - t) })
+}
+
+/// The new label rising in and the old one leaving, `since` the step changed, while either still moves.
+fn flip(since: Duration, reduce_motion: bool) -> Option<(Rise, Rise)> {
+    let (secs, of) = (since.as_secs_f32(), |d: Duration| d.as_secs_f32());
+    if reduce_motion {
+        let t = (secs / of(FADE)).min(1.);
+        return (since < FADE).then_some((Rise { opacity: t, offset: 0. }, Rise { opacity: 1. - t, offset: 0. }));
+    }
+    let ease = ui::ease::cubic_bezier(0.23, 1., 0.32, 1.);
+    let (rise, leave) = (ease((secs / of(FLIP_IN)).min(1.)), ease((secs / of(FLIP_OUT)).min(1.)));
+    (since < FLIP_IN).then_some((Rise { opacity: rise, offset: FLIP_BY * (1. - rise) }, Rise { opacity: 1. - leave, offset: -FLIP_BY * leave }))
+}
+
+/// A sky's cells across and down, each cell's side in device pixels, and whether it's day.
+type SkyKey = (usize, usize, usize, bool);
+
+/// The sky for a card `size` points at `scale`: a cell per about two points, a whole number of device pixels so it stays crisp,
+/// and enough of them to cover the card at a fractional scale too.
+fn sky_key(size: Size<Pixels>, scale: f32, day: bool) -> SkyKey {
+    let cell = (2. * scale).round().max(1.);
+    let cells = |side: Pixels| (f32::from(side) * scale / cell).ceil().max(0.) as usize;
+    (cells(size.width), cells(size.height), cell as usize, day)
 }
 
 const DOCK_IN: Duration = Duration::from_millis(340);
@@ -283,6 +330,9 @@ pub(crate) struct Creates {
     asked: HashMap<String, String>,
     /// Those prompts once pocketd made their terminal, by terminal: the agent is listed before it has the prompt.
     opening: HashMap<String, Arrival>,
+    /// The sky behind the page, and the one being drawn.
+    sky: Option<(SkyKey, Arc<RenderImage>)>,
+    drawing: Option<SkyKey>,
 }
 
 impl EventEmitter<CreatesEvent> for Creates {}
@@ -389,6 +439,35 @@ impl Creates {
         self.list.iter().any(|c| c.path == tree && c.failed.is_some())
     }
 
+    /// Draws the sky for `key` off the UI thread unless it's drawn or on its way; swaps it in when done.
+    fn draw_sky(&mut self, key: SkyKey, window: &mut Window, cx: &mut Context<Self>) {
+        if key.0 == 0 || key.1 == 0 || self.sky.as_ref().is_some_and(|(k, _)| *k == key) || self.drawing.is_some() {
+            return;
+        }
+        self.drawing = Some(key);
+        cx.spawn_in(window, async move |this, cx| {
+            let (cols, rows, cell, day) = key;
+            let image = cx.background_spawn(async move { Arc::new(RenderImage::new(vec![image::Frame::new(sky::image(cols, rows, cell, day))])) }).await;
+            this.update_in(cx, |this, window, cx| {
+                this.drawing = None;
+                let old = if this.list.is_empty() { Some(image) } else { this.sky.replace((key, image)).map(|(_, old)| old) };
+                if let Some(old) = old {
+                    window.drop_image(old).ok();
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Frees the sky once no create is left to show it.
+    fn forget_sky(&mut self, cx: &mut App) {
+        if let Some((_, sky)) = self.sky.take_if(|_| self.list.is_empty()) {
+            cx.drop_image(sky, None);
+        }
+    }
+
     /// Forgets a create; its worktree stays `selected` only if git made it.
     pub(crate) fn drop(&mut self, request: &str, selected: &mut Option<String>) -> Option<Create> {
         let c = self.remove(request)?;
@@ -412,67 +491,86 @@ impl Render for Creates {
             }
             None => el,
         };
-        let mono = |s: String| div().font_family(MONO).text_color(TEXT_2).child(s);
-        let title = div()
-            .flex()
-            .items_center()
-            .child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).child(match (&c.failed, c.made()) {
-                (None, _) => "Creating worktree",
-                (Some(_), false) => "Couldn't create worktree",
-                (Some(_), true) => "Couldn't start the session",
-            }))
-            .child(div().ml_auto().font_family(MONO).text_size(px(13.)).text_color(TEXT_3).child(clock(c.elapsed(now))));
+        let zoe = match c.failed {
+            Some(_) => ui::mascot(ZOE, ZOE_SIZE, ui::Mood::Oops).into_any_element(),
+            None => ui::mascot::watching("create-zoe", ZOE, ZOE_SIZE, reduce).into_any_element(),
+        };
+        // The design's 128px box leaves room under Zoe that the tight crop drops.
+        let zoe = rising(div().mb(px(27.)).child(zoe), TITLE);
+        let title = div().text_size(px(24.)).font_weight(FontWeight(550.)).line_height(px(30.)).text_color(TEXT).child(
+            match (&c.failed, c.made(), c.agent.is_some()) {
+                (None, _, false) => "Creating worktree",
+                (None, _, true) => "Worktree ready",
+                (Some(_), false, _) => "Couldn't create worktree",
+                (Some(_), true, _) => "Couldn't start the session",
+            },
+        );
         let branch = div()
+            .mt(px(10.))
             .flex()
             .items_center()
-            .gap(px(6.))
-            .text_size(px(13.))
+            .justify_center()
+            .gap(px(7.))
+            .font_family(MONO)
+            .text_size(px(12.))
+            .line_height(px(18.))
             .text_color(TEXT_3)
-            .child(icon("branch", 13., TEXT_3))
-            .child(mono(c.name()))
-            .when(!c.base().is_empty(), |d| d.child("from").child(mono(c.base().to_string())));
+            .when(!c.base().is_empty(), |d| d.child(c.base().to_string()).child(icon("arrow-right", 13., TEXT_3)))
+            .child(div().text_color(TEXT_BODY).child(c.name()));
         let (title, branch) = (rising(title, TITLE), rising(branch, BRANCH));
-        let rows: Vec<_> = c
-            .steps()
-            .enumerate()
-            .map(|(i, (step, mark, spent, note))| {
-                let lead = match mark {
-                    Mark::Done => ui::seal(15.).into_any_element(),
-                    Mark::Active => spinner(("create-step", step as usize), 14., TEXT_3).into_any_element(),
-                    Mark::Failed => icon("x-bold", 12., FAILED).into_any_element(),
-                    Mark::Pending => div().size(px(6.)).rounded_full().bg(TEXT_5).into_any_element(),
-                };
-                let row = div()
-                    .flex()
-                    .gap(px(10.))
-                    .py(px(7.))
-                    .child(div().size(px(16.)).flex().flex_none().items_center().justify_center().child(lead))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(3.))
-                            .child(div().text_size(px(13.5)).text_color(if mark == Mark::Pending { TEXT_4 } else { TEXT }).child(step.label()))
-                            .when(!note.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(TEXT_3).child(note.to_string()))),
-                    )
-                    .children(spent.map(|t| div().font_family(MONO).text_size(px(12.)).text_color(TEXT_4).child(took(t))));
-                rising(row, (STEP.0 + STAGGER * i as f32, STEP.1))
-            })
-            .collect();
-        let steps = div()
+        let (label, was) = c.status();
+        let (shown, leaving) = match was.and_then(|(was, at)| Some((was, flip(now - at, reduce)?))) {
+            Some((was, (rise, leave))) => {
+                (rise.on(div().child(label)), Some(div().absolute().right_0().top(px(2. + leave.offset)).opacity(leave.opacity).child(was)))
+            }
+            None => (div().child(label), None),
+        };
+        let flipping = leaving.is_some();
+        let tone = match (&c.failed, c.agent.is_some()) {
+            (Some(_), _) => FAILED_TEXT,
+            (None, true) => SUCCESS_TEXT,
+            (None, false) => TEXT_2,
+        };
+        let label = div().relative().h(px(24.)).flex().items_center().whitespace_nowrap().line_height(px(20.)).child(shown).children(leaving);
+        let r = c.request.clone();
+        let step = div()
+            .id("create-status")
+            .h(px(30.))
+            .px(px(5.))
+            .mx(px(-5.))
             .flex()
-            .flex_col()
-            .px(px(14.))
-            .py(px(6.))
-            .rounded(px(14.))
-            .bg(SURFACE)
-            .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(rgba(0x1111130a), 1., 2.)])
-            .children(rows);
-        let steps = rising(steps, STEPS);
+            .items_center()
+            .rounded(px(7.))
+            .text_size(px(13.))
+            .font_weight(FontWeight(450.))
+            .text_color(tone)
+            .child(label)
+            .when(self.has_terminal, |d| {
+                let r = r.clone();
+                d.cursor_pointer().hover(|s| s.bg(FILL_1).text_color(TEXT)).tooltip(|window, cx| Tooltip::new("View output").build(window, cx)).on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        if let Some(c) = this.get(&r) {
+                            c.output = true;
+                        }
+                        cx.notify();
+                    }),
+                )
+            });
+        let status = div()
+            .mt(px(22.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(10.))
+            .child(step)
+            .child(div().font_family(MONO).text_size(px(12.)).text_color(TEXT_3).child(clock(c.elapsed(now))));
+        let status = rising(status, STATUS);
+        moving |= flipping;
+        let note = c.note().map(|n| div().mt(px(4.)).text_size(px(12.)).text_color(TEXT_3).child(n.to_string()));
         let error = c.failed.clone().map(|(message, detail)| {
             div()
+                .mt(px(16.))
+                .w_full()
                 .flex()
                 .flex_col()
                 .gap(px(4.))
@@ -480,27 +578,28 @@ impl Render for Creates {
                 .py(px(10.))
                 .rounded(px(10.))
                 .bg(FAILED_BG)
+                .text_left()
                 .text_size(px(13.))
                 .text_color(FAILED_TEXT)
                 .child(message)
                 .when(!detail.is_empty(), |d| d.child(div().font_family(MONO).text_size(px(12.)).text_color(TEXT_2).child(detail)))
         });
-        let r = c.request.clone();
-        let output = self.has_terminal.then(|| {
-            let r = r.clone();
-            ui::link("create-output", "View output").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                if let Some(c) = this.get(&r) {
-                    c.output = true;
-                }
-                cx.notify();
-            }))
-        });
         let actions = c.failed.is_some().then(|| {
-            let (retry, edit, dismiss) = (r.clone(), r.clone(), r.clone());
+            let (retry, edit, dismiss, output) = (r.clone(), r.clone(), r.clone(), r.clone());
             div()
-                .ml_auto()
+                .mt(px(12.))
                 .flex()
+                .items_center()
+                .justify_center()
                 .gap(px(8.))
+                .when(self.has_terminal, |d| {
+                    d.child(ui::link("create-output", "View output").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        if let Some(c) = this.get(&output) {
+                            c.output = true;
+                        }
+                        cx.notify();
+                    })))
+                })
                 .child(
                     ui::button("create-dismiss", ui::Variant::Ghost, None, "Dismiss")
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(CreatesEvent::Dismiss(dismiss.clone())))),
@@ -516,17 +615,45 @@ impl Render for Creates {
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(CreatesEvent::Retry(retry.clone())))),
                 )
         });
-        let footer = div().flex().items_center().min_h(px(32.)).children(output).children(actions);
         let gone = c.leaving(now, reduce).map(|t| ease_out_quint()(t));
         if moving || gone.is_some_and(|t| t < 1.) {
             window.request_animation_frame();
         }
-        let page = div().w(px(440.)).flex().flex_col().gap(px(12.)).child(title).child(branch).child(steps).children(error).child(footer);
+        let page = div()
+            .w(px(376.))
+            .max_w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .text_center()
+            .child(zoe)
+            .child(title)
+            .child(branch)
+            .child(status)
+            .children(note)
+            .children(error)
+            .children(actions);
         let page = match gone {
             Some(t) => Rise { opacity: 1. - t, offset: -6. * t }.on(page),
             None => page,
         };
-        div().flex_1().flex().flex_col().items_center().justify_center().child(page)
+        let this = cx.entity().downgrade();
+        let painted = self.sky.clone();
+        let sky = canvas(
+            move |bounds, window, cx| {
+                let key = sky_key(bounds.size, window.scale_factor(), !is_dark());
+                this.update(cx, |c, cx| c.draw_sky(key, window, cx)).ok();
+            },
+            move |bounds, _, window, _| {
+                let Some(((cols, rows, cell, _), image)) = painted else { return };
+                let scale = window.scale_factor();
+                let drawn = size(px((cols * cell) as f32 / scale), px((rows * cell) as f32 / scale));
+                window.paint_image(bounds, Bounds::new(bounds.origin, drawn), Corners::all(px(CARD_RADIUS - 1.)), image, 0, false).ok();
+            },
+        )
+        .absolute()
+        .inset_0();
+        div().relative().size_full().flex().flex_col().items_center().justify_center().px(px(16.)).child(sky).child(page)
     }
 }
 
@@ -553,7 +680,11 @@ impl Desktop {
     /// Hands finished creates to their chats; says whether any went.
     pub(crate) fn hand_off_creates(&mut self, cx: &mut Context<Self>) -> bool {
         let agents = &self.agents;
-        self.creates.update(cx, |c, _| c.hand_off(|a| agents.get(a).is_some(), Instant::now()))
+        self.creates.update(cx, |c, cx| {
+            let handed = c.hand_off(|a| agents.get(a).is_some(), Instant::now());
+            c.forget_sky(cx);
+            handed
+        })
     }
 
     fn tick_create(&mut self, cx: &mut Context<Self>) {
@@ -586,7 +717,10 @@ impl Desktop {
             CreatesEvent::Retry(request) => self.retry_create(request, cx),
             CreatesEvent::Edit(request) => self.edit_create(request, window, cx),
             CreatesEvent::Dismiss(request) => {
-                self.creates.update(cx, |c, _| c.drop(request, &mut self.worktree));
+                self.creates.update(cx, |c, cx| {
+                    c.drop(request, &mut self.worktree);
+                    c.forget_sky(cx);
+                });
                 cx.notify();
             }
         }
@@ -605,7 +739,11 @@ impl Desktop {
     }
 
     fn edit_create(&mut self, request: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(c) = self.creates.update(cx, |cs, _| cs.drop(request, &mut self.worktree)) {
+        if let Some(c) = self.creates.update(cx, |cs, cx| {
+            let c = cs.drop(request, &mut self.worktree);
+            cs.forget_sky(cx);
+            c
+        }) {
             self.reopen_new_worktree(&c, window, cx);
         }
     }
@@ -616,18 +754,20 @@ impl Desktop {
         }
         self.tick_create(cx);
         let Some(c) = self.shown_create(cx) else { return div() };
-        let (request, tree, project, name) = (c.request.clone(), c.path.clone(), c.project().to_string(), c.name());
-        let host = self.project_host_name(&project);
-        let bar = self.page_bar(crate::spaces::crumbs(host, [self.repo_name(&project), name]), Vec::new(), div(), cx);
+        let (request, tree) = (c.request.clone(), c.path.clone());
         let has_terminal = self.workspaces.read(cx).get(&tree).is_some_and(|w| w.tree.panes().iter().any(|p| !p.tabs.is_empty()));
         self.creates.update(cx, |c, _| c.show(request, has_terminal));
-        div().flex_1().flex().flex_col().child(bar).child(self.creates.clone())
+        // No bar at the window's corner holds the caption buttons, so the strip does, as on the Bots page.
+        crate::desktop::caption::set_strip(crate::desktop::caption::HAS_CAPTION);
+        let (pad, toggle) = self.bar_start(12., cx);
+        let bar = crate::desktop::chrome::drag_area(ui::page_bar()).absolute().top_0().left_0().right_0().pl(px(pad)).children(toggle);
+        crate::panels::shell(None, [self.creates.clone().into_any_element(), bar.into_any_element()], [])
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{BUBBLE, Create, Creates, Mark, Rise, Step, clock, dock_in, rise};
+    use super::{BUBBLE, Create, Creates, Mark, Rise, Step, clock, dock_in, flip, rise, sky_key};
     use serde_json::json;
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
@@ -850,6 +990,48 @@ mod tests {
         creates.failed_in_place("r1");
         creates.made_terminal("r1", "t1".into(), t0);
         assert_eq!(creates.unsent("a1", "t1", t0), None);
+    }
+
+    #[test]
+    fn the_page_shows_the_live_step_and_the_one_it_took_over_from() {
+        let (mut c, t0) = create(false, false);
+        assert_eq!(c.status(), ("Preparing", None));
+        let t1 = t0 + Duration::from_secs(1);
+        c.reach("fetch", "", t1);
+        assert_eq!(c.status(), ("Fetching latest changes", Some(("Preparing", t1))));
+        let t2 = t0 + Duration::from_secs(3);
+        c.finish("a1".into(), t2);
+        assert_eq!(c.status(), ("Session ready", Some(("Fetching latest changes", t2))));
+    }
+
+    #[test]
+    fn a_note_stays_on_screen_past_its_step_until_a_newer_one() {
+        let (mut c, t0) = create(false, false);
+        assert_eq!(c.note(), None);
+        c.reach("fetch", "Couldn't fetch, using local main", t0);
+        c.reach("worktree", "", t0);
+        assert_eq!(c.note(), Some("Couldn't fetch, using local main"));
+        c.reach("worktree", "Reusing branch fix", t0);
+        assert_eq!(c.note(), Some("Reusing branch fix"));
+    }
+
+    #[test]
+    fn the_sky_covers_its_card_in_whole_device_pixels_at_any_scale() {
+        for scale in [1., 1.1, 1.5, 2., 2.25] {
+            let (cols, rows, cell, _) = sky_key(gpui_kit::size(gpui_kit::px(600.), gpui_kit::px(481.)), scale, true);
+            assert!((cols * cell) as f32 >= 600. * scale && (rows * cell) as f32 >= 481. * scale, "{scale}");
+        }
+        assert_eq!(sky_key(gpui_kit::size(gpui_kit::px(600.), gpui_kit::px(480.)), 2., false), (300, 240, 4, false));
+    }
+
+    #[test]
+    fn a_new_step_rises_in_as_the_last_one_leaves_upward() {
+        let at = |ms, reduce| flip(Duration::from_millis(ms), reduce);
+        assert_eq!(at(0, false), Some((Rise { opacity: 0., offset: 10. }, Rise { opacity: 1., offset: 0. })));
+        assert!(at(200, false).is_some_and(|(rise, leave)| rise.opacity > 0.9 && leave == Rise { opacity: 0., offset: -10. }));
+        assert_eq!(at(250, false), None);
+        assert_eq!(at(75, true), Some((Rise { opacity: 0.5, offset: 0. }, Rise { opacity: 0.5, offset: 0. })));
+        assert_eq!(at(150, true), None);
     }
 
     #[test]

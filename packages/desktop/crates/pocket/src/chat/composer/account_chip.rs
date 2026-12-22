@@ -97,7 +97,8 @@ impl Desktop {
 }
 
 impl ComposerState {
-    pub(super) fn account_chip(&self, chip: &Chip, cx: &mut Context<Self>) -> Div {
+    /// `ends_row`: the chip ends the well's context row, so its menu opens leftward, as a side panel may end the chat before the window does.
+    pub(super) fn account_chip(&self, chip: &Chip, ends_row: bool, cx: &mut Context<Self>) -> Div {
         let (agent, a) = (&chip.agent, &chip.account);
         let meter = accounts::peak(a).map(|p| {
             let pct = div().text_color(ink(accounts::tone(p))).font_weight(FontWeight::MEDIUM).child(format!("{p}%"));
@@ -127,11 +128,11 @@ impl ComposerState {
                 cx.notify();
             }),
         );
-        let menu = open.then(|| self.account_menu(chip, cx));
+        let menu = open.then(|| self.account_menu(chip, ends_row, cx));
         div().relative().flex_none().child(trigger).children(menu)
     }
 
-    fn account_menu(&self, chip: &Chip, cx: &mut Context<Self>) -> Div {
+    fn account_menu(&self, chip: &Chip, ends_row: bool, cx: &mut Context<Self>) -> Div {
         let (page, width) = match self.draft.menu {
             Some(Menu::Switch) if chip.switch => (slide("chat-account-switch-in", SLIDE, self.account_switch(chip, cx)), SWITCH_WIDTH),
             Some(Menu::Usage { back: true }) => (slide("chat-account-usage-back", -SLIDE, self.account_usage(chip, cx)), WIDTH),
@@ -142,10 +143,16 @@ impl ComposerState {
                 this.close_menu(cx);
             },
         ));
-        // It opens upward, as the composer sits at the bottom.
-        div().absolute().top(px(-6.)).left(px(-6.)).child(
-            deferred(anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(ui::menu_in("chat-account-menu-in", pop))).with_priority(1),
+        let menu = deferred(
+            anchored()
+                .anchor(if ends_row { Anchor::BottomRight } else { Anchor::BottomLeft })
+                .snap_to_window_with_margin(px(8.))
+                .child(ui::menu_in("chat-account-menu-in", pop)),
         )
+        .with_priority(1);
+        // It opens upward, as the composer sits at the bottom.
+        let at = div().absolute().top(px(-6.));
+        if ends_row { at.right(px(-6.)) } else { at.left(px(-6.)) }.child(menu)
     }
 }
 
