@@ -216,6 +216,11 @@ func (r *Registry) summarize(s proto.AgentSummary) {
 	}
 }
 
+// Drain is the hub's, for a reader that records a whole transcript at once.
+func (r *Registry) Drain(ctx context.Context, patience time.Duration) {
+	r.hub.Drain(ctx, patience)
+}
+
 func NewRegistry(h *hub.Hub) *Registry {
 	return &Registry{agents: map[string]*Agent{}, views: map[string][]string{}, hub: h}
 }

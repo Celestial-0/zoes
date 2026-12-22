@@ -66,6 +66,63 @@ type line struct {
 	CommandOutcome struct {
 		Kind string `json:"kind"`
 	} `json:"commandOutcome"`
+	// said is Message.Content decoded, which a line's mapping asks for many times over; content fills it in.
+	said *content
+}
+
+// Line is a transcript line decoded once, for all that is read from it.
+type Line struct {
+	l  line
+	ok bool // it is JSON
+}
+
+// Parse decodes one line of a transcript.
+func Parse(raw []byte) Line {
+	var p Line
+	p.ok = json.Unmarshal(raw, &p.l) == nil
+	p.l.said = new(content)
+	return p
+}
+
+// content is a message's content: a text, or a list of blocks.
+type content struct {
+	read   bool
+	text   string
+	isText bool
+	blocks []block
+}
+
+func (l line) content() *content {
+	c := l.said
+	if c == nil {
+		c = new(content)
+	}
+	if !c.read {
+		c.read = true
+		c.text, c.isText = asText(l.Message.Content)
+		if !c.isText {
+			c.blocks = blocks(l.Message.Content)
+		}
+	}
+	return c
+}
+
+// asText is raw as a string; false when it isn't one.
+func asText(raw json.RawMessage) (s string, ok bool) {
+	// Decoding a list as a string reads it all only to refuse it.
+	if t := bytes.TrimLeft(raw, " \t\r\n"); len(t) > 0 && t[0] == '[' {
+		return "", false
+	}
+	ok = json.Unmarshal(raw, &s) == nil
+	return s, ok
+}
+
+// all is the text in c, as textOf gives it.
+func (c *content) all() string {
+	if c.isText {
+		return c.text
+	}
+	return textIn(c.blocks)
 }
 
 // origin says who wrote a line Claude didn't take from the human.
@@ -78,9 +135,12 @@ type origin struct {
 }
 
 // Model returns the model an assistant line was written by, or "".
-func Model(raw []byte) string {
-	var l line
-	if json.Unmarshal(raw, &l) != nil || l.Type != "assistant" || l.IsSidechain || l.Message.Model == "<synthetic>" {
+func Model(raw []byte) string { return Parse(raw).Model() }
+
+// Model is Model of the line.
+func (p Line) Model() string {
+	l := &p.l
+	if !p.ok || l.Type != "assistant" || l.IsSidechain || l.Message.Model == "<synthetic>" {
 		return ""
 	}
 	return l.Message.Model
@@ -88,9 +148,12 @@ func Model(raw []byte) string {
 
 // Goal reads the /goal a line sets, judges or clears; ok is false when it
 // touches none. Claude writes a goal_status attachment for each.
-func Goal(raw []byte) (g proto.Goal, ok bool) {
-	var l line
-	if json.Unmarshal(raw, &l) != nil || l.IsSidechain {
+func Goal(raw []byte) (g proto.Goal, ok bool) { return Parse(raw).Goal() }
+
+// Goal is Goal of the line.
+func (p Line) Goal() (g proto.Goal, ok bool) {
+	l := &p.l
+	if !p.ok || l.IsSidechain {
 		return g, false
 	}
 	switch {
@@ -144,9 +207,12 @@ type Turns struct {
 	typed string
 }
 
-func (t *Turns) Map(raw []byte) []timeline.Event {
-	var l line
-	if json.Unmarshal(raw, &l) != nil || l.IsSidechain {
+func (t *Turns) Map(raw []byte) []timeline.Event { return t.MapLine(Parse(raw)) }
+
+// MapLine is Map of a line already decoded.
+func (t *Turns) MapLine(p Line) []timeline.Event {
+	l := p.l
+	if !p.ok || l.IsSidechain {
 		return nil
 	}
 	events := l.events()
@@ -274,7 +340,7 @@ func (l line) events() (events []timeline.Event) {
 		if cause := l.cause(); cause != "" {
 			return []timeline.Event{{Kind: "notice", Text: cause}}
 		}
-		return pastedImages(l.Message.Content)
+		return pastedImages(l.content().blocks)
 	}
 	if l.IsMeta || l.IsCompactSummary {
 		return nil
@@ -308,7 +374,7 @@ func (l line) events() (events []timeline.Event) {
 				// As on a user line, only a human's is a prompt; a sub-agent's hand-back or a goal's continuation is not.
 				switch l.Attachment.Origin.Kind {
 				case "", "human":
-					return userEvents(l.Attachment.Prompt)
+					return userEvents(contentOf(l.Attachment.Prompt))
 				case "auto-continuation":
 					return notice(textOf(l.Attachment.Prompt))
 				}
@@ -318,7 +384,7 @@ func (l line) events() (events []timeline.Event) {
 		// A failed request ends the turn with its error; claude -p writes no Stop after it.
 		if l.IsAPIError {
 			var text string
-			for _, b := range blocks(l.Message.Content) {
+			for _, b := range l.content().blocks {
 				text += b.Text
 			}
 			return []timeline.Event{{Kind: "result", OK: false, Error: text, Limit: l.Error == "rate_limit"}}
@@ -327,7 +393,7 @@ func (l line) events() (events []timeline.Event) {
 		if l.Message.Model == "<synthetic>" {
 			return nil
 		}
-		for _, b := range blocks(l.Message.Content) {
+		for _, b := range l.content().blocks {
 			switch {
 			case b.Type == "text" && b.Text != "":
 				events = append(events, timeline.Event{Kind: "assistant_text", Text: b.Text})
@@ -347,13 +413,14 @@ func (l line) events() (events []timeline.Event) {
 		case "task-notification":
 			return taskEnd(l.Message.Content)
 		case "auto-continuation":
-			return notice(textOf(l.Message.Content))
+			return notice(l.content().all())
 		default:
 			return nil
 		}
+		l.ToolUseResult = trimmed(l.ToolUseResult)
 		// A background call returns as it launches; it ends with its task notification.
 		if task, _, ok := l.background(); ok {
-			for _, b := range blocks(l.Message.Content) {
+			for _, b := range l.content().blocks {
 				if b.Type == "tool_result" {
 					events = append(events, timeline.Event{Kind: "tool_background", ToolUseID: b.ToolUseID, TaskID: task, Run: l.workflowRun()})
 				}
@@ -363,7 +430,7 @@ func (l line) events() (events []timeline.Event) {
 		if events, ok := l.bash(); ok {
 			return events
 		}
-		events = userEvents(l.Message.Content)
+		events = userEvents(l.content())
 		if task := l.resumed(); task != "" {
 			events = append(events, timeline.Event{Kind: "tool_resumed", TaskID: task})
 		}
@@ -383,7 +450,7 @@ func (l line) overridesStopHook() bool {
 
 // cause is why Claude goes on without a prompt, from a line the harness writes to set it going, or "".
 func (l line) cause() string {
-	text := textOf(l.Message.Content)
+	text := l.content().all()
 	switch {
 	case l.TurnOrigin == "scheduled":
 		return "Scheduled: " + firstLine(text)
@@ -422,8 +489,8 @@ func (l line) localOutput() (string, bool) {
 		if json.Unmarshal(l.Content, &text) != nil {
 			return "", false
 		}
-	case l.Type == "user" && !l.IsMeta && strings.HasPrefix(textOf(l.Message.Content), "<local-command-std"):
-		text = textOf(l.Message.Content)
+	case l.Type == "user" && !l.IsMeta && strings.HasPrefix(l.content().all(), "<local-command-std"):
+		text = l.content().all()
 	default:
 		return "", false
 	}
@@ -434,22 +501,21 @@ func (l line) localOutput() (string, bool) {
 }
 
 func (l line) slashPrompt() string {
-	if text := textOf(l.Message.Content); !l.IsMeta && Command(text) {
+	if text := l.content().all(); !l.IsMeta && Command(text) {
 		return unwrapPastes(text)
 	}
 	return ""
 }
 
 func (l line) caveat() bool {
-	var text string
-	return l.IsMeta && json.Unmarshal(l.Message.Content, &text) == nil && strings.HasPrefix(text, "<local-command-caveat>")
+	return l.IsMeta && l.content().isText && strings.HasPrefix(l.content().text, "<local-command-caveat>")
 }
 
 // bash maps a bash mode line. Claude answers the command as it would a prompt,
 // so the command starts a turn, with a call that shows its output.
 func (l line) bash() ([]timeline.Event, bool) {
-	var text string
-	if json.Unmarshal(l.Message.Content, &text) != nil || !strings.HasPrefix(text, "<bash-") {
+	text := l.content().text
+	if !l.content().isText || !strings.HasPrefix(text, "<bash-") {
 		return nil, false
 	}
 	if strings.HasPrefix(text, "<bash-input>") {
@@ -460,6 +526,34 @@ func (l line) bash() ([]timeline.Event, bool) {
 	// Claude keeps no exit status, and many commands that work write to stderr.
 	out := strings.TrimSpace(tag(text, "bash-stdout") + "\n" + tag(text, "bash-stderr"))
 	return []timeline.Event{{Kind: "tool_end", ToolUseID: l.ParentUUID, OK: true, Output: &out}}, true
+}
+
+// trimmed is a call's result with only what background, workflowRun, resumed and stopped read of it, so each of them
+// doesn't go through a whole file or output again. One that is no object stays none.
+func trimmed(result json.RawMessage) json.RawMessage {
+	if len(result) == 0 {
+		return result
+	}
+	var r struct {
+		IsAsync          json.RawMessage `json:"isAsync,omitempty"`
+		AgentID          json.RawMessage `json:"agentId,omitempty"`
+		BackgroundTaskID json.RawMessage `json:"backgroundTaskId,omitempty"`
+		TaskID           json.RawMessage `json:"taskId,omitempty"`
+		TaskType         json.RawMessage `json:"taskType,omitempty"`
+		TimeoutMs        json.RawMessage `json:"timeoutMs,omitempty"`
+		RunID            json.RawMessage `json:"runId,omitempty"`
+		ResumedAgentID   json.RawMessage `json:"resumedAgentId,omitempty"`
+		StoppedID        json.RawMessage `json:"task_id,omitempty"`
+		StoppedType      json.RawMessage `json:"task_type,omitempty"`
+	}
+	if json.Unmarshal(result, &r) != nil {
+		return json.RawMessage("[]")
+	}
+	small, err := json.Marshal(r)
+	if err != nil {
+		return result
+	}
+	return small
 }
 
 // background says whether the call went on in the background, an agent launched async, a command or a monitor, and its task id.
@@ -663,11 +757,11 @@ func report(text string) string {
 	return text
 }
 
-func userEvents(content json.RawMessage) []timeline.Event {
-	var text string
+func userEvents(c *content) []timeline.Event {
+	text := c.text
 	var events []timeline.Event
-	if json.Unmarshal(content, &text) != nil {
-		for _, b := range blocks(content) {
+	if !c.isText {
+		for _, b := range c.blocks {
 			switch b.Type {
 			case "text":
 				text += b.Text
@@ -737,9 +831,9 @@ func unwrapPastes(text string) string {
 
 // pastedImages reads the line Claude writes after a prompt with pasted images, naming the file it saved each to,
 // as the list the desktop attaches images to a prompt with.
-func pastedImages(content json.RawMessage) []timeline.Event {
+func pastedImages(blocks []block) []timeline.Event {
 	var list []string
-	for _, b := range blocks(content) {
+	for _, b := range blocks {
 		path, ok := strings.CutPrefix(b.Text, "[Image: source: ")
 		path, closed := strings.CutSuffix(path, "]")
 		if !ok || !closed || b.Type != "text" {
@@ -766,13 +860,17 @@ func blocks(raw json.RawMessage) []block {
 	return bs
 }
 
-func textOf(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
+func contentOf(raw json.RawMessage) *content {
+	var l line
+	l.Message.Content = raw
+	return l.content()
+}
+
+func textOf(raw json.RawMessage) string { return contentOf(raw).all() }
+
+func textIn(blocks []block) string {
 	var texts []string
-	for _, b := range blocks(raw) {
+	for _, b := range blocks {
 		if b.Text != "" {
 			texts = append(texts, b.Text)
 		}
@@ -866,12 +964,16 @@ func tailFrom(ctx context.Context, path string, from int64, fn func([]byte)) {
 	if _, err := f.Seek(from, io.SeekStart); err != nil {
 		return
 	}
-	r := bufio.NewReader(f)
+	r := bufio.NewReaderSize(f, 64<<10)
 	var partial []byte
 	draining := false
 	for {
 		chunk, err := r.ReadBytes('\n')
-		partial = append(partial, chunk...)
+		if partial == nil {
+			partial = chunk
+		} else {
+			partial = append(partial, chunk...)
+		}
 		if err == nil {
 			fn(partial[:len(partial)-1])
 			partial = nil

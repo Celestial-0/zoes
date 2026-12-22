@@ -24,6 +24,9 @@ func TestSplitDropsTitleFill(t *testing.T) {
 	}
 }
 
+// groupUnder walks root's tree anew: what a Group must agree with.
+func groupUnder(pgid, root int) ([]int, error) { return walk(pgid, root) }
+
 func TestAGroupFindsItsMembersUnderItsShell(t *testing.T) {
 	pgid := start(t, "sh", "-c", "sleep 10 & sleep 10 & wait").Process.Pid
 	var g Group
@@ -128,6 +131,45 @@ func TestAGroupFindsAMemberLeftToInitUnseenByItsNextRescan(t *testing.T) {
 	}
 	if got, _ := g.Members(pgid, pgid, at.Add(GroupRescan)); !slices.Equal(got, all) {
 		t.Fatalf("the rescan = %v, want %v", got, all)
+	}
+}
+
+func TestAFirstLookReadsEveryProcessOnce(t *testing.T) {
+	if _, err := lastPid(); err != nil {
+		t.Skip("this kernel doesn't tell its last pid")
+	}
+	pgid := start(t, "sleep", "30").Process.Pid
+	var g Group
+	if _, err := g.Members(pgid, pgid, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if g.read.After(g.found) {
+		t.Fatal("the look read every process again after finding its tree among them")
+	}
+}
+
+func TestAGroupWhoseRescanTookAnothersReadIsDueAgainARescanAfterThatRead(t *testing.T) {
+	pgid := start(t, "sh", "-c", `sleep 1; sh -c "sleep 30 &"; exec sleep 30`).Process.Pid
+	var g, other Group
+	at := time.Now()
+	eventually(t, "the shell and its first sleep, under it", func() bool {
+		got, _ := g.Members(pgid, pgid, at)
+		return len(got) == 2 && !g.outside
+	})
+	// Another Group reads every process before the member is left to init, three seconds ago by the clock.
+	elsewhere := start(t, "sleep", "30").Process.Pid
+	if _, err := other.Members(elsewhere, elsewhere, at); err != nil {
+		t.Fatal(err)
+	}
+	all := leftOutside(t, pgid, 2)
+	table.mu.Lock()
+	g.read, g.found, table.read = g.read.Add(-4*time.Second), g.found.Add(-4*time.Second), table.read.Add(-3*time.Second)
+	table.mu.Unlock()
+	if got, _ := g.Members(pgid, pgid, at.Add(GroupRescan)); !slices.Equal(got, []int{pgid}) {
+		t.Fatalf("a rescan by a read from before the member left = %v, want only the shell", got)
+	}
+	if got, _ := g.Members(pgid, pgid, at.Add(GroupRescan+2*time.Second+100*time.Millisecond)); !slices.Equal(got, all) {
+		t.Fatalf("a rescan after that read = %v, want %v", got, all)
 	}
 }
 

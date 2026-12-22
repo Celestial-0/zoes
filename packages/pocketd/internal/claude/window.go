@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"encoding/json"
 	"strings"
 )
 
@@ -42,9 +41,12 @@ func ContextWindow(model, hook string, used int64) int64 {
 }
 
 // Tokens is the context a main-chain assistant line was answered from.
-func Tokens(raw []byte) (int64, bool) {
-	var l line
-	if json.Unmarshal(raw, &l) != nil || l.Type != "assistant" || l.IsSidechain || l.Message.Model == "<synthetic>" || l.Message.Usage == nil {
+func Tokens(raw []byte) (int64, bool) { return Parse(raw).Tokens() }
+
+// Tokens is Tokens of the line.
+func (p Line) Tokens() (int64, bool) {
+	l := &p.l
+	if !p.ok || l.Type != "assistant" || l.IsSidechain || l.Message.Model == "<synthetic>" || l.Message.Usage == nil {
 		return 0, false
 	}
 	u := l.Message.Usage

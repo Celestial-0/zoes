@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"pocketd/internal/agent"
 	"pocketd/internal/broker"
 	"pocketd/internal/claude"
+	"pocketd/internal/hub"
 	"pocketd/internal/ops"
 	"pocketd/internal/peer"
 	"pocketd/internal/proc"
@@ -108,6 +110,67 @@ func TestSessionStartBindsTheClaudeThatSentIt(t *testing.T) {
 	hook(pid+1, sessionStart("s2", transcript(t, "nested")))
 	if a, _ := agentIn(d, term); a.ProviderSessionID != "s1" {
 		t.Fatalf("a nested claude's hook took the agent: %+v", a)
+	}
+}
+
+func TestAClientReadingAlongIsNotDroppedAsALongTranscriptOpens(t *testing.T) {
+	const said = 1600 // past what the hub keeps for a client
+	line := func(text string) string {
+		return `{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"` + text + `"}]}}` + "\n"
+	}
+	for _, c := range []struct {
+		name        string
+		ofASubagent bool
+	}{
+		{name: "the agent's own"},
+		{name: "a sub-agent's", ofASubagent: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d, h := newDaemon(t), hub.New()
+			d.Agents = agent.NewRegistry(h)
+			_, pr := claudeIn(t, d)
+			dir := t.TempDir()
+			path := filepath.Join(dir, "s.jsonl")
+			if c.ofASubagent {
+				os.MkdirAll(filepath.Join(dir, "s", "subagents"), 0o700)
+				os.WriteFile(filepath.Join(dir, "s", "subagents", "agent-a1.meta.json"), []byte(`{"toolUseId":"t1"}`), 0o600)
+				os.WriteFile(filepath.Join(dir, "s", "subagents", "agent-a1.jsonl"), []byte(strings.Repeat(line("hi"), said)+line("the last")), 0o600)
+				os.WriteFile(path, []byte(userLine("go")+"\n"+`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Task","input":{}}]}}`+"\n"), 0o600)
+			} else {
+				os.WriteFile(path, []byte(strings.Repeat(userLine("hi")+"\n", said)+userLine("the last")+"\n"), 0o600)
+			}
+			subscribe := h.Subscribe
+			if c.ofASubagent {
+				subscribe = h.SubscribeSubagents
+			}
+			msgs, stop := subscribe()
+			defer stop()
+			hookFrom(d, pr, sessionStart("s1", path))
+			if problem := readAlongToTheLast(msgs); problem != "" {
+				t.Fatal(problem)
+			}
+		})
+	}
+}
+
+// readAlongToTheLast takes msgs as a client slower than a replay does, until the item that says "the last", and says
+// what kept it from that item.
+func readAlongToTheLast(msgs <-chan []byte) (problem string) {
+	for limit := time.After(20 * time.Second); ; {
+		// At a pace no timer stretches: a sleep this short can take ten times as long.
+		for took := time.Now(); time.Since(took) < 100*time.Microsecond; {
+		}
+		select {
+		case raw, ok := <-msgs:
+			if !ok {
+				return "the client was dropped"
+			}
+			if bytes.Contains(raw, []byte("the last")) && bytes.Contains(raw, []byte("agent.stream")) {
+				return ""
+			}
+		case <-limit:
+			return "the last item never came"
+		}
 	}
 }
 

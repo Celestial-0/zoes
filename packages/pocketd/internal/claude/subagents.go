@@ -21,10 +21,11 @@ const scan = 500 * time.Millisecond
 // MapSubagent returns the events one line of a sub-agent's transcript adds,
 // tagged with parent, the tool call that spawned it.
 func MapSubagent(raw []byte, parent string) []timeline.Event {
-	var l line
-	if json.Unmarshal(raw, &l) != nil {
+	p := Parse(raw)
+	if !p.ok {
 		return nil
 	}
+	l := p.l
 	// A fork's transcript opens by replaying the call that spawned it and its result; only the parent's transcript runs that call.
 	events := slices.DeleteFunc(l.events(), func(e timeline.Event) bool { return e.ToolUseID == parent })
 	for i := range events {
@@ -343,7 +344,7 @@ func workflowRuns(path string) map[string]string {
 			return
 		}
 		if run := l.workflowRun(); run != "" {
-			for _, b := range blocks(l.Message.Content) {
+			for _, b := range l.content().blocks {
 				if b.Type == "tool_result" {
 					runs[b.ToolUseID] = run
 				}
