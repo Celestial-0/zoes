@@ -5,6 +5,7 @@ use gpui_kit::*;
 use std::hash::Hash;
 use std::rc::Rc;
 use theme::*;
+use ui::nested_scroll::inner_wheel;
 
 const ROW: f32 = 26.;
 /// The rows a menu shows before it scrolls.
@@ -90,6 +91,10 @@ pub(crate) fn shuts<E: InteractiveElement>(menu: E, id: &'static str, cx: &mut C
     }))
 }
 
+pub(crate) fn keeps_wheel(list: UniformList, d: &Settings) -> UniformList {
+    list.track_scroll(&d.menu_scroll).on_scroll(inner_wheel(&d.menu_scroll.0.borrow().base_handle, &d.menu_wheel, &d.reach.wheeled))
+}
+
 /// `trigger` opening a menu while `settings.menu` is `id`; `pick` gets the chosen value. An agent can list hundreds of
 /// models, so `rows` are made only once the menu is open and again when `from` changes, and only those in view are built.
 #[expect(clippy::too_many_arguments, reason = "a view helper takes each part it draws")]
@@ -134,7 +139,9 @@ pub(crate) fn dropdown(
             ))
         }
     };
-    let fit = |list: UniformList| list.with_sizing_behavior(ListSizingBehavior::Infer).with_width_from_item(widest).min_w(px(172.)).max_h(px(ROW * ROWS));
+    let fit = |list: UniformList| {
+        keeps_wheel(list, d).with_sizing_behavior(ListSizingBehavior::Infer).with_width_from_item(widest).min_w(px(172.)).max_h(px(ROW * ROWS))
+    };
     let list = pick_list(SharedString::from(format!("{id}-options")), count, &d.menu_scroll, shuts(ui::pop(div()).p(px(4.)), id, cx), fit, line, cx);
     let menu = ui::menu_in(SharedString::from(format!("{id}-menu-in")), list);
     div().relative().child(trigger).child(ui::dropdown_right(30., menu))

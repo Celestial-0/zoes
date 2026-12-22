@@ -379,6 +379,7 @@ pub(super) fn font_row(d: &mut Settings, setting: &'static Setting, menu: &'stat
     )
     .w(px(220.))
     .h(px(26. * count.min(12) as f32));
+    let rows = dropdown::keeps_wheel(rows, d);
     let list = ui::menu_in(SharedString::from(format!("{}-menu-in", setting.id)), dropdown::shuts(ui::pop(div()).p(px(4.)), setting.id, cx).child(rows));
     row(setting.label, setting.hint, div().relative().child(button).child(ui::dropdown_right(30., list)))
 }

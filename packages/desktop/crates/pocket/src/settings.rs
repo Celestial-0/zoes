@@ -419,9 +419,10 @@ pub struct Settings {
     pub(crate) fonts: Vec<String>,
     /// The terminal colour being edited.
     swatch: Option<terminal::Swatch>,
-    /// The open model or effort menu's rows, and where it's scrolled to.
+    /// The open menu's rows, and where it's scrolled to.
     pub(crate) menu_rows: crate::pick_menu::Memo<Vec<dropdown::Row>>,
     pub(crate) menu_scroll: UniformListScrollHandle,
+    menu_wheel: ui::nested_scroll::Wheeled,
     launch: provider::LaunchFields,
     /// What the Agents page remembers of itself.
     agents_view: agents::View,
@@ -516,6 +517,7 @@ impl Settings {
             swatch: None,
             menu_rows: Default::default(),
             menu_scroll: Default::default(),
+            menu_wheel: Default::default(),
             launch,
             agents_view: Default::default(),
             starting: None,
