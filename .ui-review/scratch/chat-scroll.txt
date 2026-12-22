@@ -1,0 +1,7 @@
+# A 1200-item chat scrolled back over, 300 frames.
+fixture chat
+env FIXTURE_CHAT=perf-1200
+chat
+wait 2000
+bench-scroll 720 450 0 40
+shot chat-scrolled

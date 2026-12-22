@@ -1,0 +1,5 @@
+fixture sessions
+env FIXTURE_SESSIONS=60 FIXTURE_CHANGED=1200
+bench
+wait 500
+shot bench

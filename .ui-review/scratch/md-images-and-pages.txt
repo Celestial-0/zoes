@@ -1,0 +1,8 @@
+fixture chat
+env FIXTURE_CHAT=images-and-pages
+chat
+wait 1200
+shot md-images-and-pages
+chat-top
+wait 600
+shot md-images-and-pages-top

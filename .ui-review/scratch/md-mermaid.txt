@@ -1,0 +1,8 @@
+fixture chat
+env FIXTURE_CHAT=mermaid
+chat
+wait 1200
+shot md-mermaid
+chat-top
+wait 600
+shot md-mermaid-top

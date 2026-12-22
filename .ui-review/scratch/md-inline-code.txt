@@ -1,0 +1,8 @@
+fixture chat
+env FIXTURE_CHAT=inline-code
+chat
+wait 1200
+shot md-inline-code
+chat-top
+wait 600
+shot md-inline-code-top
