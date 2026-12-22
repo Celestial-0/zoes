@@ -301,13 +301,17 @@ pub(crate) fn render_in_page(
         body_font_size(node_cx, window),
         style.paragraph_gap().to_pixels(rem_size),
     );
-    let space = space_above(
-        margin,
-        place.first,
-        matches!(block, BlockNode::Heading { .. }),
-        place.blank_lines,
-        window.line_height(),
-    );
+    let space = if block.drew_nothing() {
+        Pixels::ZERO
+    } else {
+        space_above(
+            margin,
+            place.first,
+            matches!(block, BlockNode::Heading { .. }),
+            place.blank_lines,
+            window.line_height(),
+        )
+    };
     let padding = style.content_padding();
     div()
         .w_full()

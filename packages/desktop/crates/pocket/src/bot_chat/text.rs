@@ -77,7 +77,7 @@ pub(super) fn prose(key: &str, text: String, bots: &[(String, String, Look)], fo
             crate::chat::markdown::style()
                 .with_foreground(ink.into())
                 .with_muted_foreground(TEXT_2.into())
-                .with_strong(ink.into())
+                .with_strong(HighlightStyle::color(ink.into()))
                 .with_link(ink.into())
                 .with_link_underline(TEXT_2.into())
                 .with_list_marker(ink.into())

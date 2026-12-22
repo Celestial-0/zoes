@@ -10,11 +10,10 @@ use std::{
 use gpui::{
     AnyElement, App, Axis, Bounds, ClipboardItem, DefiniteLength, Element, ElementId, FontStyle,
     FontWeight, GlobalElementId, HighlightStyle, Hsla, Image, ImageFormat, ImageSource,
-    InspectorElementId, InteractiveElement as _, IntoElement, LayoutId, MouseButton, ObjectFit,
-    Overflow, ParentElement, Pixels, Point, Refineable as _, ScrollHandle, SharedString, SharedUri,
-    StatefulInteractiveElement, StyleRefinement, Styled, StyledImage as _, TextAlign,
-    TextStyleRefinement, WhiteSpace, Window, div, img, prelude::FluentBuilder as _, px, relative,
-    rems,
+    InspectorElementId, InteractiveElement as _, IntoElement, LayoutId, MouseButton, Overflow,
+    ParentElement, Pixels, Point, Refineable as _, ScrollHandle, SharedString, SharedUri,
+    StatefulInteractiveElement, StyleRefinement, Styled, TextAlign, TextStyleRefinement,
+    WhiteSpace, Window, div, img, prelude::FluentBuilder as _, px, relative, rems,
 };
 use markdown::mdast;
 
@@ -25,15 +24,13 @@ use crate::{
         CodeBlockActionsFn, CodeBlockHighlighterFn, Link, LinkClickHandlerFn, LinkFn,
         MarkdownExtensions, MarkdownNode, TableActionsFn, TaskToggleEvent, TaskToggleHandlerFn,
         document::NodeRenderOptions,
-        hit_test::PaintedImage,
         inline::{
             Inline, InlineHighlight, InlineState, code_insets, combine_highlights, fade_highlights,
             foreground_highlights, point_in_text_selection, text_runs, text_size_ranges,
         },
-        inline_flow::{BrokenImage, InlineFlow, InlineFlowItem, slice_ranges},
-        range_highlight::{RangeHighlightFrame, RevealAt, RevealRequest},
+        inline_flow::{InlineFlow, InlineFlowItem, slice_ranges},
+        range_highlight::{RangeHighlightFrame, RangePaint, RevealAt, RevealRequest},
         stream_fade::{StreamFadeFrame, TextLeafKey},
-        text_view::linked_image,
     },
     theme::ActiveTheme as _,
 };
@@ -143,6 +140,9 @@ pub enum BlockNode {
 pub struct BlockState {
     // None is unobserved, allowing virtualized copy to include enclosed blocks.
     selection: Arc<Mutex<Option<BlockSelection>>>,
+    /// Whether the plugin drew nothing (zero height) when last laid out. An
+    /// empty block takes no gap below it, like `display: none` in a browser.
+    empty: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,6 +152,15 @@ enum BlockSelection {
 }
 
 impl BlockState {
+    fn is_empty(&self) -> bool {
+        self.empty.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Records whether the block drew nothing; returns `true` when that changed.
+    fn set_empty(&self, empty: bool) -> bool {
+        self.empty.swap(empty, std::sync::atomic::Ordering::Relaxed) != empty
+    }
+
     fn selection(&self) -> Option<BlockSelection> {
         self.selection.lock().ok().and_then(|selection| *selection)
     }
@@ -337,6 +346,11 @@ impl Element for CustomBlockElement {
         cx: &mut App,
     ) {
         self.content.prepaint(window, cx);
+        // The gap below the block is chosen when it renders, so a change in
+        // emptiness is applied on the next frame.
+        if self.state.set_empty(bounds.size.height <= Pixels::ZERO) {
+            window.refresh();
+        }
         if let Some(reveal) = &self.reveal {
             // A list scrolls to its edge, which layout may miss by a fraction of
             // a pixel.
@@ -1297,7 +1311,8 @@ fn set_leaf_key(state: &mut Arc<Mutex<InlineState>>, key: u64) {
         selection_rows: None,
         cleanup_senders: Vec::new(),
         hovered_link: None,
-        ..Default::default()
+        selection: None,
+        link_focus: Vec::new(),
     }));
 }
 
@@ -2470,6 +2485,7 @@ struct TableColumnWidths {
     rem_size: Pixels,
     mono_family: SharedString,
     inline_code: HighlightStyle,
+    strong: HighlightStyle,
     /// Maxima from ordinary text only. Custom cells may shrink after an update.
     widths: Vec<f32>,
     custom_cells: Vec<(usize, usize)>,
@@ -3271,9 +3287,6 @@ pub(crate) struct NodeContext {
     pub(crate) body_font_size: Pixels,
     /// The directory relative image URLs resolve against; see [`ImageNode::source`].
     pub(crate) image_base: Option<Arc<Path>>,
-    /// Whether the view records what it paints for hit testing, which an
-    /// image outside an inline flow needs an element of its own for.
-    pub(crate) hit_testable: bool,
 }
 
 impl NodeContext {
@@ -3329,7 +3342,7 @@ impl NodeContext {
 
     /// The range highlight backgrounds of the text leaf `key`, in its
     /// rendered byte space.
-    fn range_backgrounds(&self, key: Option<TextLeafKey>) -> &[(Range<usize>, Hsla)] {
+    fn range_backgrounds(&self, key: Option<TextLeafKey>) -> &[(Range<usize>, RangePaint)] {
         match (&self.range_highlights, key) {
             (Some(frame), Some(key)) => frame.backgrounds(key),
             _ => &[],
@@ -3394,7 +3407,7 @@ pub(crate) fn mark_highlight(mark: &TextMark, node_cx: &NodeContext, cx: &App) -
     let mut highlight = HighlightStyle::default();
     if mark.bold {
         highlight.font_weight = Some(FontWeight::SEMIBOLD);
-        highlight.color = node_cx.style.strong();
+        highlight = highlight.highlight(node_cx.style.strong_highlight());
     }
     if mark.italic {
         highlight.font_style = Some(FontStyle::Italic);
@@ -3545,7 +3558,6 @@ impl Paragraph {
         _window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let children = &self.children;
         let fades = node_cx.stream_fades(fade_key);
         let backgrounds = node_cx.range_backgrounds(fade_key);
 
@@ -3559,152 +3571,30 @@ impl Paragraph {
             .into_any_element();
         }
 
-        let has_image = children.iter().any(|child| child.image.is_some());
         // Text alone is one `Inline`, which needs no box of its own, and its
-        // text, highlights and links are cached across frames.
-        if !has_image {
-            let (text, highlights, links) = self.plain_render(node_cx, cx);
-            // An editor leaf is laid out even when empty, so the editor gets
-            // a line box for the caret.
-            if text.is_empty() && self.leaf_key().is_none() {
-                return div().into_any_element();
-            }
-            let highlights = fade_highlights(highlights, &slice_fades(fades, 0, text.len()));
-            let backgrounds = slice_backgrounds(backgrounds, 0, text.len());
-            let reveal = node_cx.reveal_at(fade_key, 0, text.len());
-            if let Ok(mut state) = self.state.lock() {
-                state.set_text(text);
-            }
-            return Inline::new(
-                self.state.clone(),
-                links,
-                highlights,
-                node_cx.link_click_handler.clone(),
-            )
-            .range_backgrounds(backgrounds)
-            .reveal(reveal)
-            .into_any_element();
+        // text, highlights and links are cached across frames. A paragraph
+        // with an image always takes the flow above.
+        let (text, highlights, links) = self.plain_render(node_cx, cx);
+        // An editor leaf is laid out even when empty, so the editor gets
+        // a line box for the caret.
+        if text.is_empty() && self.leaf_key().is_none() {
+            return div().into_any_element();
         }
-
-        let mut child_nodes: Vec<AnyElement> = vec![];
-
-        let mut text = String::new();
-        let mut highlights: Vec<(Range<usize>, InlineHighlight)> = vec![];
-        let mut links: Vec<(Range<usize>, LinkMark)> = vec![];
-        let mut offset = 0;
-        // Where `text` starts in the paragraph's whole rendered text, which
-        // is the byte space the fade ranges use.
-        let mut consumed = 0;
-
-        for (ix, inline_node) in children.iter().enumerate() {
-            let text_len = inline_node.text.len();
-            text.push_str(&inline_node.text);
-
-            if let Some(image) = &inline_node.image {
-                if text.len() > 0 {
-                    if let Ok(mut state) = inline_node.state.lock() {
-                        state.set_text(text.clone().into());
-                    }
-                    child_nodes.push(
-                        Inline::new(
-                            inline_node.state.clone(),
-                            links.clone(),
-                            fade_highlights(
-                                highlights.clone(),
-                                &slice_fades(fades, consumed, consumed + text.len()),
-                            ),
-                            node_cx.link_click_handler.clone(),
-                        )
-                        .range_backgrounds(slice_backgrounds(
-                            backgrounds,
-                            consumed,
-                            consumed + text.len(),
-                        ))
-                        .reveal(node_cx.reveal_at(fade_key, consumed, consumed + text.len()))
-                        .into_any_element(),
-                    );
-                }
-                let link_click_handler = node_cx.link_click_handler.clone();
-                let image_link = image.link.as_ref().and_then(|link| node_cx.link(link, cx));
-                let alt = image.alt.clone().unwrap_or_default();
-                let element = img(node_cx.image_source(image))
-                    .id(ix)
-                    .object_fit(ObjectFit::Contain)
-                    .max_w(relative(1.))
-                    .rounded(px(8.))
-                    .when_some(image.width, |this, width| this.w(width))
-                    .when_some(image.height, |this, height| this.h(height))
-                    .with_fallback(move || BrokenImage::new(alt.clone()).into_any_element())
-                    .when_some(image_link, |this, link| {
-                        linked_image(this, link.url, link_click_handler.clone())
-                    })
-                    .into_any_element();
-                child_nodes.push(match image.span {
-                    Some(span) if node_cx.hit_testable => {
-                        PaintedImage::new(element, span.start..span.end).into_any_element()
-                    }
-                    _ => element,
-                });
-
-                consumed += text.len();
-                text.clear();
-                links.clear();
-                highlights.clear();
-                offset = 0;
-            } else {
-                let mut node_highlights = vec![];
-                for (range, style) in &inline_node.marks {
-                    let inner_range = (offset + range.start)..(offset + range.end);
-                    let mut highlight = mark_highlight(style, node_cx, cx);
-
-                    if let Some(link_mark) = style.link.as_ref()
-                        && let Some(link) = node_cx.link(link_mark, cx)
-                    {
-                        style_link(&mut highlight.style, style, &node_cx.style);
-                        links.push((inner_range.clone(), link));
-                    }
-
-                    node_highlights.push((inner_range, highlight));
-                }
-
-                append_node_highlights(&mut highlights, node_highlights);
-                offset += text_len;
-            }
+        let highlights = fade_highlights(highlights, &slice_fades(fades, 0, text.len()));
+        let backgrounds = slice_backgrounds(backgrounds, 0, text.len());
+        let reveal = node_cx.reveal_at(fade_key, 0, text.len());
+        if let Ok(mut state) = self.state.lock() {
+            state.set_text(text);
         }
-
-        // Add the last text node
-        if text.len() > 0 {
-            let text_end = consumed + text.len();
-            let highlights = fade_highlights(highlights, &slice_fades(fades, consumed, text_end));
-            if let Ok(mut state) = self.state.lock() {
-                state.set_text(text.into());
-            }
-            child_nodes.push(
-                Inline::new(
-                    self.state.clone(),
-                    links,
-                    highlights,
-                    node_cx.link_click_handler.clone(),
-                )
-                .range_backgrounds(slice_backgrounds(backgrounds, consumed, text_end))
-                .reveal(node_cx.reveal_at(fade_key, consumed, text_end))
-                .into_any_element(),
-            );
-        }
-
-        // Text alone is one `Inline`, which needs no box of its own. Images
-        // keep an identified box: an image's element state is its animation,
-        // and the box scopes that state per paragraph.
-        if !has_image {
-            return child_nodes
-                .pop()
-                .unwrap_or_else(|| div().into_any_element());
-        }
-
-        div()
-            .id(self.element_id(fade_key))
-            .children(child_nodes)
-            .into_any_element()
+        Inline::new(
+            self.state.clone(),
+            links,
+            highlights,
+            node_cx.link_click_handler.clone(),
+        )
+        .range_backgrounds(backgrounds)
+        .reveal(reveal)
+        .into_any_element()
     }
 
     /// The element id of this paragraph when it needs one: an inline flow,
@@ -3730,25 +3620,15 @@ impl Paragraph {
     }
 
     fn should_render_inline_flow(&self) -> bool {
-        let images = self
-            .children
-            .iter()
-            .filter(|child| child.image.is_some())
-            .count();
-        let has_text = self.children.iter().any(|child| !child.text.is_empty());
-        // An editor leaf with an image always uses the flow, which reports
-        // its pieces to the editor (an image-only paragraph would otherwise
-        // take the plain image path, which reports nothing).
-        if images > 0 && self.leaf_key().is_some() {
-            return true;
-        }
-        // Images are inline content: several of them share a line, as words
-        // do, even with nothing between them. The plain path stacks them.
+        let has_image = self.children.iter().any(|child| child.image.is_some());
+        // Images are inline content: they stand on the baseline of a line,
+        // as a browser draws `<img>`, so even a lone image has the line's
+        // room below the baseline under it (#4787), and several share a
+        // line, as words do. The plain path draws a bare image box.
         // A script mark needs the flow too: a plain `Inline` is one
         // `StyledText`, and its runs cannot change font size or baseline.
         self.children.iter().any(|child| child.custom.is_some())
-            || images > 1
-            || (images > 0 && has_text)
+            || has_image
             || self.children.iter().any(|child| {
                 child
                     .marks
@@ -3765,7 +3645,7 @@ impl Paragraph {
         &self,
         leaf_key: Option<TextLeafKey>,
         fades: &[(Range<usize>, f32)],
-        backgrounds: &[(Range<usize>, Hsla)],
+        backgrounds: &[(Range<usize>, RangePaint)],
         node_cx: &NodeContext,
         cx: &mut App,
     ) -> Vec<InlineFlowItem> {
@@ -3992,6 +3872,13 @@ fn heading_size(level: u8, style: &TextViewStyle) -> Pixels {
     })
 }
 
+impl BlockNode {
+    /// Whether this is a custom block whose plugin drew nothing when last laid out, which takes no room.
+    pub(crate) fn drew_nothing(&self) -> bool {
+        matches!(self, BlockNode::Custom { state, .. } if state.is_empty())
+    }
+}
+
 /// The margin above `block` when it isn't the first in its column. Every
 /// block has a top margin only, so margins add up instead of collapsing.
 pub(crate) fn margin_top(
@@ -4004,6 +3891,7 @@ pub(crate) fn margin_top(
         BlockNode::Heading { level, .. } => {
             font_size * (9.6 / 14.) + heading_size(*level, style) * 0.5
         }
+        _ if block.drew_nothing() => Pixels::ZERO,
         BlockNode::Blockquote { alert: None, .. } => gap * 1.5,
         BlockNode::Blockquote { .. } | BlockNode::Table(_) | BlockNode::Custom { .. } => gap * 2.,
         BlockNode::Footnotes { .. } => font_size * 0.9 * 2.35,
@@ -4191,11 +4079,11 @@ fn slice_fades(
 /// The range highlight backgrounds overlapping `start..end`, rebased to
 /// start at `start`.
 fn slice_backgrounds(
-    backgrounds: &[(Range<usize>, Hsla)],
+    backgrounds: &[(Range<usize>, RangePaint)],
     start: usize,
     end: usize,
-) -> Vec<(Range<usize>, Hsla)> {
-    slice_ranges(backgrounds, start, end, |range, color| (range, *color))
+) -> Vec<(Range<usize>, RangePaint)> {
+    slice_ranges(backgrounds, start, end, |range, paint| (range, *paint))
 }
 
 /// A table column's cell widths for layout.
@@ -4237,6 +4125,7 @@ fn measure_table_columns(
     let rem_size = window.rem_size();
     let mono_family = cx.theme().tokens.typography.mono;
     let inline_code = node_cx.style.inline_code_highlight();
+    let strong = node_cx.style.strong_highlight();
     let cached = table.column_widths_cache.0.lock().ok().and_then(|cache| {
         cache
             .as_ref()
@@ -4246,6 +4135,7 @@ fn measure_table_columns(
                     && cached.rem_size == rem_size
                     && cached.mono_family == mono_family
                     && cached.inline_code == inline_code
+                    && cached.strong == strong
                     && cached.text_system == text_system_id(window)
             })
             .cloned()
@@ -4259,6 +4149,7 @@ fn measure_table_columns(
             rem_size,
             mono_family,
             inline_code,
+            strong,
             widths,
             custom_cells,
         });
@@ -4954,7 +4845,7 @@ impl BlockNode {
                     .whitespace_normal()
                     .text_size(heading_size(*level, style))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .when_some(style.strong(), |this, color| this.text_color(color))
+                    .when_some(style.strong_highlight().color, |this, color| this.text_color(color))
                     .map(|this| match style.heading_line_height(*level) {
                         Some(height) => this.line_height(height),
                         None => this.line_height(relative(1.25)),
@@ -5119,7 +5010,7 @@ impl BlockNode {
                     Some(rendered) => rendered,
                     None => div().child(node.as_text().to_string()).into_any_element(),
                 };
-                CustomBlockElement {
+                let block = CustomBlockElement {
                     content,
                     state: state.clone(),
                     reveal: node_cx.reveal_at(
@@ -5127,8 +5018,11 @@ impl BlockNode {
                         0,
                         1,
                     ),
+                };
+                match node_cx.style.block_style(node.name()) {
+                    Some(style) => div().refine_style(style).child(block).into_any_element(),
+                    None => block.into_any_element(),
                 }
-                .into_any_element()
             }
             BlockNode::Table { .. } => {
                 Self::render_table(self, &options, node_cx, window, cx).into_any_element()
@@ -5149,6 +5043,45 @@ impl BlockNode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strong_highlight_follows_the_style() {
+        let mut app = gpui::TestApp::new();
+        let mut window = app.open_window(|_, _| gpui::Empty);
+        window.update(|_, _, cx| {
+            cx.set_global(crate::Theme::default());
+            let strong = gpui::red();
+            let link = LinkMark {
+                url: "https://example.com".into(),
+                ..Default::default()
+            };
+            let paragraph = Paragraph {
+                children: vec![InlineNode::new("ab").marks(vec![
+                    (0..1, TextMark::default().bold()),
+                    (1..2, TextMark::default().bold().link(link)),
+                ])],
+                ..Default::default()
+            };
+
+            let style = TextViewStyle::default().with_strong(HighlightStyle {
+                color: Some(strong),
+                ..Default::default()
+            });
+            let link_color = style.link();
+            let styled = NodeContext {
+                style: Arc::new(style),
+                ..Default::default()
+            };
+            let (_, highlights, _) = paragraph.plain_render(&styled, cx);
+            assert_eq!(highlights[0].1.style.color, Some(strong));
+            // Bold link keeps the link color.
+            assert_eq!(highlights[1].1.style.color, Some(link_color));
+
+            // Unset, strong text keeps the surrounding color.
+            let (_, highlights, _) = paragraph.plain_render(&NodeContext::default(), cx);
+            assert_eq!(highlights[0].1.style.color, None);
+        });
+    }
 
     #[test]
     fn paragraph_highlights_preserve_overlaps_and_utf8_boundaries() {
@@ -7431,7 +7364,7 @@ mod tests {
 
         let mut node_cx = NodeContext::default();
         for (source, expected) in [
-            ("![a](a.png)", false),
+            ("![a](a.png)", true),
             ("![a](a.png)![b](b.png)", true),
             (
                 "[![a](a.png)](https://a.com)[![b](b.png)](https://b.com)",
@@ -7544,8 +7477,8 @@ mod tests {
         }
     }
 
-    /// A paragraph that is only an image takes the plain image path, not the
-    /// flow; when the image fails to load it still shows the broken image
+    /// A paragraph that is only an image takes the flow, like any image
+    /// (#4787); when the image fails to load it still shows the broken image
     /// icon and alt text in the paragraph's typography, instead of nothing.
     #[test]
     fn image_only_paragraph_that_fails_to_load_shows_its_alt_text() {
@@ -7578,7 +7511,7 @@ mod tests {
                             })
                         }));
                         let paragraph = image_paragraph("The build graph", "missing.png");
-                        assert!(!paragraph.should_render_inline_flow());
+                        assert!(paragraph.should_render_inline_flow());
                         window.with_text_style(
                             Some(style.subtract(&Default::default())),
                             |window| {
@@ -7621,7 +7554,12 @@ mod tests {
             expected.width > alt_width,
             "{expected:?} has room for the icon and the alt text"
         );
-        assert_eq!(laid_out.height, expected.height);
+        // The placeholder stands on the line's baseline, as a broken `<img>`
+        // does in a browser, so the line's room below it adds to its height.
+        assert!(
+            laid_out.height > expected.height,
+            "{laid_out:?} holds the broken image {expected:?} on a line"
+        );
         assert!(
             laid_out.width >= expected.width,
             "{laid_out:?} holds the broken image {expected:?}"
