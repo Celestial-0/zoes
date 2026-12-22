@@ -13,7 +13,7 @@ var (
 	// ErrAmbiguous: the chat saved several pages as designs and the user hasn't picked one.
 	ErrAmbiguous = errors.New("This chat saved several designs; the user picks one in Zoes Design")
 	// ErrAlreadyBound: the chat has a design, so it updates that one.
-	ErrAlreadyBound = errors.New("This chat already has a design; save with its expectedContentRev to update it")
+	ErrAlreadyBound = errors.New("This chat already has a design; read it, then save with its expectedDesignId and expectedContentRev to update it")
 )
 
 // Access is who an agent is: its chat, and the project that chat's folder belongs to, as the daemon resolved it.
@@ -140,9 +140,9 @@ func (s *Store) agentGet(a Access, withBody bool) (Summary, []byte, error) {
 	return d, []byte(html.String), nil
 }
 
-// AgentSave updates the chat's design, which must still be readID, the one the agent read: revision numbers alone
-// can't tell two designs apart.
-func (s *Store) AgentSave(a Access, readID string, expectedRev int64, doc []byte) (Result, error) {
+// AgentSave updates the chat's design, which must still be expectedID, the one the page was made from:
+// revision numbers alone can't tell two designs apart.
+func (s *Store) AgentSave(a Access, expectedID string, expectedRev int64, doc []byte) (Result, error) {
 	if !a.valid() || expectedRev < 1 {
 		return Result{}, ErrInvalid
 	}
@@ -154,7 +154,7 @@ func (s *Store) AgentSave(a Access, readID string, expectedRev int64, doc []byte
 		if err != nil {
 			return Result{}, nil, err
 		}
-		if id != readID {
+		if id != expectedID {
 			return Result{}, nil, ErrConflict
 		}
 		return s.saveRevision(tx, id, expectedRev, doc, Author{"agent", a.AgentID})

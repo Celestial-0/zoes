@@ -254,7 +254,8 @@ impl Desktop {
             Done::Unknown(Pending::Import { agent_id, call_id }) => {
                 self.page_saved(&agent_id, &call_id, Err("The connection dropped while saving. Try again.".to_string()), cx)
             }
-            Done::Acked { pending: Pending::Bind { .. }, .. } | Done::Unknown(Pending::Bind { .. }) => {}
+            Done::Unknown(Pending::Bind { .. }) => {}
+            Done::Acked { pending: pending @ Pending::Bind { .. }, .. } => self.design_bound(&pending, None, cx),
             Done::Refused { pending: pending @ Pending::Bind { .. }, code, message } => {
                 self.design_bound(&pending, Some(refusal(code, &message, verb(&pending))), cx)
             }

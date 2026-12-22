@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"pocketd/internal/design"
@@ -37,25 +36,6 @@ type Service struct {
 	Store   *design.Store
 	Router  *Router
 	Project func(cwd string) (string, bool)
-
-	mu sync.Mutex
-	// read is the design each chat last read from its start, or saved. It is lost on restart; the agent then reads again.
-	read map[string]string
-}
-
-func (s *Service) setRead(agentID, designID string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.read == nil {
-		s.read = map[string]string{}
-	}
-	s.read[agentID] = designID
-}
-
-func (s *Service) lastRead(agentID string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.read[agentID]
 }
 
 type Caller struct {
@@ -83,7 +63,10 @@ type ReadArgs struct {
 	Offset, Limit int
 	// ExpectedRev, when set, fails the read with a conflict if the design moved on.
 	ExpectedRev int64
-	Target      string
+	// ExpectedDesign is the DesignID the first slice came from. A later slice must name it: the chat may be bound to
+	// another design by then.
+	ExpectedDesign string
+	Target         string
 }
 
 // ReadResult is a slice of the design's HTML. The HTML is content the owner or another agent wrote: data, not
@@ -112,11 +95,14 @@ func (s *Service) Read(_ context.Context, c Caller, a ReadArgs) (ReadResult, err
 	if a.Offset < 0 || limit < 0 || limit > MaxReadBytes || (a.Target != "" && !proto.ValidSelector(a.Target)) {
 		return ReadResult{}, invalid("offset or limit out of range, or a bad target")
 	}
+	if a.Offset > 0 && a.ExpectedDesign == "" {
+		return ReadResult{}, invalid("a later slice needs expectedDesignId, the designId of the first")
+	}
 	d, doc, err := s.Store.AgentGet(access)
 	if err != nil {
 		return ReadResult{}, err
 	}
-	if a.ExpectedRev != 0 && a.ExpectedRev != d.ContentRev {
+	if (a.ExpectedDesign != "" && a.ExpectedDesign != d.ID) || (a.ExpectedRev != 0 && a.ExpectedRev != d.ContentRev) {
 		return ReadResult{}, design.ErrConflict
 	}
 	if a.Offset > len(doc) || (a.Offset < len(doc) && !utf8.RuneStart(doc[a.Offset])) {
@@ -136,7 +122,6 @@ func (s *Service) Read(_ context.Context, c Caller, a ReadArgs) (ReadResult, err
 		out.NextOffset = &end
 	}
 	if a.Offset == 0 {
-		s.setRead(c.AgentID, d.ID)
 		op := s.Router.Start(c.AgentID, d.ID, d.ContentRev)
 		op.Emit(proto.DesignPhaseInspect, a.Target, d.ContentRev)
 		op.Emit(proto.DesignPhaseDone, "", d.ContentRev)
@@ -151,7 +136,10 @@ type SaveArgs struct {
 	Title string
 	// ExpectedRev, when set, updates the bound design; unset creates one.
 	ExpectedRev *int64
-	Target      string
+	// ExpectedDesign is the DesignID the page was made from. An update must name it: revision numbers alone can't tell
+	// two designs apart.
+	ExpectedDesign string
+	Target         string
 }
 
 type SaveResult struct {
@@ -169,6 +157,9 @@ func (s *Service) Save(_ context.Context, c Caller, a SaveArgs) (SaveResult, err
 	if a.Target != "" && !proto.ValidSelector(a.Target) {
 		return SaveResult{}, invalid("bad target")
 	}
+	if (a.ExpectedRev == nil) != (a.ExpectedDesign == "") {
+		return SaveResult{}, invalid("an update needs both expectedDesignId and expectedContentRev, from the read the page was made from")
+	}
 	doc, err := document(a)
 	if err != nil {
 		return SaveResult{}, err
@@ -185,7 +176,6 @@ func (s *Service) Save(_ context.Context, c Caller, a SaveArgs) (SaveResult, err
 		if err != nil {
 			return SaveResult{}, err
 		}
-		s.setRead(c.AgentID, r.DesignID)
 		return SaveResult{DesignID: r.DesignID, Title: title, ContentRev: r.ContentRev, Created: true}, nil
 	}
 	if a.Title != "" {
@@ -197,7 +187,7 @@ func (s *Service) Save(_ context.Context, c Caller, a SaveArgs) (SaveResult, err
 	}
 	op := s.Router.Start(c.AgentID, d.ID, d.ContentRev)
 	op.Emit(proto.DesignPhaseEdit, a.Target, d.ContentRev)
-	r, err := s.Store.AgentSave(access, s.lastRead(c.AgentID), *a.ExpectedRev, doc)
+	r, err := s.Store.AgentSave(access, a.ExpectedDesign, *a.ExpectedRev, doc)
 	if err != nil {
 		op.Emit(proto.DesignPhaseFailed, "", d.ContentRev)
 		return SaveResult{}, err

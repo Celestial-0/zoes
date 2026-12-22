@@ -64,49 +64,69 @@ func TestAnAgentCreatesReadsAndUpdatesItsDesign(t *testing.T) {
 		t.Fatalf("read %+v, %v", got, err)
 	}
 	rev := int64(1)
-	up, err := w.svc.Save(t.Context(), w.caller("a1"), SaveArgs{HTML: "<h1>Kyoto 2</h1>", ExpectedRev: &rev})
+	up, err := w.svc.Save(t.Context(), w.caller("a1"), SaveArgs{HTML: "<h1>Kyoto 2</h1>", ExpectedDesign: r.DesignID, ExpectedRev: &rev})
 	if err != nil || up.ContentRev != 2 || up.DesignID != r.DesignID {
 		t.Fatalf("updated %+v, %v", up, err)
 	}
-	_, err = w.svc.Save(t.Context(), w.caller("a1"), SaveArgs{HTML: "<h1>again</h1>", ExpectedRev: &rev})
+	_, err = w.svc.Save(t.Context(), w.caller("a1"), SaveArgs{HTML: "<h1>again</h1>", ExpectedDesign: r.DesignID, ExpectedRev: &rev})
 	if !errors.Is(err, design.ErrConflict) {
 		t.Fatalf("stale save: %v", err)
 	}
 }
 
-func TestASaveAfterTheChatWasReboundConflictsEvenAtTheSameRevisionNumber(t *testing.T) {
+// rebind gives a1's chat a design at revision 1, then binds it to another one, also at revision 1.
+func (w *world) rebind(html, otherHTML string) (from, to design.Result) {
+	w.t.Helper()
+	from = w.create("a1", html)
+	to = w.create("a9", otherHTML)
+	if _, err := w.store.Bind(design.Access{AgentID: "a1", ProjectID: "p1"}, to.DesignID); err != nil {
+		w.t.Fatal(err)
+	}
+	return from, to
+}
+
+func TestASaveOfAPageReadBeforeARebindConflictsEvenAfterTheNewDesignIsRead(t *testing.T) {
 	w := newWorld(t)
-	w.create("a1", "<h1>Kyoto</h1>")
-	other, err := w.store.AgentCreate(design.Access{AgentID: "a9", ProjectID: "p1"}, "Other", []byte("<h1>Other</h1>"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	old, bound := w.rebind("<h1>Kyoto</h1>", "<h1>Other</h1>")
 	if _, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.store.Bind(design.Access{AgentID: "a1", ProjectID: "p1"}, other.DesignID); err != nil {
 		t.Fatal(err)
 	}
 	rev := int64(1)
-	save := SaveArgs{HTML: "<h1>Kyoto 2</h1>", ExpectedRev: &rev}
+	save := SaveArgs{HTML: "<h1>Kyoto 2</h1>", ExpectedDesign: old.DesignID, ExpectedRev: &rev}
 	if _, err := w.svc.Save(t.Context(), w.caller("a1"), save); !errors.Is(err, design.ErrConflict) {
-		t.Errorf("save over a design it never read: %v", err)
+		t.Errorf("save of the old design's page: %v", err)
 	}
-	// The rest of a paged read is not a read of the new design.
-	if _, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{Offset: 4, ExpectedRev: 1}); err != nil {
-		t.Fatal(err)
+	if d, doc, err := w.store.Get(bound.DesignID); err != nil || d.ContentRev != 1 || string(doc) != "<h1>Other</h1>" {
+		t.Fatalf("the bound design is now %+v %q, %v", d, doc, err)
 	}
-	if _, err := w.svc.Save(t.Context(), w.caller("a1"), save); !errors.Is(err, design.ErrConflict) {
-		t.Errorf("save after a later slice: %v", err)
+	save.ExpectedDesign = bound.DesignID
+	if r, err := w.svc.Save(t.Context(), w.caller("a1"), save); err != nil || r.DesignID != bound.DesignID || r.ContentRev != 2 {
+		t.Fatalf("save naming the bound design: %+v, %v", r, err)
 	}
-	if d, doc, err := w.store.Get(other.DesignID); err != nil || d.ContentRev != 1 || string(doc) != "<h1>Other</h1>" {
-		t.Fatalf("the other design is now %+v %q, %v", d, doc, err)
+}
+
+func TestALaterSliceConflictsOnceTheChatIsReboundEvenAtTheSameRevisionNumber(t *testing.T) {
+	w := newWorld(t)
+	old, bound := w.rebind("<h1>Kyoto</h1>", "<h1>Other</h1>")
+	if got, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{Offset: 4, ExpectedDesign: old.DesignID, ExpectedRev: 1}); !errors.Is(err, design.ErrConflict) {
+		t.Errorf("a later slice of the old design: %+v, %v", got, err)
 	}
-	if _, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{}); err != nil {
-		t.Fatal(err)
+	if got, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{Offset: 4, ExpectedDesign: bound.DesignID, ExpectedRev: 1}); err != nil || got.HTML != "Other</h1>" {
+		t.Errorf("a later slice of the bound design: %+v, %v", got, err)
 	}
-	if r, err := w.svc.Save(t.Context(), w.caller("a1"), save); err != nil || r.DesignID != other.DesignID {
-		t.Fatalf("save after reading the new design: %+v, %v", r, err)
+}
+
+func TestAnUpdateOrLaterSliceThatDoesNotNameItsDesignIsRefused(t *testing.T) {
+	w := newWorld(t)
+	made := w.create("a1", "<h1>Kyoto</h1>")
+	rev := int64(1)
+	for _, bad := range []SaveArgs{{HTML: "<p>x</p>", ExpectedRev: &rev}, {HTML: "<p>x</p>", ExpectedDesign: made.DesignID}} {
+		if _, err := w.svc.Save(t.Context(), w.caller("a1"), bad); !errors.Is(err, design.ErrInvalid) {
+			t.Errorf("save %+v: %v", bad, err)
+		}
+	}
+	if _, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{Offset: 4, ExpectedRev: 1}); !errors.Is(err, design.ErrInvalid) {
+		t.Errorf("read: %v", err)
 	}
 }
 
@@ -126,9 +146,9 @@ func TestACreateWithoutATitleTakesThePagesTitleElseUntitledDesign(t *testing.T) 
 
 func TestAnUpdateTakesNoTitleAndBadSavesAreRefused(t *testing.T) {
 	w := newWorld(t)
-	w.create("a1", "<p>x</p>")
+	made := w.create("a1", "<p>x</p>")
 	rev := int64(1)
-	if _, err := w.svc.Save(t.Context(), w.caller("a1"), SaveArgs{HTML: "<p>y</p>", Title: "New", ExpectedRev: &rev}); !errors.Is(err, design.ErrInvalid) {
+	if _, err := w.svc.Save(t.Context(), w.caller("a1"), SaveArgs{HTML: "<p>y</p>", Title: "New", ExpectedDesign: made.DesignID, ExpectedRev: &rev}); !errors.Is(err, design.ErrInvalid) {
 		t.Fatalf("update with a title: %v", err)
 	}
 	for _, bad := range []SaveArgs{{}, {HTML: "<p>x</p>", Path: "/x.html", Title: "T"}, {HTML: strings.Repeat("a", proto.MaxDesignDocument+1), Title: "T"}} {
@@ -178,11 +198,11 @@ func TestAnAgentInAnotherProjectCannotUseADesignItWasNeverBoundTo(t *testing.T) 
 func TestReadingPagesALargeDesignOnRuneBoundariesAtOneRevision(t *testing.T) {
 	w := newWorld(t)
 	doc := strings.Repeat("é", 300)
-	w.create("a1", doc)
+	made := w.create("a1", doc)
 	var got strings.Builder
 	var offset int
 	for range 10 {
-		page, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{Offset: offset, Limit: 101, ExpectedRev: 1})
+		page, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{Offset: offset, Limit: 101, ExpectedDesign: made.DesignID, ExpectedRev: 1})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -198,7 +218,7 @@ func TestReadingPagesALargeDesignOnRuneBoundariesAtOneRevision(t *testing.T) {
 	if got.String() != doc {
 		t.Fatalf("paged back %d bytes, want %d", got.Len(), len(doc))
 	}
-	if _, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{Offset: 1}); !errors.Is(err, design.ErrInvalid) {
+	if _, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{Offset: 1, ExpectedDesign: made.DesignID}); !errors.Is(err, design.ErrInvalid) {
 		t.Fatalf("an offset inside a character: %v", err)
 	}
 	if _, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{ExpectedRev: 5}); !errors.Is(err, design.ErrConflict) {
@@ -276,14 +296,14 @@ func TestReviewWithoutADesktopSaysSoAndFabricatesNothing(t *testing.T) {
 
 func TestAReviewOfARevisionThatWasSavedOverIsStale(t *testing.T) {
 	w := newWorld(t)
-	w.create("a1", "<h1>Kyoto</h1>")
+	made := w.create("a1", "<h1>Kyoto</h1>")
 	d := newDesktop()
 	t.Cleanup(w.router.Connect(d.Desktop))
 	w.router.Present(d.Desktop, "a1")
 	go func() {
 		req := d.nextReview(t)
 		rev := int64(1)
-		if _, err := w.svc.Save(context.Background(), w.caller("a1"), SaveArgs{HTML: "<h1>Kyoto 2</h1>", ExpectedRev: &rev}); err != nil {
+		if _, err := w.svc.Save(context.Background(), w.caller("a1"), SaveArgs{HTML: "<h1>Kyoto 2</h1>", ExpectedDesign: made.DesignID, ExpectedRev: &rev}); err != nil {
 			t.Error(err)
 		}
 		w.router.Answer(d.Desktop, req.ID, okResult(t, req))
@@ -374,7 +394,7 @@ func TestSavingTellsThePresentingDesktopWhatItDidAndWhereTheNewRevisionIs(t *tes
 	t.Cleanup(w.router.Connect(d.Desktop))
 	w.router.Present(d.Desktop, "a1")
 	rev := int64(1)
-	if _, err := w.svc.Save(t.Context(), w.caller("a1"), SaveArgs{HTML: "<h1>2</h1>", ExpectedRev: &rev, Target: "#hero h1"}); err != nil {
+	if _, err := w.svc.Save(t.Context(), w.caller("a1"), SaveArgs{HTML: "<h1>2</h1>", ExpectedDesign: made.DesignID, ExpectedRev: &rev, Target: "#hero h1"}); err != nil {
 		t.Fatal(err)
 	}
 	got := d.activity(t)
@@ -386,12 +406,12 @@ func TestSavingTellsThePresentingDesktopWhatItDidAndWhereTheNewRevisionIs(t *tes
 
 func TestAFailedSaveEndsItsActivityAsFailed(t *testing.T) {
 	w := newWorld(t)
-	w.create("a1", "<h1>Kyoto</h1>")
+	made := w.create("a1", "<h1>Kyoto</h1>")
 	d := newDesktop()
 	t.Cleanup(w.router.Connect(d.Desktop))
 	w.router.Present(d.Desktop, "a1")
 	stale := int64(9)
-	if _, err := w.svc.Save(t.Context(), w.caller("a1"), SaveArgs{HTML: "<h1>2</h1>", ExpectedRev: &stale}); !errors.Is(err, design.ErrConflict) {
+	if _, err := w.svc.Save(t.Context(), w.caller("a1"), SaveArgs{HTML: "<h1>2</h1>", ExpectedDesign: made.DesignID, ExpectedRev: &stale}); !errors.Is(err, design.ErrConflict) {
 		t.Fatalf("got %v", err)
 	}
 	if phases := phasesOf(d.activity(t)); len(phases) != 2 || phases[1] != "failed" {

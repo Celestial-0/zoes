@@ -25,6 +25,13 @@ fn shown_designs(w: &Workspace) -> Vec<Slot> {
     design_slots(w.shown().into_iter().map(|(_, t)| t.clone()))
 }
 
+/// The design the chat works on: the focused one, else the one it `was` while that still shows, else the first shown.
+pub(super) fn front_design(w: &Workspace, was: Option<&Slot>) -> Option<Slot> {
+    let shown = shown_designs(w);
+    let focused = design_slots(w.tree.focused().active().cloned().into_iter()).pop();
+    focused.as_ref().into_iter().chain(was).find(|s| shown.contains(s)).cloned().or_else(|| shown.first().cloned())
+}
+
 /// Of the panes `(slot, has unsaved work)`, those no tab holds: `(gone, kept)`, a pane with work being kept.
 fn unheld(panes: impl Iterator<Item = (Slot, bool)>, held: &[Slot]) -> (Vec<Slot>, Vec<Slot>) {
     let (mut gone, mut kept) = (Vec::new(), Vec::new());
@@ -289,14 +296,16 @@ impl Desktop {
             return;
         };
         self.design_bind_beside(slot, &agent, cx);
-        self.chat_draft_edit(&agent, cx, |d| d.pick_element(element));
+        if let Some(element) = self.browsers.design.update(cx, |d, _| d.agent.binds.pick(&agent, &slot.1, element)) {
+            self.chat_draft_edit(&agent, cx, |d| d.pick_element(element));
+        }
     }
 
     /// A revision landed: chips picked in older ones of this design name a document that is gone, whether or not its pane is open.
     fn retire_chips(&mut self, slot: &Slot, rev: i64, cx: &mut Context<Self>) {
-        self.chats.composer.update(cx, |c, cx| {
-            c.edit_drafts(cx, |d| super::chip::retire(&mut d.elements, |host, design| (host == slot.0 && design == slot.1).then_some(rev)));
-        });
+        let latest = |host: &str, design: &str| (host == slot.0 && design == slot.1).then_some(rev);
+        self.browsers.design.update(cx, |d, _| d.agent.binds.retire(latest));
+        self.chats.composer.update(cx, |c, cx| c.edit_drafts(cx, |d| super::chip::retire(&mut d.elements, latest)));
     }
 
     fn toggle_design_focus(&mut self, slot: &Slot, cx: &mut Context<Self>) {
@@ -524,11 +533,9 @@ impl Desktop {
             }
         }
         let catalog = &self.agents.design;
-        self.chats.composer.update(cx, |c, cx| {
-            c.edit_drafts(cx, |d| {
-                super::chip::retire(&mut d.elements, |host, design| catalog.design(design).filter(|r| host_of(r) == host).map(|r| r.content_rev));
-            });
-        });
+        let latest = |host: &str, design: &str| catalog.design(design).filter(|r| host_of(r) == host).map(|r| r.content_rev);
+        self.browsers.design.update(cx, |d, _| d.agent.binds.retire(latest));
+        self.chats.composer.update(cx, |c, cx| c.edit_drafts(cx, |d| super::chip::retire(&mut d.elements, latest)));
     }
 
     /// The connection came or went: panes with something unsaved say so, and read back what an unknown save did.
@@ -567,7 +574,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Alone, DESIGN_MIN_W, Held, Slot, chat_toggle, design_slots, is_narrow, seat, seat_beside_chat, shown_designs, unheld};
+    use super::{Alone, DESIGN_MIN_W, Held, Slot, chat_toggle, design_slots, front_design, is_narrow, seat, seat_beside_chat, shown_designs, unheld};
     use workspace::Tab;
     use workspace::tree::{Edge, Tree, UNIT};
 
@@ -592,6 +599,39 @@ mod tests {
         let (pane, _) = w.design_tab("local", "a").unwrap();
         w.open_design("local", "b", workspace::Place::Pane(Some(pane)));
         assert_eq!(shown_designs(&w), [slot("b")]);
+    }
+
+    #[test]
+    fn the_design_in_front_follows_the_tab_picked_and_the_one_a_closed_tab_reveals() {
+        let mut w = workspace::Workspace::default();
+        w.open_term("chat".into(), workspace::Place::Pane(None));
+        let chat = w.term_pane();
+        assert_eq!(front_design(&w, None), None);
+        w.open_design("local", "a", workspace::Place::Split(chat, Edge::Right));
+        let (pane, a) = w.design_tab("local", "a").unwrap();
+        w.open_design("local", "b", workspace::Place::Pane(Some(pane)));
+        assert_eq!(front_design(&w, Some(&slot("a"))), Some(slot("b")));
+        w.tree.select(pane, a);
+        assert_eq!(front_design(&w, Some(&slot("b"))), Some(slot("a")));
+        let (_, b) = w.design_tab("local", "b").unwrap();
+        w.tree.select(pane, b);
+        w.tree.take(pane, b);
+        w.tree.focus(chat);
+        assert_eq!(front_design(&w, Some(&slot("b"))), Some(slot("a")));
+    }
+
+    #[test]
+    fn with_two_designs_side_by_side_typing_in_the_chat_keeps_the_one_last_focused() {
+        let mut w = workspace::Workspace::default();
+        w.open_term("chat".into(), workspace::Place::Pane(None));
+        let chat = w.term_pane();
+        w.open_design("local", "a", workspace::Place::Split(chat, Edge::Right));
+        let (pane, _) = w.design_tab("local", "a").unwrap();
+        w.open_design("local", "b", workspace::Place::Split(pane, Edge::Right));
+        w.tree.focus(chat);
+        for id in ["a", "b"] {
+            assert_eq!(front_design(&w, Some(&slot(id))), Some(slot(id)));
+        }
     }
 
     fn chat_and_design() -> Tree<Tab> {

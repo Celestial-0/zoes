@@ -1,12 +1,12 @@
 //! An agent's Design tools on this desktop: which chat each open design is bound to, the pictures it asks for of a
 //! revision, and the activity its pointer follows. The decisions are in `agents::design::agent` and `follow`.
 
-use super::pane::Slot;
+use super::pane::{Slot, front_design};
 use crate::desktop::Desktop;
 use agents::design::Pending;
 use agents::design::agent::{Activity, Answer, DEADLINE_MARGIN_MS, Incoming, Measured, Rect, Review, Shot, Shown, Verdict, Viewport, judge};
 use gpui_kit::{App, AppContext as _, Context, Task, Window};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -27,6 +27,10 @@ struct Entry {
 #[derive(Default)]
 pub(crate) struct Binds {
     by_chat: HashMap<String, Entry>,
+    /// The chat and design pairs pocketd has accepted.
+    accepted: HashSet<(String, String)>,
+    /// Elements picked before pocketd answered, by chat and design: another project's source must not reach a chat it refuses.
+    held: HashMap<(String, String), Vec<web::Element>>,
 }
 
 impl Binds {
@@ -58,8 +62,35 @@ impl Binds {
         }
     }
 
+    /// Gives `element` back when `chat` may have it now, else holds it until pocketd accepts the bind.
+    pub(crate) fn pick(&mut self, chat: &str, design: &str, element: web::Element) -> Option<web::Element> {
+        let pair = (chat.to_string(), design.to_string());
+        if self.accepted.contains(&pair) {
+            return Some(element);
+        }
+        self.held.entry(pair).or_default().push(element);
+        None
+    }
+
+    /// pocketd accepted the bind: the elements that waited for it.
+    fn accepted(&mut self, chat: &str, design: &str) -> Vec<web::Element> {
+        let pair = (chat.to_string(), design.to_string());
+        let held = self.held.remove(&pair).unwrap_or_default();
+        self.accepted.insert(pair);
+        held
+    }
+
+    pub(crate) fn retire(&mut self, latest: impl Fn(&str, &str) -> Option<i64>) {
+        for elements in self.held.values_mut() {
+            super::chip::retire(elements, &latest);
+        }
+    }
+
     /// pocketd refused: the chat isn't bound to it, and isn't asked again.
     pub(crate) fn refused(&mut self, chat: &str, design: &str) {
+        let pair = (chat.to_string(), design.to_string());
+        self.accepted.remove(&pair);
+        self.held.remove(&pair);
         if self.by_chat.get(chat).is_some_and(|e| e.design == design) {
             self.by_chat.remove(chat);
         }
@@ -72,7 +103,18 @@ impl Binds {
     /// Forgets the chats whose design is not open any more.
     pub(crate) fn keep_open(&mut self, open: impl Fn(&str) -> bool) {
         self.by_chat.retain(|_, e| open(&e.design));
+        self.accepted.retain(|(_, design)| open(design));
+        self.held.retain(|(_, design), _| open(design));
     }
+}
+
+/// The design in front, and what decides the chat it belongs to.
+#[derive(Clone, PartialEq)]
+struct Pairing {
+    tree: String,
+    slot: Slot,
+    session: Option<String>,
+    target: Option<String>,
 }
 
 enum Job {
@@ -89,6 +131,7 @@ enum Job {
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) binds: Binds,
+    paired: Option<Pairing>,
     reviews: HashMap<String, Job>,
 }
 
@@ -156,6 +199,33 @@ impl Desktop {
     pub(crate) fn design_bind_beside(&mut self, slot: &Slot, agent: &str, cx: &mut Context<Self>) {
         self.browsers.design.update(cx, |d, _| d.agent.binds.want(agent, &slot.1));
         self.flush_binds(cx);
+    }
+
+    /// Binds the chat to the design in front when either changed, as by a tab picked or closed.
+    ///
+    /// Runs every frame, as tabs change from many places; the chat is looked up only on a change.
+    pub(crate) fn pair_design(&mut self, cx: &mut Context<Self>) {
+        let design = self.browsers.design.clone();
+        if design.read(cx).editors.is_empty() {
+            return;
+        }
+        let Some(tree) = self.session_tree(cx) else { return };
+        let was = design.read(cx).agent.paired.clone();
+        let Some(slot) = self.workspaces.read(cx).get(&tree).and_then(|w| front_design(w, was.as_ref().map(|p| &p.slot))) else { return };
+        if !design.read(cx).editors.contains_key(&slot) {
+            return;
+        }
+        let session = self.session().filter(|s| self.agents.get(s).is_some()).map(str::to_string);
+        let now = Pairing { tree, slot, session, target: self.chat.read(cx).target.clone() };
+        if was.as_ref() == Some(&now) {
+            return;
+        }
+        if let Some(chat) = self.design_chat(cx)
+            && design.read(cx).agent.binds.design_of(&chat) != Some(now.slot.1.as_str())
+        {
+            self.design_bind_beside(&now.slot, &chat, cx);
+        }
+        design.update(cx, |d, _| d.agent.paired = Some(now));
     }
 
     fn flush_binds(&mut self, cx: &mut Context<Self>) {
@@ -333,11 +403,23 @@ impl Desktop {
         design.update(cx, |d, _| _ = d.agent.reviews.insert(id, Job::Running { _task: task }));
     }
 
-    /// pocketd answered a bind: a refusal says on the pane that this chat can't use the design.
+    /// pocketd answered a bind: the chat gets the elements that waited for it, or a refusal takes back those it has and says so on the pane.
     pub(super) fn design_bound(&mut self, pending: &Pending, refused: Option<String>, cx: &mut Context<Self>) {
-        let (Pending::Bind { design_id, agent_id }, Some(why)) = (pending, refused) else { return };
+        let Pending::Bind { design_id, agent_id } = pending else { return };
         let design = self.browsers.design.clone();
+        let Some(why) = refused else {
+            let held = design.update(cx, |d, _| d.agent.binds.accepted(agent_id, design_id));
+            if !held.is_empty() {
+                self.chat_draft_edit(agent_id, cx, |d| {
+                    for element in held {
+                        d.pick_element(element);
+                    }
+                });
+            }
+            return;
+        };
         design.update(cx, |d, _| d.agent.binds.refused(agent_id, design_id));
+        self.chat_draft_edit(agent_id, cx, |d| super::chip::retire(&mut d.elements, |_, design| (design == design_id).then_some(i64::MAX)));
         let editor = design.read(cx).editor_of(design_id).and_then(|s| design.read(cx).editors.get(&s).cloned());
         if let Some(editor) = editor {
             editor.update(cx, |e, cx| {
@@ -418,6 +500,46 @@ mod tests {
         b.want("a2", "d2");
         b.keep_open(|d| d == "d2");
         assert_eq!((b.design_of("a1"), b.design_of("a2")), (None, Some("d2")));
+    }
+
+    fn element(selector: &str) -> web::Element {
+        web::Element {
+            url: super::super::chip::url("h1", "d1", 3),
+            selector: selector.into(),
+            name: selector.into(),
+            text: String::new(),
+            html: String::new(),
+            width: 1,
+            height: 1,
+        }
+    }
+
+    #[test]
+    fn an_element_waits_for_pocketd_to_accept_the_bind_and_the_next_ones_go_at_once() {
+        let mut b = Binds::default();
+        assert_eq!(b.pick("a1", "d1", element("h1")), None);
+        assert_eq!(b.accepted("a1", "d2"), []);
+        assert_eq!(b.accepted("a1", "d1"), [element("h1")]);
+        assert_eq!(b.pick("a1", "d1", element("p")), Some(element("p")));
+        assert_eq!(b.pick("a2", "d1", element("p")), None, "another chat may be of another project");
+    }
+
+    #[test]
+    fn a_refused_bind_drops_the_elements_that_waited_and_holds_the_next() {
+        let mut b = Binds::default();
+        b.accepted("a1", "d1");
+        b.refused("a1", "d1");
+        assert_eq!(b.pick("a1", "d1", element("h1")), None);
+        b.refused("a1", "d1");
+        assert_eq!(b.accepted("a1", "d1"), []);
+    }
+
+    #[test]
+    fn an_element_that_waited_through_a_new_revision_is_dropped() {
+        let mut b = Binds::default();
+        b.pick("a1", "d1", element("h1"));
+        b.retire(|_, _| Some(4));
+        assert_eq!(b.accepted("a1", "d1"), []);
     }
 
     #[test]

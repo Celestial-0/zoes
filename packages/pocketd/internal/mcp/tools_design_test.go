@@ -80,7 +80,7 @@ func TestAnAgentSavesReadsAndUpdatesItsDesignThroughTheTools(t *testing.T) {
 	if got["html"] != "<h1>Kyoto</h1>" || got["designId"] != made["designId"] || got["contentRev"] != float64(1) || got["title"] != "Kyoto" {
 		t.Fatalf("read %v", got)
 	}
-	up := f.ok(t, "design_save", `{"html":"<h1>Kyoto 2</h1>","expectedContentRev":1,"target":"h1"}`)
+	up := f.ok(t, "design_save", `{"html":"<h1>Kyoto 2</h1>","expectedDesignId":`+jsonString(got["designId"].(string))+`,"expectedContentRev":1,"target":"h1"}`)
 	if up["contentRev"] != float64(2) || up["created"] != false {
 		t.Fatalf("updated %v", up)
 	}
@@ -144,13 +144,35 @@ func TestAStaleRevisionIsAConflictAndSavesNothing(t *testing.T) {
 	f := newFixture(t)
 	d := f.withDesigns(t)
 	made := f.ok(t, "design_save", `{"title":"Kyoto","html":"<h1>Kyoto</h1>"}`)
-	f.ok(t, "design_save", `{"html":"<h1>2</h1>","expectedContentRev":1}`)
-	sc, isErr := f.call(t, "design_save", `{"html":"<h1>stale</h1>","expectedContentRev":1}`)
+	id := jsonString(made["designId"].(string))
+	f.ok(t, "design_save", `{"html":"<h1>2</h1>","expectedDesignId":`+id+`,"expectedContentRev":1}`)
+	sc, isErr := f.call(t, "design_save", `{"html":"<h1>stale</h1>","expectedDesignId":`+id+`,"expectedContentRev":1}`)
 	if !isErr || errorCode(sc) != "conflict" {
 		t.Fatalf("got %v", sc)
 	}
 	if sum, _, _ := d.store.Get(made["designId"].(string)); sum.ContentRev != 2 {
 		t.Fatalf("revision %d", sum.ContentRev)
+	}
+}
+
+func TestAnUpdateAndALaterSliceMustNameTheBoundDesign(t *testing.T) {
+	f := newFixture(t)
+	f.withDesigns(t)
+	made := f.ok(t, "design_save", `{"title":"Kyoto","html":"<h1>Kyoto</h1>"}`)
+	id, other := jsonString(made["designId"].(string)), `"0194b3a0-0000-7000-8000-000000000001"`
+	for _, c := range []struct{ tool, args, code string }{
+		{"design_save", `{"html":"<p>x</p>","expectedContentRev":1}`, "invalid_request"},
+		{"design_save", `{"html":"<p>x</p>","expectedDesignId":` + id + `}`, "invalid_request"},
+		{"design_save", `{"html":"<p>x</p>","expectedDesignId":` + other + `,"expectedContentRev":1}`, "conflict"},
+		{"design_read", `{"offset":4,"expectedContentRev":1}`, "invalid_request"},
+		{"design_read", `{"offset":4,"expectedDesignId":` + other + `,"expectedContentRev":1}`, "conflict"},
+	} {
+		if sc, isErr := f.call(t, c.tool, c.args); !isErr || errorCode(sc) != c.code {
+			t.Errorf("%s %s: %v, want %s", c.tool, c.args, sc, c.code)
+		}
+	}
+	if got := f.ok(t, "design_read", `{"offset":4,"expectedDesignId":`+id+`,"expectedContentRev":1}`); got["html"] != "Kyoto</h1>" {
+		t.Fatalf("later slice %v", got)
 	}
 }
 

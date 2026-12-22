@@ -589,11 +589,10 @@ fn decode(text: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let entity = rest.get(1..).and_then(|tail| tail.find(';').filter(|end| *end <= 10).map(|end| &tail[..end]));
-        match entity.and_then(entity_char) {
-            Some(c) => {
+        match entity_at(rest) {
+            Some((c, len)) => {
                 out.push(c);
-                rest = &rest[entity.map_or(1, |e| e.len() + 2)..];
+                rest = &rest[len..];
             }
             None => {
                 out.push('&');
@@ -603,6 +602,39 @@ fn decode(text: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// The character the entity `text` starts with stands for, and how long the entity is.
+fn entity_at(text: &str) -> Option<(char, usize)> {
+    let tail = text.strip_prefix('&')?;
+    let end = tail.find(';').filter(|end| *end <= 10)?;
+    Some((entity_char(&tail[..end])?, end + 2))
+}
+
+/// `raw` decoded, with where each byte of it, and its end, is in `raw`. `None` when it has an entity a browser may read
+/// and `entity_at` does not: it could stand for a quote or a `;`.
+fn decoded_style(raw: &str) -> Option<(String, Vec<usize>)> {
+    let (mut out, mut from, mut at) = (String::with_capacity(raw.len()), Vec::with_capacity(raw.len() + 1), 0);
+    while let Some(first) = raw[at..].chars().next() {
+        let (c, len) = match entity_at(&raw[at..]) {
+            Some(entity) => entity,
+            None if first == '&' => {
+                let tail = &raw[at + 1..];
+                let name = tail.len() - tail.trim_start_matches(|c: char| c.is_ascii_alphanumeric()).len();
+                let unread = tail.starts_with('#') || (name > 0 && tail[name..].starts_with(';')) || tail.to_ascii_lowercase().starts_with("quot");
+                if unread {
+                    return None;
+                }
+                (first, 1)
+            }
+            None => (first, first.len_utf8()),
+        };
+        out.push(c);
+        from.resize(out.len(), at);
+        at += len;
+    }
+    from.push(at);
+    Some((out, from))
 }
 
 fn entity_char(name: &str) -> Option<char> {
@@ -757,7 +789,9 @@ fn edit_style(html: &str, element: &Element, property: &str, value: &str) -> Res
         }
         return Ok(splice(html, attr.end, attr.end, &format!("=\"{property}: {value}\"")));
     };
-    let style = slice(html, slot.start, slot.end);
+    let raw = slice(html, slot.start, slot.end);
+    let (style, source) = decoded_style(raw).ok_or(Refusal::NotFound)?;
+    let style = style.as_str();
     let quoted = slot.quote.is_some();
     let used = declarations(style)
         .into_iter()
@@ -777,7 +811,7 @@ fn edit_style(html: &str, element: &Element, property: &str, value: &str) -> Res
                 return Err(Refusal::Unchanged);
             }
             let with = if from == to { format!(" {value}") } else { value.to_owned() };
-            splice(style, from, to, &with)
+            splice(raw, source[from], source[to], &with)
         }
         None => {
             let declaration = if quoted { format!("{property}: {value}") } else { format!("{property}:{value}") };
@@ -786,9 +820,9 @@ fn edit_style(html: &str, element: &Element, property: &str, value: &str) -> Res
             if end == 0 {
                 declaration
             } else if style[..end].ends_with(';') {
-                splice(style, end, end, &format!("{space}{declaration};"))
+                splice(raw, source[end], source[end], &format!("{space}{declaration};"))
             } else {
-                splice(style, end, end, &format!(";{space}{declaration}"))
+                splice(raw, source[end], source[end], &format!(";{space}{declaration}"))
             }
         }
     };
@@ -1096,6 +1130,33 @@ mod tests {
             assert_eq!(paint(&html(before), "p", "p", "lime").unwrap(), html(after));
         }
         assert_eq!(paint("<p style=\"color:red!important;color:blue\">x</p>", "p", "p", "red"), Err(Refusal::Unchanged));
+    }
+
+    #[test]
+    fn a_style_is_read_as_the_browser_decodes_it_and_its_entities_stay_as_written() {
+        let cases = [
+            ("font-family:&quot;Inter&quot;", "font-family:&quot;Inter&quot;; color: lime"),
+            ("background:url(a?b&amp;c)", "background:url(a?b&amp;c); color: lime"),
+            ("--name:a&amp;", "--name:a&amp;; color: lime"),
+            ("font-family:&#34;Inter&#x22;", "font-family:&#34;Inter&#x22;; color: lime"),
+            ("font-family:&quot;Inter&quot;;", "font-family:&quot;Inter&quot;; color: lime;"),
+            ("font-family:&quot;A&quot;;color:red;margin:0", "font-family:&quot;A&quot;;color:lime;margin:0"),
+            ("content:&quot;;color:red&quot;", "content:&quot;;color:red&quot;; color: lime"),
+            ("margin:0&#59;color&#58;red", "margin:0&#59;color&#58;lime"),
+            ("background:url(?a=1&b=2);color:red", "background:url(?a=1&b=2);color:lime"),
+            ("font-family:'京都&quot;';color:red", "font-family:'京都&quot;';color:lime"),
+        ];
+        for (before, after) in cases {
+            let html = |style: &str| format!("<p style=\"{style}\">x</p>");
+            assert_eq!(paint(&html(before), "p", "p", "lime"), Ok(html(after)), "{before}");
+        }
+    }
+
+    #[test]
+    fn a_style_with_an_entity_the_editor_cannot_read_is_refused() {
+        for style in ["margin:0&semi;color:red", "font-family:&quot Inter&quot ", "margin:0&#59 color:red"] {
+            assert_eq!(paint(&format!("<p style=\"{style}\">x</p>"), "p", "p", "lime"), Err(Refusal::NotFound), "{style}");
+        }
     }
 
     #[test]

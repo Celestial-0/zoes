@@ -851,6 +851,7 @@ impl Render for Desktop {
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
         self.prune_designs(cx);
+        self.pair_design(cx);
         self.sync_videos(window, cx);
         self.sync_chat_pages(cx);
         let welcome = self.welcome_view(now, reduce_motion, window, cx);
