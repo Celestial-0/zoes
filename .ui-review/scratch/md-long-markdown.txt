@@ -1,0 +1,8 @@
+fixture chat
+env FIXTURE_CHAT=long-markdown
+chat
+wait 1200
+shot md-long-markdown
+chat-top
+wait 600
+shot md-long-markdown-top

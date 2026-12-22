@@ -1,2 +1,23 @@
 # One capture per line: <name>=<steps> or a .ui-review/scenarios/*.txt script, as .ui-review/fixture/capture.sh takes them. Lines starting with # are skipped.
 # Push the commit on a ui-capture/<label> branch to run .github/workflows/ui-capture.yml.
+chat=chat
+chat-table=chat,chat-table
+chat-top=chat,chat-top
+chat-tools=chat,chat-tools-open
+chat-thinking=chat,chat-thinking-open
+chat-code=chat,chat-code-swipe
+chat-sticky=chat,chat-sticky
+chat-model=chat,chat-model-open
+chat-slash=chat,chat-slash
+.ui-review/scenarios/changes-panel.txt
+.ui-review/scenarios/settings-open.txt
+.ui-review/scenarios/palette-query.txt
+.ui-review/scenarios/new-session-typed.txt
+.ui-review/scenarios/chat-sent.txt
+.ui-review/scratch/md-long-markdown.txt
+.ui-review/scratch/md-code-blocks.txt
+.ui-review/scratch/md-inline-code.txt
+.ui-review/scratch/md-images-and-pages.txt
+.ui-review/scratch/md-mermaid.txt
+.ui-review/scratch/bench.txt
+.ui-review/scratch/chat-scroll.txt
