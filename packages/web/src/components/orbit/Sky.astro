@@ -1,27 +1,17 @@
----
-const stars = [
-	[13, 25, 38], [25, 15, 15], [78, 21, 24], [93, 31, 16], [20, 37, 12],
-	[12, 57, 20], [29, 63, 32], [71, 63, 17], [85, 53, 41], [94, 75, 12],
-];
----
 <div class="sky" aria-hidden="true">
 	<svg width="100%" height="100%">
 		<defs>
 			<pattern id="stardust" width="503" height="397" patternUnits="userSpaceOnUse" fill="#fff1ec">
-				{Array.from({ length: 43 }, (_, i) => (
+				{Array.from({ length: 30 }, (_, i) => (
 					<circle cx={i * 157 % 503} cy={i * i * 73 % 397}
-						r={i % 6 ? .85 : 1.5} opacity={.5 + .35 * Math.cos(i)} />
+						r={i % 6 ? .85 : 1.5} opacity={.35 + .25 * Math.cos(i)} />
 				))}
 			</pattern>
 		</defs>
 		<rect width="100%" height="100%" fill="url(#stardust)"/>
 	</svg>
-	{stars.map(([x, y, size], i) => (
-		<svg class="spark" viewBox="-1 -1 2 2" width={size} height={size}
-			style={`--x:${x}%;--y:${y}%;rotate:${i * 53}deg;animation-delay:-${i * .7}s`}>
-			<path d="M0 -1 Q.1 -.1 1 0 Q.1 .1 0 1 Q-.1 .1 -1 0 Q-.1 -.1 0 -1"/>
-		</svg>
-	))}
+	<div class="flight"><span></span></div>
+	<div class="flight inbound"><span></span></div>
 </div>
 
 <style>
@@ -34,18 +24,55 @@ const stars = [
 		background-size: 72px 72px;
 		mask-image: radial-gradient(ellipse 58% 64% at 50% 0, black, transparent);
 	}
-	.sky > svg:first-child { mask-image: radial-gradient(ellipse at 50% 28%, transparent 26%, #000 60%); }
-	.spark { position: absolute; left: var(--x); top: var(--y); fill: #ffd299; filter: drop-shadow(0 0 6px #ff9c5194); }
-	.spark:nth-of-type(odd) { fill: #fffde7; }
+	.sky svg { mask-image: radial-gradient(ellipse at 50% 28%, transparent 26%, #000 60%); }
 	@media (prefers-reduced-motion: no-preference) {
-		.spark { animation: sparkle 3s ease-in-out infinite alternate; }
+		.sky { container-type: size; }
+		.flight {
+			--route: translate(19vw, -11cqh) scale(.3);
+			--pitch: -17deg;
+			position: absolute;
+			top: 24%;
+			left: 0;
+			width: clamp(72px, 8vw, 140px);
+		}
+		.inbound {
+			--route: translate(25vw, -19cqh) scale(.3);
+			--pitch: -28deg;
+			left: auto;
+			right: 0;
+			top: 31%;
+			scale: -1 1;
+		}
+		.flight span {
+			display: block;
+			position: relative;
+			aspect-ratio: 2;
+			background: url("/orbit/shuttle.webp") center / contain no-repeat;
+			opacity: 0;
+			animation: fly 26s linear 1s infinite;
+		}
+		.inbound span { animation-delay: 14s; }
+		.flight span::after {
+			content: "";
+			position: absolute;
+			right: 84%;
+			top: 40%;
+			width: 75%;
+			height: 30%;
+			background: radial-gradient(ellipse at right, #e1ffff, #63f6fc9c 18%, transparent 70%);
+		}
+		@media (max-width: 960px) {
+			.flight {
+				--route: translate(12vw, max(-6vw, -32px)) scale(.35);
+				top: clamp(96px, 15%, 128px);
+				width: clamp(54px, 11vw, 72px);
+			}
+			.inbound { --route: translate(14vw, max(-8vw, -38px)) scale(.35); }
+		}
 	}
-	@keyframes sparkle { to { transform: scale(.65) rotate(35deg); opacity: .7; } }
-	@media (max-width: 940px) {
-		.spark { scale: .65; }
-		.spark:nth-child(-n+7) { display: none; }
-		.spark:nth-child(8) { left: 6%; top: 42%; }
-		.spark:nth-child(9) { left: 84%; top: 15%; }
-		.spark:nth-child(10) { top: 59%; }
+	@keyframes fly {
+		0% { transform: translateX(-100%) scale(1) rotate(var(--pitch)); }
+		3%, 11% { opacity: 1; }
+		17%, 100% { transform: var(--route) rotate(var(--pitch)); opacity: 0; }
 	}
 </style>

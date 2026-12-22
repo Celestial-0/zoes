@@ -2,12 +2,12 @@
 import { desktop, sessions } from "./launch.js";
 ---
 <section id="features" aria-labelledby="launch">
-	<h2 id="launch">Four agents. One launch.</h2>
+	<h2 id="launch">Four agents. One fix.</h2>
 	<p>Give each agent its own Git worktree so they can edit the same repo without overwriting each other’s changes.</p>
 	<div class="tasks" role="group" aria-label="Preview a session">
-		{sessions.map(({ label, color, title }, i) => (
-			<button aria-pressed={i === 0} data-title={title} style={`--color:${color}`}>
-				<img width="46" height="46" src={`/orbit/${label === "Review" ? "zoes" : label.toLowerCase()}.webp`} alt="">{label}
+		{sessions.map(({ label, avatar, color, title }, i) => (
+			<button aria-pressed={i === 0} data-title={title} data-avatar={avatar} style={`--color:${color}`}>
+				<img width="46" height="46" src={`/orbit/${avatar}.webp`} alt="">{label}
 			</button>
 		))}
 	</div>
@@ -40,8 +40,10 @@ import { desktop, sessions } from "./launch.js";
 		panels.forEach((panel, i) => panel.hidden = i !== visible);
 	}
 	tasks.forEach((task, i) => {
-		task.addEventListener("click", () => show(i, i === review ? 1 : 0));
-		rows[i].addEventListener("click", () => task.click());
+		const select = () => show(i, i === review ? 1 : 0);
+		task.addEventListener("click", select);
+		rows[i].addEventListener("click", select);
+		document.getElementById(`agent-${task.dataset.avatar}`)!.addEventListener("click", select);
 	});
 	tabs.forEach((tab, i) => tab.addEventListener("click", () => show(i === 0 ? active : review, i)));
 	show(0, 0);

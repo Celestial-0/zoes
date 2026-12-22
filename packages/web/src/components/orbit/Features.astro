@@ -6,7 +6,7 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 	<div class="orchestrator" id="orchestrator">
 		<div class="copy">
 			<h2>Zoes <span>Orchestrator</span></h2>
-			<p>Ask Claude Code to split the launch between agents. It can hand tests to Codex, send release notes to Cursor, and bring the results back to the same chat.</p>
+			<p>Ask Claude Code to coordinate the fix. Codex can patch the bug while Cursor writes a test. Both report back to the same chat.</p>
 			<a href="/docs/delegation">How delegation works <Fragment set:html={icon("arrow-right")} /></a>
 		</div>
 		<div class="flow" aria-hidden="true">
@@ -63,7 +63,7 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 		</article>
 		<article id="automations" style="--accent:#ffc889">
 			<h3><a href="/docs/automations">Automations <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
-			<p>Schedule a prompt to check for release blockers every morning. Each run gets its own session, even with the app closed.</p>
+			<p>Run the session restore tests every morning. Each run gets its own session, even with the app closed.</p>
 			<div class="visual" aria-hidden="true">
 				<div class="window" set:html={automation} />
 			</div>

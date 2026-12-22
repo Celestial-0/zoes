@@ -123,8 +123,8 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 		position: relative;
 		overflow: clip;
 		min-height: min(100svh, 1180px);
-		background: radial-gradient(ellipse 65% 49% at 50% 82%, #532f56, #22102c 47%, transparent 100%),
-			radial-gradient(ellipse 52% 58% at 50% 20%, #1d122e, transparent);
+		background: radial-gradient(ellipse 74% 55% at 50% 69%, #201f54, transparent),
+			radial-gradient(ellipse 55% 55% at 50% 22%, #1a1232, transparent), #080615;
 	}
 	header, nav, .logo, .actions, .pill { display: flex; align-items: center; }
 	header {
@@ -147,14 +147,15 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 		z-index: 1;
 		margin-block: auto;
 		text-align: center;
-		padding: clamp(24px, 4.2svh, 80px) 4% clamp(35px, 5svh, 72px);
+		padding: 2svh 4% 3svh;
 	}
-	h1, h2 { margin: 0; font-size: clamp(var(--min-size, 72px), min(7.45vw, 11.2svh), 128px); font-weight: 570; letter-spacing: -.049em; line-height: 1; }
+	h1, h2 { margin: 0; font-size: clamp(72px, min(7.45vw, 11.2svh), 128px); font-weight: 570; letter-spacing: -.049em; line-height: 1; }
+	h1 { font-size: clamp(68px, min(7.45vw, 9.8svh), 120px); }
 	h1 span { position: relative; display: block; width: fit-content; margin: auto; color: var(--lilac); }
 	h1 svg { position: absolute; width: 67%; right: 0; top: 102%; }
 	p { font-size: clamp(17px, 1.4vw, 21px); line-height: 1.45; letter-spacing: -.02em; color: #d7d0e0; text-wrap: balance; }
-	.intro p { margin: clamp(38px, 4.9svh, 56px) 0 0; }
-	.actions { justify-content: center; gap: 14px; margin-top: clamp(23px, 3.4svh, 36px); }
+	.intro p { margin: clamp(34px, 4.2svh, 52px) 0 0; }
+	.actions { justify-content: center; gap: 14px; margin-top: clamp(22px, 2.8svh, 34px); }
 	.pill {
 		gap: 9px;
 		justify-content: center;
@@ -214,11 +215,9 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 	}
 	@keyframes draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 	@keyframes enter { from { opacity: 0; transform: translateY(12px); } }
-	@media (min-width: 1160px) and (min-height: 735px) { h1 { --min-size: 88px; } }
-	@media (min-width: 1350px) and (min-height: 825px) { h1 { --min-size: 100px; } }
 	@media (min-aspect-ratio: 5/3) {
-		.intro { padding-block: 2svh 4.5svh; }
-		.intro .actions { margin-top: 2.9svh; }
+		header { height: clamp(68px, 9svh, 98px); }
+		.intro { padding-block: 1svh 2svh; }
 	}
 	@media (max-width: 820px) {
 		#download { padding: 68px 16px 48vw; text-align: center; }
@@ -236,7 +235,7 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 		.github { height: 38px; padding-inline: 13px; }
 		.github svg { display: none; }
 		h1 { font-size: 12.15vw; }
-		.intro { padding-block: 5svh 9svh; }
+		.intro { padding-block: 4svh; }
 		.intro p { max-width: 23em; margin-inline: auto; margin-top: max(30px, .46em + 4vw); }
 		.intro .actions { gap: 10px; }
 		.intro .pill { height: 49px; padding-inline: 18px; font-size: 15px; gap: 6px; }

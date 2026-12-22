@@ -2,55 +2,52 @@ import * as ui from "../../lib/ui.js";
 
 export const sessions = [
 	{
-		label: "Plan", color: "#ffc889", title: "Friday launch plan", provider: "claude", state: "working",
+		label: "Plan", avatar: "plan", color: "#ffc889", title: "Fix session restore", provider: "claude", state: "working",
 		items: [
-			{ kind: "user", text: "Get everything ready for Friday’s launch." },
-			{ kind: "text", md: "I’ll check the build and pull the release notes together." },
-			{ kind: "phase", title: "Reviewed the changes", steps: [
-				{ verb: "Read", file: "CHANGELOG.md" }, { verb: "Read", file: "package.json" },
-				{ verb: "Edited", file: "launch-plan.md", added: 32, removed: 0 },
+			{ kind: "user", text: "I restarted the app and all four chats opened in the same folder. Can you fix it?" },
+			{ kind: "text", md: "OpenCode found the bug. Codex is fixing it while Cursor writes a regression test." },
+			{ kind: "phase", title: "Checked how sessions reopen", steps: [
+				{ verb: "Read", file: "restore.ts" }, { verb: "Read", file: "restore.test.ts" },
 			] },
 			{ kind: "tasks", items: [
-				{ label: "Review open issues", state: "done" }, { label: "Run the release build", state: "done" },
-				{ label: "Write the launch plan", state: "active" },
+				{ label: "Trace the folder mix-up", state: "done" },
+				{ label: "Restore each chat in its worktree", state: "active" },
+				{ label: "Test a missing worktree", state: "active" },
 			] },
 		],
 	},
 	{
-		label: "Research", color: "#a5d7ff", title: "Review open issues", provider: "opencode", state: "done",
+		label: "Trace", avatar: "research", color: "#a5d7ff", title: "Trace the folder mix-up", provider: "opencode", state: "done",
 		items: [
-			{ kind: "user", text: "Check open issues for anything that could block Friday’s release." },
-			{ kind: "text", md: "Two people reported losing sessions after a restart. Both were on the previous build." },
-			{ kind: "phase", title: "Checked the issue tracker", steps: [
-				{ code: "gh issue list --label bug" }, { code: "git log --oneline --grep=restore" },
+			{ kind: "user", text: "Where do the chats lose track of their folders?" },
+			{ kind: "phase", title: "Traced a restart with four worktrees", steps: [
+				{ code: "git worktree list" }, { verb: "Read", file: "restore.ts" },
 			] },
-			{ kind: "text", md: "**No open blockers.** The fix is on the release branch. I added a restart check to the launch plan." },
+			{ kind: "text", md: "All four sessions saved the right paths. On restart, `restore()` passes `project.root` to every chat. It should use `session.worktree` instead." },
 		],
 	},
 	{
-		label: "Build", color: "#97edc9", title: "Run the release build", provider: "codex", state: "done",
+		label: "Fix", avatar: "build", color: "#97edc9", title: "Restore each worktree", provider: "codex", state: "done",
 		items: [
-			{ kind: "user", text: "Run the release build and check that sessions survive a restart." },
-			{ kind: "text", md: "The build passed. I reopened the app and all four sessions came back on their original branches." },
-			{ kind: "phase", title: "Built the desktop app", steps: [
-				{ code: "cargo test --release restore" }, { code: "cargo build --release" },
+			{ kind: "user", text: "Reopen each chat in its saved worktree. Skip folders that no longer exist." },
+			{ kind: "phase", title: "Updated session restore", steps: [
+				{ verb: "Edited", file: "restore.ts", added: 3, removed: 1 }, { code: "pnpm test restore" },
 			] },
-			{ kind: "tasks", items: [{ label: "Run restore tests", state: "done" }, { label: "Verify all four worktrees", state: "done" }] },
+			{ kind: "text", md: "**All four chats reopened in their own worktrees.** I removed one worktree and restarted again. The other three still opened." },
 		],
 	},
 	{
-		label: "Write", color: "#d3b5fc", title: "Update release notes", provider: "cursor", state: "working",
+		label: "Test", avatar: "write", color: "#d3b5fc", title: "Test a missing worktree", provider: "cursor", state: "done",
 		items: [
-			{ kind: "user", text: "Write the release notes from the merged pull requests." },
-			{ kind: "text", md: "I’ll lead with the session restore fix and include a short example of running tasks in parallel." },
-			{ kind: "phase", title: "Drafted the release notes", steps: [
-				{ code: "gh pr list --state merged" }, { verb: "Edited", file: "CHANGELOG.md", added: 18, removed: 2 },
+			{ kind: "user", text: "Add a test for deleting a worktree while the app is closed." },
+			{ kind: "phase", title: "Added a regression test", steps: [
+				{ verb: "Edited", file: "restore.test.ts", added: 6, removed: 0 }, { code: "pnpm test restore" },
 			] },
-			{ kind: "tasks", items: [{ label: "Group changes by feature", state: "done" }, { label: "Check pull request links", state: "active" }] },
+			{ kind: "text", md: "The test creates two sessions, deletes the first worktree, then checks that the second chat opens in its own folder. **It fails on main and passes with the fix.**" },
 		],
 	},
 	{
-		label: "Review", color: "#ffb6ce", title: "Review session restore", provider: "codex", state: "done",
+		label: "Review", avatar: "zoes", color: "#ffb6ce", title: "Review session restore", provider: "codex", state: "done",
 		items: [
 			{ kind: "user", text: "Review PR #482. Will each session reopen in its own worktree?" },
 			{ kind: "phase", title: "Reviewed two files", steps: [
@@ -101,13 +98,13 @@ const pr = `<div class="pr">
 	<div class="check">${ui.seal(16)} Approved after the regression test passed</div>
 </div>`;
 export const desktop = ui.appWindow({
-	interactive: true, label: "Friday launch demo",
+	interactive: true, label: "Session restore demo",
 	sidebar: ui.sidebar({ width: 290, projects: [{ name: "Zoes", rows }] }),
 	main: strip + sessions.map(({ state, label, provider, items }, i) =>
 		`<div class="session" ${i ? "hidden" : ""}>
 			${ui.transcript(items)}
 			<div class="dock">${ui.composer({ provider, model: ui.BRANDS[provider].short, state: state === "working" ? "working" : "idle" })}
-			${ui.composerFooter({ branch: label === "Review" ? "fix/restore" : "release/" + label.toLowerCase() })}</div>
+			${ui.composerFooter({ branch: label === "Review" || label === "Fix" ? "fix/restore" : "restore/" + label.toLowerCase() })}</div>
 		</div>`
 	).join("") + `<div class="session review" hidden>${diff}</div><div class="session review" hidden>${pr}</div>`,
 });
