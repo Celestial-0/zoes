@@ -6,7 +6,7 @@ use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use agents::design::{Design as Record, Pending};
 use gpui_kit::*;
-use workspace::tree::{Divider, Edge, Node, PaneId, Tree};
+use workspace::tree::{Axis, Divider, Edge, Node, PaneId, Tree};
 use workspace::{Place, Tab};
 
 pub(crate) type Slot = (String, String);
@@ -71,8 +71,39 @@ impl Alone {
 
 /// Whether panels `width` wide can't hold a chat with its composer whole beside a design with its header whole; 0 is not laid out yet.
 fn is_narrow(width: f32) -> bool {
-    let chat = crate::panels::min_w(&Default::default(), 0, true);
-    width > 0. && width < chat + DESIGN_MIN_W
+    width > 0. && width < chat_min_w() + DESIGN_MIN_W
+}
+
+fn chat_min_w() -> f32 {
+    crate::panels::min_w(&Default::default(), 0, true)
+}
+
+/// A split the panels are too narrow to show: the share the user gave its first pane, and the one shown for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Held {
+    wanted: f32,
+    shown: f32,
+}
+
+/// The share the first of two panes shows of `width`, for each to keep its least of `mins`, and what is held back for a
+/// wider window. A `share` that isn't the one shown is the user's new choice.
+fn seat(share: f32, held: Option<Held>, width: f32, mins: (f32, f32)) -> (f32, Option<Held>) {
+    let wanted = held.filter(|h| (h.shown - share).abs() < 1e-4).map_or(share, |h| h.wanted);
+    if width < mins.0 + mins.1 {
+        return (share, held);
+    }
+    let shown = wanted.clamp(mins.0 / width, 1. - mins.1 / width);
+    (shown, (shown != wanted).then_some(Held { wanted, shown }))
+}
+
+/// The first pane's share and both panes' least widths, when `chat` and `design` alone split the panels side by side.
+fn beside(tree: &Tree<Tab>, chat: PaneId, design: PaneId) -> Option<(f32, (f32, f32))> {
+    let Node::Split { axis: Axis::Row, sizes, children } = &tree.root else { return None };
+    match &children[..] {
+        [Node::Pane(a), Node::Pane(b)] if (a.id, b.id) == (chat, design) => Some((sizes[0], (chat_min_w(), DESIGN_MIN_W))),
+        [Node::Pane(a), Node::Pane(b)] if (a.id, b.id) == (design, chat) => Some((sizes[0], (DESIGN_MIN_W, chat_min_w()))),
+        _ => None,
+    }
 }
 
 impl Desktop {
@@ -108,7 +139,7 @@ impl Desktop {
             }
         }
         let key = Key::new(&slot.0, &slot.1, record.content_rev);
-        if design.read(cx).thumbs.expects(&key) {
+        if design.update(cx, |d, _| d.thumbs.arrived(&key)) {
             self.picture(key, bytes, window, cx);
         }
     }
@@ -119,11 +150,8 @@ impl Desktop {
         let key = slot.clone();
         let events = cx.subscribe_in(&editor, window, move |this, _, ev: &EditorEvent, window, cx| this.on_editor_event(&key, ev, window, cx));
         let key = slot.clone();
-        let resized = cx.observe_window_bounds(window, move |this, window, cx| this.refit_design(&key, window, cx));
-        // The sidebar and the interface's zoom take room too, and only notify.
-        let key = slot.clone();
-        let redrawn = cx.observe_in(&cx.entity(), window, move |this, _, window, cx| this.refit_design(&key, window, cx));
-        let sub = Subscription::join(events, Subscription::join(resized, redrawn));
+        let redrawn = cx.observe(&cx.entity(), move |this, _, cx| this.fit_design(&key, cx));
+        let sub = Subscription::join(events, redrawn);
         self.browsers.design.update(cx, |d, _| {
             d.editors.insert(slot.clone(), editor);
             d.editor_subs.insert(slot.clone(), sub);
@@ -256,14 +284,16 @@ impl Desktop {
         if self.chat_draft_edit(&agent, cx, |d| d.pick_element(element))
             && let Some(editor) = editor
         {
-            editor.update(cx, |e, _| e.picked_into = Some(agent));
+            editor.update(cx, |e, _| e.picked_into.add(agent));
         }
     }
 
     /// A revision landed: chips picked in older ones of this design name a document that is gone.
     fn retire_chips(&mut self, slot: &Slot, rev: i64, cx: &mut Context<Self>) {
-        let Some(agent) = self.browsers.design.read(cx).editors.get(slot).and_then(|e| e.read(cx).picked_into.clone()) else { return };
-        self.chat_draft_edit(&agent, cx, |d| super::chip::retire(&mut d.elements, &slot.0, &slot.1, rev));
+        let Some(chats) = self.browsers.design.read(cx).editors.get(slot).map(|e| e.read(cx).picked_into.chats()) else { return };
+        for agent in chats {
+            self.chat_draft_edit(&agent, cx, |d| super::chip::retire(&mut d.elements, &slot.0, &slot.1, rev));
+        }
     }
 
     fn toggle_design_focus(&mut self, slot: &Slot, cx: &mut Context<Self>) {
@@ -295,39 +325,58 @@ impl Desktop {
         }
     }
 
-    /// Fits the panes once the panels are measured: the next frame draws them, so only the one after knows their width.
-    fn refit_design(&mut self, slot: &Slot, window: &mut Window, cx: &mut Context<Self>) {
-        self.fit_design(slot, cx);
-        let slot = slot.clone();
-        cx.on_next_frame(window, move |_, window, cx| cx.on_next_frame(window, move |this, _, cx| this.fit_design(&slot, cx)));
+    /// The panels were laid out at another width than `was`.
+    pub(crate) fn fit_designs(&mut self, was: f32, cx: &mut Context<Self>) {
+        let slots: Vec<_> = self.browsers.design.read(cx).editors.keys().cloned().collect();
+        for slot in slots {
+            self.fit_design(&slot, cx);
+        }
+        if is_narrow(was) != is_narrow(self.panels.read(cx).bounds.w) {
+            cx.notify();
+        }
     }
 
-    /// Shows the design or the chat alone while the panels are narrow, and both again once they aren't.
+    /// Shows the design or the chat alone while the panels are narrow, and both again once they aren't, neither under its
+    /// least width.
     fn fit_design(&mut self, slot: &Slot, cx: &mut Context<Self>) {
         let Some(tree) = self.session_tree(cx) else { return };
         let Some(editor) = self.browsers.design.read(cx).editors.get(slot).cloned() else { return };
-        let workspaces = self.workspaces.clone();
-        let (now, focused, design) = {
+        let (workspaces, width) = (self.workspaces.clone(), self.panels.read(cx).bounds.w);
+        let (now, focused, design, pair) = {
             let Some(w) = workspaces.read(cx).get(&tree) else { return };
             let Some((design, i)) = w.design_tab(&slot.0, &slot.1) else { return };
             if w.tree.panes().len() < 2 || w.tree.pane(design).is_none_or(|p| p.active != i) {
                 return;
             }
-            (Alone { zoomed: w.tree.zoomed, forced: editor.read(cx).forced.get(&tree).copied() }, w.tree.focused, design)
+            let forced = editor.read(cx).forced.get(&tree).copied();
+            (Alone { zoomed: w.tree.zoomed, forced }, w.tree.focused, design, beside(&w.tree, w.term_pane(), design))
         };
-        let next = now.fit(is_narrow(self.panels.read(cx).bounds.w), focused, design);
-        if next == now {
+        let next = now.fit(is_narrow(width), focused, design);
+        let held = editor.read(cx).held.get(&tree).copied();
+        let seated = pair.map(|(share, mins)| (share, seat(share, held, width, mins)));
+        let moved = seated.filter(|(share, (shown, _))| shown != share).map(|(_, (shown, _))| shown);
+        if next == now && moved.is_none() && seated.is_none_or(|(_, (_, h))| h == held) {
             return;
         }
         workspaces.update(cx, |all, _| {
-            if let Some(w) = all.get_mut(&tree) {
+            let Some(w) = all.get_mut(&tree) else { return };
+            if next != now {
                 w.tree.zoomed = next.zoomed;
                 w.tree.focused = next.zoomed.unwrap_or(focused);
             }
+            if let (Some(shown), Node::Split { sizes, .. }) = (moved, &mut w.tree.root) {
+                *sizes = vec![shown, 1. - shown];
+            }
         });
-        editor.update(cx, |e, _| match next.forced {
-            Some(pane) => _ = e.forced.insert(tree, pane),
-            None => _ = e.forced.remove(&tree),
+        editor.update(cx, |e, _| {
+            match seated.and_then(|(_, (_, held))| held) {
+                Some(held) => _ = e.held.insert(tree.clone(), held),
+                None => _ = e.held.remove(&tree),
+            }
+            match next.forced {
+                Some(pane) => _ = e.forced.insert(tree, pane),
+                None => _ = e.forced.remove(&tree),
+            }
         });
         cx.notify();
     }
@@ -500,7 +549,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Alone, DESIGN_MIN_W, Slot, chat_toggle, design_slots, is_narrow, seat_beside_chat, unheld};
+    use super::{Alone, DESIGN_MIN_W, Held, Slot, chat_toggle, design_slots, is_narrow, seat, seat_beside_chat, unheld};
     use workspace::Tab;
     use workspace::tree::{Edge, Tree, UNIT};
 
@@ -533,6 +582,24 @@ mod tests {
         let least = crate::panels::min_w(&Default::default(), CHAT, true) + DESIGN_MIN_W;
         assert_eq!([570., least - 1., least, 1100.].map(is_narrow), [true, true, false, false]);
         assert!(!is_narrow(0.), "not laid out yet");
+    }
+
+    #[test]
+    fn a_split_too_wide_for_the_panels_keeps_both_panes_whole_and_comes_back_when_they_widen() {
+        let mins = (400., 410.);
+        let (shown, held) = seat(0.36, None, 880., mins);
+        assert_eq!((shown * 880.).round(), 400.);
+        assert_eq!(seat(shown, held, 880., mins), (shown, held), "it settles");
+        assert_eq!(seat(shown, held, 1400., mins), (0.36, None));
+        assert_eq!(seat(shown, held, 700., mins), (shown, held), "one pane shows alone, and the choice is kept");
+        assert_eq!((seat(0.9, None, 1000., mins).0 * 1000.).round(), 590., "the design keeps its least too");
+    }
+
+    #[test]
+    fn a_divider_the_user_drags_replaces_the_split_held_for_them() {
+        let held = Some(Held { wanted: 0.36, shown: 0.45 });
+        assert_eq!(seat(0.5, held, 880., (400., 410.)), (0.5, None));
+        assert_eq!(seat(0.5, None, 1400., (400., 410.)), (0.5, None));
     }
 
     #[test]

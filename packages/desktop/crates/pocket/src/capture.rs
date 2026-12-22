@@ -796,6 +796,24 @@ const STEPS: &[(&str, Step)] = &[
             }
         });
     }),
+    // Beside two stacked panes, which leave the design any width.
+    ("design-sliver", |d, _, cx| {
+        let (Some(tree), w) = (d.place(cx), d.panels.read(cx).bounds.w) else { return };
+        d.workspace(&tree, cx, |ws| {
+            let chat = ws.term_pane();
+            ws.tree.split(chat, workspace::tree::Edge::Bottom, workspace::Tab::Panel(workspace::Panel::Changes));
+            if let workspace::tree::Node::Split { sizes, .. } = &mut ws.tree.root {
+                *sizes = vec![1. - 255. / w, 255. / w];
+            }
+        });
+    }),
+    // Another window saves while an edit is being typed; after `design-pick`.
+    ("design-moved", |d, window, cx| {
+        d.capture_editor(&first_design(), cx, |e, cx| {
+            e.type_value("Kyoto, slowly", window, cx);
+            e.content_changed(e.rev() + 1, cx);
+        });
+    }),
     ("design-offline", |d, _, cx| d.capture_editor(&first_design(), cx, |e, cx| e.offline_for_capture(cx))),
     ("design-pause", |d, _, cx| d.capture_editor(&first_design(), cx, |e, cx| e.toggle_follow(cx))),
     ("design-small-window", |_, window, _| window.resize(size(px(740.), px(800.)))),

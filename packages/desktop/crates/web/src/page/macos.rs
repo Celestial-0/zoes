@@ -60,6 +60,15 @@ impl Frame {
         self.0.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(width, height)));
     }
 
+    /// What is in the frame is drawn, and gets its events, as if the frame were `size` large.
+    pub(crate) fn scale_to(&self, size: NSSize) {
+        self.0.setBoundsSize(size);
+    }
+
+    pub(crate) fn display_scale(&self) -> f64 {
+        self.0.window().map_or(1., |window| window.backingScaleFactor())
+    }
+
     pub(crate) fn set_visible(&self, visible: bool) {
         self.0.setHidden(!visible);
     }

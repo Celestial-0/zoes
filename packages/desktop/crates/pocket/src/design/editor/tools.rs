@@ -149,6 +149,45 @@ impl EditBar {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum RescuePart {
+    Message,
+    Retry,
+    Discard,
+    Export,
+}
+
+impl RescuePart {
+    /// What the part takes of a row; for the message, its icon and what it needs to read `letters` long.
+    fn width(self, letters: usize) -> f32 {
+        match self {
+            Self::Message => 22. + (letters as f32 * 6.5).min(260.),
+            Self::Retry => 48.,
+            Self::Discard => 92.,
+            Self::Export => 88.,
+        }
+    }
+}
+
+/// The footer's rows for a save in trouble: one, or in a pane too narrow for it the message over its actions.
+fn rescue_rows(width: f32, letters: usize, actions: &[RescuePart]) -> Vec<Vec<RescuePart>> {
+    let fits = |row: &[RescuePart]| row_width(row.iter().map(|p| p.width(letters))) <= width - 2. * SIDE;
+    let one = [&[RescuePart::Message], actions].concat();
+    if fits(&one) {
+        return vec![one];
+    }
+    let mut rows = vec![vec![RescuePart::Message], Vec::new()];
+    for part in actions {
+        let row = rows.last_mut().expect("it starts with two rows");
+        row.push(*part);
+        if row.len() > 1 && !fits(row) {
+            row.pop();
+            rows.push(vec![*part]);
+        }
+    }
+    rows
+}
+
 struct ZoomChoice {
     /// The fit when none.
     percent: Option<u16>,
@@ -232,7 +271,10 @@ fn quiet(shows: Shows) -> (String, Option<&'static str>) {
     }
 }
 
-fn trouble(phase: &Phase) -> Option<String> {
+fn trouble(phase: &Phase, unread: Option<&str>) -> Option<String> {
+    if let Some(why) = unread {
+        return Some(format!("Couldn't load the saved design: {why} Your edit is kept."));
+    }
     match phase {
         Phase::Failed(why) => Some(format!("Couldn't save: {why}")),
         Phase::Conflict => Some("Changed somewhere else. Your edit is kept.".into()),
@@ -391,7 +433,7 @@ impl Editor {
         };
         let (rest, hint) = quiet(shows);
         let news = News {
-            trouble: trouble(self.phase()),
+            trouble: trouble(self.phase(), self.editing.unread()),
             editing: self.selected.as_ref().filter(|_| !self.viewing_source).map(|s| format!("Editing {}", edit::kind(&s.pick.tag).to_lowercase())),
             agent: self.follow_line(),
             notice: self.notice.clone(),
@@ -412,13 +454,18 @@ impl Editor {
             .child(self.ruler());
         let right = says.right.map(|r| line("design-hint", r).text_size(px(11.5)).text_color(TEXT_3));
         match says.left {
-            Left::Trouble(text) => row
-                .bg(FAILED_BG)
-                .text_color(FAILED_TEXT)
-                .child(icon("warning", 14., FAILED_TEXT))
-                .child(line("design-trouble", text))
-                .child(div().flex_1())
-                .child(self.rescue(cx)),
+            Left::Trouble(text) => {
+                let rows = rescue_rows(self.width(), text.chars().count(), &self.rescues());
+                let stacked = rows.len() > 1;
+                let rows: Vec<_> = rows
+                    .into_iter()
+                    .map(|parts| {
+                        let parts: Vec<_> = parts.into_iter().map(|part| self.rescue(part, &text, stacked, cx)).collect();
+                        div().w_full().min_h(px(22.)).flex().items_center().gap(px(GAP)).children(parts)
+                    })
+                    .collect();
+                row.bg(FAILED_BG).text_color(FAILED_TEXT).when(stacked, |d| d.h_auto().flex_col().gap(px(2.)).py(px(6.))).children(rows)
+            }
             Left::Agent(text) => {
                 let (id, glyph, label) =
                     if self.follow.paused() { ("design-resume", "play", "Resume following") } else { ("design-pause", "pause", "Pause following") };
@@ -438,9 +485,18 @@ impl Editor {
         }
     }
 
-    fn rescue(&self, cx: &mut Context<Self>) -> Div {
+    fn rescues(&self) -> Vec<RescuePart> {
+        let kept = self.draft().is_some();
+        let retry = kept && self.reading.is_none() && matches!(self.phase(), Phase::Failed(_) | Phase::Disconnected);
+        let discard = self.editing.can_discard() || self.editing.discarding();
+        [(retry, RescuePart::Retry), (discard, RescuePart::Discard), (kept, RescuePart::Export)].into_iter().filter(|(on, _)| *on).map(|(_, p)| p).collect()
+    }
+
+    fn rescue(&self, part: RescuePart, message: &str, stacked: bool, cx: &mut Context<Self>) -> AnyElement {
         let button = |id: &'static str, label: &'static str, says: &'static str| {
-            ui::text_control(id, 22., 8.)
+            ui::text_control(id, 22., 0.)
+                .w(px(part.width(0)))
+                .justify_center()
                 .rounded(px(6.))
                 .hover(|s| s.bg(FILL_3))
                 .active(|s| s.bg(FILL_4))
@@ -449,23 +505,28 @@ impl Editor {
                 .tooltip(tip(says))
                 .child(label)
         };
-        let retry = matches!(self.phase(), Phase::Failed(_) | Phase::Disconnected) && self.reading.is_none() && self.draft().is_some();
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(2.))
-            .when(retry, |d| {
-                d.child(button("design-retry", "Retry", "Save your edit again").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.retry(cx))))
-            })
-            .child(button("design-reload", "Reload", "Drop your edit and load the saved design").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.discard_draft(cx);
-                this.reload(cx);
-            })))
-            .child(
-                button("design-export-draft", "Export draft", "Write your unsaved version to a file")
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.export(true, cx))),
-            )
+        match part {
+            RescuePart::Message => {
+                let line = div().id("design-trouble").min_w_0().child(message.to_string()).tooltip(tip(message.to_string()));
+                let line = if stacked { line.line_clamp(2) } else { line.truncate() };
+                div().flex_1().min_w_0().flex().items_center().gap(px(8.)).child(icon("warning", 14., FAILED_TEXT)).child(line).into_any_element()
+            }
+            RescuePart::Retry => {
+                button("design-retry", "Retry", "Save your edit again").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.retry(cx))).into_any_element()
+            }
+            RescuePart::Discard if self.editing.discarding() => {
+                button("design-discarding", "Discarding…", "Your edit goes once the saved design is here").opacity(0.5).into_any_element()
+            }
+            RescuePart::Discard if self.draft().is_none() && !self.typing(cx) => button("design-reload", "Reload", "Load the saved design")
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.discard_draft(cx)))
+                .into_any_element(),
+            RescuePart::Discard => button("design-discard-draft", "Discard draft", "Drop your edit and load the saved design")
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.discard_draft(cx)))
+                .into_any_element(),
+            RescuePart::Export => button("design-export-draft", "Export draft", "Write your unsaved version to a file")
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.export(true, cx)))
+                .into_any_element(),
+        }
     }
 
     fn edit_bar_view(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -609,7 +670,7 @@ impl Editor {
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, EditBar, EditPart, FRAME, Footer, Left, News, Pill, SIDE, Shows, ZOOMS, chosen, footer, quiet, row_width};
+    use super::{Action, EditBar, EditPart, FRAME, Footer, Left, News, Pill, SIDE, Shows, ZOOMS, chosen, footer, quiet, rescue_rows, row_width};
 
     #[test]
     fn the_pill_fits_every_pane_a_split_can_make() {
@@ -644,6 +705,22 @@ mod tests {
         };
         assert_eq!([shape(900.), shape(500.), shape(300.)], [(1, true), (1, false), (2, false)]);
         assert_eq!(EditBar::new(300., true).rows[1], [EditPart::Field, EditPart::Apply]);
+    }
+
+    #[test]
+    fn a_save_in_trouble_keeps_its_message_and_every_way_out_in_any_pane() {
+        use super::RescuePart::*;
+        for width in workspace::tree::MIN_W as u32..=1400 {
+            for (letters, actions) in [(27, &[Retry, Export][..]), (42, &[Discard, Export]), (200, &[Retry, Discard, Export])] {
+                let rows = rescue_rows(width as f32, letters, actions);
+                assert_eq!(rows.concat(), [&[Message], actions].concat());
+                for row in rows.iter().filter(|r| rows.len() == 1 || r[..] != [Message]) {
+                    let drawn = row_width(row.iter().map(|p| p.width(letters))) + 2. * SIDE;
+                    assert!(drawn <= width as f32, "{width}: {row:?} is {drawn}");
+                }
+            }
+        }
+        assert_eq!((rescue_rows(410., 27, &[Retry, Export]).len(), rescue_rows(255., 27, &[Retry, Export]).len()), (1, 2));
     }
 
     #[test]

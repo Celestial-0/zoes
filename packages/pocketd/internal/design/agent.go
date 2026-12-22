@@ -140,7 +140,9 @@ func (s *Store) agentGet(a Access, withBody bool) (Summary, []byte, error) {
 	return d, []byte(html.String), nil
 }
 
-func (s *Store) AgentSave(a Access, expectedRev int64, doc []byte) (Result, error) {
+// AgentSave updates the chat's design, which must still be readID, the one the agent read: revision numbers alone
+// can't tell two designs apart.
+func (s *Store) AgentSave(a Access, readID string, expectedRev int64, doc []byte) (Result, error) {
 	if !a.valid() || expectedRev < 1 {
 		return Result{}, ErrInvalid
 	}
@@ -151,6 +153,9 @@ func (s *Store) AgentSave(a Access, expectedRev int64, doc []byte) (Result, erro
 		id, err := s.resolve(tx, a)
 		if err != nil {
 			return Result{}, nil, err
+		}
+		if id != readID {
+			return Result{}, nil, ErrConflict
 		}
 		return s.saveRevision(tx, id, expectedRev, doc, Author{"agent", a.AgentID})
 	})

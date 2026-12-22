@@ -21,7 +21,7 @@ mod macos;
 mod unsupported;
 
 pub use bridge::{Binding, Gesture, Laid, MAX_LABEL, MAX_SELECTOR, Pick, Reject, Shortcut, Tool, valid_selector};
-pub use geometry::{Bounds, Device, Layout, MAX_ZOOM, MIN_ZOOM, Placement, Stage, Stretch, Viewport, ZOOM_STEP, Zoom, device_pixels, fit_percent};
+pub use geometry::{Bounds, Device, Layout, MAX_ZOOM, MIN_ZOOM, Placement, Stage, Viewport, ZOOM_STEP, Zoom, device_pixels, fit_percent};
 pub use measure::{Extent, MAX_SELECTORS, Measure, Origin as MeasureOrigin, aim};
 pub use pointer::{MOVE_EASING, MOVE_MS, OUTLINE_MS};
 pub use policy::Mode;

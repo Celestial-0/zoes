@@ -37,13 +37,15 @@ pub(crate) struct Thumbs<T = Arc<RenderImage>> {
     /// What the screen shows now, in order; what is not here is dropped from the queue.
     wanted: Vec<Key>,
     started: HashSet<Key>,
+    /// The connection `started` was asked on.
+    generation: u64,
     /// Pictures that failed, not tried again for the same revision.
     failed: HashSet<Key>,
 }
 
 impl<T> Default for Thumbs<T> {
     fn default() -> Self {
-        Self { ready: VecDeque::new(), wanted: Vec::new(), started: HashSet::new(), failed: HashSet::new() }
+        Self { ready: VecDeque::new(), wanted: Vec::new(), started: HashSet::new(), generation: 0, failed: HashSet::new() }
     }
 }
 
@@ -62,9 +64,13 @@ impl<T: Clone> Thumbs<T> {
         next
     }
 
-    /// Whether `key` was started and is awaited.
-    pub(crate) fn expects(&self, key: &Key) -> bool {
-        self.started.contains(key)
+    /// Whether the document that came as `key` was asked for, at whatever revision: the design may have moved on since.
+    pub(crate) fn arrived(&mut self, key: &Key) -> bool {
+        let asked = self.started.extract_if(|k| (&k.host, &k.design) == (&key.host, &key.design)).count() > 0;
+        if asked {
+            self.started.insert(key.clone());
+        }
+        asked
     }
 
     /// A start ended: with a picture, kept, or without, never tried again for that revision. Whether it is still wanted decides if the picture is kept.
@@ -87,6 +93,19 @@ impl<T: Clone> Thumbs<T> {
     /// A start that never got going, as when the connection was down: tried again when wanted.
     pub(crate) fn cancel(&mut self, key: &Key) {
         self.started.remove(key);
+    }
+
+    /// Frees what a connection that ended was asked for: its answers never come.
+    pub(crate) fn connection(&mut self, generation: u64) {
+        if self.generation != generation {
+            self.generation = generation;
+            self.started.clear();
+        }
+    }
+
+    /// `design` could not be read, so no picture of it comes.
+    pub(crate) fn unread(&mut self, design: &str) {
+        self.failed.extend(self.started.extract_if(|k| k.design == design));
     }
 
     /// Drops the pictures of `design` and anything under way for it: its content changed.
@@ -159,12 +178,47 @@ mod tests {
     }
 
     #[test]
+    fn a_document_newer_than_the_one_asked_for_takes_over_its_place() {
+        let mut t = Thumbs::<u8>::default();
+        t.want(vec![key("a", 1)]);
+        assert!(!t.arrived(&key("b", 1)));
+        assert!(t.arrived(&key("a", 2)));
+        t.done(&key("a", 2), Some(1));
+        assert!(t.idle());
+        assert_eq!(t.get(&key("a", 2)), Some(1));
+    }
+
+    #[test]
     fn a_failed_picture_is_not_asked_for_again_for_that_revision() {
         let mut t = Thumbs::<u8>::default();
         t.want(vec![key("a", 1)]);
         t.done(&key("a", 1), None);
         assert_eq!(t.want(vec![key("a", 1)]), vec![]);
         assert_eq!(t.want(vec![key("a", 2)]), vec![key("a", 2)]);
+    }
+
+    #[test]
+    fn a_lost_connection_frees_both_starts_and_they_are_asked_for_again_on_the_next() {
+        let mut t = Thumbs::<u8>::default();
+        t.connection(1);
+        let screen = vec![key("a", 1), key("b", 1)];
+        t.want(screen.clone());
+        t.connection(1);
+        assert_eq!(t.want(screen.clone()), vec![], "the same connection still owes them");
+        t.connection(2);
+        assert_eq!(t.want(screen.clone()), screen);
+    }
+
+    #[test]
+    fn a_design_that_could_not_be_read_gives_its_place_to_the_next_and_is_not_asked_for_again() {
+        let mut t = Thumbs::<u8>::default();
+        let screen = vec![key("a", 1), key("b", 1), key("c", 1)];
+        t.want(screen.clone());
+        t.unread("a");
+        assert_eq!(t.want(screen), vec![key("c", 1)]);
+        t.unread("c");
+        t.unread("b");
+        assert!(t.idle());
     }
 
     #[test]
@@ -184,7 +238,7 @@ mod tests {
         let mut t = Thumbs::<u8>::default();
         t.done(&key("a", 1), Some(1));
         assert_eq!(t.get(&key("a", 1)), None);
-        assert!(!t.expects(&key("a", 1)));
+        assert!(!t.arrived(&key("a", 1)));
     }
 
     #[test]

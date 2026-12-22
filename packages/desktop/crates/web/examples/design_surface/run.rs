@@ -43,6 +43,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     ok &= statics(&parent, &net, &mut report)?;
     ok &= picks(&parent, &mut report)?;
     ok &= sizing(&parent, &mut report)?;
+    ok &= same_lines(&parent, &window, &out, &mut report)?;
     ok &= canvas(&parent, &mut report)?;
     ok &= hand(&parent, &window, &mut report)?;
     ok &= typing(&parent, &window, &mut report)?;
@@ -481,6 +482,93 @@ fn sizing(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::err
     Ok(ok)
 }
 
+const LINES: &str = "JSON.stringify((() => { \
+    const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), all = []; \
+    for (let node; (node = words.nextNode());) { \
+        const range = document.createRange(); \
+        range.selectNodeContents(node); \
+        for (const r of range.getClientRects()) all.push([r.left, r.top, r.width, r.height]); \
+    } \
+    return all; \
+})())";
+const SMALL: &str = "<p style='font:9px/1.4 Arial;width:300px'>Ancient temples, quiet alleyways and the lingering light of a city in slow motion.</p>\
+    <p style='font:13px Georgia;width:415px;border:1px solid'>Ancient temples, quiet alleyways and the lingering light of a city in slow motion.</p>";
+
+fn same_lines(parent: &Parent, window: &objc2_app_kit::NSWindow, out: &Path, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    use objc2_app_kit::NSEventType;
+    writeln!(report, "== The same lines at every zoom (Kyoto fixture and small type, 1280x860) ==")?;
+    let mut ok = true;
+    let mut check = |report: &mut String, pass: bool, what: String| {
+        ok &= pass;
+        writeln!(report, "  {} {what}", if pass { "ok  " } else { "FAIL" })
+    };
+    let html = KYOTO.replacen("<header", &format!("{SMALL}<header"), 1);
+    let (surface, events) = open_surface(parent)?;
+    lay(&surface, &at(Device::Desktop, 100.));
+    surface.load(binding(), html.as_bytes(), Mode::Select);
+    until("the Kyoto page", 20, || ready(&events))?;
+    drawn_though_covered(window);
+    let lines = || {
+        pump(400);
+        probe(&surface, LINES).and_then(|v| serde_json::from_str::<Vec<[f64; 4]>>(v.as_str()?).ok()).unwrap_or_default()
+    };
+    let full = lines();
+    let plain = decode(&block_on(capture(parent, binding(), html.as_bytes(), CaptureRequest::new(Device::Desktop.viewport())))?.png);
+    for percent in [16., 28., 51., 71., 99., 250.] {
+        let layout = lay(&surface, &at(Device::Desktop, percent));
+        let now = lines();
+        on_screen(window)?.save(out.join(format!("lines-{percent}.png")))?;
+        let off = full.iter().zip(&now).flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| (a - b).abs())).fold(0., f64::max);
+        let same = full.len() > 10 && now.len() == full.len() && off < 0.1;
+        check(report, same, format!("{percent}%: {} lines for {} at 100%, none further than {off:.2} CSS px off", now.len(), full.len()))?;
+
+        let mut request = CaptureRequest::new(Device::Desktop.viewport());
+        request.shown = Some(layout);
+        let shown = decode(&block_on(capture(parent, binding(), html.as_bytes(), request))?.png);
+        let [small, want] = [&shown, &plain].map(|p| image::imageops::resize(p, 160, 108, image::imageops::FilterType::Triangle));
+        let differs = small.iter().zip(want.iter()).map(|(a, b)| f64::from(a.abs_diff(*b))).sum::<f64>() / small.len() as f64;
+        let sized = f64::from(shown.width()) == f64::from(layout.frame.0) * window.backingScaleFactor();
+        check(report, differs < 2. && sized, format!("its capture is {} px wide and {differs:.2} of 255 off the page at its own size", shown.width()))?;
+    }
+
+    let small = lay(&surface, &at(Device::Desktop, 28.));
+    pump(300);
+    let title = "JSON.stringify((r => [r.left + r.width / 2, r.top + r.height / 2])(document.querySelector('h1').getBoundingClientRect()))";
+    let [x, y] = probe(&surface, title).and_then(|v| serde_json::from_str::<[f32; 2]>(v.as_str()?).ok()).ok_or("no title")?;
+    let on = small.placement.to_pane(Bounds { x, y, width: 0., height: 0. });
+    let content = window.contentView().ok_or("no content view")?;
+    let place = objc2_foundation::NSPoint::new(on.x.into(), content.frame().size.height - f64::from(on.y));
+    let page = content.hitTest(place).ok_or("no view under the pointer")?;
+    page.mouseDown(&*mouse(window, NSEventType::LeftMouseDown, place)?);
+    pump(60);
+    page.mouseUp(&*mouse(window, NSEventType::LeftMouseUp, place)?);
+    pump(300);
+    let picked = events.borrow().iter().rev().find_map(|e| if let Event::Picked(p) = e { Some(p.tag.clone()) } else { None });
+    check(report, picked.as_deref() == Some("h1"), format!("a real click on the title at 28% picks {picked:?}"))?;
+    writeln!(report)?;
+    Ok(ok)
+}
+
+fn mouse(
+    window: &objc2_app_kit::NSWindow,
+    kind: objc2_app_kit::NSEventType,
+    at: objc2_foundation::NSPoint,
+) -> Result<objc2::rc::Retained<objc2_app_kit::NSEvent>, Box<dyn std::error::Error>> {
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags};
+    NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+        kind,
+        at,
+        NSEventModifierFlags::empty(),
+        0.,
+        window.windowNumber(),
+        None,
+        0,
+        1,
+        1.,
+    )
+    .ok_or_else(|| "no event".into())
+}
+
 fn gestures(events: &Events, from: usize) -> Vec<Gesture> {
     events.borrow()[from..].iter().filter_map(|e| if let Event::Canvas(g) = e { Some(*g) } else { None }).collect()
 }
@@ -589,7 +677,7 @@ fn scroll(view: &objc2_app_kit::NSView, dx: i32, dy: i32) -> Result<(), Box<dyn 
 
 /// Mouse events made by AppKit and given to this program's own page view, which the page can tell from made-up ones.
 fn hand(parent: &Parent, window: &objc2_app_kit::NSWindow, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
-    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+    use objc2_app_kit::NSEventType;
     use objc2_foundation::NSPoint;
     writeln!(report, "== A drag made of real AppKit events (Select mode, middle of the page) ==")?;
     let mut ok = true;
@@ -609,18 +697,7 @@ fn hand(parent: &Parent, window: &objc2_app_kit::NSWindow, report: &mut String) 
             (NSEventType::LeftMouseDragged, 490., 440.),
             (NSEventType::LeftMouseUp, 490., 440.),
         ] {
-            let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
-                kind,
-                NSPoint::new(x, y),
-                NSEventModifierFlags::empty(),
-                0.,
-                window.windowNumber(),
-                None,
-                0,
-                1,
-                1.,
-            )
-            .ok_or("no event")?;
+            let event = mouse(window, kind, NSPoint::new(x, y))?;
             match kind {
                 NSEventType::LeftMouseDown => view.mouseDown(&event),
                 NSEventType::LeftMouseUp => view.mouseUp(&event),
@@ -844,7 +921,7 @@ fn stepping(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::e
     };
     let base = Layout::new(&at(Device::Desktop, 60.), (PANE.width, PANE.height));
     let mut ok = true;
-    for (name, settled) in [("nothing (the question alone)", None), ("laying the page out again", Some(true)), ("stretching its layer", Some(false))] {
+    for (name, settled) in [("nothing (the question alone)", None), ("a settled zoom", Some(true)), ("a step of one going on", Some(false))] {
         surface.place(PANE, &base, true);
         pump(300);
         let (mut app, mut page) = (Vec::new(), Vec::new());
@@ -863,7 +940,7 @@ fn stepping(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::e
         if settled == Some(false) {
             let width = probe(&surface, "innerWidth").and_then(|v| v.as_u64());
             ok &= width == Some(1280) && app < 1.;
-            writeln!(report, "  {} a stretched page still measures {width:?} CSS px, and a step takes under 1 ms", if ok { "ok  " } else { "FAIL" })?;
+            writeln!(report, "  {} during it the page still measures {width:?} CSS px, and a step takes under 1 ms", if ok { "ok  " } else { "FAIL" })?;
         }
     }
     writeln!(report)?;
@@ -1119,6 +1196,21 @@ fn captures(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, Bo
     Ok(ok)
 }
 
+/// The window lies behind the user's own, and WebKit stops drawing a page it takes to be covered.
+fn drawn_though_covered(window: &objc2_app_kit::NSWindow) {
+    use objc2::{msg_send, sel};
+    use objc2_foundation::NSObjectProtocol;
+    for page in window.contentView().iter().flat_map(|v| v.subviews()).flat_map(|frame| frame.subviews()) {
+        if page.respondsToSelector(sel!(_setWindowOcclusionDetectionEnabled:)) {
+            // SAFETY: on the main thread; the view answers to it and it takes a BOOL.
+            let _: () = unsafe { msg_send![&*page, _setWindowOcclusionDetectionEnabled: false] };
+            // WebKit asks again whether the page shows only when it is hidden or shown.
+            page.setHidden(true);
+            page.setHidden(false);
+        }
+    }
+}
+
 /// What the display is given for this program's own window, in its pixels.
 fn on_screen(window: &objc2_app_kit::NSWindow) -> Result<image::RgbaImage, Box<dyn std::error::Error>> {
     use objc2::AnyThread;
@@ -1152,8 +1244,8 @@ fn detail(picture: &image::RgbaImage) -> f64 {
 }
 
 fn sharpness(parent: &Parent, window: &objc2_app_kit::NSWindow, out: &Path, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
-    writeln!(report, "== Sharpness on the screen after a zoom from the fit to 99% (Kyoto fixture, display scale {}) ==", window.backingScaleFactor())?;
-    let (pane, zoomed) = ((PANE.width, PANE.height), Layout::new(&at(Device::Desktop, 99.), (PANE.width, PANE.height)));
+    writeln!(report, "== Sharpness on the screen after a zoom from the fit to 250% (Kyoto fixture, display scale {}) ==", window.backingScaleFactor())?;
+    let (pane, zoomed) = ((PANE.width, PANE.height), Layout::new(&at(Device::Desktop, 250.), (PANE.width, PANE.height)));
     let grab = |name: &str| -> Result<image::RgbaImage, Box<dyn std::error::Error>> {
         let all = on_screen(window)?;
         let k = all.width() as f32 / 1000.;
@@ -1167,6 +1259,7 @@ fn sharpness(parent: &Parent, window: &objc2_app_kit::NSWindow, out: &Path, repo
         surface.place(PANE, &zoomed, true);
         surface.load(binding(), KYOTO.as_bytes(), Mode::Select);
         until("the Kyoto page", 20, || ready(&events))?;
+        drawn_though_covered(window);
         pump(800);
         grab("fresh")?
     };
@@ -1174,6 +1267,7 @@ fn sharpness(parent: &Parent, window: &objc2_app_kit::NSWindow, out: &Path, repo
     surface.place(PANE, &Layout::new(&Stage::default(), pane), true);
     surface.load(binding(), KYOTO.as_bytes(), Mode::Select);
     until("the Kyoto page", 20, || ready(&events))?;
+    drawn_though_covered(window);
     pump(800);
     surface.place(PANE, &zoomed, false);
     pump(300);
@@ -1211,7 +1305,7 @@ fn sharpness(parent: &Parent, window: &objc2_app_kit::NSWindow, out: &Path, repo
     let pass = same.is_some() && blurred < 0.9 * new;
     writeln!(
         report,
-        "  {} detail laid out at 99% from the start {new:.2}, stretched during the zoom {blurred:.2}, after the settle {settled:.2}; pixel for pixel the same as the first after {same:?}",
+        "  {} detail drawn at 250% from the start {new:.2}, during the zoom {blurred:.2}, after the settle {settled:.2}; pixel for pixel the same as the first after {same:?}",
         if pass { "ok  " } else { "FAIL" }
     )?;
     writeln!(report)?;

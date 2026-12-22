@@ -363,6 +363,7 @@ impl Desktop {
             }
             PanelsEvent::Ask(prompt) => self.new_session(Some(prompt.clone()), false, window, cx),
             PanelsEvent::Shown => self.show_placed(window, cx),
+            PanelsEvent::Resized(was) => self.fit_designs(*was, cx),
             PanelsEvent::Changed => {
                 self.save_soon(cx);
                 cx.notify();

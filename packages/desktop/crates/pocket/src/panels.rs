@@ -62,6 +62,8 @@ pub(crate) enum PanelsEvent {
     Ask(String),
     Shown,
     Changed,
+    /// The panes were laid out at another width than this one.
+    Resized(f32),
 }
 
 impl EventEmitter<PanelsEvent> for Panels {}
@@ -323,7 +325,13 @@ impl Panels {
         let this = cx.weak_entity();
         let measure = canvas(
             move |b, _, cx| {
-                this.update(cx, |this, _| this.bounds = rect(b)).ok();
+                this.update(cx, |this, cx| {
+                    let was = std::mem::replace(&mut this.bounds, rect(b)).w;
+                    if was != this.bounds.w {
+                        cx.emit(PanelsEvent::Resized(was));
+                    }
+                })
+                .ok();
             },
             |_, _, _, _| {},
         )

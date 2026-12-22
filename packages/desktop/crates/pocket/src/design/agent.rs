@@ -35,6 +35,16 @@ impl Binds {
         self.by_chat.insert(chat.into(), Entry { design: design.into(), sent: None });
     }
 
+    /// Gives `send` each bind connection `generation` hasn't had, until it takes no more.
+    fn flush(&mut self, generation: u64, mut send: impl FnMut(&str, &str) -> bool) {
+        for (chat, design) in self.pending(generation) {
+            if !send(&chat, &design) {
+                break;
+            }
+            self.sent(&chat, generation);
+        }
+    }
+
     /// The binds not yet sent on connection `generation`: all of them again after a reconnect.
     pub(crate) fn pending(&self, generation: u64) -> Vec<(String, String)> {
         let mut due: Vec<_> = self.by_chat.iter().filter(|(_, e)| e.sent != Some(generation)).map(|(c, e)| (c.clone(), e.design.clone())).collect();
@@ -142,9 +152,27 @@ impl Desktop {
         self.chat_target(&choices, cx).filter(|t| self.agents.get(t).is_some())
     }
 
-    /// Records that `slot`'s design is used with `agent`'s chat; the next pump tells pocketd.
+    /// Binds `slot`'s design to `agent`'s chat, telling pocketd now, or once it is back: the agent's next call acts on it.
     pub(crate) fn design_bind_beside(&mut self, slot: &Slot, agent: &str, cx: &mut Context<Self>) {
         self.browsers.design.update(cx, |d, _| d.agent.binds.want(agent, &slot.1));
+        self.flush_binds(cx);
+    }
+
+    fn flush_binds(&mut self, cx: &mut Context<Self>) {
+        if !self.agents.design.online() {
+            return;
+        }
+        let generation = self.agents.design.generation();
+        let design = self.browsers.design.clone();
+        design.update(cx, |d, _| {
+            d.agent.binds.flush(generation, |chat, id| {
+                let ask = self.agents.design_bind(id, chat);
+                if let Some(ask) = &ask {
+                    self.outbox.local.design(ask);
+                }
+                ask.is_some()
+            });
+        });
     }
 
     /// Sends the binds pocketd hasn't got on this connection, takes what pocketd asked of this desktop, and settles reviews that were waiting.
@@ -152,14 +180,7 @@ impl Desktop {
         let design = self.browsers.design.clone();
         let open: Vec<String> = design.read(cx).editors.keys().map(|(_, id)| id.clone()).collect();
         design.update(cx, |d, _| d.agent.binds.keep_open(|id| open.iter().any(|o| o == id)));
-        let generation = self.agents.design.generation();
-        if self.agents.design.online() {
-            for (chat, id) in design.read(cx).agent.binds.pending(generation) {
-                let Some(ask) = self.agents.design_bind(&id, &chat) else { break };
-                self.outbox.local.design(&ask);
-                design.update(cx, |d, _| d.agent.binds.sent(&chat, generation));
-            }
-        }
+        self.flush_binds(cx);
         for incoming in self.agents.design_agent.take() {
             match incoming {
                 Incoming::Activity(a) => self.follow_activity(&a, cx),
@@ -344,6 +365,22 @@ mod tests {
         b.sent("a1", 1);
         assert!(b.pending(1).is_empty());
         assert_eq!(b.pending(3).len(), 1, "a new connection has no binds");
+    }
+
+    #[test]
+    fn a_bind_is_sent_as_soon_as_it_is_wanted_and_one_that_cant_go_waits() {
+        let mut b = Binds::default();
+        let mut sent = Vec::new();
+        b.want("a1", "d1");
+        b.flush(1, |chat, design| {
+            sent.push((chat.to_string(), design.to_string()));
+            true
+        });
+        assert_eq!(sent, [("a1".to_string(), "d1".to_string())]);
+        assert!(b.pending(1).is_empty());
+        b.want("a1", "d2");
+        b.flush(1, |_, _| false);
+        assert_eq!(b.pending(1), [("a1".to_string(), "d2".to_string())]);
     }
 
     #[test]

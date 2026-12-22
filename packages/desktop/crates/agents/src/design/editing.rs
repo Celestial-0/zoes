@@ -115,11 +115,27 @@ pub struct Editing {
     draft: Option<(Kind, Doc)>,
     /// Whether the last save's outcome is unknown: the document pocketd holds says whether it landed.
     reconciling: bool,
+    offline: bool,
+    /// The user let the draft go; it stays until the document that replaces it is here.
+    discarding: bool,
+    /// Why that document couldn't be read.
+    unread: Option<String>,
 }
 
 impl Editing {
     pub fn new(rev: i64, doc: Doc) -> Self {
-        Self { rev, doc, history: History::default(), phase: Phase::Saved, flight: None, draft: None, reconciling: false }
+        Self {
+            rev,
+            doc,
+            history: History::default(),
+            phase: Phase::Saved,
+            flight: None,
+            draft: None,
+            reconciling: false,
+            offline: false,
+            discarding: false,
+            unread: None,
+        }
     }
 
     pub fn rev(&self) -> i64 {
@@ -183,7 +199,7 @@ impl Editing {
 
     /// Sends the draft again, against the revision it was made on; none while its first outcome is unknown.
     pub fn retry(&mut self) -> Option<Save> {
-        if self.reconciling || self.phase == Phase::Conflict {
+        if self.reconciling || self.discarding || self.phase == Phase::Conflict {
             return None;
         }
         let (kind, next) = self.draft.take()?;
@@ -192,6 +208,7 @@ impl Editing {
 
     fn send(&mut self, kind: Kind, next: Doc) -> Save {
         self.phase = Phase::Saving;
+        self.unread = None;
         self.flight = Some(Flight { kind, expected_rev: self.rev, next: next.clone() });
         Save { expected_rev: self.rev, document: next }
     }
@@ -236,6 +253,7 @@ impl Editing {
     }
 
     pub fn disconnected(&mut self) {
+        (self.offline, self.discarding, self.unread) = (true, false, None);
         if self.flight.is_none() && self.draft.is_none() {
             return;
         }
@@ -246,6 +264,7 @@ impl Editing {
 
     /// The connection is back: a draft that waited for it is offered again.
     pub fn reconnected(&mut self) {
+        self.offline = false;
         if self.phase == Phase::Disconnected && !self.reconciling && self.draft.is_some() {
             self.phase = Phase::Failed("Zoes is back. Retry to save.".into());
         }
@@ -274,8 +293,9 @@ impl Editing {
         }
     }
 
-    /// pocketd says the design's content is now at `rev`. True when it is to be read now: nothing here is pending to lose.
-    pub fn changed(&mut self, rev: i64) -> bool {
+    /// pocketd says the design's content is now at `rev`. True when it is to be read now: nothing here is pending to lose,
+    /// nor is the user `typing` an edit.
+    pub fn changed(&mut self, rev: i64, typing: bool) -> bool {
         if rev <= self.rev {
             return false;
         }
@@ -283,28 +303,60 @@ impl Editing {
             return false;
         }
         self.history.clear();
-        if self.draft.is_some() {
+        if self.draft.is_some() || typing && self.flight.is_none() {
             self.phase = Phase::Conflict;
             self.reconciling = false;
         }
-        self.flight.is_none() && self.draft.is_none()
+        self.flight.is_none() && self.draft.is_none() && !typing
     }
 
-    /// Takes the document pocketd holds in place of everything here: the draft, the history, the revision.
-    pub fn reloaded(&mut self, rev: i64, doc: Doc) {
+    /// Whether the draft can be let go for the document pocketd holds, which has to be read first.
+    pub fn can_discard(&self) -> bool {
+        !self.offline && !self.discarding && matches!(self.phase, Phase::Conflict | Phase::Failed(_))
+    }
+
+    /// Lets the draft go once the document that replaces it is read; false when it can't be read now.
+    pub fn discard(&mut self) -> bool {
+        let can = self.can_discard();
+        if can {
+            (self.discarding, self.unread) = (true, None);
+        }
+        can
+    }
+
+    pub fn discarding(&self) -> bool {
+        self.discarding
+    }
+
+    pub fn unread(&self) -> Option<&str> {
+        self.unread.as_deref()
+    }
+
+    /// The document asked for couldn't be read; the draft is as it was.
+    pub fn read_failed(&mut self, why: String) {
+        if std::mem::take(&mut self.discarding) {
+            self.unread = Some(why);
+        } else {
+            self.failed(why);
+        }
+    }
+
+    /// Takes the document pocketd holds in place of everything here. False when it would cost the user a draft, or an
+    /// edit they are `typing`, that they haven't let go.
+    pub fn reloaded(&mut self, rev: i64, doc: Doc, typing: bool) -> bool {
         if self.flight.is_some() {
-            return;
+            return false;
+        }
+        if (self.draft.is_some() || typing) && !self.discarding {
+            if rev > self.rev {
+                self.phase = Phase::Conflict;
+            }
+            return false;
         }
         (self.rev, self.doc, self.draft, self.reconciling, self.phase) = (rev, doc, None, false, Phase::Saved);
+        (self.discarding, self.unread) = (false, None);
         self.history.clear();
-    }
-
-    pub fn discard_draft(&mut self) {
-        self.draft = None;
-        self.reconciling = false;
-        if self.flight.is_none() {
-            self.phase = Phase::Saved;
-        }
+        true
     }
 }
 
@@ -418,7 +470,8 @@ mod tests {
         assert_eq!(e.phase(), &Phase::Conflict);
         assert_eq!(e.draft().map(|d| d.as_slice()), Some(b"b".as_slice()));
         assert!(e.edit(doc("c")).is_none() && e.retry().is_none());
-        e.reloaded(9, doc("theirs"));
+        assert!(e.discard());
+        assert!(e.reloaded(9, doc("theirs"), false));
         assert_eq!((e.rev(), e.doc().as_slice(), e.phase(), e.draft()), (9, b"theirs".as_slice(), &Phase::Saved, None));
         assert!(e.edit(doc("c")).is_some());
     }
@@ -448,13 +501,52 @@ mod tests {
     }
 
     #[test]
-    fn a_discarded_draft_leaves_the_committed_document_as_it_was() {
+    fn a_discarded_draft_is_kept_until_the_document_that_replaces_it_is_read() {
         let mut e = editing();
         e.edit(doc("b"));
         e.failed("x".into());
-        e.discard_draft();
-        assert_eq!((e.doc().as_slice(), e.rev(), e.phase()), (b"a".as_slice(), 7, &Phase::Saved));
-        assert!(e.edit(doc("c")).is_some());
+        assert!(e.discard() && e.discarding());
+        assert_eq!(e.draft().map(|d| d.as_slice()), Some(b"b".as_slice()));
+        assert!(e.retry().is_none() && !e.can_discard(), "one or the other");
+        assert!(e.reloaded(7, doc("a"), false));
+        assert_eq!((e.draft(), e.phase(), e.discarding()), (None, &Phase::Saved, false));
+    }
+
+    #[test]
+    fn a_discard_whose_read_fails_leaves_the_draft_as_it_was_and_says_why() {
+        let mut e = editing();
+        e.edit(doc("b"));
+        e.conflicted();
+        e.discard();
+        e.read_failed("gone".into());
+        assert_eq!((e.draft().map(|d| d.as_slice()), e.phase(), e.unread()), (Some(b"b".as_slice()), &Phase::Conflict, Some("gone")));
+        assert!(e.can_discard());
+    }
+
+    #[test]
+    fn offline_a_draft_cant_be_discarded_and_one_being_discarded_is_kept_after_all() {
+        let mut e = editing();
+        e.edit(doc("b"));
+        e.failed("x".into());
+        e.discard();
+        e.disconnected();
+        assert!(!e.discard() && !e.can_discard());
+        e.reconnected();
+        assert!(!e.reloaded(9, doc("theirs"), false), "the user was told their edit is kept");
+        assert_eq!((e.draft().map(|d| d.as_slice()), e.phase()), (Some(b"b".as_slice()), &Phase::Conflict));
+        assert!(e.discard());
+    }
+
+    #[test]
+    fn an_edit_being_typed_is_not_replaced_by_a_change_from_elsewhere() {
+        let mut e = editing();
+        assert!(!e.changed(8, true));
+        assert_eq!(e.phase(), &Phase::Conflict);
+        let mut asked = editing();
+        assert!(asked.changed(8, false));
+        assert!(!asked.reloaded(8, doc("theirs"), true), "typed while the document was on its way");
+        assert_eq!((asked.doc().as_slice(), asked.phase()), (b"a".as_slice(), &Phase::Conflict));
+        assert!(asked.discard() && asked.reloaded(8, doc("theirs"), true));
     }
 
     #[test]
@@ -486,7 +578,7 @@ mod tests {
         let mut e = editing();
         e.edit(doc("b"));
         e.disconnected();
-        assert!(!e.changed(8));
+        assert!(!e.changed(8, false));
         e.reconcile(8, doc("b"));
         assert_eq!((e.phase(), e.rev(), e.draft()), (&Phase::Saved, 8, None));
     }
@@ -518,11 +610,11 @@ mod tests {
     fn a_change_from_elsewhere_clears_history_and_asks_for_a_reload_when_nothing_is_pending() {
         let mut e = editing();
         edited(&mut e, "b", 8);
-        assert!(e.changed(9));
+        assert!(e.changed(9, false));
         assert!(!e.can_undo());
-        e.reloaded(9, doc("theirs"));
-        assert!(!e.changed(9), "a revision already held is no change");
-        assert!(!e.changed(3));
+        e.reloaded(9, doc("theirs"), false);
+        assert!(!e.changed(9, false), "a revision already held is no change");
+        assert!(!e.changed(3, false));
     }
 
     #[test]
@@ -530,10 +622,10 @@ mod tests {
         let mut e = editing();
         edited(&mut e, "b", 8);
         e.edit(doc("c"));
-        assert!(!e.changed(9), "the next revision while ours is in flight is ours");
+        assert!(!e.changed(9, false), "the next revision while ours is in flight is ours");
         e.saved(9);
         assert!(e.can_undo());
-        assert!(!e.changed(9));
+        assert!(!e.changed(9, false));
     }
 
     #[test]
@@ -541,7 +633,7 @@ mod tests {
         let mut e = editing();
         e.edit(doc("b"));
         e.failed("x".into());
-        assert!(!e.changed(9));
+        assert!(!e.changed(9, false));
         assert_eq!(e.phase(), &Phase::Conflict);
         assert_eq!(e.draft().map(|d| d.as_slice()), Some(b"b".as_slice()));
     }
@@ -550,7 +642,7 @@ mod tests {
     fn a_reload_in_the_middle_of_a_save_is_ignored() {
         let mut e = editing();
         e.edit(doc("b"));
-        e.reloaded(9, doc("theirs"));
+        e.reloaded(9, doc("theirs"), false);
         assert_eq!((e.rev(), e.phase()), (7, &Phase::Saving));
     }
 }

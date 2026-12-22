@@ -206,6 +206,7 @@ impl Desktop {
         let names = self.design_names();
         let catalog = &self.agents.design;
         design.update(cx, |d, cx| {
+            d.thumbs.connection(catalog.generation());
             if d.sync(catalog, &names) {
                 cx.notify();
             }
@@ -230,6 +231,7 @@ impl Desktop {
                     editor.update(cx, |e, cx| e.read_failed(why.clone(), cx));
                 }
                 design.update(cx, |d, cx| {
+                    d.thumbs.unread(&design_id);
                     if d.opening.as_deref() == Some(design_id.as_str()) {
                         d.opening = None;
                     }

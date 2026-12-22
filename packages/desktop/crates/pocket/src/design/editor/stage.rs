@@ -11,9 +11,11 @@ use web::design::Layout;
 const TOOLS: f32 = 62.;
 const LABEL: f32 = 18.;
 const LABEL_GAP: f32 = 10.;
+const EDGE: f32 = 12.;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Fits {
+    names: bool,
     device: bool,
     size: bool,
     text: f32,
@@ -24,8 +26,13 @@ impl Fits {
     fn at(width: f32) -> Self {
         let tight = width <= 300.;
         let (text, gap) = if tight { (11., 4.) } else { (12., 8.) };
-        Self { device: !tight, size: width > 225., text, gap }
+        Self { names: width >= 110., device: !tight, size: width > 225., text, gap }
     }
+}
+
+fn label_span(x: f32, width: f32, pane: f32) -> (f32, f32) {
+    let left = x.max(EDGE);
+    (left, ((x + width).min(pane - EDGE) - left).max(0.))
 }
 
 impl Render for Editor {
@@ -86,6 +93,10 @@ impl Editor {
     fn stage(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.show_page(cx);
         let now = Instant::now();
+        let picked = self.selected.as_ref().map(|s| s.pick.bounds);
+        if self.canvas.keep_clear(now, cx.reduce_motion(), self.bar_room() * window.zoom(), picked) {
+            cx.defer_in(window, |e, window, cx| e.ensure_shot(window, cx));
+        }
         if self.canvas.gliding(now) {
             window.request_animation_frame();
         }
@@ -134,6 +145,7 @@ impl Editor {
 
     fn frame_label(&self, layout: &Layout, zoom: f32, cx: &mut Context<Self>) -> Div {
         let (x, y, width) = (layout.placement.origin.0 / zoom, layout.placement.origin.1 / zoom, layout.frame.0 / zoom);
+        let (x, width) = label_span(x, width, self.canvas.pane_width() / zoom);
         let (viewport, fits) = (self.device().viewport(), Fits::at(width));
         let project = div()
             .id("design-project")
@@ -160,9 +172,9 @@ impl Editor {
             .text_size(px(fits.text))
             .text_color(TEXT_2)
             .whitespace_nowrap()
-            .child(project)
-            .child(div().flex_none().text_color(TEXT_4).child("/"))
-            .child(div().flex_none().child("index.html"))
+            .children(fits.names.then_some(project))
+            .children(fits.names.then(|| div().flex_none().text_color(TEXT_4).child("/")))
+            .children(fits.names.then(|| div().flex_none().child("index.html")))
             .child(div().flex_1())
             .children(fits.device.then(|| div().flex_none().child(self.device().label())))
             .children(fits.size.then(|| div().flex_none().child(format!("{} × {}", viewport.width, viewport.height))))
@@ -195,13 +207,27 @@ fn dots_from(stage: Size<Pixels>) -> (f32, f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::Fits;
+    use super::{Fits, label_span};
 
     #[test]
     fn a_narrowing_frame_drops_the_device_then_the_size_and_never_the_names() {
-        assert_eq!(Fits::at(301.), Fits { device: true, size: true, text: 12., gap: 8. });
-        assert_eq!(Fits::at(300.), Fits { device: false, size: true, text: 11., gap: 4. });
-        assert_eq!(Fits::at(226.), Fits { device: false, size: true, text: 11., gap: 4. });
-        assert_eq!(Fits::at(225.), Fits { device: false, size: false, text: 11., gap: 4. });
+        assert_eq!(Fits::at(301.), Fits { names: true, device: true, size: true, text: 12., gap: 8. });
+        assert_eq!(Fits::at(300.), Fits { names: true, device: false, size: true, text: 11., gap: 4. });
+        assert_eq!(Fits::at(226.), Fits { names: true, device: false, size: true, text: 11., gap: 4. });
+        assert_eq!(Fits::at(225.), Fits { names: true, device: false, size: false, text: 11., gap: 4. });
+    }
+
+    #[test]
+    fn a_label_stands_over_the_part_of_the_frame_that_shows() {
+        assert_eq!(label_span(26., 648., 700.), (26., 648.));
+        assert_eq!(label_span(-300., 1300., 700.), (12., 676.));
+        assert_eq!(label_span(500., 648., 700.), (500., 188.));
+        assert_eq!(label_span(-600., 648., 700.).1, 36.);
+        assert_eq!(label_span(690., 648., 700.).1, 0.);
+    }
+
+    #[test]
+    fn a_label_with_no_room_for_the_file_s_name_says_nothing() {
+        assert!(Fits::at(110.).names && !Fits::at(109.).names);
     }
 }

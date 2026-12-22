@@ -74,6 +74,42 @@ func TestAnAgentCreatesReadsAndUpdatesItsDesign(t *testing.T) {
 	}
 }
 
+func TestASaveAfterTheChatWasReboundConflictsEvenAtTheSameRevisionNumber(t *testing.T) {
+	w := newWorld(t)
+	w.create("a1", "<h1>Kyoto</h1>")
+	other, err := w.store.AgentCreate(design.Access{AgentID: "a9", ProjectID: "p1"}, "Other", []byte("<h1>Other</h1>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.store.Bind(design.Access{AgentID: "a1", ProjectID: "p1"}, other.DesignID); err != nil {
+		t.Fatal(err)
+	}
+	rev := int64(1)
+	save := SaveArgs{HTML: "<h1>Kyoto 2</h1>", ExpectedRev: &rev}
+	if _, err := w.svc.Save(t.Context(), w.caller("a1"), save); !errors.Is(err, design.ErrConflict) {
+		t.Errorf("save over a design it never read: %v", err)
+	}
+	// The rest of a paged read is not a read of the new design.
+	if _, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{Offset: 4, ExpectedRev: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.Save(t.Context(), w.caller("a1"), save); !errors.Is(err, design.ErrConflict) {
+		t.Errorf("save after a later slice: %v", err)
+	}
+	if d, doc, err := w.store.Get(other.DesignID); err != nil || d.ContentRev != 1 || string(doc) != "<h1>Other</h1>" {
+		t.Fatalf("the other design is now %+v %q, %v", d, doc, err)
+	}
+	if _, err := w.svc.Read(t.Context(), w.caller("a1"), ReadArgs{}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := w.svc.Save(t.Context(), w.caller("a1"), save); err != nil || r.DesignID != other.DesignID {
+		t.Fatalf("save after reading the new design: %+v, %v", r, err)
+	}
+}
+
 func TestACreateWithoutATitleTakesThePagesTitleElseUntitledDesign(t *testing.T) {
 	for _, c := range []struct{ html, want string }{
 		{"<html><head><TITLE lang=en>\n Kyoto &amp;  Osaka \n</TITLE></head></html>", "Kyoto & Osaka"},

@@ -91,10 +91,12 @@ pub(crate) struct Editor {
     pane_width: Rc<Cell<f32>>,
     pub(super) zoom_menu: bool,
     pub(crate) focus: FocusHandle,
-    /// The agent whose composer took the last pick.
-    pub(crate) picked_into: Option<String>,
+    /// The chats whose composers took a pick.
+    pub(crate) picked_into: chip::Takers,
     /// By worktree, the pane that fills its panels only because the panels are narrow.
     pub(crate) forced: HashMap<String, workspace::tree::PaneId>,
+    /// By worktree, the split the user chose while the panels are too narrow to show it.
+    pub(crate) held: HashMap<String, super::pane::Held>,
     parent: Option<web::Parent>,
     /// What the chat's agent is doing to this design, as its pointer shows.
     follow: Follow,
@@ -166,8 +168,9 @@ impl Editor {
             pane_width: Rc::default(),
             zoom_menu: false,
             focus: cx.focus_handle(),
-            picked_into: None,
+            picked_into: chip::Takers::default(),
             forced: HashMap::new(),
+            held: HashMap::new(),
             parent,
             follow: Follow::default(),
             follow_name: String::new(),
@@ -186,6 +189,9 @@ impl Editor {
 
     pub(crate) fn link(&mut self, online: bool, cx: &mut Context<Self>) {
         if !online {
+            if self.editing.discarding() {
+                self.reading = None;
+            }
             self.editing.disconnected();
             self.follow.clear();
             self.follow_sync(cx);
@@ -350,6 +356,7 @@ impl Editor {
 
     pub(crate) fn dismiss_pick(&mut self, cx: &mut Context<Self>) {
         self.unpick();
+        self.catch_up(cx);
         self.follow_sync(cx);
     }
 
@@ -415,7 +422,7 @@ impl Editor {
     /// The read asked for failed: the pane says so, and Retry asks again for a save that may have landed.
     pub(crate) fn read_failed(&mut self, why: String, cx: &mut Context<Self>) {
         if self.reading.take().is_some() {
-            self.editing.failed(why);
+            self.editing.read_failed(why);
             cx.notify();
         }
     }
@@ -459,7 +466,7 @@ impl Editor {
 
     /// pocketd says the content is at `rev` now; reads it unless a draft is waiting.
     pub(crate) fn content_changed(&mut self, rev: i64, cx: &mut Context<Self>) {
-        if self.editing.changed(rev) {
+        if self.editing.changed(rev, self.typing(cx)) {
             self.reading = Some(Reading::Reload);
             cx.emit(EditorEvent::Read);
         }
@@ -484,8 +491,10 @@ impl Editor {
                 }
             }
             Some(Reading::Reload) => {
-                self.editing.reloaded(rev, doc);
-                self.after_commit(cx);
+                let took = self.editing.reloaded(rev, doc, self.typing(cx));
+                if took {
+                    self.after_commit(cx);
+                }
             }
             None => {}
         }
@@ -493,8 +502,22 @@ impl Editor {
     }
 
     pub(super) fn discard_draft(&mut self, cx: &mut Context<Self>) {
-        self.editing.discard_draft();
-        cx.notify();
+        if self.editing.discard() {
+            self.reload(cx);
+        }
+    }
+
+    /// Whether the edit field holds something not applied yet.
+    pub(super) fn typing(&self, cx: &App) -> bool {
+        let Some(selected) = &self.selected else { return false };
+        self.action.takes_value() && edit::changes(self.action, &self.value.read(cx).value(), selected.text.as_deref())
+    }
+
+    /// Reads the design that moved on under an edit being typed, once the user has let that edit go.
+    fn catch_up(&mut self, cx: &mut Context<Self>) {
+        if self.editing.phase() == &Phase::Conflict && self.editing.draft().is_none() && self.reading.is_none() && !self.typing(cx) {
+            self.reload(cx);
+        }
     }
 
     pub(crate) fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
@@ -502,6 +525,7 @@ impl Editor {
             self.mode = mode;
             self.canvas.let_go();
             self.unpick();
+            self.catch_up(cx);
             self.show_page(cx);
         }
     }

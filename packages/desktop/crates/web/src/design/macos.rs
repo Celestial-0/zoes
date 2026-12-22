@@ -1,6 +1,7 @@
 //! One page instance is one WKWebView in a non-persistent data store, built for one document, mode and token. Changing
 //! the document or the mode builds a new one, so nothing of the old page (its scripts, scroll or token) carries over.
-//! The page is sized to the device's viewport and scaled by the page zoom, so its CSS viewport is the device's.
+//! The page always has the device's size and its frame is scaled around it. Page zoom would lay it out again at each
+//! size, and text that comes out under 9 px is not made smaller, so its lines would break elsewhere.
 
 use super::bridge::{Bridge, Report, new_token};
 use super::geometry::Layout;
@@ -8,16 +9,15 @@ use super::measure::{self, Measure, Origin};
 use super::policy::{self, BLOCK_NETWORK_RULES, SCHEME, shown};
 use super::script;
 use super::{Binding, Blocked, Bounds, Capture, CaptureError, CaptureRequest, Device, Event, FRAME_RADIUS, Mode, Unsupported, Viewport, pointer};
-use crate::page::{Frame, snapshot_view, snapshot_wide};
+use crate::page::{Frame, snapshot_wide};
 use crate::{Parent, Rect};
 use block2::RcBlock;
 use futures::{FutureExt, channel::oneshot, select};
 use objc2::rc::Retained;
-use objc2::{MainThreadMarker, msg_send};
+use objc2::{MainThreadMarker, msg_send, sel};
 use objc2_app_kit::NSView;
-use objc2_core_foundation::CGAffineTransform;
-use objc2_foundation::{NSError, NSPoint, NSRect, NSSize, NSString};
-use objc2_quartz_core::{CACornerMask, CALayer, CATransaction, CATransform3D, CATransform3DIdentity};
+use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use objc2_quartz_core::{CACornerMask, CALayer, CATransaction};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -36,6 +36,7 @@ struct Live {
     frame: Frame,
     mode: Mode,
     laid_out: Cell<Option<Layout>>,
+    density: Cell<f64>,
 }
 
 impl Live {
@@ -90,40 +91,45 @@ impl Live {
         let frame = Frame::new(parent, Rect { x: PARKED, y: PARKED, width: viewport.width as f32, height: viewport.height as f32 })?;
         let view = Rc::new(builder.build_as_child(&frame)?);
         seal_then_load(&view, document, sink);
-        Ok(Self { view, frame, mode, laid_out: Cell::default() })
+        Ok(Self { view, frame, mode, laid_out: Cell::default(), density: Cell::default() })
     }
 
-    fn show(&self, rect: Rect, layout: &Layout, settled: bool) {
-        let visible = layout.visible;
-        let before = self.laid_out.get();
-        let laid_out = before.filter(|b| !settled && b.frame != layout.frame).unwrap_or(*layout);
-        self.laid_out.set(Some(laid_out));
-        let drawn = layout.stretch(&laid_out);
+    fn show(&self, rect: Rect, layout: &Layout, viewport: Viewport, settled: bool) {
+        let (visible, offset, frame) = (layout.visible, layout.offset, layout.frame);
+        let before = self.laid_out.replace(Some(*layout));
         let page = self.view.webview();
+        let (w, h) = (f64::from(viewport.width), f64::from(viewport.height));
+        let (across, down) = (w / f64::from(frame.0), h / f64::from(frame.1));
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         self.frame.place(Rect { x: rect.x + visible.x, y: rect.y + visible.y, width: visible.width, height: visible.height });
-        if before.is_none_or(|b| b.placement.scale != laid_out.placement.scale) {
-            // Before the new size, which WebKit syncs with the page's next picture.
-            let _ = self.view.zoom(f64::from(laid_out.placement.scale));
-            self.run(&pointer::scaled(laid_out.placement.scale));
+        self.frame.scale_to(NSSize::new(f64::from(visible.width) * across, f64::from(visible.height) * down));
+        let foot = f64::from(visible.height - offset.1 - frame.1);
+        page.setFrame(NSRect::new(NSPoint::new(f64::from(offset.0) * across, foot * down), NSSize::new(w, h)));
+        if settled {
+            self.sharpen(layout.placement.scale);
         }
-        page.setFrame(NSRect::new(NSPoint::new(drawn.view.x.into(), drawn.view.y.into()), NSSize::new(drawn.view.width.into(), drawn.view.height.into())));
+        if before.is_none_or(|b| b.placement.scale != layout.placement.scale) {
+            self.run(&pointer::scaled(layout.placement.scale));
+        }
         // SAFETY: on the main thread; the page sits in its frame, which wants a layer.
-        let layer = unsafe { page.superview() }.and_then(|frame| layer_of(&frame));
-        if let Some(layer) = layer {
-            let k = f64::from(drawn.scale);
-            layer.setSublayerTransform(if laid_out == *layout {
-                // SAFETY: a constant of QuartzCore.
-                unsafe { CATransform3DIdentity }
-            } else {
-                CATransform3D::new_affine_transform(CGAffineTransform { a: k, b: 0., c: 0., d: k, tx: drawn.shift.0.into(), ty: drawn.shift.1.into() })
-            });
+        if let Some(layer) = unsafe { page.superview() }.and_then(|frame| layer_of(&frame)) {
             layer.setCornerRadius(FRAME_RADIUS.into());
             layer.setMaskedCorners(rounded(layout.corners()));
         }
         CATransaction::commit();
         self.frame.set_visible(visible.width > 0. && visible.height > 0.);
+    }
+
+    /// Draws the page with the pixels it has on the screen, which WebKit doesn't take from a scaled view by itself.
+    /// Whole ones to a CSS pixel, as borders are rounded to them and would move what is laid out.
+    fn sharpen(&self, scale: f32) {
+        let page: &NSObject = &self.view.webview();
+        let density = density(scale, self.frame.display_scale());
+        if self.density.replace(density) != density && page.respondsToSelector(sel!(_setOverrideDeviceScaleFactor:)) {
+            // SAFETY: on the main thread; the view answers to it and it takes a CGFloat.
+            let _: () = unsafe { msg_send![page, _setOverrideDeviceScaleFactor: density] };
+        }
     }
 
     fn run(&self, js: &str) {
@@ -135,6 +141,10 @@ impl Drop for Live {
     fn drop(&mut self) {
         self.frame.give_keys();
     }
+}
+
+fn density(scale: f32, display: f64) -> f64 {
+    (f64::from(scale) * display - 0.01).ceil().max(1.)
 }
 
 fn layer_of(view: &NSView) -> Option<Retained<CALayer>> {
@@ -229,10 +239,13 @@ impl DesignSurface {
     }
 
     /// Shows the page where `layout` puts its frame in `rect`, a pane's stage in the parent window's logical pixels. While
-    /// a zoom goes on it isn't `settled`, and the page is stretched rather than laid out again at each step.
+    /// a zoom goes on it isn't `settled`, and the page is not drawn again for each step.
     pub fn place(&self, rect: Rect, layout: &Layout, settled: bool) {
         if self.placed.replace(Some((rect, *layout, settled))) != Some((rect, *layout, settled)) {
             self.apply();
+        } else if let (true, Some(live)) = (settled, &*self.live.borrow()) {
+            // The window may have moved to a display of another density.
+            live.sharpen(layout.placement.scale);
         }
     }
 
@@ -348,7 +361,7 @@ impl DesignSurface {
 
     fn apply(&self) {
         if let (Some((rect, layout, settled)), Some(live)) = (self.placed.get(), &*self.live.borrow()) {
-            live.show(rect, &layout, settled);
+            live.show(rect, &layout, self.viewport.get(), settled);
         }
     }
 }
@@ -373,7 +386,7 @@ pub async fn capture(parent: &Parent, binding: Binding, html: &[u8], request: Ca
     let live = Live::new(parent, binding, html, request.mode, request.viewport, false, Rc::new(sink)).map_err(|e| CaptureError::Failed(e.to_string()))?;
     let layout = request.shown.map_or_else(|| Layout::full(request.viewport), |shown| shown.whole());
     let rect = Rect { x: PARKED, y: PARKED, width: layout.frame.0, height: layout.frame.1 };
-    live.show(rect, &layout, true);
+    live.show(rect, &layout, request.viewport, false);
     within(laid, deadline).await??;
     let measures = if request.targets.is_empty() { Vec::new() } else { measured(&live.view, &request.targets, Origin::Page, deadline).await? };
     if request.pointer.is_some() || request.selected.is_some() {
@@ -393,7 +406,7 @@ pub async fn capture(parent: &Parent, binding: Binding, html: &[u8], request: Ca
         None => {}
     }
     let (shot, taken) = oneshot::channel();
-    snapshot_view(&live.view, move |tiff| {
+    snapshot_wide(&live.view, f64::from(layout.frame.0), move |tiff| {
         let _ = shot.send(tiff);
     });
     let tiff = within(taken, deadline).await?.ok_or_else(|| CaptureError::Failed("the engine returned no picture".into()))?;
@@ -432,4 +445,15 @@ fn png(tiff: &[u8], size: Option<Viewport>, measures: Vec<Measure>) -> Result<Ca
     let mut png = std::io::Cursor::new(Vec::new());
     picture.write_to(&mut png, ImageFormat::Png).map_err(failed)?;
     Ok(Capture { png: png.into_inner(), width: picture.width(), height: picture.height(), measures })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::density;
+
+    #[test]
+    fn a_page_is_drawn_with_whole_pixels_and_never_fewer_than_it_shows_in() {
+        assert_eq!([0.16, 0.5, 0.51, 1., 1.05, 2.5].map(|scale| density(scale, 2.)), [1., 1., 2., 2., 3., 5.]);
+        assert_eq!([0.3, 1., 1.5].map(|scale| density(scale, 1.)), [1., 1., 2.]);
+    }
 }

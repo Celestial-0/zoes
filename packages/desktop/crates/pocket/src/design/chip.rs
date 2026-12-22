@@ -41,6 +41,20 @@ pub(crate) fn retire(elements: &mut Vec<web::Element>, host_id: &str, design_id:
     elements.retain(|e| parse(&e.url).is_none_or(|(h, d, r)| h != host_id || d != design_id || r >= rev));
 }
 
+/// The chats that took a pick of one design, each of which may hold its chips.
+#[derive(Default)]
+pub(crate) struct Takers(std::collections::BTreeSet<String>);
+
+impl Takers {
+    pub(crate) fn add(&mut self, chat: String) {
+        self.0.insert(chat);
+    }
+
+    pub(crate) fn chats(&self) -> Vec<String> {
+        self.0.iter().cloned().collect()
+    }
+}
+
 fn escape(part: &str) -> String {
     part.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c.to_string() } else { format!("%{:02X}", c as u32) }).collect()
 }
@@ -91,6 +105,15 @@ mod tests {
         assert_eq!(element(&pick("Kyo", true), String::new()).text, "Kyo…");
         assert_eq!(element(&pick("Wait…", false), String::new()).text, "Wait…");
         assert_eq!(element(&pick("", false), String::new()).text, "Label");
+    }
+
+    #[test]
+    fn every_chat_that_took_a_pick_is_remembered_not_only_the_last() {
+        let mut takers = Takers::default();
+        for chat in ["a", "b", "a"] {
+            takers.add(chat.into());
+        }
+        assert_eq!(takers.chats(), ["a", "b"]);
     }
 
     #[test]

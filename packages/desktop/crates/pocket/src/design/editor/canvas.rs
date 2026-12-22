@@ -37,12 +37,17 @@ pub(super) struct Canvas {
     pinched: Option<Instant>,
     settle: Option<Task<()>>,
     has_box: Cell<bool>,
+    clear_of: (f32, Option<web::design::Bounds>),
     pub(super) dots: Rc<ui::DotGrid>,
 }
 
 impl Canvas {
     fn size(&self) -> (f32, f32) {
         self.area.get().map_or((f32::INFINITY, f32::INFINITY), |a| a.size)
+    }
+
+    pub(super) fn pane_width(&self) -> f32 {
+        self.size().0
     }
 
     pub(super) fn measured(&self, area: Area) -> bool {
@@ -79,7 +84,17 @@ impl Canvas {
         let size = self.size();
         change(&mut self.stage, size);
         self.pinched = None;
-        self.glide = from.filter(|_| !still).map(|from| Glide { from, since: now });
+        let to = self.rest().map(|layout| layout.placement);
+        self.glide = from.filter(|_| !still && from != to).map(|from| Glide { from, since: now });
+    }
+
+    pub(super) fn keep_clear(&mut self, now: Instant, still: bool, covered: f32, picked: Option<web::design::Bounds>) -> bool {
+        if self.area.get().is_none() || self.clear_of == (covered, picked) {
+            return false;
+        }
+        self.clear_of = (covered, picked);
+        self.go(now, still, |stage, area| stage.cover(area, covered, picked));
+        true
     }
 
     fn pan(&mut self, by: (f32, f32)) {
@@ -423,6 +438,26 @@ mod tests {
         canvas.go(start, false, |stage, area| stage.zoom_to(area, 100.));
         canvas.pan((0., 0.));
         assert!(canvas.gliding(start));
+    }
+
+    #[test]
+    fn a_pick_moves_the_frame_once_and_not_again_when_the_user_pans_it_back() {
+        let (mut canvas, now) = (canvas(), Instant::now());
+        canvas.go(now, true, |stage, area| stage.zoom_to(area, 100.));
+        let picked = Some(web::design::Bounds { x: 300., y: 700., width: 100., height: 40. });
+        let before = canvas.stage;
+        assert!(canvas.keep_clear(now, true, 52., picked) && canvas.stage.pan.1 < before.pan.1);
+        canvas.pan((0., 30.));
+        let panned = canvas.stage;
+        assert!(!canvas.keep_clear(now, true, 52., picked));
+        assert_eq!(canvas.stage, panned);
+    }
+
+    #[test]
+    fn a_pick_that_moves_nothing_leaves_the_page_at_rest() {
+        let (mut canvas, now) = (canvas(), Instant::now());
+        canvas.keep_clear(now, false, 52., None);
+        assert!(!canvas.gliding(now));
     }
 
     #[test]

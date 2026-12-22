@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"pocketd/internal/design"
@@ -36,6 +37,25 @@ type Service struct {
 	Store   *design.Store
 	Router  *Router
 	Project func(cwd string) (string, bool)
+
+	mu sync.Mutex
+	// read is the design each chat last read from its start, or saved. It is lost on restart; the agent then reads again.
+	read map[string]string
+}
+
+func (s *Service) setRead(agentID, designID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.read == nil {
+		s.read = map[string]string{}
+	}
+	s.read[agentID] = designID
+}
+
+func (s *Service) lastRead(agentID string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.read[agentID]
 }
 
 type Caller struct {
@@ -116,6 +136,7 @@ func (s *Service) Read(_ context.Context, c Caller, a ReadArgs) (ReadResult, err
 		out.NextOffset = &end
 	}
 	if a.Offset == 0 {
+		s.setRead(c.AgentID, d.ID)
 		op := s.Router.Start(c.AgentID, d.ID, d.ContentRev)
 		op.Emit(proto.DesignPhaseInspect, a.Target, d.ContentRev)
 		op.Emit(proto.DesignPhaseDone, "", d.ContentRev)
@@ -164,6 +185,7 @@ func (s *Service) Save(_ context.Context, c Caller, a SaveArgs) (SaveResult, err
 		if err != nil {
 			return SaveResult{}, err
 		}
+		s.setRead(c.AgentID, r.DesignID)
 		return SaveResult{DesignID: r.DesignID, Title: title, ContentRev: r.ContentRev, Created: true}, nil
 	}
 	if a.Title != "" {
@@ -175,7 +197,7 @@ func (s *Service) Save(_ context.Context, c Caller, a SaveArgs) (SaveResult, err
 	}
 	op := s.Router.Start(c.AgentID, d.ID, d.ContentRev)
 	op.Emit(proto.DesignPhaseEdit, a.Target, d.ContentRev)
-	r, err := s.Store.AgentSave(access, *a.ExpectedRev, doc)
+	r, err := s.Store.AgentSave(access, s.lastRead(c.AgentID), *a.ExpectedRev, doc)
 	if err != nil {
 		op.Emit(proto.DesignPhaseFailed, "", d.ContentRev)
 		return SaveResult{}, err

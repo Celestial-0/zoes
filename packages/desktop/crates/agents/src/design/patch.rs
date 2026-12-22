@@ -671,15 +671,42 @@ const NAMED_COLORS: [&str; 150] = [
     "yellow", "yellowgreen", "transparent", "currentcolor",
 ];
 
+fn unsigned_number(text: &str) -> bool {
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    match text.split_once('.') {
+        Some((whole, fraction)) => (whole.is_empty() || digits(whole)) && digits(fraction),
+        None => digits(text),
+    }
+}
+
+/// Whether `args` are what `name` takes, in commas or in spaces with a slash before the alpha. Stricter than the newest
+/// browsers, which mix numbers and percentages: an older one would drop the declaration.
+fn color_arguments(name: &str, args: &str) -> bool {
+    let percent = |v: &str| v.strip_suffix('%').is_some_and(unsigned_number);
+    let (channels, alpha): (Vec<&str>, Option<&str>) = if args.contains(',') {
+        let mut parts: Vec<&str> = args.split(',').map(|part| part.trim_matches(' ')).collect();
+        let alpha = (parts.len() == 4).then(|| parts.remove(3));
+        (parts, alpha)
+    } else {
+        let (channels, alpha) = args.split_once('/').map_or((args, None), |(channels, alpha)| (channels, Some(alpha.trim_matches(' '))));
+        (channels.split(' ').filter(|part| !part.is_empty()).collect(), alpha)
+    };
+    let [first, second, third] = channels[..] else { return false };
+    let fits = match name {
+        "rgb" | "rgba" => channels.iter().all(|v| unsigned_number(v)) || channels.iter().all(|v| percent(v)),
+        "hsl" | "hsla" => unsigned_number(first.strip_suffix("deg").unwrap_or(first)) && percent(second) && percent(third),
+        _ => false,
+    };
+    fits && alpha.is_none_or(|a| unsigned_number(a) || percent(a))
+}
+
 fn valid_color(css: &str) -> Result<&str, Refusal> {
     let css = css.trim();
     let lower = css.to_ascii_lowercase();
     let ok = if let Some(hex) = lower.strip_prefix('#') {
         matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit())
     } else if let Some((name, args)) = lower.split_once('(') {
-        let numeric = args.strip_suffix(')').map(|a| a.replace("deg", ""));
-        matches!(name, "rgb" | "rgba" | "hsl" | "hsla")
-            && numeric.is_some_and(|a| a.bytes().any(|b| b.is_ascii_digit()) && a.bytes().all(|b| b.is_ascii_digit() || b" .%,/".contains(&b)))
+        args.strip_suffix(')').is_some_and(|args| color_arguments(name, args))
     } else {
         lower.len() <= 20 && NAMED_COLORS.contains(&lower.as_str())
     };
@@ -1074,6 +1101,52 @@ mod tests {
         for css in good {
             let out = paint("<p>x</p>", "p", "p", css).unwrap();
             assert_eq!(out, format!("<p style=\"color: {}\">x</p>", css.trim()), "{css}");
+        }
+    }
+
+    #[test]
+    fn a_colour_function_takes_only_the_values_a_browser_does() {
+        let whole = [
+            "rgb(1, 2, 3)",
+            "rgb(10%, 20.5%, .5%)",
+            "rgb(1 2 3)",
+            "rgb(1 2 3/.5)",
+            "rgb(1, 2, 3, 50%)",
+            "rgba(1, 2, 3, .5)",
+            "rgba(1 2 3 / 50%)",
+            "hsl(20, 30%, 40%)",
+            "hsl(20deg 30% 40%)",
+            "hsla(20, 30%, 40%, .5)",
+            "HSLA(20DEG 30% 40% / 0.5)",
+        ];
+        for css in whole {
+            assert_eq!(valid_color(css), Ok(css));
+        }
+        let broken = [
+            "rgb(1)",
+            "rgb(1, 2)",
+            "rgb(1, 2, 3, 4, 5)",
+            "rgb(1, 2%, 3)",
+            "rgb(1 2 3 4)",
+            "rgb(1, 2 3)",
+            "rgb(1, 2, 3 / .5)",
+            "rgb(1 2 3 /)",
+            "rgb(1 2 3 / 4 / 5)",
+            "rgb(1,, 2, 3)",
+            "rgb(1.2.3, 2, 3)",
+            "rgb(1., 2, 3)",
+            "rgb(1deg, 2, 3)",
+            "rgba(1, 2)",
+            "rgba(1, 2, 3,)",
+            "hsl(20,30)",
+            "hsl(20, 30, 40)",
+            "hsl(20%, 30%, 40%)",
+            "hsl(20 deg 30% 40%)",
+            "hsla(20, 30%)",
+            "hsla(20, 30%, 40%, 1deg)",
+        ];
+        for css in broken {
+            assert_eq!(valid_color(css), Err(Refusal::InvalidValue), "{css}");
         }
     }
 

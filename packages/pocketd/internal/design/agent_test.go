@@ -69,7 +69,7 @@ func TestFolderMembershipGrantsAnAgentNothing(t *testing.T) {
 	if err != nil || d.ID != mine.DesignID {
 		t.Fatalf("got %+v, %v", d, err)
 	}
-	if _, err := e.s.AgentSave(e.access("a1", "p1"), 1, []byte("<p>x</p>")); err != nil {
+	if _, err := e.s.AgentSave(e.access("a1", "p1"), mine.DesignID, 1, []byte("<p>x</p>")); err != nil {
 		t.Fatal(err)
 	}
 	if rev := e.summary(theirs.DesignID).ContentRev; rev != 1 {
@@ -79,13 +79,13 @@ func TestFolderMembershipGrantsAnAgentNothing(t *testing.T) {
 
 func TestADesignWhoseProjectWasRemovedIsClosedToItsAgent(t *testing.T) {
 	e := newEnv(t)
-	e.import1("a1", "call_1", "p1", "Kyoto", "<h1>Kyoto</h1>")
+	r := e.import1("a1", "call_1", "p1", "Kyoto", "<h1>Kyoto</h1>")
 	if _, err := e.db.Exec(`DELETE FROM projects WHERE id = 'p1'`); err != nil {
 		t.Fatal(err)
 	}
 	_, _, err := e.s.AgentGet(e.access("a1", "p1"))
 	is(t, err, ErrForbidden)
-	_, err = e.s.AgentSave(e.access("a1", "p1"), 1, []byte("<p>x</p>"))
+	_, err = e.s.AgentSave(e.access("a1", "p1"), r.DesignID, 1, []byte("<p>x</p>"))
 	is(t, err, ErrForbidden)
 }
 
@@ -104,14 +104,14 @@ func TestAnAgentSavesAgainstTheRevisionItReadAndAStaleOneConflicts(t *testing.T)
 	r := e.import1("a1", "call_1", "p1", "Kyoto", "<h1>Kyoto</h1>")
 	events, cancel := e.s.Subscribe()
 	defer cancel()
-	saved, err := e.s.AgentSave(e.access("a1", "p1"), 1, []byte("<h1>Kyoto 2</h1>"))
+	saved, err := e.s.AgentSave(e.access("a1", "p1"), r.DesignID, 1, []byte("<h1>Kyoto 2</h1>"))
 	if err != nil || saved.ContentRev != 2 || saved.DesignID != r.DesignID {
 		t.Fatalf("got %+v, %v", saved, err)
 	}
 	if ev := <-events; ev.DesignID != r.DesignID || ev.ContentRev != 2 {
 		t.Fatalf("event %+v", ev)
 	}
-	_, err = e.s.AgentSave(e.access("a1", "p1"), 1, []byte("<h1>Kyoto 3</h1>"))
+	_, err = e.s.AgentSave(e.access("a1", "p1"), r.DesignID, 1, []byte("<h1>Kyoto 3</h1>"))
 	is(t, err, ErrConflict)
 	if got := e.revisions(r.DesignID); len(got) != 2 || got[1] != "2/1/agent/a1/"+hostID+"/body" {
 		t.Fatalf("revisions %v", got)
