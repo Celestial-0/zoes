@@ -38,6 +38,10 @@ impl DesignSurface {
 
     pub fn give_keys(&self) {}
 
+    pub fn holds_keys(&self) -> bool {
+        false
+    }
+
     pub fn pointer_to(&self, _: &str, _: Bounds, _: bool) {}
 
     pub fn clear_pointer(&self) {}

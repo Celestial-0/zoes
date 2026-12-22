@@ -72,6 +72,10 @@ impl Frame {
         }
     }
 
+    pub(crate) fn holds_keys(&self) -> bool {
+        holds_keys(&self.0)
+    }
+
     pub(crate) fn round_bottom(&self, radius: f64) {
         // SAFETY: on the main thread; the frame wants a layer, so it has one.
         let layer: Option<Retained<CALayer>> = unsafe { msg_send![&*self.0, layer] };

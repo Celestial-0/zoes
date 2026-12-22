@@ -39,29 +39,28 @@
     host.inert = true;
     host.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;pointer-events:none!important;z-index:2147483647!important;overflow:hidden!important';
     root = host.attachShadow({ mode: 'closed' });
-    // `--u` is one pixel of the screen, whatever the page is scaled by, so what is drawn over it keeps its size.
     root.innerHTML = `<style>
       *{pointer-events:none;box-sizing:border-box}
       .box,.mark{position:fixed;outline-style:solid;outline-color:${VIOLET}}
-      .box{outline-width:calc(1px*var(--u));display:none}
-      .mark{outline-width:calc(2px*var(--u));background:rgba(129,117,247,.07)}
-      .mark i{position:absolute;width:calc(8px*var(--u));height:calc(8px*var(--u));margin:calc(-5px*var(--u));background:#fff;border:calc(1px*var(--u)) solid ${VIOLET}}
+      .box{outline-width:calc(1px*var(--screen-px));display:none}
+      .mark{outline-width:calc(2px*var(--screen-px));background:rgba(129,117,247,.07)}
+      .mark i{position:absolute;width:calc(8px*var(--screen-px));height:calc(8px*var(--screen-px));margin:calc(-5px*var(--screen-px));background:#fff;border:calc(1px*var(--screen-px)) solid ${VIOLET}}
       .mark i:nth-child(1){left:0;top:0}
       .mark i:nth-child(2){right:0;top:0}
       .mark i:nth-child(3){right:0;bottom:0}
       .mark i:nth-child(4){left:0;bottom:0}
       .picked{display:none}
       .outline{opacity:0}
-      .tip{position:fixed;background:${VIOLET};color:#fff;font:600 11px/16px -apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums;padding:1px 6px;border-radius:5px;white-space:nowrap;transform:scale(var(--u));transform-origin:0 0;display:none}
+      .tip{position:fixed;background:${VIOLET};color:#fff;font:600 11px/16px -apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums;padding:1px 6px;border-radius:5px;white-space:nowrap;transform:scale(var(--screen-px));transform-origin:0 0;display:none}
       .cursor{position:fixed;left:0;top:0;opacity:0}
-      .arrow{position:absolute;left:0;top:0;transform:scale(var(--u));transform-origin:0 0;filter:drop-shadow(0 2px 3px #0004)}
+      .arrow{position:absolute;left:0;top:0;transform:scale(var(--screen-px));transform-origin:0 0;filter:drop-shadow(0 2px 3px #0004)}
       .arrow svg{position:absolute;left:-2px;top:-2px;width:26px;height:28px;overflow:visible}
       .bubble{position:absolute;white-space:nowrap;padding:4px 10px;border-radius:4px 12px 12px 12px;font:600 12px/16px -apple-system,system-ui,sans-serif;color:#fff;background:#6557da}
     </style>
     <div class="box"></div><div class="mark outline"><i></i><i></i><i></i><i></i></div>
     <div class="mark picked"><i></i><i></i><i></i><i></i></div><div class="tip"></div>
     <div class="cursor"><div class="arrow"><svg viewBox="0 0 26 28"><path d="M2 2L23 16L13 17L8 26Z" fill="#7062e6" stroke="#fff" stroke-width="1.45"/></svg><div class="bubble"></div></div></div>`;
-    host.style.setProperty('--u', 1 / scale);
+    host.style.setProperty('--screen-px', 1 / scale);
     box = root.querySelector('.box');
     tip = root.querySelector('.tip');
     picked = root.querySelector('.picked');
@@ -116,7 +115,6 @@
     return el instanceof HTMLElement ? el : null;
   };
 
-  // Puts a label of the screen's own size by a box, inside the viewport.
   const beside = (node, r, text) => {
     const u = 1 / scale;
     node.textContent = text;
@@ -195,10 +193,26 @@
   };
   const zoom = (e, by) => post({ kind: 'zoom', x: e.clientX, y: e.clientY, by: Math.min(Math.max(by, 0.25), 4) });
 
+  const scrolls = (from, dy) => {
+    for (let el = from; el instanceof Element; el = el.parentElement) {
+      const how = getComputedStyle(el).overflowY;
+      if (el === document.scrollingElement ? /hidden|clip/.test(how) : !/auto|scroll/.test(how)) continue;
+      if (dy < 0 ? el.scrollTop > 0 : el.scrollTop < el.scrollHeight - el.clientHeight - 1) return true;
+    }
+    return false;
+  };
+  // The edit bar covers the foot of the frame, which a page at its end can't scroll out from under it.
+  const stuck = (e) => selected && e.deltaY && !scrolls(e.target, e.deltaY);
+
   addEventListener('wheel', (e) => {
-    if (!heard(e) || !(e.metaKey || e.ctrlKey)) return;
-    take(e);
-    if (e.deltaY) zoom(e, Math.exp(-e.deltaY * 0.01));
+    if (!heard(e)) return;
+    if (e.metaKey || e.ctrlKey) {
+      take(e);
+      if (e.deltaY) zoom(e, Math.exp(-e.deltaY * 0.01));
+    } else if (mode === 'select' && (hand || space || stuck(e))) {
+      take(e);
+      if (e.deltaX || e.deltaY) post({ kind: 'pan', dx: -e.deltaX, dy: -e.deltaY });
+    }
   }, { capture: true, passive: false });
 
   let pinched = 1;
@@ -216,7 +230,6 @@
   }, { capture: true, passive: false });
   addEventListener('gestureend', (e) => heard(e) && take(e), { capture: true, passive: false });
 
-  // In Preview a drag, and every key without ⌘, is the page's own.
   const grabs = (e) => mode === 'select' && (e.button === 1 || (e.button === 0 && (hand || space)));
   addEventListener('pointerdown', (e) => {
     if (!heard(e)) return;
@@ -286,19 +299,22 @@
   }, true);
   addEventListener('blur', () => space && hold(false));
 
+  if (mode === 'preview') {
+    const asking = () => [...document.querySelectorAll('dialog[open],[aria-modal=true]')].some((d) => d.getClientRects().length && getComputedStyle(d).visibility !== 'hidden');
+    addEventListener('keydown', (e) => {
+      const bare = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+      if (!e.isTrusted || e.key !== 'Escape' || !bare || e.repeat || e.isComposing || typing(e) || asking()) return;
+      // Asked once the page's own listeners, which run after this one, have had it.
+      setTimeout(() => e.defaultPrevented || post({ kind: 'leave' }));
+    }, true);
+  }
+
   if (mode === 'select') {
-    let on = true;
-    const swallow = (e) => {
-      if (!on) return false;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      return true;
-    };
     for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'dblclick', 'auxclick', 'contextmenu', 'submit']) {
-      addEventListener(type, swallow, true);
+      addEventListener(type, take, true);
     }
     addEventListener('click', (e) => {
-      if (!swallow(e)) return;
+      take(e);
       const el = hand || space ? null : target(e);
       if (!el) return;
       const selector = selectorFor(el);
@@ -309,22 +325,20 @@
       hover(el);
     }, true);
     addEventListener('mousemove', (e) => {
-      const el = on && !hand && !space ? target(e) : null;
+      const el = !hand && !space ? target(e) : null;
       if (el && el !== hovered) hover(el);
     }, true);
     document.addEventListener('mouseleave', () => hover(null));
     addEventListener('keydown', (e) => {
-      if (on && e.key === 'Escape' && swallow(e)) {
-        // The first Esc drops what is picked, and the app hears it as the same key.
-        on = !!selected;
-        select(null);
-        hover(null);
-        post({ kind: 'ended' });
-      }
+      if (e.key !== 'Escape') return;
+      take(e);
+      select(null);
+      hover(null);
+      post({ kind: 'ended' });
     }, true);
   }
 
-  // Keeps what is drawn on the elements it was drawn on. The agent's box has no element, only where the page was then.
+  // The agent's box has no element, only where the page was then.
   const redraw = () => {
     if (hovered) hover(hovered);
     if (selected) select(selected);
@@ -333,7 +347,6 @@
   addEventListener('scroll', redraw, { capture: true, passive: true });
   addEventListener('resize', redraw);
 
-  // Where the agent's box and its pointer are now: by the box's lower right, inside the viewport.
   const aim = () => {
     const [x, y] = [aimed.x + aimed.sx - scrollX, aimed.y + aimed.sy - scrollY];
     place({ left: x, top: y, width: aimed.w, height: aimed.h }, outline);
@@ -408,11 +421,10 @@
     pointer,
     measure,
     clear,
-    // How far the app scales the page, and whether a drag is the hand's.
     scaled: (by) => {
       if (!(by > 0) || by === scale) return;
       scale = by;
-      if (host) host.style.setProperty('--u', 1 / scale);
+      if (host) host.style.setProperty('--screen-px', 1 / scale);
       redraw();
     },
     grip: (on) => {
@@ -439,10 +451,22 @@
     suspended: () => suspended,
   });
 
+  // `load` waits for a CSS picture to arrive, not to be decoded, and a snapshot before that leaves it out.
+  const backgrounds = () => {
+    const urls = new Set();
+    for (const el of document.querySelectorAll('*')) {
+      for (const part of [null, '::before', '::after']) {
+        for (const [, url] of getComputedStyle(el, part).backgroundImage.matchAll(/url\("([^"]*)"\)/g)) urls.add(url);
+      }
+    }
+    return [...urls].map((url) => Object.assign(new Image(), { src: url }));
+  };
+
   const settled = async () => {
     try {
       await document.fonts?.ready;
-      await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
+      const decoded = Promise.all([...document.images, ...backgrounds()].map((i) => i.decode().catch(() => {})));
+      await Promise.race([decoded, new Promise((done) => setTimeout(done, 2000))]);
     } catch {}
     // A page nobody sees (a capture off the window) gets no animation frames, so a timer bounds the wait.
     await new Promise((done) => {

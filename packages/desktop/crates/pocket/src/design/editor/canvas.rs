@@ -9,19 +9,16 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use web::design::{Device, Gesture, Layout, Mode, Placement, Shortcut, Stage, Tool, Zoom};
 
-/// How long a button's or a key's zoom takes to get there.
 const GLIDE: Duration = Duration::from_millis(150);
-/// A wheel or pinch that says nothing for this long is over, and the page is laid out at the size it left.
 const SETTLE: Duration = Duration::from_millis(140);
 
-/// The part of the pane frames are fitted to, in the window's own pixels, as native views are placed.
+/// In the window's own pixels.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub(super) struct Area {
     pub(super) origin: (f32, f32),
     pub(super) size: (f32, f32),
 }
 
-/// The way to where the stage already is, from where it showed when the zoom was asked for.
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Glide {
     from: Placement,
@@ -33,16 +30,13 @@ pub(super) struct Canvas {
     tool: Tool,
     stage: Stage,
     area: Cell<Option<Area>>,
-    /// Space is down.
-    held: bool,
-    /// Where the hand last was, in the window's own pixels.
+    space_down: bool,
+    /// In the window's own pixels.
     drag: Option<(f32, f32)>,
     glide: Option<Glide>,
-    /// When a wheel or pinch last spoke, until a button or key zooms.
     pinched: Option<Instant>,
     settle: Option<Task<()>>,
-    /// The page has a selection box on it.
-    marked: Cell<bool>,
+    has_box: Cell<bool>,
     pub(super) dots: Rc<ui::DotGrid>,
 }
 
@@ -51,15 +45,16 @@ impl Canvas {
         self.area.get().map_or((f32::INFINITY, f32::INFINITY), |a| a.size)
     }
 
-    /// Takes the area as laid out; whether it changed.
     pub(super) fn measured(&self, area: Area) -> bool {
         self.area.replace(Some(area)) != Some(area)
     }
 
-    /// Where the frame is drawn at `now`, and whether it is at rest there.
+    pub(super) fn rest(&self) -> Option<Layout> {
+        self.area.get().map(|area| Layout::new(&self.stage, area.size))
+    }
+
     pub(super) fn shown(&self, now: Instant) -> Option<(Layout, bool)> {
-        let area = self.area.get()?;
-        let rest = Layout::new(&self.stage, area.size);
+        let (area, rest) = (self.area.get()?, self.rest()?);
         Some(match self.glide.filter(|g| now.duration_since(g.since) < GLIDE) {
             Some(g) => {
                 let t = now.duration_since(g.since).as_secs_f32() / GLIDE.as_secs_f32();
@@ -70,18 +65,15 @@ impl Canvas {
         })
     }
 
-    /// How long a wheel or pinch still has to say more, if one is going on.
     fn unsettled(&self, now: Instant) -> Option<Duration> {
         SETTLE.checked_sub(now.duration_since(self.pinched?)).filter(|left| !left.is_zero())
     }
 
-    /// Whether a glide is still under way at `now`; a finished one is forgotten.
     pub(super) fn gliding(&mut self, now: Instant) -> bool {
         self.glide = self.glide.filter(|g| now.duration_since(g.since) < GLIDE);
         self.glide.is_some()
     }
 
-    /// Changes the stage, gliding there from what shows at `now` unless `still`.
     fn go(&mut self, now: Instant, still: bool, change: impl FnOnce(&mut Stage, (f32, f32))) {
         let from = self.shown(now).map(|(layout, _)| layout.placement);
         let size = self.size();
@@ -91,6 +83,9 @@ impl Canvas {
     }
 
     fn pan(&mut self, by: (f32, f32)) {
+        if by == (0., 0.) {
+            return;
+        }
         self.glide = None;
         self.stage.pan_by(self.size(), by);
     }
@@ -102,14 +97,13 @@ impl Canvas {
         self.stage.zoom_about(self.size(), at, percent);
     }
 
-    /// Whether a press moves the canvas: in Preview it is the page's.
     pub(super) fn grips(&self, mode: Mode) -> bool {
-        mode == Mode::Select && (self.held || self.tool == Tool::Hand)
+        mode == Mode::Select && (self.space_down || self.tool == Tool::Hand)
     }
 
-    /// Drops the hand Space holds: a new page never hears that key come up.
+    /// A new page never hears Space come up.
     pub(super) fn let_go(&mut self) {
-        self.held = false;
+        self.space_down = false;
     }
 
     pub(super) fn dragging(&self) -> bool {
@@ -124,15 +118,16 @@ impl Canvas {
     }
 }
 
-/// How much a wheel's turn of `dy` pixels scales the page by: turning up brings it nearer.
 fn wheel_zoom(dy: f32) -> f32 {
     (dy * 0.01).exp().clamp(0.25, 4.)
 }
 
-/// What a key pressed on the stage without ⌘ asks for: nothing in Preview, where it is the page's.
 fn shortcut(key: &str, modifiers: &Modifiers, mode: Mode) -> Option<Shortcut> {
-    if mode == Mode::Preview || modifiers.modified() {
+    if modifiers.modified() {
         return None;
+    }
+    if mode == Mode::Preview {
+        return (key == "escape").then_some(Shortcut::Select);
     }
     match key {
         "v" => Some(Shortcut::Select),
@@ -154,7 +149,6 @@ impl Editor {
         self.canvas.tool
     }
 
-    /// Takes up `tool`, leaving Preview for it: only the Select mode has tools.
     pub(super) fn set_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
         self.canvas.tool = tool;
         self.set_mode(Mode::Select, cx);
@@ -186,30 +180,25 @@ impl Editor {
 
     /// Drops the picture taken ahead of the zoom menu, whose overlays are drawn for the size the page had.
     fn outdate_shot(&mut self) {
-        if !self.capturing && !self.zoom_menu {
-            self.shot = None;
-        }
+        self.stand_in.outdate(self.needs_stand_in());
     }
 
     pub(super) fn fit_device(&mut self, device: Device) {
         self.canvas.go(Instant::now(), true, |stage, _| stage.set_device(device));
     }
 
-    /// What the page has to be told that it can't know: whose a drag is, and that nothing is picked any more.
     pub(super) fn sync_page(&self) {
         let Some(surface) = &self.surface else { return };
         surface.grip(self.canvas.grips(self.mode()));
-        if self.selected.is_none() && self.working == 0 && self.canvas.marked.replace(false) {
+        if self.selected.is_none() && self.working == 0 && self.canvas.has_box.replace(false) {
             surface.deselect();
         }
     }
 
-    /// The page drew its selection box, on what it reported picked or on what was refused.
-    pub(super) fn page_marked(&self) {
-        self.canvas.marked.set(true);
+    pub(super) fn page_drew_box(&self) {
+        self.canvas.has_box.set(true);
     }
 
-    /// The user moved the canvas, or asked for a tool, from over the page.
     pub(super) fn on_gesture(&mut self, gesture: Gesture, window: &mut Window, cx: &mut Context<Self>) {
         match gesture {
             Gesture::Zoom { at, by } => {
@@ -218,11 +207,13 @@ impl Editor {
                 }
             }
             Gesture::Pan { by } => self.canvas.pan(by),
-            Gesture::Hold(down) => self.canvas.held = down,
+            Gesture::SpaceDown(down) => self.canvas.space_down = down,
             // The page took the press, so GPUI doesn't know: its shortcuts are for the pane that was pressed.
             Gesture::Press if !self.focus.is_focused(window) => window.focus(&self.focus, cx),
             Gesture::Press => {}
             Gesture::Key(key) => self.take_shortcut(key, cx),
+            Gesture::Leave if self.mode() == Mode::Preview => self.set_tool(Tool::Select, cx),
+            Gesture::Leave => {}
         }
     }
 
@@ -257,22 +248,24 @@ impl Editor {
         cx.notify();
     }
 
-    /// A key pressed on the stage while it has the keys; whether it was the canvas's.
     pub(super) fn canvas_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.viewing_source || !self.focus.is_focused(window) {
             return false;
         }
         if self.mode() == Mode::Select && e.keystroke.key == "space" && !e.keystroke.modifiers.modified() {
-            self.canvas.held = true;
+            self.canvas.space_down = true;
             cx.notify();
             return true;
         }
         let Some(key) = shortcut(&e.keystroke.key, &e.keystroke.modifiers, self.mode()) else { return false };
+        // WebKit passes on a key the page had no use for, and of its Esc the page itself says whether it leaves Preview.
+        if self.mode() == Mode::Preview && self.surface.as_ref().is_some_and(|s| s.holds_keys()) {
+            return true;
+        }
         self.take_shortcut(key, cx);
         true
     }
 
-    /// `root` with the canvas's keys, which are the app's own zoom shortcuts while the pane is focused.
     pub(super) fn canvas_keys(&self, root: Div, cx: &mut Context<Self>) -> Div {
         if self.viewing_source {
             return root;
@@ -281,14 +274,13 @@ impl Editor {
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(Some(false), cx)))
             .on_action(cx.listener(|this, _: &ResetZoom, _, cx| this.zoom(None, cx)))
             .on_key_up(cx.listener(|this, e: &KeyUpEvent, _, cx| {
-                if e.keystroke.key == "space" && this.canvas.held {
-                    this.canvas.held = false;
+                if e.keystroke.key == "space" && this.canvas.space_down {
+                    this.canvas.space_down = false;
                     cx.notify();
                 }
             }))
     }
 
-    /// `margin`, the stage around the frame, with what a pointer over it does.
     pub(super) fn canvas_pointer(&self, margin: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         let margin = margin
             .on_mouse_down(
@@ -331,7 +323,6 @@ impl Editor {
         cx.notify();
     }
 
-    /// Follows a drag wherever in the window it goes, until its button comes up.
     pub(super) fn follow_drag(this: &Entity<Self>, window: &mut Window) {
         let moving = this.downgrade();
         window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
@@ -359,7 +350,7 @@ mod tests {
     use super::{Area, Canvas, GLIDE, SETTLE, shortcut, wheel_zoom};
     use gpui_kit::Modifiers;
     use std::time::{Duration, Instant};
-    use web::design::{Mode, Shortcut, Tool};
+    use web::design::{Mode, Shortcut, Stage, Tool};
 
     const AREA: Area = Area { origin: (700., 90.), size: (725., 746.) };
 
@@ -425,6 +416,16 @@ mod tests {
     }
 
     #[test]
+    fn a_wheel_that_has_not_moved_yet_changes_nothing() {
+        let (mut canvas, start) = (canvas(), Instant::now());
+        canvas.pan((0., 0.));
+        assert_eq!(canvas.stage, Stage::default());
+        canvas.go(start, false, |stage, area| stage.zoom_to(area, 100.));
+        canvas.pan((0., 0.));
+        assert!(canvas.gliding(start));
+    }
+
+    #[test]
     fn a_pan_or_a_pinch_during_a_glide_ends_it_at_the_size_it_was_going_to() {
         let (start, mid) = (Instant::now(), Instant::now() + GLIDE / 2);
         let mut panned = canvas();
@@ -455,7 +456,7 @@ mod tests {
         assert!(!canvas.grips(Mode::Select));
         canvas.tool = Tool::Hand;
         assert!(canvas.grips(Mode::Select) && !canvas.grips(Mode::Preview));
-        (canvas.tool, canvas.held) = (Tool::Select, true);
+        (canvas.tool, canvas.space_down) = (Tool::Select, true);
         assert!(canvas.grips(Mode::Select) && !canvas.grips(Mode::Preview));
         canvas.let_go();
         assert!(!canvas.grips(Mode::Select));
@@ -477,6 +478,8 @@ mod tests {
             assert_eq!(shortcut(key, &command, Mode::Select), None, "{key}");
             assert_eq!(shortcut(key, &none, Mode::Preview), None, "{key}");
         }
-        assert_eq!(["0", "1", "x", "space"].map(|key| shortcut(key, &none, Mode::Select)), [None; 4]);
+        assert_eq!(shortcut("escape", &none, Mode::Preview), Some(Shortcut::Select));
+        assert_eq!(shortcut("escape", &command, Mode::Preview), None);
+        assert_eq!(["0", "1", "x", "space", "escape"].map(|key| shortcut(key, &none, Mode::Select)), [None; 5]);
     }
 }

@@ -36,10 +36,14 @@ pub(crate) fn card_fill() -> Hsla {
     if is_dark() { WINDOW_SOLID.into() } else { PAGE.into() }
 }
 
+pub(crate) fn framed() -> bool {
+    theme::see_through() || HAS_CAPTION
+}
+
 /// A screen's page, inset and outlined as the panes' card is while the window shows through, where the page's fill alone draws no
 /// edge, and on Windows, whose caption buttons sit in the card's corner as they do on the panes'.
 pub(crate) fn page_frame(page: Div) -> AnyElement {
-    if theme::see_through() || HAS_CAPTION {
+    if framed() {
         div()
             .flex_1()
             .min_w_0()

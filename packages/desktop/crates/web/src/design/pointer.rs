@@ -31,20 +31,16 @@ pub fn move_to(name: &str, target: Bounds, reduced_motion: bool) -> Option<Strin
 pub const CLEAR: &str = "window.__zoesDesign?.clear()";
 pub const SUSPEND: &str = "window.__zoesDesign?.suspend()";
 pub const RESUME: &str = "window.__zoesDesign?.resume()";
-/// Takes the selection box off the element last picked.
 pub const DESELECT: &str = "window.__zoesDesign?.deselect()";
 
-/// Draws the selection box on the one element `selector` matches.
 pub fn select(selector: &str) -> String {
     format!("window.__zoesDesign?.select({})", serde_json::Value::from(selector))
 }
 
-/// Tells the page how far it is scaled, for what is drawn over it to keep its size on the screen.
 pub fn scaled(by: f32) -> String {
     format!("window.__zoesDesign?.scaled({by})")
 }
 
-/// Whether a drag on the page is the hand's, which moves the canvas and never picks.
 pub fn grip(on: bool) -> String {
     format!("window.__zoesDesign?.grip({on})")
 }

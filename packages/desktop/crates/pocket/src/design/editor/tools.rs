@@ -1,54 +1,169 @@
-use super::Editor;
 use super::header::tip;
+use super::{Editor, Selected};
 use crate::design::edit::{self, Action};
 use agents::design::editing::Phase;
+use agents::design::patch::Refusal;
 use gpui_kit::component::input::{Escape, Input};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 use web::design::{Device, Mode, Tool};
 
-/// The gap under the floating bars.
 const LIFT: f32 = 18.;
 const RADIUS: f32 = 13.;
 const PAD: f32 = 5.;
 const GAP: f32 = 2.;
 const BUTTON_H: f32 = 32.;
+const SMALL_H: f32 = 28.;
+const SIDE: f32 = 12.;
+/// Between the edit bar and the pill under it.
+const STACK: f32 = 8.;
+/// A bar's padding and border, both sides.
+const FRAME: f32 = 2. * PAD + 2.;
 
-/// The pill's sizes in a pane of some width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PillPart {
+    Tool(Tool),
+    Preview,
+    Device(Device),
+    Rule,
+    ZoomOut,
+    Percent,
+    ZoomIn,
+}
+
+const PILL: [PillPart; 11] = [
+    PillPart::Tool(Tool::Select),
+    PillPart::Tool(Tool::Hand),
+    PillPart::Preview,
+    PillPart::Rule,
+    PillPart::Device(Device::Desktop),
+    PillPart::Device(Device::Tablet),
+    PillPart::Device(Device::Phone),
+    PillPart::Rule,
+    PillPart::ZoomOut,
+    PillPart::Percent,
+    PillPart::ZoomIn,
+];
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pill {
     button: f32,
     percent: f32,
-    /// The space each side of a separator.
-    rule: f32,
-    /// Whether − and + show; the percentage's menu zooms without them.
-    steps: bool,
+    rule_margin: f32,
+    zoom_steps: bool,
 }
 
 impl Pill {
     fn new(width: f32) -> Self {
         match width {
-            w if w > 410. => Self { button: 32., percent: 45., rule: 5., steps: true },
-            w if w > 340. => Self { button: 27., percent: 45., rule: 5., steps: true },
-            w if w > 290. => Self { button: 25., percent: 38., rule: 1., steps: true },
-            _ => Self { button: 25., percent: 38., rule: 1., steps: false },
+            w if w > 410. => Self { button: 32., percent: 45., rule_margin: 5., zoom_steps: true },
+            w if w > 340. => Self { button: 27., percent: 45., rule_margin: 5., zoom_steps: true },
+            w if w > 290. => Self { button: 25., percent: 38., rule_margin: 1., zoom_steps: true },
+            _ => Self { button: 25., percent: 38., rule_margin: 1., zoom_steps: false },
         }
     }
 
-    #[cfg(test)]
-    fn width(self) -> f32 {
-        let buttons = if self.steps { 8. } else { 6. };
-        let parts = buttons + 3.;
-        buttons * self.button + self.percent + 2. * (1. + 2. * self.rule) + (parts - 1.) * GAP + 2. * PAD + 2.
+    fn parts(self) -> impl Iterator<Item = PillPart> {
+        PILL.into_iter().filter(move |p| self.zoom_steps || !matches!(p, PillPart::ZoomOut | PillPart::ZoomIn))
+    }
+
+    fn part_width(self, part: PillPart) -> f32 {
+        match part {
+            PillPart::Rule => 1. + 2. * self.rule_margin,
+            PillPart::Percent => self.percent,
+            _ => self.button,
+        }
     }
 }
 
-/// What the zoom menu offers: a percentage, or the fit when none, and its shortcut.
-const ZOOMS: [(Option<u16>, &str, Option<&str>); 5] =
-    [(None, "Fit", Some("⌘0")), (Some(50), "50%", None), (Some(100), "100%", Some("⇧0")), (Some(150), "150%", None), (Some(200), "200%", None)];
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum EditPart {
+    Dismiss,
+    Rule,
+    Action(Action, &'static str),
+    Field,
+    Apply,
+}
 
-/// Whether the menu checks the entry for `entry`: the fit while it holds, else the percentage shown.
+impl EditPart {
+    /// What the part takes of a row, its margins included; for the field, the least it can be typed in.
+    fn width(self, kind: bool) -> f32 {
+        match self {
+            Self::Dismiss if kind => 104.,
+            Self::Dismiss => 30.,
+            Self::Rule => 9.,
+            Self::Action(_, label) => match label {
+                "A+" | "A−" => 32.,
+                "Text" => 42.,
+                "Color" => 48.,
+                _ => 62.,
+            },
+            Self::Field => 128.,
+            Self::Apply => 72.,
+        }
+    }
+}
+
+fn row_width(widths: impl Iterator<Item = f32>) -> f32 {
+    let (n, sum) = widths.fold((0, 0.), |(n, sum), w| (n + 1, sum + w));
+    sum + (n as f32 - 1.) * GAP
+}
+
+#[derive(Debug, PartialEq)]
+struct EditBar {
+    /// Whether the chip says what kind of element it holds.
+    kind: bool,
+    rows: Vec<Vec<EditPart>>,
+}
+
+impl EditBar {
+    const MAX_W: f32 = 560.;
+
+    fn new(width: f32, has_text: bool) -> Self {
+        let inner = (width - 2. * SIDE).min(Self::MAX_W) - FRAME;
+        let row = |short: bool| {
+            let actions = Action::ALL.into_iter().filter(move |(a, _)| has_text || *a != Action::Text).map(move |(action, label)| {
+                let label = match action {
+                    Action::Larger if short => "A+",
+                    Action::Smaller if short => "A−",
+                    _ => label,
+                };
+                EditPart::Action(action, label)
+            });
+            [EditPart::Dismiss, EditPart::Rule].into_iter().chain(actions).collect::<Vec<_>>()
+        };
+        let value = [EditPart::Field, EditPart::Apply];
+        for (kind, short) in [(true, false), (true, true), (false, true)] {
+            let one = [row(short), value.to_vec()].concat();
+            if row_width(one.iter().map(|p| p.width(kind))) <= inner {
+                return Self { kind, rows: vec![one] };
+            }
+        }
+        let kind = row_width(row(true).iter().map(|p| p.width(true))) <= inner;
+        Self { kind, rows: vec![row(true), value.to_vec()] }
+    }
+
+    fn height(rows: usize) -> f32 {
+        rows as f32 * BUTTON_H + (rows as f32 - 1.) * GAP + FRAME
+    }
+}
+
+struct ZoomChoice {
+    /// The fit when none.
+    percent: Option<u16>,
+    label: &'static str,
+    keys: Option<&'static str>,
+}
+
+const ZOOMS: [ZoomChoice; 5] = [
+    ZoomChoice { percent: None, label: "Fit", keys: Some("⌘0") },
+    ZoomChoice { percent: Some(50), label: "50%", keys: None },
+    ZoomChoice { percent: Some(100), label: "100%", keys: Some("⇧0") },
+    ZoomChoice { percent: Some(150), label: "150%", keys: None },
+    ZoomChoice { percent: Some(200), label: "200%", keys: None },
+];
+
 fn chosen(entry: Option<u16>, fit: bool, percent: Option<u16>) -> bool {
     match entry {
         None => fit,
@@ -56,7 +171,6 @@ fn chosen(entry: Option<u16>, fit: bool, percent: Option<u16>) -> bool {
     }
 }
 
-/// What the footer says, on its left and its right.
 #[derive(Debug, PartialEq, Eq)]
 struct Footer {
     left: Left,
@@ -65,15 +179,12 @@ struct Footer {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Left {
-    /// The edit isn't saved: said over everything else.
     Trouble(String),
-    /// What the user has picked: it comes before what the agent does.
     Editing(String),
     Agent(String),
     Quiet(String),
 }
 
-/// What the footer has to say, each if there is any.
 #[derive(Default)]
 struct News {
     trouble: Option<String>,
@@ -90,16 +201,14 @@ fn footer(news: News, rest: String, hint: Option<&str>, width: f32) -> Footer {
     if let Some(editing) = editing {
         return Footer { left: Left::Editing(editing), right: notice };
     }
-    let hint = |from: f32| hint.filter(|_| width >= from).map(str::to_string);
+    let hint = hint.filter(|_| width > 510.).map(str::to_string);
     match (agent, notice) {
-        (Some(agent), Some(notice)) => Footer { left: Left::Agent(agent), right: Some(notice) },
-        (Some(agent), None) => Footer { left: Left::Agent(agent), right: hint(510.) },
+        (Some(agent), notice) => Footer { left: Left::Agent(agent), right: notice.or(hint) },
         (None, Some(notice)) => Footer { left: Left::Quiet(notice), right: None },
-        (None, None) => Footer { left: Left::Quiet(rest), right: hint(340.) },
+        (None, None) => Footer { left: Left::Quiet(rest), right: hint },
     }
 }
 
-/// What the pane shows, for what its footer says when nothing else is up.
 enum Shows {
     /// The source, in a build that can't draw the page.
     OnlySource,
@@ -109,18 +218,16 @@ enum Shows {
     Preview,
     Page {
         rev: i64,
-        /// Whether a click picks an element.
         picks: bool,
     },
 }
 
-/// The footer's own line in a pane `width` wide, and a hint.
-fn quiet(shows: Shows, width: f32) -> (String, Option<&'static str>) {
+fn quiet(shows: Shows) -> (String, Option<&'static str>) {
     match shows {
         Shows::OnlySource => ("This build can't draw designs, so you see the source. Export gives you the file.".into(), Some("Read only")),
         Shows::Source { shortened: true } => ("Source".into(), Some("Read only · long data URIs are shortened")),
         Shows::Source { shortened: false } => ("Source".into(), Some("Read only")),
-        Shows::Preview => ("Preview".into(), (width > 510.).then_some("Follow links in the page")),
+        Shows::Preview => ("Preview".into(), Some("Follow links in the page")),
         Shows::Page { rev, picks } => (format!("Revision {rev}"), picks.then_some("Click an element to add it to chat")),
     }
 }
@@ -134,21 +241,15 @@ fn trouble(phase: &Phase) -> Option<String> {
     }
 }
 
-/// A bar floating over the stage.
 fn floating(bar: Div) -> Div {
     bar.p(px(PAD)).rounded(px(RADIUS)).bg(POPOVER).border_1().border_color(SEPARATOR_STRONG).shadow(vec![ui::shadow(rgba(0x00000033), 4., 12.)])
-}
-
-/// Where a floating bar sits: centred over the stage's bottom edge.
-fn berth() -> Div {
-    div().flex_none().px(px(12.)).pb(px(LIFT)).flex().justify_center()
 }
 
 fn rule(space: f32) -> Div {
     div().w(px(1.)).h(px(15.)).mx(px(space)).flex_none().bg(SEPARATOR_STRONG)
 }
 
-/// The fill of the tool, device or action in use: the fill tokens all but vanish on a light bar.
+/// The fill tokens all but vanish on a light bar.
 fn chosen_fill() -> Hsla {
     Hsla::from(TEXT).opacity(0.12)
 }
@@ -168,51 +269,75 @@ fn keyed(name: &str, keys: &str) -> String {
 }
 
 impl Editor {
+    /// How much of the stage above the tools the edit bar covers, which the native page has to stay clear of.
+    pub(super) fn bar_room(&self) -> f32 {
+        let Some(selected) = &self.selected else { return 0. };
+        let rows = if self.refused().is_some() { 1 } else { EditBar::new(self.width(), selected.text.is_some()).rows.len() };
+        EditBar::height(rows) + STACK
+    }
+
+    /// Why the picked element can't be edited here at all, if it can't.
+    fn refused(&self) -> Option<&Refusal> {
+        let selected = self.selected.as_ref()?;
+        selected.refusal.as_ref().filter(|_| selected.text.is_none() && (selected.pick.font_px <= 0. || !self.can_edit()))
+    }
+
     pub(super) fn tools(&self, cx: &mut Context<Self>) -> Div {
         if self.viewing_source || !self.surface_ready() {
             return div().flex_none();
         }
-        // In the pill's place and at its height, so the frame stays where the user picked.
-        if let Some(bar) = self.edit_bar_view(cx) {
-            return bar;
-        }
         let pill = Pill::new(self.width());
-        let (mode, tool) = (self.mode(), self.tool());
-        let tools =
-            [("design-select", "pointer", "Select", "V", Tool::Select), ("design-hand", "hand", "Hand", "H", Tool::Hand)].map(|(id, glyph, name, key, t)| {
-                pick(id, glyph, pill.button, mode == Mode::Select && tool == t, keyed(name, key))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_tool(t, cx)))
-            });
-        let preview = pick("design-preview", "play", pill.button, mode == Mode::Preview, keyed("Preview", "P"))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_mode(Mode::Preview, cx)));
-        let devices = [
-            ("design-desktop", "monitor", "Desktop", Device::Desktop),
-            ("design-tablet", "tablet", "Tablet", Device::Tablet),
-            ("design-phone", "smartphone", "Phone", Device::Phone),
-        ]
-        .map(|(id, glyph, name, device)| {
-            pick(id, glyph, pill.button, self.device() == device, format!("{name}  {} px", device.viewport().width))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_device(device, cx)))
-        });
-        let step = |id: &'static str, glyph: &'static str, name: &str, keys: &str, up: bool| {
-            pill.steps.then(|| {
-                pick(id, glyph, pill.button, false, keyed(name, keys)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.zoom(Some(up), cx)))
-            })
-        };
-        let (minus, plus) = (step("design-zoom-out", "minus", "Zoom out", "⌘-", false), step("design-zoom-in", "plus", "Zoom in", "⌘=", true));
-        let bar = floating(div())
+        let parts: Vec<_> = pill.parts().map(|part| self.pill_part(part, pill, cx)).collect();
+        div()
+            .flex_none()
+            .relative()
+            .px(px(SIDE))
+            .pb(px(LIFT))
             .flex()
-            .items_center()
-            .gap(px(GAP))
-            .children(tools)
-            .child(preview)
-            .child(rule(pill.rule))
-            .children(devices)
-            .child(rule(pill.rule))
-            .children(minus)
-            .child(self.zoom_control(pill.percent, cx))
-            .children(plus);
-        berth().child(bar)
+            .justify_center()
+            .child(floating(div()).flex().items_center().gap(px(GAP)).children(parts))
+            // Out of the flow: the stage above keeps its height, and the frame its place, when an element is picked.
+            .children(
+                self.edit_bar_view(cx)
+                    .map(|bar| div().absolute().bottom_full().left_0().right_0().px(px(SIDE)).pb(px(STACK)).flex().justify_center().child(bar)),
+            )
+    }
+
+    fn pill_part(&self, part: PillPart, pill: Pill, cx: &mut Context<Self>) -> AnyElement {
+        let width = pill.part_width(part);
+        let step = |id, glyph, name, keys, up| {
+            pick(id, glyph, width, false, keyed(name, keys))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.zoom(Some(up), cx)))
+                .into_any_element()
+        };
+        match part {
+            PillPart::Tool(tool) => {
+                let (id, glyph, name, key) = match tool {
+                    Tool::Select => ("design-select", "pointer", "Select", "V"),
+                    Tool::Hand => ("design-hand", "hand", "Hand", "H"),
+                };
+                pick(id, glyph, width, self.mode() == Mode::Select && self.tool() == tool, keyed(name, key))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_tool(tool, cx)))
+                    .into_any_element()
+            }
+            PillPart::Preview => pick("design-preview", "play", width, self.mode() == Mode::Preview, keyed("Preview", "P"))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_mode(Mode::Preview, cx)))
+                .into_any_element(),
+            PillPart::Device(device) => {
+                let (id, glyph) = match device {
+                    Device::Desktop => ("design-desktop", "monitor"),
+                    Device::Tablet => ("design-tablet", "tablet"),
+                    Device::Phone => ("design-phone", "smartphone"),
+                };
+                pick(id, glyph, width, self.device() == device, format!("{}  {} px", device.label(), device.viewport().width))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_device(device, cx)))
+                    .into_any_element()
+            }
+            PillPart::Rule => rule(pill.rule_margin).into_any_element(),
+            PillPart::ZoomOut => step("design-zoom-out", "minus", "Zoom out", "⌘-", false),
+            PillPart::Percent => self.zoom_control(width, cx).into_any_element(),
+            PillPart::ZoomIn => step("design-zoom-in", "plus", "Zoom in", "⌘=", true),
+        }
     }
 
     fn zoom_control(&self, width: f32, cx: &mut Context<Self>) -> Div {
@@ -236,7 +361,7 @@ impl Editor {
 
     fn zoom_menu_rows(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let (fit, percent) = (self.is_fit(), self.percent());
-        let rows = ZOOMS.into_iter().enumerate().map(|(i, (to, label, keys))| {
+        let rows = ZOOMS.into_iter().enumerate().map(|(i, ZoomChoice { percent: to, label, keys })| {
             ui::menu_pick(("design-zoom-to", i), icon("check", 13., TEXT_2).when(!chosen(to, fit, percent), |c| c.opacity(0.)), label, false)
                 .children(keys.map(|k| ui::kbd(&ui::os_keys(k))))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -264,7 +389,7 @@ impl Editor {
             (false, Mode::Preview) => Shows::Preview,
             (false, Mode::Select) => Shows::Page { rev: self.rev(), picks: self.tool() == Tool::Select },
         };
-        let (rest, hint) = quiet(shows, self.width());
+        let (rest, hint) = quiet(shows);
         let news = News {
             trouble: trouble(self.phase()),
             editing: self.selected.as_ref().filter(|_| !self.viewing_source).map(|s| format!("Editing {}", edit::kind(&s.pick.tag).to_lowercase())),
@@ -313,22 +438,14 @@ impl Editor {
         }
     }
 
-    /// The ways out of a save that didn't land.
     fn rescue(&self, cx: &mut Context<Self>) -> Div {
         let button = |id: &'static str, label: &'static str, says: &'static str| {
-            ui::control(div().id(id))
-                .px(px(8.))
-                .h(px(22.))
-                .flex()
-                .flex_none()
-                .items_center()
+            ui::text_control(id, 22., 8.)
                 .rounded(px(6.))
-                .cursor_pointer()
                 .hover(|s| s.bg(FILL_3))
                 .active(|s| s.bg(FILL_4))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(TEXT)
-                .whitespace_nowrap()
                 .tooltip(tip(says))
                 .child(label)
         };
@@ -353,105 +470,126 @@ impl Editor {
 
     fn edit_bar_view(&self, cx: &mut Context<Self>) -> Option<Div> {
         let selected = self.selected.as_ref()?;
-        let (width, kind) = (self.width(), edit::kind(&selected.pick.tag));
-        let chip = ui::control(div().id("design-pick-dismiss"))
-            .h(px(BUTTON_H - 4.))
-            .ml(px(2.))
-            .px(px(8.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(5.))
-            .rounded(px(7.))
-            .cursor_pointer()
-            .bg(Hsla::from(INDIGO).opacity(0.14))
-            .hover(|s| s.bg(Hsla::from(INDIGO).opacity(0.24)))
-            .text_size(px(12.))
-            .text_color(COMMAND)
-            .whitespace_nowrap()
-            .when(width > 440., |d| d.child(kind))
-            .child(icon("x", 11., COMMAND))
-            .tooltip(tip(format!("Drop <{}> {}  Esc", selected.pick.tag, selected.pick.label)))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.leave_pick(window, cx)));
         let bar = floating(div())
-            .w_full()
-            .max_w(px(560.))
+            .occlude()
+            .max_w(px(EditBar::MAX_W))
+            .flex_1()
+            .min_w_0()
+            .h(px(self.bar_room() - STACK))
             .flex()
-            .items_center()
+            .flex_col()
             .gap(px(GAP))
             .on_action(cx.listener(|this, _: &Escape, window, cx| this.leave_pick(window, cx)))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(chip)
-            .child(rule(4.));
-        let refused = selected.refusal.as_ref().filter(|_| selected.text.is_none() && (selected.pick.font_px <= 0. || !self.can_edit()));
-        Some(berth().child(match refused {
-            Some(why) => {
-                let says = format!("{} It is in the chat for the agent to change.", why.reason());
-                let line = div().id("design-refused").flex_1().min_w_0().h(px(BUTTON_H)).flex().items_center().text_size(px(12.)).text_color(TEXT_2);
-                bar.child(line.child(div().truncate().child(says.clone())).tooltip(tip(says)))
-            }
-            None => bar.children(self.edit_fields(selected.text.as_deref(), selected.pick.font_px, width, cx)),
-        }))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        let row = || div().w_full().h(px(BUTTON_H)).flex().items_center().gap(px(GAP));
+        if let Some(why) = self.refused() {
+            let says = format!("{} It is in the chat for the agent to change.", why.reason());
+            let line = div().id("design-refused").flex_1().min_w_0().text_size(px(12.)).text_color(TEXT_2);
+            let line = line.child(div().truncate().child(says.clone())).tooltip(tip(says));
+            return Some(bar.child(row().child(self.edit_part(EditPart::Dismiss, false, selected, cx)).child(rule(4.)).child(line)));
+        }
+        let EditBar { kind, rows } = EditBar::new(self.width(), selected.text.is_some());
+        let rows: Vec<_> =
+            rows.into_iter().map(|parts| row().children(parts.into_iter().map(|part| self.edit_part(part, kind, selected, cx)).collect::<Vec<_>>())).collect();
+        Some(bar.children(rows))
     }
 
-    /// Drops the selection and hands the keys back to the pane, as the field that held them goes with the bar.
+    fn edit_part(&self, part: EditPart, kind: bool, selected: &Selected, cx: &mut Context<Self>) -> AnyElement {
+        let width = part.width(kind);
+        match part {
+            EditPart::Dismiss => ui::control(div().id("design-pick-dismiss"))
+                .h(px(SMALL_H))
+                .ml(px(2.))
+                .max_w(px(width - 2.))
+                .px(px(8.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(5.))
+                .rounded(px(7.))
+                .cursor_pointer()
+                .bg(Hsla::from(INDIGO).opacity(0.14))
+                .hover(|s| s.bg(Hsla::from(INDIGO).opacity(0.24)))
+                .text_size(px(12.))
+                .text_color(COMMAND)
+                .when(kind, |d| d.child(div().min_w_0().truncate().child(edit::kind(&selected.pick.tag))))
+                .child(icon("x", 11., COMMAND))
+                .tooltip(tip(format!("Drop <{}> {}  Esc", selected.pick.tag, selected.pick.label)))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.leave_pick(window, cx)))
+                .into_any_element(),
+            EditPart::Rule => rule(4.).into_any_element(),
+            EditPart::Action(action, label) => self.edit_action(action, label, width, cx),
+            EditPart::Field => self.edit_field(selected.pick.font_px, cx).into_any_element(),
+            EditPart::Apply => self.apply_button(selected.text.as_deref(), width, cx),
+        }
+    }
+
+    /// The field that held the keys goes with the bar.
     fn leave_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.dismiss_pick(cx);
         window.focus(&self.focus, cx);
     }
 
-    fn edit_fields(&self, text: Option<&str>, font_px: f32, width: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let actions = Action::ALL.into_iter().filter(|(a, _)| *a != Action::Text || text.is_some()).enumerate().map(|(i, (action, label))| {
-            let on = action == self.action;
-            let short = match action {
-                Action::Larger if width <= 560. => "A+",
-                Action::Smaller if width <= 560. => "A−",
-                _ => label,
-            };
-            ui::control(div().id(("design-action", i)))
-                .h(px(BUTTON_H))
-                .px(px(8.))
-                .flex()
-                .flex_none()
-                .items_center()
-                .rounded(px(8.))
-                .cursor_pointer()
-                .text_size(px(12.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(if on { TEXT } else { TEXT_2 })
-                .when(on, |d| d.bg(chosen_fill()))
-                .when(!on, |d| d.hover(|s| s.bg(FILL_2)))
-                .when(short != label, |d| d.tooltip(tip(label)))
-                .child(short)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    // `choose` sets the field, which needs the pane drawn with it.
-                    this.pending_action = Some(action);
-                    cx.notify();
-                }))
-                .into_any_element()
-        });
-        let mut fields: Vec<AnyElement> = actions.collect();
-        let typed = self.value.read(cx).value().to_string();
-        let ready = self.can_edit() && self.working == 0 && edit::changes(self.action, &typed, text);
+    fn edit_action(&self, action: Action, label: &'static str, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        let on = action == self.action;
+        let (i, name) = Action::ALL.into_iter().enumerate().find(|(_, (a, _))| *a == action).map_or((0, label), |(i, (_, name))| (i, name));
+        ui::control(div().id(("design-action", i)))
+            .h(px(BUTTON_H))
+            .w(px(width))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded(px(8.))
+            .cursor_pointer()
+            .text_size(px(12.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(if on { TEXT } else { TEXT_2 })
+            .when(on, |d| d.bg(chosen_fill()))
+            .when(!on, |d| d.hover(|s| s.bg(FILL_2)))
+            .when(name != label, |d| d.tooltip(tip(name)))
+            .child(label)
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                // `choose` sets the field, which needs the pane drawn with it.
+                this.pending_action = Some(action);
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    fn edit_field(&self, font_px: f32, cx: &App) -> Div {
         let swatch = (self.action == Action::Color).then(|| {
             let ring = div().size(px(14.)).flex_none().rounded(px(4.)).border_1().border_color(SEPARATOR_STRONG);
-            match edit::hex(&typed) {
+            match edit::hex(&self.value.read(cx).value()) {
                 Some(color) => ring.bg(rgba(color)),
                 None => ring,
             }
         });
-        let value = match edit::step(self.action, font_px) {
+        match edit::step(self.action, font_px) {
             Some(step) => div().px(px(6.)).text_color(TEXT_2).child(div().truncate().child(step)),
             None => div().px(px(9.)).rounded(px(8.)).bg(FILL_2).children(swatch).child(Input::new(&self.value).appearance(false).p_0().text_size(px(12.5))),
-        };
+        }
+        .flex_1()
+        .min_w_0()
+        .h(px(SMALL_H))
+        .mx(px(4.))
+        .flex()
+        .items_center()
+        .gap(px(7.))
+        .text_size(px(12.5))
+    }
+
+    fn apply_button(&self, text: Option<&str>, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        let ready = self.can_edit() && self.working == 0 && edit::changes(self.action, &self.value.read(cx).value(), text);
         let saving = self.working > 0 || matches!(self.phase(), Phase::Saving);
-        let apply = ui::control(div().id("design-apply"))
-            .h(px(BUTTON_H - 4.))
+        ui::control(div().id("design-apply"))
+            .h(px(SMALL_H))
             .mr(px(2.))
-            .px(px(12.))
+            .w(px(width - 2.))
             .flex()
             .flex_none()
             .items_center()
+            .justify_center()
             .rounded(px(8.))
             .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
@@ -464,28 +602,53 @@ impl Editor {
                     .tooltip(tip(keyed("Apply", "↵")))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.apply(window, cx)))
             })
-            .child(if saving { "Saving…" } else { "Apply" });
-        let value = value.flex_1().min_w_0().h(px(BUTTON_H - 4.)).mx(px(4.)).flex().items_center().gap(px(7.)).text_size(px(12.5));
-        fields.extend([value.into_any_element(), apply.into_any_element()]);
-        fields
+            .child(if saving { "Saving…" } else { "Apply" })
+            .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Footer, Left, News, Pill, Shows, ZOOMS, chosen, footer, quiet};
+    use super::{Action, EditBar, EditPart, FRAME, Footer, Left, News, Pill, SIDE, Shows, ZOOMS, chosen, footer, quiet, row_width};
 
     #[test]
     fn the_pill_fits_every_pane_a_split_can_make() {
         for width in workspace::tree::MIN_W as u32..=1400 {
             let pill = Pill::new(width as f32);
-            assert!(pill.width() <= width as f32, "{width}: {pill:?} is {}", pill.width());
+            let drawn = row_width(pill.parts().map(|p| pill.part_width(p))) + FRAME;
+            assert!(drawn <= width as f32, "{width}: {pill:?} is {drawn}");
         }
     }
 
     #[test]
+    fn the_edit_bar_fits_every_pane_with_its_field_and_apply_in_it() {
+        for width in workspace::tree::MIN_W as u32..=1400 {
+            for has_text in [true, false] {
+                let bar = EditBar::new(width as f32, has_text);
+                let parts = bar.rows.concat();
+                assert!(parts.contains(&EditPart::Field) && parts.contains(&EditPart::Apply));
+                assert_eq!(parts.iter().filter(|p| matches!(p, EditPart::Action(..))).count(), if has_text { 4 } else { 3 });
+                for row in &bar.rows {
+                    let drawn = row_width(row.iter().map(|p| p.width(bar.kind))) + FRAME + 2. * SIDE;
+                    assert!(drawn <= width as f32, "{width}: {row:?} is {drawn}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_edit_bar_shortens_its_words_before_it_takes_a_second_row() {
+        let shape = |width| {
+            let bar = EditBar::new(width, true);
+            (bar.rows.len(), bar.rows[0].contains(&EditPart::Action(Action::Larger, "Larger")))
+        };
+        assert_eq!([shape(900.), shape(500.), shape(300.)], [(1, true), (1, false), (2, false)]);
+        assert_eq!(EditBar::new(300., true).rows[1], [EditPart::Field, EditPart::Apply]);
+    }
+
+    #[test]
     fn the_zoom_menu_checks_the_fit_or_the_percentage_never_both() {
-        let checked = |fit, percent| ZOOMS.iter().filter(|(to, ..)| chosen(*to, fit, percent)).map(|(_, l, _)| *l).collect::<Vec<_>>();
+        let checked = |fit, percent| ZOOMS.iter().filter(|z| chosen(z.percent, fit, percent)).map(|z| z.label).collect::<Vec<_>>();
         assert_eq!(checked(true, Some(100)), ["Fit"]);
         assert_eq!(checked(false, Some(100)), ["100%"]);
         assert!(checked(false, Some(63)).is_empty());
@@ -493,17 +656,16 @@ mod tests {
 
     #[test]
     fn the_footer_names_what_the_pane_shows_and_hints_at_what_it_takes() {
-        assert_eq!(quiet(Shows::Preview, 700.), ("Preview".into(), Some("Follow links in the page")));
-        assert_eq!(quiet(Shows::Preview, 500.).1, None);
-        assert_eq!(quiet(Shows::Page { rev: 3, picks: true }, 500.), ("Revision 3".into(), Some("Click an element to add it to chat")));
-        assert_eq!(quiet(Shows::Page { rev: 3, picks: false }, 700.).1, None);
+        assert_eq!(quiet(Shows::Preview), ("Preview".into(), Some("Follow links in the page")));
+        assert_eq!(quiet(Shows::Page { rev: 3, picks: true }), ("Revision 3".into(), Some("Click an element to add it to chat")));
+        assert_eq!(quiet(Shows::Page { rev: 3, picks: false }).1, None);
     }
 
     #[test]
     fn the_source_says_its_data_uris_are_shortened_only_when_they_are() {
-        assert_eq!(quiet(Shows::Source { shortened: true }, 700.).1, Some("Read only · long data URIs are shortened"));
-        assert_eq!(quiet(Shows::Source { shortened: false }, 700.).1, Some("Read only"));
-        assert!(quiet(Shows::OnlySource, 700.).0.contains("can't draw designs"));
+        assert_eq!(quiet(Shows::Source { shortened: true }).1, Some("Read only · long data URIs are shortened"));
+        assert_eq!(quiet(Shows::Source { shortened: false }).1, Some("Read only"));
+        assert!(quiet(Shows::OnlySource).0.contains("can't draw designs"));
     }
 
     fn says(news: News, width: f32) -> Footer {
@@ -529,9 +691,13 @@ mod tests {
     }
 
     #[test]
-    fn the_hint_gives_way_to_the_agent_before_it_gives_way_to_a_narrow_pane() {
+    fn a_narrow_pane_drops_the_hint_and_keeps_what_the_agent_does_and_what_went_wrong() {
         let agent = || News { agent: some("Codex"), ..News::default() };
-        assert_eq!((says(agent(), 465.).right, says(agent(), 900.).right), (None, some("Click")));
-        assert_eq!((says(News::default(), 465.).right, says(News::default(), 300.).right), (some("Click"), None));
+        for news in [News::default, agent] {
+            assert_eq!((says(news(), 511.).right, says(news(), 510.).right), (some("Click"), None));
+        }
+        assert_eq!(says(agent(), 240.).left, Left::Agent("Codex".into()));
+        assert_eq!(says(News { notice: some("Exported"), ..agent() }, 240.).right, some("Exported"));
+        assert_eq!(says(News { trouble: some("Offline"), ..agent() }, 240.).left, Left::Trouble("Offline".into()));
     }
 }

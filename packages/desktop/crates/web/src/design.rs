@@ -20,8 +20,8 @@ mod macos;
 #[cfg(not(wkwebview))]
 mod unsupported;
 
-pub use bridge::{Binding, Gesture, Laid, MAX_LABEL, MAX_SELECTOR, Pick, Reject, Shortcut, valid_selector};
-pub use geometry::{Bounds, Device, Layout, MAX_ZOOM, MIN_ZOOM, Placement, Stage, Stretch, Tool, Viewport, ZOOM_STEP, Zoom, device_pixels, fit_percent};
+pub use bridge::{Binding, Gesture, Laid, MAX_LABEL, MAX_SELECTOR, Pick, Reject, Shortcut, Tool, valid_selector};
+pub use geometry::{Bounds, Device, Layout, MAX_ZOOM, MIN_ZOOM, Placement, Stage, Stretch, Viewport, ZOOM_STEP, Zoom, device_pixels, fit_percent};
 pub use measure::{Extent, MAX_SELECTORS, Measure, Origin as MeasureOrigin, aim};
 pub use pointer::{MOVE_EASING, MOVE_MS, OUTLINE_MS};
 pub use policy::Mode;
@@ -31,7 +31,7 @@ pub use macos::{DesignSurface, capture};
 #[cfg(not(wkwebview))]
 pub use unsupported::{DesignSurface, capture};
 
-/// How round the frame's corners are, in pane pixels.
+/// In pane pixels.
 pub const FRAME_RADIUS: f32 = 4.;
 
 pub const SUPPORTED: bool = cfg!(wkwebview);
@@ -54,9 +54,8 @@ pub enum Event {
     /// The page is laid out, fonts and images in; `viewport` is what it measured.
     Ready(Laid),
     Picked(Pick),
-    /// Esc in the page turned the picker off.
+    /// Esc in the page dropped what was picked.
     PickEnded,
-    /// The user moved the canvas, or asked for a tool, from over the page.
     Canvas(Gesture),
     /// A message from the page the bridge refused.
     Rejected(Reject),
@@ -116,11 +115,12 @@ pub struct CaptureRequest {
     /// Draw the agent's pointer on an element first, for a picture of the app to show it. A review never sets it.
     #[doc(hidden)]
     pub pointer: Option<Pointing>,
-    /// Draw the selection box on this element, and size what is drawn over the page for a picture shown at `scale`.
+    /// Draw the selection box on this element.
     #[doc(hidden)]
     pub selected: Option<String>,
+    /// Take the whole frame as the screen shows it at this layout, in the screen's pixels.
     #[doc(hidden)]
-    pub scale: f32,
+    pub shown: Option<Layout>,
 }
 
 /// An agent's pointer to draw in a picture: whose, and the element it is on.
@@ -133,6 +133,6 @@ pub struct Pointing {
 impl CaptureRequest {
     /// A page as the user previews it, within five seconds.
     pub fn new(viewport: Viewport) -> Self {
-        Self { viewport, mode: Mode::Preview, timeout: std::time::Duration::from_secs(5), targets: Vec::new(), pointer: None, selected: None, scale: 1. }
+        Self { viewport, mode: Mode::Preview, timeout: std::time::Duration::from_secs(5), targets: Vec::new(), pointer: None, selected: None, shown: None }
     }
 }

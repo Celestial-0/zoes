@@ -1,0 +1,24 @@
+# Design library from the rail: a folder, a selection of two, then a new folder.
+fixture sessions
+env FIXTURE_ONE_SIDEBAR=1 FIXTURE_REGISTRY=1 FIXTURE_DESIGN=1
+dark
+click #nav-design
+wait 900
+shot design-journey-library
+click #design-folder-0
+wait 300
+shot design-journey-folder
+click #design-all
+click #design-select
+click #design-card-0194b3a0-0000-7000-8000-000000000001
+click #design-card-0194b3a0-0000-7000-8000-000000000003
+wait 300
+shot design-journey-selected
+key escape
+click #design-new-folder
+wait 300
+type Summer
+shot design-journey-new-folder
+key enter
+wait 600
+shot design-journey-folder-made

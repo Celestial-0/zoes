@@ -8,19 +8,17 @@ use theme::*;
 
 /// Room under a preview for its title and its line of details.
 pub(super) const CAPTION_H: f32 = 37.;
-/// Between a preview and its caption.
 pub(super) const CAPTION_GAP: f32 = 8.;
 const RADIUS: f32 = 9.;
-/// How tall the ellipsis of a card or a folder is, which its menu hangs clear of.
 pub(super) const MORE_H: f32 = 24.;
+pub(super) const MORE_W: f32 = 23.;
 const CARD: &str = "design-card";
 
-/// The line around a card or a tile. On white the usual separator is lost beside a pale page.
+/// On white the usual separator is lost beside a pale page.
 pub(super) fn edge() -> Token {
     if is_dark() { SEPARATOR } else { SEPARATOR_STRONG }
 }
 
-/// A checkbox in the page's action colour; the caller dresses the empty one for what it sits on.
 pub(super) fn tick(on: bool, size: f32) -> Div {
     div()
         .size(px(size))
@@ -32,7 +30,7 @@ pub(super) fn tick(on: bool, size: f32) -> Div {
         .when(on, |d| d.bg(INDIGO).child(icon("check", size * 0.67, ON_INDIGO)))
 }
 
-/// A pick's mark over a preview, legible on any picture.
+/// Legible on any picture.
 fn pick_mark(on: bool) -> Div {
     tick(on, 18.).border_1().border_color(rgba(0xffffffcc)).when(!on, |d| d.bg(rgba(0x16161688)))
 }
@@ -59,8 +57,8 @@ impl Design {
         let id = c.id.clone();
         let (open, drag_id) = (c.id.clone(), c.id.clone());
         let title = c.title.clone();
-        let tip = c.title.clone();
-        let details = format!("{} · {}", c.project, c.folder.as_deref().unwrap_or(agents::design::UNFILED));
+        let details = c.details();
+        let tip = c.tip();
         let frame = div()
             .absolute()
             .inset_0()
@@ -83,7 +81,7 @@ impl Design {
             .when(self.picks.active(), |d| d.child(div().absolute().top(px(8.)).left(px(8.)).child(pick_mark(picked))));
         let menu = Menu::Move(id.clone());
         let moving = self.menu.as_ref() == Some(&menu);
-        let button = ui::glyph_frame(SharedString::from(format!("design-move-{id}")), 23., MORE_H, 7.)
+        let button = ui::glyph_frame(SharedString::from(format!("design-move-{id}")), MORE_W, MORE_H, 7.)
             .when(moving, |d| d.bg(FILL_3))
             .child(icon("more", 14., TEXT_2))
             .tooltip(|window, cx| Tooltip::new("Move to…").build(window, cx));
@@ -134,7 +132,7 @@ impl Design {
             .cursor_pointer()
             .child(preview)
             .child(caption)
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).max_w(px(320.)).build(window, cx))
             .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| this.click_card(&open, &e.modifiers(), cx)))
             .on_drag(DragDesigns { ids: Vec::new(), title: c.title.clone() }, {
                 let this = cx.entity().downgrade();

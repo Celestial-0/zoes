@@ -6,15 +6,27 @@ use gpui_kit::*;
 use std::sync::Arc;
 use std::time::Instant;
 use theme::*;
-use web::design::{Device, Layout};
+use web::design::Layout;
 
-/// The height the tools stand in at the foot of the stage, which frames are fitted above.
 const TOOLS: f32 = 62.;
-/// The frame's label: its height, and how far above the frame it stands.
 const LABEL: f32 = 18.;
 const LABEL_GAP: f32 = 10.;
-/// A label narrower than this drops the device's name.
-const TIGHT: f32 = 300.;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Fits {
+    device: bool,
+    size: bool,
+    text: f32,
+    gap: f32,
+}
+
+impl Fits {
+    fn at(width: f32) -> Self {
+        let tight = width <= 300.;
+        let (text, gap) = if tight { (11., 4.) } else { (12., 8.) };
+        Self { device: !tight, size: width > 225., text, gap }
+    }
+}
 
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -31,6 +43,7 @@ impl Render for Editor {
                 match (e.keystroke.key.as_str(), cmd, e.keystroke.modifiers.shift) {
                     ("z", true, false) if this.focus.is_focused(window) => this.undo(cx),
                     ("z", true, true) if this.focus.is_focused(window) => this.redo(cx),
+                    ("escape", false, _) if this.zoom_menu => this.close_zoom_menu(cx),
                     ("escape", false, _) if this.selected.is_some() => this.dismiss_pick(cx),
                     _ if this.canvas_key(e, window, cx) => {}
                     _ => return,
@@ -54,11 +67,11 @@ impl Render for Editor {
 
 impl Editor {
     fn source_view(&self) -> Div {
-        // 24 px all round: the source view brings 8 px of its own above its first line.
+        // The source view brings its own 8 px above the first line, and its line numbers stand in the left margin.
         div()
             .flex_1()
             .min_h_0()
-            .px(px(24.))
+            .pr(px(24.))
             .pt(px(16.))
             .child(SourceView::new(&self.source).appearance(false).readonly(true).size_full().font_family(code_font()).text_size(px(13.)).line_height(px(20.8)))
     }
@@ -78,7 +91,7 @@ impl Editor {
         }
         let label = self.canvas.shown(now).map(|(layout, _)| self.frame_label(&layout, window.zoom(), cx));
         let dots = self.canvas.dots.clone();
-        let (this, shot) = (cx.entity(), self.shot.clone());
+        let (this, shot) = (cx.entity(), self.stand_in.picture());
         let painted = canvas(
             |_, _, _| {},
             move |bounds, _, window, cx| {
@@ -95,10 +108,13 @@ impl Editor {
                 }
                 let editor = this.read(cx);
                 let Some((layout, settled)) = editor.canvas.shown(Instant::now()) else { return };
-                editor.place(&area, &layout, settled);
+                // The page draws over anything of GPUI's, so it stops short of the edit bar.
+                let seen = Bounds::new(clear.origin, size(clear.size.width, (clear.size.height - px(editor.bar_room())).max(px(0.))));
+                let shown = window.unzoomed(seen).size;
+                editor.place(&area, &layout.cut_to((shown.width.into(), shown.height.into())), settled);
                 let frame = frame_bounds(bounds.origin, &layout, zoom);
                 let dragging = editor.canvas.dragging();
-                window.with_content_mask(Some(ContentMask { bounds: clear }), |window| paint_frame(frame, shot.clone(), window));
+                window.with_content_mask(Some(ContentMask { bounds: seen }), |window| paint_frame(frame, shot.clone(), window));
                 if dragging {
                     Self::follow_drag(&this, window);
                 }
@@ -116,16 +132,15 @@ impl Editor {
             .child(div().size_full().flex().flex_col().child(self.canvas_pointer(margin, cx)).child(self.tools(cx)))
     }
 
-    /// What stands above the frame, as wide as it is.
     fn frame_label(&self, layout: &Layout, zoom: f32, cx: &mut Context<Self>) -> Div {
         let (x, y, width) = (layout.placement.origin.0 / zoom, layout.placement.origin.1 / zoom, layout.frame.0 / zoom);
-        let viewport = self.device().viewport();
+        let (viewport, fits) = (self.device().viewport(), Fits::at(width));
         let project = div()
             .id("design-project")
             .min_w_0()
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(5.))
             .cursor_pointer()
             .hover(|s| s.text_color(TEXT))
             .tooltip(tip("Open this project's designs"))
@@ -133,11 +148,6 @@ impl Editor {
             .child(div().min_w_0().truncate().child(self.project.clone().unwrap_or_else(|| "Project unavailable".into())))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(EditorEvent::Project)));
-        let device = match self.device() {
-            Device::Desktop => "Desktop",
-            Device::Tablet => "Tablet",
-            Device::Phone => "Phone",
-        };
         div()
             .absolute()
             .left(px(x))
@@ -146,16 +156,16 @@ impl Editor {
             .h(px(LABEL))
             .flex()
             .items_center()
-            .gap(px(8.))
-            .text_size(px(12.))
+            .gap(px(fits.gap))
+            .text_size(px(fits.text))
             .text_color(TEXT_2)
             .whitespace_nowrap()
             .child(project)
             .child(div().flex_none().text_color(TEXT_4).child("/"))
             .child(div().flex_none().child("index.html"))
             .child(div().flex_1())
-            .children((width >= TIGHT).then(|| div().flex_none().child(device)))
-            .child(div().flex_none().child(format!("{} × {}", viewport.width, viewport.height)))
+            .children(fits.device.then(|| div().flex_none().child(self.device().label())))
+            .children(fits.size.then(|| div().flex_none().child(format!("{} × {}", viewport.width, viewport.height))))
     }
 }
 
@@ -168,7 +178,6 @@ fn frame_bounds(stage: Point<Pixels>, layout: &Layout, zoom: f32) -> Bounds<Pixe
     Bounds::new(stage + point(px(x / zoom), px(y / zoom)), size(px(w / zoom), px(h / zoom)))
 }
 
-/// The page's edge and shadow, and its picture where the page itself isn't there to cover them.
 fn paint_frame(frame: Bounds<Pixels>, shot: Option<Arc<RenderImage>>, window: &mut Window) {
     let round = Corners::all(px(web::design::FRAME_RADIUS / window.zoom()));
     window.paint_drop_shadows(frame, round, &[ui::ring(SEPARATOR_STRONG, 1.), ui::shadow(rgba(0x00000033), 8., 28.)]);
@@ -182,4 +191,17 @@ fn paint_frame(frame: Bounds<Pixels>, shot: Option<Arc<RenderImage>>, window: &m
 fn dots_from(stage: Size<Pixels>) -> (f32, f32) {
     let from = |side: Pixels| f32::from(side) / 2. - (ui::DOT_STEP + ui::DOT) / 2.;
     (from(stage.width), from(stage.height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Fits;
+
+    #[test]
+    fn a_narrowing_frame_drops_the_device_then_the_size_and_never_the_names() {
+        assert_eq!(Fits::at(301.), Fits { device: true, size: true, text: 12., gap: 8. });
+        assert_eq!(Fits::at(300.), Fits { device: false, size: true, text: 11., gap: 4. });
+        assert_eq!(Fits::at(226.), Fits { device: false, size: true, text: 11., gap: 4. });
+        assert_eq!(Fits::at(225.), Fits { device: false, size: false, text: 11., gap: 4. });
+    }
 }

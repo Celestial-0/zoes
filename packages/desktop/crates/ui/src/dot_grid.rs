@@ -3,10 +3,8 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use theme::FILL_3;
 
-/// The grid's spacing, and the side of the tile it is drawn from.
 pub const DOT_STEP: f32 = 16.;
 const TILE: f32 = 256.;
-/// A dot's side.
 pub const DOT: f32 = 1.5;
 
 /// The dots behind a canvas, which keeps this to reuse the tile it was last drawn from.

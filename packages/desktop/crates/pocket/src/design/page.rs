@@ -1,6 +1,6 @@
 use super::Saves;
 use super::{Design, DesignEvent};
-use crate::desktop::chrome::{Overlay, Screen};
+use crate::desktop::chrome::{self, Overlay, Screen};
 use crate::desktop::{Desktop, caption};
 use agents::design::{Code, Done, Pending};
 use gpui_kit::*;
@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use theme::*;
 
 impl Render for Design {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col();
         if let Some(state) = self.state_in_place_of_library(cx) {
             return page.child(state);
@@ -16,7 +16,7 @@ impl Render for Design {
         let body = if self.view.cards.is_empty() { self.nothing_to_show(self.view.empty, cx).into_any_element() } else { self.design_grid(cx) };
         page.children(self.stale_banner(cx))
             .children(self.filter_chips(cx))
-            .child(self.folder_strip(cx))
+            .child(self.folder_strip(window, cx))
             .child(self.results_header(cx))
             .child(body)
             .children(self.bulk_bar(cx))
@@ -80,7 +80,7 @@ impl Desktop {
         self.drive_thumbs(cx);
         let names = self.design_names();
         let size = window.viewport_size();
-        let width = page_width(size.width.as_f32() - self.lead_width(cx), theme::see_through() || caption::HAS_CAPTION);
+        let width = page_width(size.width.as_f32() - self.lead_width(cx), chrome::framed());
         let design = self.browsers.design.clone();
         let (crumb, right, dialog) = design.update(cx, |d, cx| {
             d.sync(&self.agents.design, &names);
@@ -274,7 +274,6 @@ impl Desktop {
     }
 }
 
-/// The library's width in the `room` beside the sidebar, less the inset and hairline a `framed` page has on each side.
 fn page_width(room: f32, framed: bool) -> f32 {
     if framed { room - 2. * (crate::desktop::chrome::INSET + 1.) } else { room }
 }

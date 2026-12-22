@@ -39,7 +39,6 @@ pub(crate) struct ProjectFrame {
     pub(crate) section: Section,
     pub(crate) manual: bool,
     pub(crate) rows: Vec<TreeFrame>,
-    /// The Designs row over its trees, while pocketd keeps a library.
     pub(crate) designs: Option<DesignsRow>,
 }
 
@@ -50,7 +49,6 @@ pub(crate) struct DesignsRow {
 }
 
 impl DesignsRow {
-    /// A project without designs has no row, unless its library is the one open.
     fn shown(&self) -> bool {
         self.count > 0 || self.selected
     }

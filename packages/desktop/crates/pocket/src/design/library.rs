@@ -17,9 +17,7 @@ pub(crate) struct Grid {
     pub gap: f32,
 }
 
-/// Up to this width the library tightens its insets and the toolbar drops its words.
 pub(crate) const NARROW: f32 = 650.;
-/// Up to this width it keeps two small columns, and the toolbar only its controls.
 pub(crate) const COMPACT: f32 = 480.;
 
 /// The grid of design cells for a library `width` px wide, measured after the sidebar.
@@ -112,6 +110,16 @@ pub(crate) struct Card {
     pub updated_at: i64,
     pub origin_host_id: String,
     pub content_rev: i64,
+}
+
+impl Card {
+    pub(crate) fn details(&self) -> String {
+        format!("{} · {}", self.project, self.folder.as_deref().unwrap_or(UNFILED))
+    }
+
+    pub(crate) fn tip(&self) -> String {
+        format!("{}\n{}", self.title, self.details())
+    }
 }
 
 /// Why there is nothing to show, which tells the screen what to offer.
@@ -240,18 +248,15 @@ pub(crate) fn project_counts(designs: &[Design]) -> HashMap<String, usize> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Picks {
     pub(crate) picked: HashSet<String>,
-    /// Whether Select was pressed; picking a design selects without it.
     selecting: bool,
     anchor: Option<String>,
 }
 
 impl Picks {
-    /// Whether the library is in selection: asked for with Select, or holding any pick.
     pub(crate) fn active(&self) -> bool {
         self.selecting || !self.picked.is_empty()
     }
 
-    /// Select, or Done when in selection already.
     pub(crate) fn press_select(&mut self) {
         let selecting = !self.active();
         self.clear();
@@ -284,7 +289,6 @@ impl Picks {
         self.anchor = self.anchor.take().filter(|id| shown.contains(id.as_str()));
     }
 
-    /// Drops every pick and leaves selection.
     pub(crate) fn clear(&mut self) {
         *self = Self::default();
     }
@@ -423,6 +427,14 @@ mod tests {
     fn compact_columns_fall_to_one_when_two_cells_would_be_under_120_px() {
         assert_eq!(grid(274.).columns, 2);
         assert_eq!(grid(273.).columns, 1);
+    }
+
+    #[test]
+    fn a_cards_tip_gives_its_title_project_and_folder_whole() {
+        let designs = [design("1", Some("p1"), Some("f"), "Form festival", 2), design("2", None, None, "Loose", 1)];
+        let view = build(&designs, &[folder("f", "Launch assets")], &Filters::default());
+        assert_eq!(view.cards[0].tip(), "Form festival\nAlpha · Launch assets");
+        assert_eq!(view.cards[1].tip(), "Loose\nProject unavailable · Unfiled");
     }
 
     #[test]

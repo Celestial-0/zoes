@@ -58,6 +58,10 @@ pub fn control<E: InteractiveElement>(e: E) -> E {
     e.on_mouse_down(MouseButton::Left, |_, _, cx| cx.set_global(ControlPress(true)))
 }
 
+pub fn text_control(id: impl Into<ElementId>, height: f32, pad: f32) -> Stateful<Div> {
+    control(div().id(id)).h(px(height)).px(px(pad)).flex().flex_none().items_center().cursor_pointer().whitespace_nowrap()
+}
+
 /// Makes `e` the trigger of a popover that shuts on `on_mouse_down_out`, opening it on press so a second press shuts it.
 /// A press on the trigger has already shut an open popover by the time a click lands, and the click would reopen it.
 /// `open` is whether the popover showed in the frame that drew `e`, the frame the press was hit-tested against.

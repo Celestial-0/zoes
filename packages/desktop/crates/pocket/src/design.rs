@@ -58,12 +58,20 @@ impl EventEmitter<DesignEvent> for Design {}
 pub(super) enum Menu {
     Filter,
     Sort,
-    /// Where to move the design of this card.
     Move(String),
-    /// Where to move the picked designs, opened from the bulk bar.
     MovePicked,
-    /// What to do with this folder.
     Folder(String),
+}
+
+impl Menu {
+    fn hangs(&self, visible: &[&str], picks: &Picks, folders: &[Folder]) -> bool {
+        match self {
+            Menu::Move(id) => visible.contains(&id.as_str()),
+            Menu::MovePicked => !picks.picked.is_empty(),
+            Menu::Folder(id) => folders.iter().any(|f| &f.id == id),
+            Menu::Filter | Menu::Sort => true,
+        }
+    }
 }
 
 /// A dialog over the page, at most one.
@@ -241,15 +249,7 @@ impl Design {
         self.view = View::build(&self.designs, &self.folders, &self.filters, |id| names.get(id).cloned());
         let visible = self.view.visible_ids();
         self.picks.keep(&visible);
-        let hangs = match &self.menu {
-            Some(Menu::Move(id)) => visible.contains(&id.as_str()),
-            Some(Menu::MovePicked) => !self.picks.picked.is_empty(),
-            Some(Menu::Folder(id)) => self.folders.iter().any(|f| &f.id == id),
-            Some(Menu::Filter | Menu::Sort) | None => true,
-        };
-        if !hangs {
-            self.menu = None;
-        }
+        self.menu = self.menu.take().filter(|m| m.hangs(&visible, &self.picks, &self.folders));
     }
 
     /// Forgets what the new catalog no longer holds: a folder in scope, a dialog on a folder that went.
@@ -444,5 +444,32 @@ impl Design {
 
     pub(super) fn record(&self, id: &str) -> Option<&Record> {
         self.designs.iter().find(|d| d.id == id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Menu;
+    use super::library::Picks;
+    use agents::design::Folder;
+
+    #[test]
+    fn a_menu_goes_when_its_card_its_picks_or_its_folder_goes() {
+        let folders = [Folder { id: "f".into(), name: "Summer".into(), created_at: 0 }];
+        let (none, mut picks) = (Picks::default(), Picks::default());
+        picks.toggle("a");
+        assert!(Menu::Move("a".into()).hangs(&["a"], &none, &folders));
+        assert!(!Menu::Move("a".into()).hangs(&["b"], &picks, &folders));
+        assert!(Menu::MovePicked.hangs(&["a"], &picks, &folders));
+        assert!(!Menu::MovePicked.hangs(&["a"], &none, &folders));
+        assert!(Menu::Folder("f".into()).hangs(&[], &none, &folders));
+        assert!(!Menu::Folder("f".into()).hangs(&["f"], &picks, &[]));
+    }
+
+    #[test]
+    fn the_filter_and_sort_menus_stay_whatever_the_library_shows() {
+        for menu in [Menu::Filter, Menu::Sort] {
+            assert!(menu.hangs(&[], &Picks::default(), &[]));
+        }
     }
 }

@@ -35,7 +35,6 @@ pub(crate) fn edit(action: Action, value: &str, pick: &Pick) -> Result<Edit, &'s
     }
 }
 
-/// What the edit bar calls an element with `tag`.
 pub(crate) fn kind(tag: &str) -> &'static str {
     match tag.to_ascii_lowercase().as_str() {
         "h1" => "Headline",
@@ -54,7 +53,6 @@ pub(crate) fn kind(tag: &str) -> &'static str {
     }
 }
 
-/// Whether `action` with `value` typed would change something; `now` is the element's text.
 pub(crate) fn changes(action: Action, value: &str, now: Option<&str>) -> bool {
     match action {
         Action::Text => !value.trim().is_empty() && now.is_none_or(|n| n.trim() != value.trim()),
@@ -63,7 +61,6 @@ pub(crate) fn changes(action: Action, value: &str, now: Option<&str>) -> bool {
     }
 }
 
-/// The size an element goes from and to, for the actions that step it.
 pub(crate) fn step(action: Action, px: f32) -> Option<String> {
     let larger = match action {
         Action::Larger => true,
@@ -73,7 +70,7 @@ pub(crate) fn step(action: Action, px: f32) -> Option<String> {
     Some(format!("{} → {} px", px.round(), patch::stepped_font(px, larger)))
 }
 
-/// The colour a hex value typed so far names, as `0xRRGGBBAA`, for its swatch. Other CSS colours have none.
+/// `0xRRGGBBAA`.
 pub(crate) fn hex(value: &str) -> Option<u32> {
     let digits = value.trim().strip_prefix('#')?;
     if !digits.chars().all(|c| c.is_ascii_hexdigit()) {

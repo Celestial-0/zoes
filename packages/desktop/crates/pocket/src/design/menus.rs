@@ -6,20 +6,18 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
-/// Ten projects; a longer list scrolls inside the picker.
 const FILTER_MAX_H: f32 = 10. * 28.;
 
 /// Six folders and half of the next, which says the list scrolls; the menu still fits on one side of its button in the smallest window.
 const MOVE_MAX_H: f32 = 6.5 * 32.;
 
-/// Which side of its button a menu opens on, when there is room there.
 #[derive(Clone, Copy)]
 pub(super) enum Side {
     Above,
     Below,
 }
 
-/// `menu` hung clear of the right end of its `relative` parent, a button `height` px tall; it opens on the other side when `side` has no room.
+/// The parent must be `relative`.
 pub(super) fn hung(side: Side, height: f32, menu: impl IntoElement) -> Div {
     let (corner, anchor, gap) = match side {
         Side::Above => (Anchor::TopRight, Anchor::BottomRight, -6.),
@@ -83,6 +81,11 @@ impl Design {
         let head = menu_head("Project").justify_between().child(
             div()
                 .id("design-filter-clear")
+                .h_full()
+                .px(px(8.))
+                .mr(px(-8.))
+                .flex()
+                .items_center()
                 .cursor_pointer()
                 .font_weight(FontWeight::NORMAL)
                 .hover(|s| s.text_color(TEXT))
@@ -176,7 +179,6 @@ impl Design {
         }
     }
 
-    /// Makes `button` open `menu`, and shut it on a second press.
     pub(super) fn menu_trigger(&self, button: Stateful<Div>, menu: Menu, cx: &mut Context<Self>) -> Stateful<Div> {
         let open = self.menu.as_ref() == Some(&menu);
         ui::popover_trigger(

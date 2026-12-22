@@ -7,18 +7,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
-/// A 26px control at the end of the toolbar: its icon, and its name while there is room.
 fn bar_control(id: &'static str, glyph: &'static str, label: &'static str, ink: Token, compact: bool) -> Stateful<Div> {
-    ui::control(div().id(id))
-        .h(px(26.))
-        .px(px(if compact { 8. } else { 10. }))
-        .flex()
-        .flex_none()
-        .items_center()
+    ui::text_control(id, 26., if compact { 8. } else { 10. })
         .gap(px(6.))
         .rounded(px(8.))
-        .cursor_pointer()
-        .whitespace_nowrap()
         .text_size(px(12.))
         .text_color(ink)
         .child(icon(glyph, 14., ink))
@@ -75,7 +67,8 @@ impl Design {
             .child(back)
             .children((!bare).then(|| div().flex_none().text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).child("Designs")))
             .child(field);
-        let right = div().mr(px(4.)).flex().items_center().gap(px(8.)).child(self.filter_button(compact, cx)).child(self.new_folder_button(compact, cx));
+        let (end, gap) = if compact { (-5., 4.) } else { (4., 8.) };
+        let right = div().mr(px(end)).flex().items_center().gap(px(gap)).child(self.filter_button(compact, cx)).child(self.new_folder_button(compact, cx));
         (title, right)
     }
 
@@ -121,7 +114,7 @@ impl Design {
             .map(|(i, id)| {
                 let name = self.names.get(id).cloned().unwrap_or_else(|| "Project unavailable".to_string());
                 let target = id.clone();
-                div()
+                ui::control(div().id(("design-chip", i)))
                     .h(px(26.))
                     .pl(px(8.))
                     .pr(px(6.))
@@ -132,12 +125,12 @@ impl Design {
                     .rounded(px(7.))
                     .bg(FILL_3)
                     .text_color(TEXT)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(FILL_4))
                     .child(name)
-                    .child(
-                        ui::icon_button_sized(("design-chip-x", i), "x", 18., TEXT_3)
-                            .tooltip(|window, cx| Tooltip::new("Remove filter").build(window, cx))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_project(&target, cx))),
-                    )
+                    .child(div().size(px(18.)).flex().flex_none().items_center().justify_center().child(icon("x", 16., TEXT_3)))
+                    .tooltip(|window, cx| Tooltip::new("Remove filter").build(window, cx))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_project(&target, cx)))
             })
             .collect();
         Some(

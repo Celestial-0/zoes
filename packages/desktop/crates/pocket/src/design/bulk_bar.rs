@@ -8,6 +8,7 @@ use theme::*;
 use ui::Variant;
 
 const BUTTON_H: f32 = 26.;
+const BAR_H: f32 = 38.;
 
 impl Design {
     /// The picked designs that are on screen, in the order shown: the only ones a bulk change may reach.
@@ -35,12 +36,16 @@ impl Design {
             .font_weight(FontWeight::NORMAL)
             .text_color(TEXT)
             .when(open, |d| d.bg(FILL_3));
+        // As tall as the bar, so the menu hangs clear of the bar and not just of the button in it.
         let move_to = div()
             .relative()
+            .h(px(BAR_H))
+            .flex()
+            .items_center()
             .child(self.menu_trigger(button, Menu::MovePicked, cx))
-            .children(open.then(|| hung(Side::Above, BUTTON_H, self.move_menu(&self.picked_visible(), cx))));
+            .children(open.then(|| hung(Side::Above, BAR_H, self.move_menu(&self.picked_visible(), cx))));
         let bar = div()
-            .h(px(38.))
+            .h(px(BAR_H))
             .pl(px(12.))
             .pr(px(5.))
             .flex()

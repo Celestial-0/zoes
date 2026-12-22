@@ -83,14 +83,6 @@ impl Follow {
         self.op.is_some()
     }
 
-    pub fn phase(&self) -> Option<Phase> {
-        self.op.as_ref().map(|o| o.phase)
-    }
-
-    pub fn selector(&self) -> Option<&str> {
-        self.op.as_ref().and_then(|o| o.selector.as_deref())
-    }
-
     /// What to draw now, given the page. Nothing in it is replayed: it is always about the operation as it stands.
     pub fn plan(&self, page: Page) -> Plan {
         let Some(op) = &self.op else { return Plan::Idle };
@@ -112,7 +104,7 @@ impl Follow {
     /// now. `found` is whether the page has the element. None with nothing to say.
     pub fn line(&self, name: &str, found: bool) -> Option<String> {
         if self.paused {
-            return Some(format!("{name} · Paused"));
+            return Some(if name.is_empty() { "Cursor paused".into() } else { format!("{name} · Paused") });
         }
         self.op.as_ref().map(|op| status(name, op, found))
     }
@@ -139,7 +131,6 @@ fn status(name: &str, op: &Op, found: bool) -> String {
     }
 }
 
-/// What a reader would call the element: the words of an id that is made of them ("#explore-button"), else the selector.
 fn label(selector: &str) -> String {
     let words = selector.strip_prefix('#').filter(|id| id.split(['-', '_']).all(|w| !w.is_empty() && w.chars().all(char::is_alphabetic)));
     words.map_or_else(|| selector.to_string(), |id| id.replace(['-', '_'], " ").to_lowercase())
@@ -241,9 +232,9 @@ mod tests {
     fn a_new_target_replaces_the_old_and_a_new_operation_does_not_inherit_one() {
         let mut f = working(Some("#hero"));
         f.activity(&act("op", 2, Phase::Edit, 8, Some("#cta")));
-        assert_eq!(f.selector(), Some("#cta"));
+        assert_eq!(f.plan(PAGE), Plan::Aim("#cta".into()));
         f.activity(&act("op2", 1, Phase::Inspect, 8, None));
-        assert_eq!(f.selector(), None);
+        assert_eq!(f.plan(PAGE), Plan::Quiet(Why::NoTarget));
     }
 
     #[test]
@@ -284,5 +275,12 @@ mod tests {
         assert_eq!(f.line("Codex", true).as_deref(), Some("Codex · Paused"), "or it could not be resumed");
         f.set_paused(false);
         assert_eq!(f.line("Codex", true), None);
+    }
+
+    #[test]
+    fn a_pause_before_any_agent_has_worked_names_the_cursor() {
+        let mut f = Follow::default();
+        f.set_paused(true);
+        assert_eq!(f.line("", true).as_deref(), Some("Cursor paused"));
     }
 }

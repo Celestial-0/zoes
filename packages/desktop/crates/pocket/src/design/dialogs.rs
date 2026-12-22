@@ -20,7 +20,6 @@ fn small(b: Stateful<Div>) -> Stateful<Div> {
 }
 
 impl Design {
-    /// The open dialog over a scrim on the whole window that, pressed, cancels it.
     pub(super) fn dialog_view(&self, window: Size<Pixels>, cx: &mut Context<Self>) -> Option<Deferred> {
         let dialog = self.dialog.clone()?;
         let cancel = small(ui::button("design-dialog-cancel", Variant::Secondary, None, "Cancel")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -67,7 +66,6 @@ impl Design {
         Some(deferred(anchored().position(Point::default()).child(over)).with_priority(2))
     }
 
-    /// The name field over what is wrong with the name, or else `note`.
     fn name_body(&self, note: Option<String>, cx: &App) -> Vec<AnyElement> {
         let ring = if self.name_problem.is_some() { FAILED.into() } else { Hsla::from(INDIGO).opacity(0.47) };
         let field = div()

@@ -35,8 +35,7 @@ struct Live {
     view: Rc<WebView>,
     frame: Frame,
     mode: Mode,
-    /// What the page is laid out at, which is not where it is drawn while a zoom goes on.
-    base: Cell<Option<Layout>>,
+    laid_out: Cell<Option<Layout>>,
 }
 
 impl Live {
@@ -91,32 +90,30 @@ impl Live {
         let frame = Frame::new(parent, Rect { x: PARKED, y: PARKED, width: viewport.width as f32, height: viewport.height as f32 })?;
         let view = Rc::new(builder.build_as_child(&frame)?);
         seal_then_load(&view, document, sink);
-        Ok(Self { view, frame, mode, base: Cell::default() })
+        Ok(Self { view, frame, mode, laid_out: Cell::default() })
     }
 
-    /// Puts the page over `rect` in the parent window, showing `layout`'s part of its frame. `settled` lays the page out
-    /// at that size; otherwise its layer is stretched to it, which costs the page nothing.
     fn show(&self, rect: Rect, layout: &Layout, settled: bool) {
         let visible = layout.visible;
-        let before = self.base.get();
-        let base = before.filter(|b| !settled && b.frame != layout.frame).unwrap_or(*layout);
-        self.base.set(Some(base));
-        let drawn = layout.stretch(&base);
+        let before = self.laid_out.get();
+        let laid_out = before.filter(|b| !settled && b.frame != layout.frame).unwrap_or(*layout);
+        self.laid_out.set(Some(laid_out));
+        let drawn = layout.stretch(&laid_out);
         let page = self.view.webview();
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         self.frame.place(Rect { x: rect.x + visible.x, y: rect.y + visible.y, width: visible.width, height: visible.height });
-        if before.is_none_or(|b| b.placement.scale != base.placement.scale) {
+        if before.is_none_or(|b| b.placement.scale != laid_out.placement.scale) {
             // Before the new size, which WebKit syncs with the page's next picture.
-            let _ = self.view.zoom(f64::from(base.placement.scale));
-            self.run(&pointer::scaled(base.placement.scale));
+            let _ = self.view.zoom(f64::from(laid_out.placement.scale));
+            self.run(&pointer::scaled(laid_out.placement.scale));
         }
         page.setFrame(NSRect::new(NSPoint::new(drawn.view.x.into(), drawn.view.y.into()), NSSize::new(drawn.view.width.into(), drawn.view.height.into())));
         // SAFETY: on the main thread; the page sits in its frame, which wants a layer.
         let layer = unsafe { page.superview() }.and_then(|frame| layer_of(&frame));
         if let Some(layer) = layer {
             let k = f64::from(drawn.scale);
-            layer.setSublayerTransform(if base == *layout {
+            layer.setSublayerTransform(if laid_out == *layout {
                 // SAFETY: a constant of QuartzCore.
                 unsafe { CATransform3DIdentity }
             } else {
@@ -239,10 +236,9 @@ impl DesignSurface {
         }
     }
 
-    /// Where a point the page reported is in the pane.
     pub fn to_pane(&self, at: (f32, f32)) -> Option<(f32, f32)> {
-        let base = self.live.borrow().as_ref()?.base.get()?;
-        let point = base.placement.to_pane(Bounds { x: at.0, y: at.1, width: 0., height: 0. });
+        let laid_out = self.live.borrow().as_ref()?.laid_out.get()?;
+        let point = laid_out.placement.to_pane(Bounds { x: at.0, y: at.1, width: 0., height: 0. });
         Some((point.x, point.y))
     }
 
@@ -260,23 +256,24 @@ impl DesignSurface {
         self.viewport.set(device.viewport());
     }
 
-    /// Makes a drag on the page the hand's, which reports a pan and picks nothing.
     pub fn grip(&self, on: bool) {
         if self.grip.replace(on) != on {
             self.run(&pointer::grip(on));
         }
     }
 
-    /// Takes the selection box off the page.
     pub fn deselect(&self) {
         self.run(pointer::DESELECT);
     }
 
-    /// Hands the keys back to the window's own view, if the page holds them.
     pub fn give_keys(&self) {
         if let Some(live) = &*self.live.borrow() {
             live.frame.give_keys();
         }
+    }
+
+    pub fn holds_keys(&self) -> bool {
+        self.live.borrow().as_ref().is_some_and(|live| live.frame.holds_keys())
     }
 
     fn run(&self, js: &str) {
@@ -333,7 +330,7 @@ impl DesignSurface {
         if !overlays {
             let _ = view.evaluate_script(pointer::RESUME);
         }
-        png(&tiff?.ok_or_else(|| CaptureError::Failed("the engine returned no picture".into()))?, viewport, Vec::new())
+        png(&tiff?.ok_or_else(|| CaptureError::Failed("the engine returned no picture".into()))?, Some(viewport), Vec::new())
     }
 
     /// Runs `js` in the page; what it evaluates to arrives as JSON text. For tests of the surface's isolation: the
@@ -374,12 +371,13 @@ pub async fn capture(parent: &Parent, binding: Binding, html: &[u8], request: Ca
         }
     };
     let live = Live::new(parent, binding, html, request.mode, request.viewport, false, Rc::new(sink)).map_err(|e| CaptureError::Failed(e.to_string()))?;
-    let rect = Rect { x: PARKED, y: PARKED, width: request.viewport.width as f32, height: request.viewport.height as f32 };
-    live.show(rect, &Layout::full(request.viewport), true);
+    let layout = request.shown.map_or_else(|| Layout::full(request.viewport), |shown| shown.whole());
+    let rect = Rect { x: PARKED, y: PARKED, width: layout.frame.0, height: layout.frame.1 };
+    live.show(rect, &layout, true);
     within(laid, deadline).await??;
     let measures = if request.targets.is_empty() { Vec::new() } else { measured(&live.view, &request.targets, Origin::Page, deadline).await? };
     if request.pointer.is_some() || request.selected.is_some() {
-        live.run(&pointer::scaled(request.scale));
+        live.run(&pointer::scaled(layout.placement.scale));
     }
     if let Some(selector) = &request.selected {
         live.run(&pointer::select(selector));
@@ -400,7 +398,7 @@ pub async fn capture(parent: &Parent, binding: Binding, html: &[u8], request: Ca
     });
     let tiff = within(taken, deadline).await?.ok_or_else(|| CaptureError::Failed("the engine returned no picture".into()))?;
     drop(live);
-    png(&tiff, request.viewport, measures)
+    png(&tiff, request.shown.is_none().then_some(request.viewport), measures)
 }
 
 async fn measured(view: &WebView, selectors: &[String], from: Origin, deadline: Instant) -> Result<Vec<Measure>, CaptureError> {
@@ -422,15 +420,16 @@ async fn within<T>(rx: oneshot::Receiver<T>, deadline: Instant) -> Result<T, Cap
     }
 }
 
-/// The picture at the viewport's size in pixels whatever the display's density, so a capture doesn't depend on the screen it was taken on.
-fn png(tiff: &[u8], viewport: Viewport, measures: Vec<Measure>) -> Result<Capture, CaptureError> {
+/// The picture at `size` in pixels whatever the display's density, so a capture doesn't depend on the screen it was
+/// taken on; without one, as the screen would have it.
+fn png(tiff: &[u8], size: Option<Viewport>, measures: Vec<Measure>) -> Result<Capture, CaptureError> {
     use image::{ImageFormat, imageops::FilterType};
     let failed = |e: image::ImageError| CaptureError::Failed(e.to_string());
     let mut picture = image::load_from_memory_with_format(tiff, ImageFormat::Tiff).map_err(failed)?;
-    if (picture.width(), picture.height()) != (viewport.width, viewport.height) {
-        picture = picture.resize_exact(viewport.width, viewport.height, FilterType::Triangle);
+    if let Some(size) = size.filter(|s| (picture.width(), picture.height()) != (s.width, s.height)) {
+        picture = picture.resize_exact(size.width, size.height, FilterType::Triangle);
     }
     let mut png = std::io::Cursor::new(Vec::new());
     picture.write_to(&mut png, ImageFormat::Png).map_err(failed)?;
-    Ok(Capture { png: png.into_inner(), width: viewport.width, height: viewport.height, measures })
+    Ok(Capture { png: png.into_inner(), width: picture.width(), height: picture.height(), measures })
 }

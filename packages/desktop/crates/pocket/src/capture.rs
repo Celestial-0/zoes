@@ -43,6 +43,10 @@ type Step = fn(&mut Desktop, &mut Window, &mut Context<Desktop>);
 /// What the fixture's design and folder ids start with; a 12-digit number follows.
 const FIXTURE_DESIGN: &str = "0194b3a0-0000-7000-8000-";
 
+fn first_design() -> String {
+    format!("{FIXTURE_DESIGN}{:012}", 1)
+}
+
 const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [the notes](https://example.com/notes):\n- [x] read `lexer.rs`\n- [ ] rewrite _tokenize_\n  1. keep ~~the old path~~\n  2. add tests\n> ship behind a flag\n```rust\nfn quiet() {}\n```";
 /// Short enough for its bubble to show whole.
 const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com/notes)\n- [x] read `lexer.rs`\n```rust\nfn quiet() {}\n```";
@@ -528,7 +532,6 @@ const STEPS: &[(&str, Step)] = &[
     ("worktree", |d, _, cx| d.worktree = d.cwd(cx).and_then(|cwd| d.worktree_of(&cwd)).map(|w| w.path.clone())),
     ("focus", |d, window, cx| d.toggle_focus(&ToggleFocus, window, cx)),
     ("sidebar", |d, window, cx| d.toggle_sidebar(&ToggleSidebar, window, cx)),
-    // The window at its smallest, and the sidebar dragged to its widest: what narrows a page the most.
     ("window-min", |_, window, _| window.resize(crate::desktop::geometry::MIN_WINDOW)),
     ("sidebar-wide", |d, _, cx| d.drag_edge(crate::desktop::chrome::Column::Projects, 420., cx)),
     // The collapsed sidebar's drawer out, as resting on the window's left edge brings it; run after `sidebar`.
@@ -769,18 +772,18 @@ const STEPS: &[(&str, Step)] = &[
     }),
     ("design-open", |d, window, cx| {
         d.open_design(None, window, cx);
-        d.open_design_tab(&format!("{FIXTURE_DESIGN}{:012}", 1), window, cx);
+        d.open_design_tab(&first_design(), window, cx);
     }),
-    ("design-split", |d, window, cx| d.open_design_tab(&format!("{FIXTURE_DESIGN}{:012}", 1), window, cx)),
-    ("design-focus", |d, _, cx| d.capture_design_focus(&format!("{FIXTURE_DESIGN}{:012}", 1), cx)),
+    ("design-split", |d, window, cx| d.open_design_tab(&first_design(), window, cx)),
+    ("design-focus", |d, _, cx| d.capture_design_focus(&first_design(), cx)),
     ("design-phone", |d, _, cx| {
-        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.set_device(web::design::Device::Phone, cx));
+        d.capture_editor(&first_design(), cx, |e, cx| e.set_device(web::design::Device::Phone, cx));
     }),
     ("design-pick", |d, _, cx| {
-        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.pick_for_capture("#headline", "h1", "Kyoto travel guide", 64., cx));
+        d.capture_editor(&first_design(), cx, |e, cx| e.pick_for_capture("#headline", "h1", "Kyoto travel guide", 64., cx));
     }),
     ("design-edit", |d, window, cx| {
-        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| {
+        d.capture_editor(&first_design(), cx, |e, cx| {
             e.type_value("Kyoto, slowly", window, cx);
             e.apply(window, cx);
         });
@@ -793,25 +796,25 @@ const STEPS: &[(&str, Step)] = &[
             }
         });
     }),
-    ("design-offline", |d, _, cx| d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.disconnected(cx))),
-    ("design-pause", |d, _, cx| d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.toggle_follow(cx))),
+    ("design-offline", |d, _, cx| d.capture_editor(&first_design(), cx, |e, cx| e.offline_for_capture(cx))),
+    ("design-pause", |d, _, cx| d.capture_editor(&first_design(), cx, |e, cx| e.toggle_follow(cx))),
     ("design-small-window", |_, window, _| window.resize(size(px(740.), px(800.)))),
     ("design-tablet", |d, _, cx| {
-        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.set_device(web::design::Device::Tablet, cx));
+        d.capture_editor(&first_design(), cx, |e, cx| e.set_device(web::design::Device::Tablet, cx));
     }),
     ("design-preview", |d, _, cx| {
-        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.set_mode(web::design::Mode::Preview, cx));
+        d.capture_editor(&first_design(), cx, |e, cx| e.set_mode(web::design::Mode::Preview, cx));
     }),
     ("design-source", |d, window, cx| {
-        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.toggle_source(window, cx));
+        d.capture_editor(&first_design(), cx, |e, cx| e.toggle_source(window, cx));
     }),
     ("design-zoom-menu", |d, _, cx| {
-        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.open_zoom_menu(cx));
+        d.capture_editor(&first_design(), cx, |e, cx| e.open_zoom_menu(cx));
     }),
     ("design-pick-color", |d, window, cx| {
-        d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.color_for_capture("#e44a2c", window, cx));
+        d.capture_editor(&first_design(), cx, |e, cx| e.color_for_capture("#e44a2c", window, cx));
     }),
-    ("design-undo", |d, _, cx| d.capture_editor(&format!("{FIXTURE_DESIGN}{:012}", 1), cx, |e, cx| e.undo(cx))),
+    ("design-undo", |d, _, cx| d.capture_editor(&first_design(), cx, |e, cx| e.undo(cx))),
     ("design-save-page", |d, _, cx| {
         if let Some(agent) = d.session().map(str::to_string) {
             d.save_design_page(&agent, "tu-t2", cx);

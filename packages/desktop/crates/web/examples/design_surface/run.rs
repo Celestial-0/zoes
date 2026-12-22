@@ -51,6 +51,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     ok &= pointer(&parent, &out, &mut report)?;
     ok &= measuring(&parent, &mut report)?;
     ok &= captures(&parent, &out, &mut report)?;
+    ok &= sharpness(&parent, &window, &out, &mut report)?;
     writeln!(report, "{}", if ok { "ALL CHECKS PASSED" } else { "SOME CHECKS FAILED" })?;
 
     std::fs::write(out.join("m0-isolation.txt"), &report)?;
@@ -64,7 +65,6 @@ fn binding() -> Binding {
 
 const PANE: Rect = Rect { x: 0., y: 0., width: 900., height: 700. };
 
-/// Puts the page where `stage` has its frame in the pane, laid out at that size.
 fn lay(surface: &DesignSurface, stage: &Stage) -> Layout {
     let layout = Layout::new(stage, (PANE.width, PANE.height));
     surface.place(PANE, &layout, true);
@@ -407,14 +407,12 @@ fn picks(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::erro
     writeln!(report, "  {} Esc with an element picked drops its box and the picker goes on", if dropped && picks_on { "ok  " } else { "FAIL" })?;
     probe(&surface, escape);
     pump(200);
-    let seen = events.borrow().len();
     probe(&surface, escape);
-    let ended = until("the pick to end", 2, || events.borrow()[seen..].iter().any(|e| matches!(e, Event::PickEnded))).is_ok();
+    let seen = events.borrow().len();
     probe(&surface, "window.__els[3].dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true})); 1");
-    pump(300);
-    let silent = !events.borrow()[seen..].iter().any(|e| matches!(e, Event::Picked(_)));
-    ok &= ended && silent;
-    writeln!(report, "  {} Esc ends the pick: reported {ended}, and later clicks pick nothing: {silent}", if ended && silent { "ok  " } else { "FAIL" })?;
+    let picks_on = until("another pick", 2, || events.borrow()[seen..].iter().any(|e| matches!(e, Event::Picked(_)))).is_ok();
+    ok &= picks_on;
+    writeln!(report, "  {} Esc with nothing picked leaves the picker on", if picks_on { "ok  " } else { "FAIL" })?;
 
     let (surface, events) = open_surface(parent)?;
     lay(&surface, &Stage::default());
@@ -487,7 +485,6 @@ fn gestures(events: &Events, from: usize) -> Vec<Gesture> {
     events.borrow()[from..].iter().filter_map(|e| if let Event::Canvas(g) = e { Some(*g) } else { None }).collect()
 }
 
-/// Dispatches what `js` does in the page and says which gestures came of it.
 fn done(surface: &DesignSurface, events: &Events, js: &str) -> Vec<Gesture> {
     let from = events.borrow().len();
     probe(surface, &format!("(() => {{ {js} }})(); 1"));
@@ -518,7 +515,7 @@ fn canvas(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::err
     let zooms = matches!(got[..], [Gesture::Zoom { at: (300., 200.), by }] if (by - 0.1f32.exp()).abs() < 1e-3);
     check(report, zooms, "a wheel with Cmd asks for a zoom at the pointer", &got)?;
     let got = done(&surface, &events, &WHEEL.replace("metaKey: true", "metaKey: false"));
-    check(report, got.is_empty(), "a plain wheel is the page's to scroll", &got)?;
+    check(report, got.is_empty(), "with the Select tool a plain wheel is the page's to scroll", &got)?;
     let got = done(
         &surface,
         &events,
@@ -565,7 +562,7 @@ fn canvas(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::err
         [Shortcut::Select, Shortcut::Hand, Shortcut::Preview, Shortcut::In, Shortcut::Out, Shortcut::Fit, Shortcut::Actual, Shortcut::Fit].map(Gesture::Key);
     check(report, heard == want, "V H P, Cmd with = - 0 and Shift with 0 1 are reported, and X, 0, Cmd+1, Cmd+C and Cmd+V aren't", &heard)?;
     let got = done(&surface, &events, &format!("{} {}", key(" ", ""), key(" ", "").replace("keydown", "keyup")));
-    check(report, got == [Gesture::Hold(true), Gesture::Hold(false)], "Space down and up holds and drops the hand", &got)?;
+    check(report, got == [Gesture::SpaceDown(true), Gesture::SpaceDown(false)], "Space down and up holds and drops the hand", &got)?;
 
     let (surface, events) = open_surface(parent)?;
     lay(&surface, &Stage::default());
@@ -577,6 +574,17 @@ fn canvas(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::err
     check(report, got.is_empty(), "in Preview, gestures the page's own script makes up are not heard", &got)?;
     writeln!(report)?;
     Ok(ok)
+}
+
+/// A two-finger scroll as the system makes one, of `dx` and `dy` screen pixels, over the middle of the page.
+fn scroll(view: &objc2_app_kit::NSView, dx: i32, dy: i32) -> Result<(), Box<dyn std::error::Error>> {
+    use objc2_core_graphics::{CGDisplayBounds, CGEvent, CGMainDisplayID, CGScrollEventUnit};
+    let event = CGEvent::new_scroll_wheel_event2(None, CGScrollEventUnit::Pixel, 2, dy, dx, 0).ok_or("no scroll event")?;
+    let height = CGDisplayBounds(CGMainDisplayID()).size.height;
+    CGEvent::set_location(Some(&event), objc2_core_foundation::CGPoint { x: 450., y: height - 420. });
+    view.scrollWheel(&*objc2_app_kit::NSEvent::eventWithCGEvent(&event).ok_or("no event")?);
+    pump(200);
+    Ok(())
 }
 
 /// Mouse events made by AppKit and given to this program's own page view, which the page can tell from made-up ones.
@@ -630,17 +638,72 @@ fn hand(parent: &Parent, window: &objc2_app_kit::NSWindow, report: &mut String) 
             "  {} at {percent}% a drag of 40 right and 20 up is heard as trusted and pans by {moved:?} screen px, whatever the page's zoom",
             if pass { "ok  " } else { "FAIL" }
         )?;
+        let from = events.borrow().len();
+        scroll(&view, 12, -30)?;
+        let got = gestures(&events, from);
+        let pass = got == [Gesture::Pan { by: (12., -30.) }];
+        ok &= pass;
+        writeln!(report, "  {} at {percent}% with the Hand a plain scroll of 12 and -30 pans by as much: {got:?}", if pass { "ok  " } else { "FAIL" })?;
+        surface.grip(false);
+        pump(100);
+        let from = events.borrow().len();
+        scroll(&view, 12, -30)?;
+        let got = gestures(&events, from);
+        ok &= got.is_empty();
+        writeln!(report, "  {} at {percent}% with the Select tool it is the page's: {got:?}", if got.is_empty() { "ok  " } else { "FAIL" })?;
+        probe(
+            &surface,
+            "document.body.style.height = '3000px'; for (const type of ['mousedown', 'click']) document.querySelector('h1').dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true})); 1",
+        );
+        for (place, to, pans) in [("with room to scroll", "0", false), ("at the end of the page", "9999", true)] {
+            probe(&surface, &format!("scrollTo(0, {to}); 1"));
+            pump(200);
+            let from = events.borrow().len();
+            scroll(&view, 0, -30)?;
+            let got = gestures(&events, from);
+            let pass = got == if pans { vec![Gesture::Pan { by: (0., -30.) }] } else { vec![] };
+            ok &= pass;
+            writeln!(report, "  {} at {percent}% with an element picked, {place}: {got:?}", if pass { "ok  " } else { "FAIL" })?;
+        }
     }
     writeln!(report)?;
     Ok(ok)
 }
 
-const FORM: &str = "<!doctype html><body><input id=i><script>window.heard = []; addEventListener('keydown', e => setTimeout(() => heard.push([e.key, e.defaultPrevented])));</script>";
+const FORM: &str = "<!doctype html><body><input id=i><dialog id=d>Sure?</dialog><script>window.heard = []; addEventListener('keydown', e => setTimeout(() => heard.push([e.key, e.defaultPrevented])));</script>";
 
-/// Keys made by AppKit and given to a previewed page with a field: the page keeps all but the canvas's own with Cmd.
-fn typing(parent: &Parent, window: &objc2_app_kit::NSWindow, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
-    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+fn press(window: &objc2_app_kit::NSWindow, chars: &str, code: u16, flags: objc2_app_kit::NSEventModifierFlags) -> Result<(), Box<dyn std::error::Error>> {
+    use objc2_app_kit::{NSEvent, NSEventType};
     use objc2_foundation::{NSPoint, NSString};
+    let view = window.contentView().and_then(|v| v.hitTest(NSPoint::new(450., 420.))).ok_or("no view under the pointer")?;
+    let chars = NSString::from_str(chars);
+    for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            kind,
+            NSPoint::new(450., 420.),
+            flags,
+            0.,
+            window.windowNumber(),
+            None,
+            &chars,
+            &chars,
+            false,
+            code,
+        )
+        .ok_or("no event")?;
+        if kind == NSEventType::KeyDown {
+            view.keyDown(&event)
+        } else {
+            view.keyUp(&event)
+        }
+        pump(60);
+    }
+    Ok(())
+}
+
+fn typing(parent: &Parent, window: &objc2_app_kit::NSWindow, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    use objc2_app_kit::NSEventModifierFlags;
+    use objc2_foundation::NSPoint;
     writeln!(report, "== Real AppKit keys in Preview (a page with a field) ==")?;
     let (surface, events) = open_surface(parent)?;
     lay(&surface, &at(Device::Desktop, 50.));
@@ -649,32 +712,6 @@ fn typing(parent: &Parent, window: &objc2_app_kit::NSWindow, report: &mut String
     pump(300);
     let view = window.contentView().and_then(|v| v.hitTest(NSPoint::new(450., 420.))).ok_or("no view under the pointer")?;
     window.makeFirstResponder(Some(&view));
-    let press = |chars: &str, code: u16, flags: NSEventModifierFlags| -> Result<(), Box<dyn std::error::Error>> {
-        let chars = NSString::from_str(chars);
-        for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
-            let event =
-                NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
-                    kind,
-                    NSPoint::new(450., 420.),
-                    flags,
-                    0.,
-                    window.windowNumber(),
-                    None,
-                    &chars,
-                    &chars,
-                    false,
-                    code,
-                )
-                .ok_or("no event")?;
-            if kind == NSEventType::KeyDown {
-                view.keyDown(&event)
-            } else {
-                view.keyUp(&event)
-            }
-            pump(60);
-        }
-        Ok(())
-    };
     let (plain, shift) = (NSEventModifierFlags::empty(), NSEventModifierFlags::Shift);
     let own = [(" ", 49, plain), ("v", 9, plain), ("h", 4, plain), ("p", 35, plain), (")", 29, shift), ("!", 18, shift)];
     let mut ok = true;
@@ -682,7 +719,7 @@ fn typing(parent: &Parent, window: &objc2_app_kit::NSWindow, report: &mut String
         probe(&surface, focus);
         let from = events.borrow().len();
         for (chars, code, flags) in own {
-            press(chars, code, flags)?;
+            press(window, chars, code, flags)?;
         }
         let got = gestures(&events, from);
         let typed = probe(&surface, "i.value").and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
@@ -697,11 +734,28 @@ fn typing(parent: &Parent, window: &objc2_app_kit::NSWindow, report: &mut String
         )?;
     }
     let from = events.borrow().len();
-    press("=", 24, NSEventModifierFlags::Command)?;
+    press(window, "=", 24, NSEventModifierFlags::Command)?;
     let got = gestures(&events, from);
     let pass = got == [Gesture::Key(Shortcut::In)];
     ok &= pass;
     writeln!(report, "  {} Cmd+= still zooms: {got:?}", if pass { "ok  " } else { "FAIL" })?;
+    for (what, set, leaves) in [
+        ("with nothing for it in the page leaves Preview", "1", true),
+        ("in a field is the page's", "i.focus(); 1", false),
+        ("that closes a dialog is the page's", "i.blur(); d.showModal(); 1", false),
+        ("the page prevents is the page's", "window.stop = e => e.preventDefault(); addEventListener('keydown', stop); 1", false),
+        ("the page is done with leaves Preview again", "removeEventListener('keydown', stop); 1", true),
+    ] {
+        probe(&surface, set);
+        let from = events.borrow().len();
+        press(window, "\u{1b}", 53, plain)?;
+        pump(100);
+        let got = gestures(&events, from);
+        let closed = probe(&surface, "!d.open") == Some(Value::Bool(true));
+        let pass = closed && got == if leaves { vec![Gesture::Leave] } else { vec![] };
+        ok &= pass;
+        writeln!(report, "  {} Esc {what}: {got:?}", if pass { "ok  " } else { "FAIL" })?;
+    }
     writeln!(report)?;
     Ok(ok)
 }
@@ -767,7 +821,7 @@ fn selection(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, B
 
     let mut request = CaptureRequest::new(Device::Desktop.viewport());
     request.selected = Some("header h1".into());
-    request.scale = fit.placement.scale;
+    request.shown = Some(fit);
     let pictured = block_on(capture(parent, binding(), KYOTO.as_bytes(), request))?;
     let plain = block_on(capture(parent, binding(), KYOTO.as_bytes(), CaptureRequest::new(Device::Desktop.viewport())))?;
     check(report, decode(&pictured.png) != decode(&plain.png), "a picture of the editor draws it when asked, and a capture that doesn't ask has none", &true)?;
@@ -1016,6 +1070,14 @@ fn measuring(parent: &Parent, report: &mut String) -> Result<bool, Box<dyn std::
     Ok(ok)
 }
 
+fn large_background() -> Result<String, Box<dyn std::error::Error>> {
+    use base64::Engine as _;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_fn(6000, 4000, |x, y| image::Rgb([(x % 200) as u8, (y % 200) as u8, 90])).write_to(&mut png, image::ImageFormat::Png)?;
+    let data = base64::engine::general_purpose::STANDARD.encode(png.into_inner());
+    Ok(format!("<!doctype html><body style='margin:0;height:100vh;background:#fff url(data:image/png;base64,{data}) center/cover'>"))
+}
+
 fn captures(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
     writeln!(report, "== Capture (separate off-window page, Kyoto fixture) ==")?;
     let mut ok = true;
@@ -1044,6 +1106,10 @@ fn captures(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, Bo
             }
         }
     }
+    let shot = block_on(capture(parent, binding(), large_background()?.as_bytes(), CaptureRequest::new(Device::Desktop.viewport())))?;
+    let drawn = decode(&shot.png).get_pixel(640, 430).0[..3] != [255, 255, 255];
+    ok &= drawn;
+    writeln!(report, "  {} a CSS background slow to decode is in the picture", if drawn { "ok  " } else { "FAIL" })?;
     let mut hurried = CaptureRequest::new(Device::Desktop.viewport());
     hurried.timeout = Duration::from_millis(1);
     let timed_out = matches!(block_on(capture(parent, binding(), KYOTO.as_bytes(), hurried)), Err(web::design::CaptureError::Timeout));
@@ -1051,6 +1117,105 @@ fn captures(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, Bo
     writeln!(report, "  {} a 1 ms timeout ends the capture with Timeout", if timed_out { "ok  " } else { "FAIL" })?;
     writeln!(report)?;
     Ok(ok)
+}
+
+/// What the display is given for this program's own window, in its pixels.
+fn on_screen(window: &objc2_app_kit::NSWindow) -> Result<image::RgbaImage, Box<dyn std::error::Error>> {
+    use objc2::AnyThread;
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+    use objc2_core_graphics::{CGWindowImageOption, CGWindowListOption};
+    let own = CGRect { origin: CGPoint { x: f64::INFINITY, y: f64::INFINITY }, size: CGSize { width: 0., height: 0. } };
+    let id = u32::try_from(window.windowNumber())?;
+    #[expect(deprecated, reason = "ScreenCaptureKit asks for permission even for the program's own window")]
+    let taken = objc2_core_graphics::CGWindowListCreateImage(
+        own,
+        CGWindowListOption::OptionIncludingWindow,
+        id,
+        CGWindowImageOption::BoundsIgnoreFraming | CGWindowImageOption::BestResolution,
+    );
+    let taken = taken.ok_or("the system gave no picture of the window")?;
+    let picture = objc2_app_kit::NSImage::initWithCGImage_size(objc2_app_kit::NSImage::alloc(), &taken, objc2_foundation::NSSize::new(0., 0.));
+    let tiff = picture.TIFFRepresentation().ok_or("no pixels")?.to_vec();
+    Ok(image::load_from_memory_with_format(&tiff, image::ImageFormat::Tiff)?.into_rgba8())
+}
+
+/// How much each pixel differs from its neighbours on average, which blur takes away.
+fn detail(picture: &image::RgbaImage) -> f64 {
+    let luma = image::DynamicImage::ImageRgba8(picture.clone()).into_luma8();
+    let (w, h) = luma.dimensions();
+    let at = |x, y| f64::from(luma.get_pixel(x, y).0[0]);
+    let sum: f64 = (1..h - 1)
+        .flat_map(|y| (1..w - 1).map(move |x| (x, y)))
+        .map(|(x, y)| (4. * at(x, y) - at(x - 1, y) - at(x + 1, y) - at(x, y - 1) - at(x, y + 1)).abs())
+        .sum();
+    sum / f64::from((w - 2) * (h - 2))
+}
+
+fn sharpness(parent: &Parent, window: &objc2_app_kit::NSWindow, out: &Path, report: &mut String) -> Result<bool, Box<dyn std::error::Error>> {
+    writeln!(report, "== Sharpness on the screen after a zoom from the fit to 99% (Kyoto fixture, display scale {}) ==", window.backingScaleFactor())?;
+    let (pane, zoomed) = ((PANE.width, PANE.height), Layout::new(&at(Device::Desktop, 99.), (PANE.width, PANE.height)));
+    let grab = |name: &str| -> Result<image::RgbaImage, Box<dyn std::error::Error>> {
+        let all = on_screen(window)?;
+        let k = all.width() as f32 / 1000.;
+        let side = |v: f32| (v * k) as u32;
+        let part = image::imageops::crop_imm(&all, side(PANE.x), side(PANE.y), side(PANE.width), side(PANE.height)).to_image();
+        part.save(out.join(format!("sharp-{name}.png")))?;
+        Ok(part)
+    };
+    let fresh = {
+        let (surface, events) = open_surface(parent)?;
+        surface.place(PANE, &zoomed, true);
+        surface.load(binding(), KYOTO.as_bytes(), Mode::Select);
+        until("the Kyoto page", 20, || ready(&events))?;
+        pump(800);
+        grab("fresh")?
+    };
+    let (surface, events) = open_surface(parent)?;
+    surface.place(PANE, &Layout::new(&Stage::default(), pane), true);
+    surface.load(binding(), KYOTO.as_bytes(), Mode::Select);
+    until("the Kyoto page", 20, || ready(&events))?;
+    pump(800);
+    surface.place(PANE, &zoomed, false);
+    pump(300);
+    let during = grab("during")?;
+    let start = Instant::now();
+    surface.place(PANE, &zoomed, true);
+    let mut same = None;
+    let mut after = during.clone();
+    while same.is_none() && start.elapsed() < Duration::from_secs(3) {
+        pump(16);
+        after = grab("after")?;
+        same = (after == fresh).then(|| start.elapsed());
+    }
+    let mut ok = true;
+    let [new, blurred, settled] = [&fresh, &during, &after].map(detail);
+    // The system gives a window's picture a little smaller than its pixels, so each is brought to that size to compare.
+    let mut pictured = [0.; 2];
+    for (seen, shown) in pictured.iter_mut().zip([None, Some(zoomed)]) {
+        let mut request = CaptureRequest::new(Device::Desktop.viewport());
+        request.shown = shown;
+        let picture = decode(&block_on(capture(parent, binding(), KYOTO.as_bytes(), request))?.png);
+        let k = picture.width() as f32 / zoomed.frame.0;
+        let side = |v: f32| (v * k) as u32;
+        let part = image::imageops::crop_imm(&picture, side(-zoomed.offset.0), side(-zoomed.offset.1), side(PANE.width), side(PANE.height)).to_image();
+        *seen = detail(&image::imageops::resize(&part, fresh.width(), fresh.height(), image::imageops::FilterType::Triangle));
+    }
+    ok &= pictured[1] > 0.9 * new;
+    writeln!(
+        report,
+        "  {} a window capture's picture taken at the viewport's size has {:.2} of it, and taken as shown {:.2}",
+        if ok { "ok  " } else { "FAIL" },
+        pictured[0],
+        pictured[1]
+    )?;
+    let pass = same.is_some() && blurred < 0.9 * new;
+    writeln!(
+        report,
+        "  {} detail laid out at 99% from the start {new:.2}, stretched during the zoom {blurred:.2}, after the settle {settled:.2}; pixel for pixel the same as the first after {same:?}",
+        if pass { "ok  " } else { "FAIL" }
+    )?;
+    writeln!(report)?;
+    Ok(ok && pass)
 }
 
 fn macos_version() -> String {

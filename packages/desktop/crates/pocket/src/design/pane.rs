@@ -9,9 +9,6 @@ use gpui_kit::*;
 use workspace::tree::{Divider, Edge, Node, PaneId, Tree};
 use workspace::{Place, Tab};
 
-/// A window narrower than this shows the chat or the design, not both.
-const NARROW: f32 = 760.;
-
 pub(crate) type Slot = (String, String);
 
 /// The host a design belongs to, as its tab and cache keys name it.
@@ -37,11 +34,10 @@ fn chat_toggle(zoomed: Option<PaneId>, design: PaneId, chat: PaneId) -> PaneId {
     if zoomed == Some(design) { chat } else { design }
 }
 
-/// The chat's share of the width a design opened beside it splits, and the least the design takes of it.
 const CHAT_SHARE: f32 = 0.36;
 const DESIGN_MIN_W: f32 = 410.;
 
-/// Gives a design just split from the only pane, `len` wide, most of the room. Panes the user already arranged keep theirs.
+/// Panes the user already arranged keep theirs.
 fn seat_beside_chat(tree: &mut Tree<Tab>, len: f32) {
     if !matches!(&tree.root, Node::Split { children, .. } if matches!(children[..], [Node::Pane(_), Node::Pane(_)])) {
         return;
@@ -51,6 +47,32 @@ fn seat_beside_chat(tree: &mut Tree<Tab>, len: f32) {
         if design { DESIGN_MIN_W } else { crate::panels::min_w(&Default::default(), p.id, true) }
     };
     tree.resize(&Divider { path: Vec::new(), i: 0 }, len * CHAT_SHARE, len, min_w);
+}
+
+/// Which pane fills a worktree's panels, and the one that does only because the panels are narrow.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Alone {
+    zoomed: Option<PaneId>,
+    forced: Option<PaneId>,
+}
+
+impl Alone {
+    /// The user's own zoom stands at any width. When narrow, a pane that takes the focus takes the room too, and
+    /// restoring the pane that has it leads back to `design`.
+    fn fit(self, narrow: bool, focused: PaneId, design: PaneId) -> Self {
+        match (narrow, self.zoomed, self.forced) {
+            (true, None, Some(was)) if was != focused => Self { zoomed: Some(focused), forced: Some(focused) },
+            (true, None, _) => Self { zoomed: Some(design), forced: Some(design) },
+            (true, Some(_), _) => self,
+            (false, zoomed, forced) => Self { zoomed: zoomed.filter(|_| zoomed != forced), forced: None },
+        }
+    }
+}
+
+/// Whether panels `width` wide can't hold a chat with its composer whole beside a design with its header whole; 0 is not laid out yet.
+fn is_narrow(width: f32) -> bool {
+    let chat = crate::panels::min_w(&Default::default(), 0, true);
+    width > 0. && width < chat + DESIGN_MIN_W
 }
 
 impl Desktop {
@@ -95,7 +117,13 @@ impl Desktop {
         let project = record.project_id.as_ref().and_then(|p| self.design_names().get(p).cloned());
         let editor = cx.new(|cx| Editor::new(slot.0.clone(), record, bytes, project, window, cx));
         let key = slot.clone();
-        let sub = cx.subscribe_in(&editor, window, move |this, _, ev: &EditorEvent, window, cx| this.on_editor_event(&key, ev, window, cx));
+        let events = cx.subscribe_in(&editor, window, move |this, _, ev: &EditorEvent, window, cx| this.on_editor_event(&key, ev, window, cx));
+        let key = slot.clone();
+        let resized = cx.observe_window_bounds(window, move |this, window, cx| this.refit_design(&key, window, cx));
+        // The sidebar and the interface's zoom take room too, and only notify.
+        let key = slot.clone();
+        let redrawn = cx.observe_in(&cx.entity(), window, move |this, _, window, cx| this.refit_design(&key, window, cx));
+        let sub = Subscription::join(events, Subscription::join(resized, redrawn));
         self.browsers.design.update(cx, |d, _| {
             d.editors.insert(slot.clone(), editor);
             d.editor_subs.insert(slot.clone(), sub);
@@ -110,7 +138,6 @@ impl Desktop {
         if self.screen != Screen::Sessions {
             self.go_to_screen(Screen::Sessions, window, cx);
         }
-        let narrow = f32::from(window.viewport_size().width) < NARROW;
         let (host, id) = slot.clone();
         let across = self.panels.read(cx).bounds.w;
         let opened = self.workspace(&tree, cx, |w| {
@@ -121,12 +148,10 @@ impl Desktop {
                 seat_beside_chat(&mut w.tree, across);
             }
             let (pane, _) = w.design_tab(&host, &id)?;
-            if narrow && w.tree.panes().len() > 1 {
-                w.tree.zoomed = Some(pane);
-            }
             w.tree.focus(pane);
             Some(pane)
         });
+        self.fit_design(slot, cx);
         if opened.is_some() {
             if let Some(agent) = self.design_chat(cx) {
                 self.design_bind_beside(slot, &agent, cx);
@@ -167,10 +192,9 @@ impl Desktop {
         div().flex_1().min_h_0().min_w_0().flex().flex_col().child(editor)
     }
 
-    /// The design's controls at its strip's right end.
-    pub(crate) fn design_strip(&mut self, host: &str, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn design_strip(&mut self, host: &str, id: &str, _: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let editor = self.browsers.design.read(cx).editors.get(&(host.to_string(), id.to_string())).cloned()?;
-        let narrow = f32::from(window.viewport_size().width) < NARROW;
+        let narrow = is_narrow(self.panels.read(cx).bounds.w);
         Some(editor.update(cx, |e, cx| e.controls(narrow, cx)).into_any_element())
     }
 
@@ -256,15 +280,56 @@ impl Desktop {
     fn toggle_design_chat(&mut self, slot: &Slot, cx: &mut Context<Self>) {
         let Some(tree) = self.place(cx) else { return };
         let (host, id) = slot.clone();
-        self.workspace(&tree, cx, |w| {
-            let Some((design, _)) = w.design_tab(&host, &id) else { return };
+        let shown = self.workspace(&tree, cx, |w| {
+            let (design, _) = w.design_tab(&host, &id)?;
             let chat = w.term_pane();
             if chat == design {
-                return;
+                return None;
             }
             let shown = chat_toggle(w.tree.zoomed, design, chat);
             (w.tree.zoomed, w.tree.focused) = (Some(shown), shown);
+            Some(shown)
         });
+        if let (Some(shown), Some(editor)) = (shown, self.browsers.design.read(cx).editors.get(slot).cloned()) {
+            editor.update(cx, |e, _| e.forced.insert(tree, shown));
+        }
+    }
+
+    /// Fits the panes once the panels are measured: the next frame draws them, so only the one after knows their width.
+    fn refit_design(&mut self, slot: &Slot, window: &mut Window, cx: &mut Context<Self>) {
+        self.fit_design(slot, cx);
+        let slot = slot.clone();
+        cx.on_next_frame(window, move |_, window, cx| cx.on_next_frame(window, move |this, _, cx| this.fit_design(&slot, cx)));
+    }
+
+    /// Shows the design or the chat alone while the panels are narrow, and both again once they aren't.
+    fn fit_design(&mut self, slot: &Slot, cx: &mut Context<Self>) {
+        let Some(tree) = self.session_tree(cx) else { return };
+        let Some(editor) = self.browsers.design.read(cx).editors.get(slot).cloned() else { return };
+        let workspaces = self.workspaces.clone();
+        let (now, focused, design) = {
+            let Some(w) = workspaces.read(cx).get(&tree) else { return };
+            let Some((design, i)) = w.design_tab(&slot.0, &slot.1) else { return };
+            if w.tree.panes().len() < 2 || w.tree.pane(design).is_none_or(|p| p.active != i) {
+                return;
+            }
+            (Alone { zoomed: w.tree.zoomed, forced: editor.read(cx).forced.get(&tree).copied() }, w.tree.focused, design)
+        };
+        let next = now.fit(is_narrow(self.panels.read(cx).bounds.w), focused, design);
+        if next == now {
+            return;
+        }
+        workspaces.update(cx, |all, _| {
+            if let Some(w) = all.get_mut(&tree) {
+                w.tree.zoomed = next.zoomed;
+                w.tree.focused = next.zoomed.unwrap_or(focused);
+            }
+        });
+        editor.update(cx, |e, _| match next.forced {
+            Some(pane) => _ = e.forced.insert(tree, pane),
+            None => _ = e.forced.remove(&tree),
+        });
+        cx.notify();
     }
 
     /// Parks the pages of designs whose tab isn't on screen: a native page draws over everything, so it is taken off the window.
@@ -435,7 +500,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Slot, chat_toggle, design_slots, seat_beside_chat, unheld};
+    use super::{Alone, DESIGN_MIN_W, Slot, chat_toggle, design_slots, is_narrow, seat_beside_chat, unheld};
     use workspace::Tab;
     use workspace::tree::{Edge, Tree, UNIT};
 
@@ -453,6 +518,45 @@ mod tests {
         tree.push(chat, Tab::Term("chat".into()));
         tree.split(chat, Edge::Right, design("a"));
         tree
+    }
+
+    const CHAT: u64 = 1;
+    const DESIGN: u64 = 2;
+    const OTHER: u64 = 3;
+
+    fn alone(zoomed: Option<u64>, forced: Option<u64>) -> Alone {
+        Alone { zoomed, forced }
+    }
+
+    #[test]
+    fn panels_are_narrow_until_the_chat_and_the_design_both_have_their_least_width() {
+        let least = crate::panels::min_w(&Default::default(), CHAT, true) + DESIGN_MIN_W;
+        assert_eq!([570., least - 1., least, 1100.].map(is_narrow), [true, true, false, false]);
+        assert!(!is_narrow(0.), "not laid out yet");
+    }
+
+    #[test]
+    fn a_window_made_narrow_shows_the_design_alone_and_the_split_again_when_there_is_room() {
+        let narrow = Alone::default().fit(true, CHAT, DESIGN);
+        assert_eq!(narrow, alone(Some(DESIGN), Some(DESIGN)));
+        assert_eq!(narrow.fit(true, DESIGN, DESIGN), narrow, "it settles");
+        assert_eq!(narrow.fit(false, DESIGN, DESIGN), Alone::default());
+        let chat = alone(Some(CHAT), Some(CHAT));
+        assert_eq!(chat.fit(false, CHAT, DESIGN), Alone::default(), "after Show chat too");
+    }
+
+    #[test]
+    fn a_pane_the_user_expanded_stays_expanded_through_a_narrow_window() {
+        let own = alone(Some(CHAT), None);
+        assert_eq!(own.fit(true, CHAT, DESIGN), own);
+        assert_eq!(own.fit(false, CHAT, DESIGN), own);
+    }
+
+    #[test]
+    fn in_a_narrow_window_a_newly_focused_pane_takes_the_room_and_restoring_it_shows_the_design() {
+        let opened = alone(None, Some(DESIGN)).fit(true, OTHER, DESIGN);
+        assert_eq!(opened, alone(Some(OTHER), Some(OTHER)));
+        assert_eq!(alone(None, Some(OTHER)).fit(true, OTHER, DESIGN), alone(Some(DESIGN), Some(DESIGN)));
     }
 
     fn widths(tree: &Tree<Tab>, len: f32) -> Vec<f32> {

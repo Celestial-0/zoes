@@ -11,29 +11,15 @@ use theme::*;
 /// Room under the last row for the floating bulk bar.
 const BAR_ROOM: f32 = 72.;
 const ROW_GAP: f32 = 18.;
-/// Between a section's heading and what it heads.
 const HEAD_GAP: f32 = 10.;
 
-/// A row of cards with the gap under it, which every line of the virtualized list must be.
+/// Every line of the `uniform_list` must be this tall.
 fn row_height(g: &Grid) -> f32 {
     g.preview_height + CAPTION_GAP + CAPTION_H + ROW_GAP
 }
 
-/// A quiet control at the end of a section's heading.
 fn head_control(id: &'static str, pad: f32) -> Stateful<Div> {
-    ui::control(div().id(id))
-        .h(px(26.))
-        .px(px(pad))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(4.))
-        .rounded(px(7.))
-        .cursor_pointer()
-        .whitespace_nowrap()
-        .text_size(px(12.))
-        .font_weight(FontWeight::NORMAL)
-        .active(|s| s.bg(FILL_4))
+    ui::text_control(id, 26., pad).gap(px(4.)).rounded(px(7.)).text_size(px(12.)).font_weight(FontWeight::NORMAL).active(|s| s.bg(FILL_4))
 }
 
 /// A button an empty library offers: its label, and what it does to the page.

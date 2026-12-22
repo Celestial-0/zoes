@@ -43,12 +43,12 @@ pub struct Laid {
 pub enum Report {
     Ready(Laid),
     Picked(Pick),
-    /// Esc in the page turned the picker off.
+    /// Esc in the page dropped what was picked.
     Ended,
     Canvas(Gesture),
 }
 
-/// What the user did over the page to move around the canvas. A request: the app holds the zoom and pan it leads to.
+/// A request: the app holds the zoom and pan it leads to.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Gesture {
     /// Scale by `by` about a point of the viewport.
@@ -60,11 +60,18 @@ pub enum Gesture {
     Pan {
         by: (f32, f32),
     },
-    /// Space went down or up, which makes any drag the hand's.
-    Hold(bool),
-    /// A press the page took, which is where the keys now go.
+    SpaceDown(bool),
     Press,
     Key(Shortcut),
+    /// Esc that a page in Preview had no use for.
+    Leave,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Tool {
+    #[default]
+    Select,
+    Hand,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
@@ -80,7 +87,6 @@ pub enum Shortcut {
 }
 
 impl Shortcut {
-    /// Whether it is a key pressed with ⌘, the only kind a page in Preview doesn't get for itself.
     fn commands(self) -> bool {
         matches!(self, Self::In | Self::Out | Self::Fit)
     }
@@ -128,6 +134,7 @@ enum Raw {
     Hold { t: String, down: bool },
     Press { t: String },
     Key { t: String, key: Shortcut },
+    Leave { t: String },
 }
 
 pub struct Bridge {
@@ -155,6 +162,7 @@ impl Bridge {
             | Raw::Pan { t, .. }
             | Raw::Hold { t, .. }
             | Raw::Press { t }
+            | Raw::Leave { t }
             | Raw::Key { t, .. } => t,
         };
         if !constant_time_eq(token.as_bytes(), self.token.as_bytes()) {
@@ -203,9 +211,10 @@ impl Bridge {
                 }
                 Ok(Report::Canvas(Gesture::Pan { by: (dx as f32, dy as f32) }))
             }
-            Raw::Hold { down, .. } if self.mode == Mode::Select => Ok(Report::Canvas(Gesture::Hold(down))),
+            Raw::Hold { down, .. } if self.mode == Mode::Select => Ok(Report::Canvas(Gesture::SpaceDown(down))),
             Raw::Press { .. } => Ok(Report::Canvas(Gesture::Press)),
             Raw::Key { key, .. } if self.mode == Mode::Select || key.commands() => Ok(Report::Canvas(Gesture::Key(key))),
+            Raw::Leave { .. } if self.mode == Mode::Preview => Ok(Report::Canvas(Gesture::Leave)),
             _ => Err(Reject::WrongMode),
         }
     }
@@ -421,7 +430,7 @@ mod tests {
     fn a_page_in_preview_keeps_its_drags_and_its_keys_without_a_command() {
         for (body, want) in [
             (r#"{"kind":"pan","t":"tok","dx":-12,"dy":4}"#, Gesture::Pan { by: (-12., 4.) }),
-            (r#"{"kind":"hold","t":"tok","down":true}"#, Gesture::Hold(true)),
+            (r#"{"kind":"hold","t":"tok","down":true}"#, Gesture::SpaceDown(true)),
             (r#"{"kind":"key","t":"tok","key":"select"}"#, Gesture::Key(Shortcut::Select)),
             (r#"{"kind":"key","t":"tok","key":"hand"}"#, Gesture::Key(Shortcut::Hand)),
             (r#"{"kind":"key","t":"tok","key":"preview"}"#, Gesture::Key(Shortcut::Preview)),
@@ -430,6 +439,13 @@ mod tests {
             assert_eq!(bridge(Mode::Select).accept(body), Ok(Report::Canvas(want)), "{body}");
             assert_eq!(bridge(Mode::Preview).accept(body), Err(Reject::WrongMode), "{body}");
         }
+    }
+
+    #[test]
+    fn only_a_page_in_preview_can_ask_to_leave_it() {
+        let body = r#"{"kind":"leave","t":"tok"}"#;
+        assert_eq!(bridge(Mode::Preview).accept(body), Ok(Report::Canvas(Gesture::Leave)));
+        assert_eq!(bridge(Mode::Select).accept(body), Err(Reject::WrongMode));
     }
 
     #[test]

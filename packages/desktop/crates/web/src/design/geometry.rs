@@ -17,6 +17,14 @@ pub enum Device {
 }
 
 impl Device {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Desktop => "Desktop",
+            Self::Tablet => "Tablet",
+            Self::Phone => "Phone",
+        }
+    }
+
     pub const fn viewport(self) -> Viewport {
         match self {
             Self::Desktop => Viewport { width: 1280, height: 860 },
@@ -39,15 +47,6 @@ pub const MIN_ZOOM: u16 = 10;
 pub const MAX_ZOOM: u16 = 300;
 pub const ZOOM_STEP: u16 = 10;
 
-/// What a press on the page does in Select mode: pick an element, or move the canvas.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Tool {
-    #[default]
-    Select,
-    Hand,
-}
-
-/// How far the frame is scaled: as large as fits the pane, or a percentage the user chose.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Zoom {
     #[default]
@@ -55,13 +54,10 @@ pub enum Zoom {
     Percent(f32),
 }
 
-/// What a fitted frame leaves around it: room for its label above and the tools below, and a gutter at the sides.
 const GUTTER: f32 = 26.;
 const ABOVE: f32 = 54.;
 const BELOW: f32 = 26.;
-/// A fitted frame stops this much short of the height it has.
 const SLACK: f32 = 6.;
-/// How much of the frame stays on the stage however far it is panned.
 const KEEP: f32 = 48.;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -117,7 +113,6 @@ impl Stage {
         self.set_device(self.device);
     }
 
-    /// Ten points up or down from the percentage shown, about the middle of the pane.
     pub fn step(&mut self, available: (f32, f32), up: bool) {
         let step = if up { f32::from(ZOOM_STEP) } else { -f32::from(ZOOM_STEP) };
         self.zoom_to(available, self.percent(available).round() + step);
@@ -139,9 +134,9 @@ impl Stage {
         self.move_to(available, (at.0 - (at.0 - before.0) * grown, at.1 - (at.1 - before.1) * grown));
     }
 
-    /// Moves the frame by a drag or a wheel. A frame moved off the middle is no longer fitted.
+    /// A frame moved off the middle is no longer fitted.
     pub fn pan_by(&mut self, available: (f32, f32), by: (f32, f32)) {
-        if !(by.0.is_finite() && by.1.is_finite()) {
+        if !(by.0.is_finite() && by.1.is_finite()) || by == (0., 0.) {
             return;
         }
         let origin = self.origin(available);
@@ -256,7 +251,14 @@ impl Layout {
         Self::at(Placement::new(stage, available), stage.frame(available), available)
     }
 
-    /// The layout on the way to `self` that `placement` says.
+    pub fn whole(&self) -> Self {
+        Self::at(Placement { origin: (0., 0.), ..self.placement }, self.frame, self.frame)
+    }
+
+    pub fn cut_to(&self, available: (f32, f32)) -> Self {
+        Self::at(self.placement, self.frame, available)
+    }
+
     pub fn midway(&self, placement: Placement, available: (f32, f32)) -> Self {
         let k = placement.scale / self.placement.scale;
         Self::at(placement, (self.frame.0 * k, self.frame.1 * k), available)
@@ -352,7 +354,6 @@ mod tests {
 
     #[test]
     fn fit_takes_all_the_room_and_never_enlarges() {
-        // A whole percentage would leave up to 12 px of a desktop frame's width unused.
         for (device, room, frame) in [
             (Device::Desktop, (649., 660.), (649., 437.)),
             (Device::Desktop, (649.7, 660.), (649., 437.)),
@@ -480,6 +481,14 @@ mod tests {
     }
 
     #[test]
+    fn a_wheel_that_has_not_moved_yet_leaves_the_frame_fitted() {
+        // A finger laid on the trackpad already sends a wheel event, by nothing.
+        let mut stage = Stage::default();
+        stage.pan_by(PANE, (0., 0.));
+        assert_eq!(stage, Stage::default());
+    }
+
+    #[test]
     fn some_of_the_frame_stays_on_the_stage_and_a_drag_back_answers_at_once() {
         let mut stage = at(Device::Phone, 50.);
         stage.pan_by(PANE, (9000., 9000.));
@@ -525,6 +534,26 @@ mod tests {
         let mut stage = Stage::default();
         stage.pan_by(PANE, (500., 0.));
         assert_eq!(Layout::new(&stage, PANE).corners(), [true, false, false, true]);
+    }
+
+    #[test]
+    fn a_frame_cut_shorter_stays_where_it_is_and_shows_less_of_its_foot() {
+        let layout = Layout::new(&at(Device::Phone, 75.), PANE);
+        let cut = layout.cut_to((PANE.0, 500.));
+        assert_eq!((cut.placement, cut.frame, cut.percent), (layout.placement, layout.frame, layout.percent));
+        assert_eq!(cut.visible.y + cut.visible.height, 500.);
+        assert_eq!(cut.corners(), [true, true, false, false]);
+        assert_eq!(layout.cut_to(PANE), layout);
+    }
+
+    #[test]
+    fn the_whole_frame_is_all_of_it_at_the_size_it_shows() {
+        let mut stage = at(Device::Desktop, 150.);
+        stage.pan_by(PANE, (30., 20.));
+        let shown = Layout::new(&stage, PANE);
+        let whole = shown.whole();
+        assert_eq!((whole.frame, whole.placement.scale), (shown.frame, shown.placement.scale));
+        assert_eq!(whole.visible, Bounds { x: 0., y: 0., width: 1920., height: 1290. });
     }
 
     #[test]
