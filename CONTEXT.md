@@ -41,7 +41,7 @@ The shell set on the user's macOS account with `chsh`, such as fish. It stays th
 _Avoid_: TERM, $SHELL, default shell
 
 **Session**:
-What the session list shows as one card. Running `claude` then `codex` in a shell makes two sessions. A managed chat keeps its session when a context handoff replaces its agent. `/clear` keeps the session. It leaves the list when its last agent exits. Closing a session closes its terminal. It belongs to its terminal's Local or worktree, wherever the agent `cd`s.
+What the session list shows as one card. Running `claude` then `codex` in a shell makes two sessions. A managed chat keeps its session when a context handoff replaces its agent. `/clear` keeps the session. It leaves the list when its last agent exits. Closing a session closes its terminal. The desktop doesn't let the user close a place's only session, except in the main worktree; deleting the place, or stopping the session's Ticket on the Board, still closes it. It belongs to its terminal's Local or worktree, wherever the agent `cd`s.
 _Avoid_: card, workspace, tab
 
 **Agent**:

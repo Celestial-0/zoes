@@ -613,7 +613,7 @@ impl Desktop {
 
     /// Closes a terminal and its tabs, asking first if it is busy.
     pub fn close_terminal(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.terminals.read(cx).may_close(id, self.agents.observe_only()) && !self.ask_close(vec![id.to_string()], cx) {
+        if !self.refuses_close(id, cx) && !self.ask_close(vec![id.to_string()], cx) {
             self.close_pane(id, cx);
         }
     }
@@ -645,8 +645,7 @@ impl Desktop {
             }
             _ => Vec::new(),
         };
-        let observe = self.agents.observe_only();
-        if !ids.iter().all(|id| self.terminals.read(cx).may_close(id, observe)) || self.ask_close(ids.clone(), cx) {
+        if ids.iter().any(|id| self.refuses_close(id, cx)) || self.ask_close(ids.clone(), cx) {
             return;
         }
         self.workspace(&tree, cx, |w| w.close(pane, i));

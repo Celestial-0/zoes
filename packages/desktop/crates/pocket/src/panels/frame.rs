@@ -210,6 +210,7 @@ impl Desktop {
     fn tab_faces(&self, tree: &str, pane: &Pane<Tab>, cx: &App) -> Vec<TabFace> {
         let preview = self.workspaces.read(cx)[tree].preview.clone();
         let observe = self.agents.observe_only();
+        let kept = self.kept_terminal(tree, cx);
         pane.tabs
             .iter()
             .enumerate()
@@ -219,7 +220,7 @@ impl Desktop {
                     Tab::Term(_) | Tab::Web(_) | Tab::Panel(_) => None,
                 };
                 let closable = match tab {
-                    Tab::Term(id) => self.terminals.read(cx).may_close(id, observe),
+                    Tab::Term(id) => self.terminals.read(cx).may_close(id, observe) && kept.as_ref() != Some(id),
                     Tab::Doc(_) | Tab::Web(_) | Tab::Panel(_) => true,
                 };
                 TabFace { lead: self.tab_lead(tab, doc.is_some() && doc == preview.as_ref(), i == pane.active, cx), closable }
@@ -307,11 +308,19 @@ impl Desktop {
         }))
     }
 
-    /// Closes every tab of `pane` but tab `keep`, highest index first so the rest keep theirs, stopping at the first that asks to be confirmed.
+    fn keeps_tab(&self, pane: PaneId, i: usize, cx: &App) -> bool {
+        let tab = self.place(cx).and_then(|t| self.workspaces.read(cx).get(&t)?.tree.pane(pane)?.tabs.get(i).cloned());
+        matches!(tab, Some(Tab::Term(id)) if self.is_kept(&id, cx))
+    }
+
+    /// Closes every tab of `pane` but tab `keep` and its tree's only session, highest index first so the rest keep theirs, stopping at the first that asks to be confirmed.
     fn close_others(&mut self, pane: PaneId, keep: usize, cx: &mut Context<Self>) {
         let count =
             |this: &Self, cx: &App| this.place(cx).and_then(|t| this.workspaces.read(cx).get(&t)?.tree.pane(pane).map(|p| p.tabs.len())).unwrap_or_default();
         for i in (0..count(self, cx)).rev().filter(|i| *i != keep) {
+            if self.keeps_tab(pane, i, cx) {
+                continue;
+            }
             let before = count(self, cx);
             self.close_tab(pane, i, cx);
             if count(self, cx) == before {

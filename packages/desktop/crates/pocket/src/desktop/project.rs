@@ -59,6 +59,11 @@ fn listed(trees: &[agents::worktrees::Tree]) -> Vec<git::Worktree> {
         .collect()
 }
 
+/// Whether the user can delete `tree`. A project's main worktree never can be, though a thread's (`scratch`) can. One `forgotten` has no row to delete it from.
+fn removable<'a>(tree: &str, scratch: bool, forgotten: bool, mut listed: impl Iterator<Item = &'a agents::worktrees::Tree>) -> bool {
+    !forgotten && (scratch || is_local(tree) || listed.any(|t| t.path == tree && !t.is_main))
+}
+
 /// Every project, and each one's sessions as cards, worked out once while the sidebar draws.
 pub(crate) struct Placement {
     projects: Vec<String>,
@@ -308,6 +313,10 @@ impl Desktop {
             .filter(|s| self.project_of(&s.info.cwd, &projects).is_some_and(|o| o == p))
             .map(|s| s.info.id.clone())
             .collect()
+    }
+
+    pub(crate) fn removable(&self, tree: &str) -> bool {
+        removable(tree, self.store.is_scratch(tree), self.store.forgotten.contains_key(tree), self.agents.projects.values().flatten())
     }
 
     /// Whether `tree` has a terminal or a tab open.
@@ -641,7 +650,7 @@ fn merge_repos(repos: &mut HashMap<String, Arc<Repo>>, read: Vec<(String, Option
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, HashMap, Placed, Repo, SessionSort, bot_terminals, by_project, held, hidden_terminals, listed, merge_repos};
+    use super::{Arc, HashMap, Placed, Repo, SessionSort, bot_terminals, by_project, held, hidden_terminals, listed, merge_repos, removable};
 
     #[test]
     fn threads_exclude_tagged_runs_and_home_chats_even_before_both_lists_arrive() {
@@ -649,6 +658,16 @@ mod tests {
         let owner = agents::Summary { terminal_id: "mine".into(), cwd: "/tmp/bot_example".into(), ..Default::default() };
         let home = agents::bots::BotInfo { terminal_id: "home".into(), ..Default::default() };
         assert_eq!(bot_terminals(&[worker, owner], &[home, Default::default()]), ["worker", "home"].into());
+    }
+
+    #[test]
+    fn every_place_but_a_main_unlisted_or_forgotten_worktree_can_be_deleted() {
+        let tree = |path: &str, is_main| agents::worktrees::Tree { path: path.into(), is_main, ..Default::default() };
+        let trees = [tree("/app", true), tree("/app-fix", false)];
+        let can = |tree, scratch| removable(tree, scratch, false, trees.iter());
+        assert_eq!([can("/app-fix", false), can("local-1", false), can("/thread", true)], [true; 3]);
+        assert_eq!([can("/app", false), can("/agent-made", false)], [false; 2]);
+        assert!(!removable("/app-fix", false, true, trees.iter()));
     }
 
     fn repo(branch: &str) -> Repo {

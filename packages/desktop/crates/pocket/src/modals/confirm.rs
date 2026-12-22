@@ -662,11 +662,11 @@ impl Desktop {
             Confirm::SwitchAgent { agent, provider, model } => _ = self.open_switched_chat(&agent, &provider, &model, true, cx),
             Confirm::CloseSession(id) => {
                 if let Some(term) = self.agents.get(&id).map(|a| a.terminal_id.clone()) {
-                    self.close_pane(&term, cx);
+                    self.close_confirmed(&term, cx);
                 }
             }
             Confirm::Paste { pane, text } => self.paste_into(&pane, &text, cx),
-            Confirm::CloseTerminals { ids, .. } => ids.iter().for_each(|id| self.close_pane(id, cx)),
+            Confirm::CloseTerminals { ids, .. } => ids.iter().for_each(|id| self.close_confirmed(id, cx)),
             Confirm::CloseFile(path) => self.save_file(path, true, cx),
             Confirm::Quit(_) => cx.quit(),
             Confirm::Relaunch(_) => cx.restart(),

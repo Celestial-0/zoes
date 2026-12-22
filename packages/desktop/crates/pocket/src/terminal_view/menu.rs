@@ -35,7 +35,7 @@ pub fn items(p: Pane) -> Vec<Item> {
     if p.closable {
         items.push(Item::Close);
     }
-    if p.writable {
+    if p.writable && p.closable {
         items.push(Item::Kill);
     }
     items
@@ -108,7 +108,8 @@ mod tests {
     }
 
     #[test]
-    fn a_terminal_that_may_not_be_closed_offers_no_close() {
+    fn a_terminal_that_may_not_be_closed_offers_no_close_or_kill() {
+        assert_eq!(items(Pane { closable: false, owns_screen: true, ..SHELL }), [Item::Paste]);
         assert_eq!(items(Pane { selected: true, writable: false, closable: false, owns_screen: false }), [Item::Copy]);
     }
 }
