@@ -1,8 +1,8 @@
 //! Keep at most one drawable ahead of each window. `nextDrawable` can block
 //! for a second and has no nonblocking variant or configurable timeout.
 //!
-//! From zed-industries/gpui#728, which gpui-fast 0.1.23 predates. It differs only in `spawn_worker`, where
-//! gpui-fast-scheduler 0.1.23's `DedicatedBuilder` has neither `priority` nor `executor`: the worker goes unnamed
+//! From zed-industries/gpui#728, which gpui-fast 0.1.24 predates. It differs only in `spawn_worker`, where
+//! gpui-fast-scheduler 0.1.24's `DedicatedBuilder` has neither `priority` nor `executor`: the worker goes unnamed
 //! and raises its own QoS.
 use crate::renderer::MetalRenderer;
 use gpui::{BackgroundExecutor, DedicatedExecutor};

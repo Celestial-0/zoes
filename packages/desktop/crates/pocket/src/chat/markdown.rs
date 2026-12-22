@@ -315,7 +315,7 @@ pub(crate) fn style() -> TextViewStyle {
         .with_foreground(TEXT_BODY.into())
         .with_muted_foreground(TEXT_2.into())
         .with_link(TEXT.into())
-        .with_strong(TEXT.into())
+        .with_strong(HighlightStyle::color(TEXT.into()))
         .with_link_underline(TEXT_2.into())
         .with_list_marker(accent)
         .with_list_indent(px(LIST_INDENT))
