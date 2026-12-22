@@ -5,10 +5,13 @@ import (
 	"log"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"pocketd/internal/envdir"
 	"pocketd/internal/hub"
 	"pocketd/internal/proc"
 	"pocketd/internal/proto"
@@ -118,17 +121,71 @@ func (m *Monitor) Stop(pid int) bool {
 	return true
 }
 
-// reach is the listener pid's process group, when the group is only the listener, what it started and what started it.
-// A group that also holds anything else, as a Terminal's own group or an agent running its commands in its own group
-// does, is shared, so there it is only pid and its descendants.
-func reach(pid, pgid int, procs []proc.Entry, roots map[int]string) []int {
+// StopIn ends the servers working in dir that a Terminal started and no live Terminal is above, as one that detached is.
+// Stop doesn't trust the inherited marker, but whoever calls this is deleting dir from under them.
+func (m *Monitor) StopIn(dir string) {
+	found, err := m.mine()
+	if err != nil {
+		log.Printf("ports: %v", err)
+		return
+	}
+	procs, err := proc.Table()
+	if err != nil {
+		log.Printf("ports: %v", err)
+		return
+	}
+	in := func(pid int) bool {
+		cwd, _, ok := describe(pid)
+		return ok && (cwd == dir || strings.HasPrefix(cwd, dir+string(filepath.Separator)))
+	}
+	roots := m.roots()
+	live := owned(entries(procs), roots)
+	var pids []int
+	for _, p := range found {
+		if _, ok := live[p.Pid]; ok || !in(p.Pid) {
+			continue
+		}
+		if read, err := proc.Read(p.Pid); err == nil && envdir.Value(read.Env, proc.Marker) != "" {
+			pids = append(pids, targets(p.Pid, launched(p.Pid, procs, in), roots)...)
+		}
+	}
+	if len(pids) == 0 {
+		return
+	}
+	slices.Sort(pids)
+	pids = slices.Compact(pids)
+	log.Printf("ports: ending %d processes of servers left in %s", len(pids), dir)
+	proc.Kill(pids, stopGrace)
+}
+
+// launched is the listener pid, what started it in its process group from the same folder, as `pnpm dev` does, and all
+// that those started there. Whatever runs commands in groups of their own, as tmux does, stays out.
+func launched(pid int, procs []proc.Entry, in func(int) bool) []int {
+	table := entries(procs)
+	top := pid
+	for p, n := table[pid].Ppid, 0; p > 1 && n < len(table) && table[p].Pgrp == table[pid].Pgrp && in(p); p, n = table[p].Ppid, n+1 {
+		top = p
+	}
+	mine := slices.Sorted(maps.Keys(owned(table, map[int]string{top: ""})))
+	return slices.DeleteFunc(mine, func(p int) bool { return !in(p) })
+}
+
+// entries is procs by pid, without zombies: Kill takes one for alive, so it would hold a stop for all of stopGrace.
+func entries(procs []proc.Entry) map[int]proc.Entry {
 	table := map[int]proc.Entry{}
 	for _, p := range procs {
-		// Kill takes a zombie for alive, so one would hold Stop for all of stopGrace.
 		if !p.Zombie {
 			table[p.Pid] = p
 		}
 	}
+	return table
+}
+
+// reach is the listener pid's process group, when the group is only the listener, what it started and what started it.
+// A group that also holds anything else, as a Terminal's own group or an agent running its commands in its own group
+// does, is shared, so there it is only pid and its descendants.
+func reach(pid, pgid int, procs []proc.Entry, roots map[int]string) []int {
+	table := entries(procs)
 	mine := owned(table, map[int]string{pid: ""})
 	above := map[int]bool{}
 	for p, n := table[pid].Ppid, 0; p > 1 && n < len(table); p, n = table[p].Ppid, n+1 {

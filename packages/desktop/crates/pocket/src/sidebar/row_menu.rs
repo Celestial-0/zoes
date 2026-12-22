@@ -521,6 +521,7 @@ impl Desktop {
                         SessionItem::Handoff(moving) => {
                             rows.push(row("aside-menu-handoff", "server", crate::handoff::menu_label(moving), MenuAction::Handoff(id.clone())))
                         }
+                        SessionItem::Close if self.is_kept(&s.terminal_id, cx) => {}
                         SessionItem::Close => {
                             rows.push(MenuItem::Divider);
                             rows.push(danger("aside-menu-close", "x", "Close session…", MenuAction::Close(id.clone())));

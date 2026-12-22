@@ -4,12 +4,16 @@ package e2e
 
 import (
 	"encoding/json"
+	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"pocketd/internal/ops"
 	"pocketd/internal/proto"
@@ -145,6 +149,107 @@ func TestDeletingTheParentsWorktreeTakesTheSubagentsThoughTheClosedChildCleansIt
 		if _, err := os.Stat(tree); !os.IsNotExist(err) {
 			t.Errorf("%s stayed: %v", tree, err)
 		}
+	}
+}
+
+// As the dev server of TestDeletingAWorktreeStopsTheServerItsTerminalLeft, this test binary detaches, listens, and
+// writes its cache again whenever it's gone.
+func init() {
+	if os.Getenv("E2E_DEV_SERVER") == "" {
+		return
+	}
+	syscall.Setsid()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		os.Exit(1)
+	}
+	dir, _ := os.Getwd()
+	cache := filepath.Join(dir, "node_modules", ".vite")
+	for i, end := 0, time.Now().Add(time.Minute); time.Now().Before(end); i++ {
+		os.MkdirAll(cache, 0o755)
+		os.WriteFile(filepath.Join(cache, strconv.Itoa(i%500)), nil, 0o644)
+		if i == 500 {
+			os.WriteFile(filepath.Join(cache, "pid"), []byte(strconv.Itoa(os.Getpid())), 0o644)
+		}
+	}
+	l.Close()
+	os.Exit(0)
+}
+
+func TestDeletingAWorktreeStopsTheServerItsTerminalLeft(t *testing.T) {
+	h := Start(t, launchReady(""))
+	desktop := h.Owner(proto.CapWorkspace)
+	desktop.Send(map[string]any{"type": "worktree.create", "id": "w", "requestId": "r1", "project": h.Repo, "name": "calm-otter"})
+	made := desktop.WaitFor("the worktree", func(m Message) bool { return m.Type == "worktree.created" || m.Type == "error" })
+	if made.Type != "worktree.created" {
+		t.Fatalf("got %s", made.Raw)
+	}
+	var tree proto.WorktreeCreated
+	json.Unmarshal([]byte(made.Raw), &tree)
+	c := h.Ops()
+	c.Send(ops.Msg{Op: "spawn", Cmd: "sh", Args: []string{"-c", `E2E_DEV_SERVER=1 "$0" &`, os.Args[0]}, Cwd: tree.Path, Env: h.Env, Cols: 100, Rows: 30})
+	if m, err := c.Recv(); err != nil || m.Ev != "spawned" {
+		t.Fatalf("spawn: %+v %v", m, err)
+	}
+	var pid int
+	h.eventually("the server writing", func() bool {
+		raw, _ := os.ReadFile(filepath.Join(tree.Path, "node_modules", ".vite", "pid"))
+		pid, _ = strconv.Atoi(string(raw))
+		return pid > 0
+	})
+	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+
+	desktop.Send(map[string]any{"type": "worktree.delete", "id": "wd", "path": tree.Path, "deleteBranch": true, "force": true})
+	if m := desktop.WaitFor("the delete's answer", func(m Message) bool { return m.ID == "wd" }); m.Type != "ack" {
+		t.Errorf("got %s", m.Raw)
+	}
+	if err := syscall.Kill(pid, 0); err == nil {
+		t.Error("the server still runs")
+	}
+	time.Sleep(time.Second)
+	if _, err := os.Stat(tree.Path); !os.IsNotExist(err) {
+		t.Errorf("%s is there: %v", tree.Path, err)
+	}
+	if branches := gitOut(t, h.Repo, "branch", "--format=%(refname:short)"); branches != "main" {
+		t.Errorf("branches %q, want main alone", branches)
+	}
+}
+
+func TestDeletingAWorktreeADetachedServerNeverStopsWritingInTakesItsBranch(t *testing.T) {
+	h := Start(t, launchReady(""))
+	desktop := h.Owner(proto.CapWorkspace)
+	desktop.Send(map[string]any{"type": "worktree.create", "id": "w", "requestId": "r1", "project": h.Repo, "name": "calm-otter"})
+	made := desktop.WaitFor("the worktree", func(m Message) bool { return m.Type == "worktree.created" || m.Type == "error" })
+	if made.Type != "worktree.created" {
+		t.Fatalf("got %s", made.Raw)
+	}
+	var tree proto.WorktreeCreated
+	json.Unmarshal([]byte(made.Raw), &tree)
+	server := exec.Command("sh", "-c", `mkdir -p node_modules/.vite && cd node_modules/.vite && i=0 && while :; do echo x >"$PWD/$((i % 500))"; i=$((i + 1)); done`)
+	server.Dir = tree.Path
+	server.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { server.Process.Kill(); server.Wait() })
+	h.eventually("the server writing", func() bool {
+		_, err := os.Stat(filepath.Join(tree.Path, "node_modules", ".vite", "499"))
+		return err == nil
+	})
+
+	desktop.Send(map[string]any{"type": "worktree.delete", "id": "wd", "path": tree.Path, "deleteBranch": true, "force": true})
+	m := desktop.WaitFor("the delete's answer", func(m Message) bool { return m.ID == "wd" })
+	if _, err := os.Stat(tree.Path); m.Type == "ack" && !os.IsNotExist(err) {
+		t.Errorf("acked, but the folder stayed: %v", err)
+	}
+	if m.Type != "ack" && !strings.Contains(m.Raw, "its folder couldn't be deleted") {
+		t.Errorf("got %s", m.Raw)
+	}
+	if list := gitOut(t, h.Repo, "worktree", "list"); strings.Contains(list, "calm-otter") {
+		t.Errorf("git still lists it:\n%s", list)
+	}
+	if branches := gitOut(t, h.Repo, "branch", "--format=%(refname:short)"); branches != "main" {
+		t.Errorf("branches %q, want main alone", branches)
 	}
 }
 

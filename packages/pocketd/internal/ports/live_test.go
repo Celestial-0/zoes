@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"syscall"
 	"testing"
@@ -23,6 +24,11 @@ func TestMain(m *testing.M) {
 				os.Exit(1)
 			}
 		}
+		if dir := os.Getenv("PORTS_TEST_DIR"); dir != "" {
+			if err := os.Chdir(dir); err != nil {
+				os.Exit(1)
+			}
+		}
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			os.Exit(1)
@@ -35,10 +41,10 @@ func TestMain(m *testing.M) {
 }
 
 // serve starts a server of its own process group under this test, which stands for a Terminal's shell.
-func serve(t *testing.T) (*exec.Cmd, int) {
+func serve(t *testing.T, env ...string) (*exec.Cmd, int) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), "PORTS_TEST_SERVE=1")
+	cmd.Env = append(append(os.Environ(), "PORTS_TEST_SERVE=1"), env...)
 	cmd.Dir = t.TempDir()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	out, err := cmd.StdoutPipe()
@@ -155,6 +161,36 @@ func TestListFindsAnAgentsAdoptedServerOnlyForItsLiveTerminal(t *testing.T) {
 	delete(roots, detachedRoot)
 	if got = m.List(); len(got) != 1 || got[0].Port != port {
 		t.Fatalf("after terminal closed: %v", got)
+	}
+}
+
+func TestStopInEndsOnlyTheServersTerminalsLeftInTheFolder(t *testing.T) {
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	inside, beside := filepath.Join(dir, "tree", "web"), filepath.Join(dir, "tree-2")
+	for _, d := range []string{inside, beside} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := func(dir string, env ...string) (root, port int) {
+		return orphan(t, append(env, "PORTS_TEST_DETACH=1", "PORTS_TEST_DIR="+dir)...)
+	}
+	_, left := at(inside, "POCKETD_PARENT=1")
+	_, unmarked := at(inside)
+	_, elsewhere := at(beside, "POCKETD_PARENT=1")
+	live, port := serve(t, "POCKETD_PARENT=1", "PORTS_TEST_DIR="+inside)
+
+	m := NewMonitor(func() map[int]string { return map[int]string{live.Process.Pid: "t1"} })
+	m.StopIn(filepath.Join(dir, "tree"))
+
+	for p, want := range map[int]bool{left: false, unmarked: true, elsewhere: true, port: true} {
+		c, err := net.Dial("tcp", fmt.Sprint("127.0.0.1:", p))
+		if err == nil {
+			c.Close()
+		}
+		if (err == nil) != want {
+			t.Errorf("port %d of left %d, unmarked %d, elsewhere %d, live %d: serving %v, want %v", p, left, unmarked, elsewhere, port, err == nil, want)
+		}
 	}
 }
 

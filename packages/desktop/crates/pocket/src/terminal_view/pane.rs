@@ -351,6 +351,7 @@ impl Desktop {
         let banner = self.summary(id).map(|a| (a.id.clone(), status::banner(a)));
         let banner = banner.and_then(|(agent, banner)| Some((self.terminal.dismissed.shown(&agent, banner)?, agent)));
         let observe_only = self.agents.observe_only();
+        let menu = self.terminal.menu.as_ref().filter(|(p, _)| p == id).map(|(_, at)| *at);
         let look = Look {
             metrics: Metrics::of(&self.store.terminal),
             grid,
@@ -360,13 +361,14 @@ impl Desktop {
             focus: focused.then(|| self.terminal.focus.clone()),
             keyboard: self.terminal.focus.is_focused(window) && self.overlay.is_none(),
             flashing: self.terminals.read(cx).bell.flashing.as_deref() == Some(id),
-            menu: self.terminal.menu.as_ref().filter(|(p, _)| p == id).map(|(_, at)| *at),
+            menu,
             observe_only,
             known,
             resizable: known && exit.is_none() && !self.capturing,
             size: self.terminals.read(cx).size(id),
             may_send: self.terminals.read(cx).may_send(id, observe_only),
-            may_close: self.terminals.read(cx).may_close(id, observe_only),
+            // Only the menu reads this, so the scan of every session waits until it is open.
+            may_close: self.terminals.read(cx).may_close(id, observe_only) && !(menu.is_some() && self.is_kept(id, cx)),
             has_agent: self.summary(id).is_some(),
             clicks: Clicks::from(&self.store.terminal),
         };

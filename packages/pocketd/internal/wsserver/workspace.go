@@ -358,6 +358,7 @@ func (c *conn) removeWorktree(path string, subagents []string, d hosts.Deletion)
 			}
 		}
 	}
+	var stays error
 	for _, t := range trees {
 		err := c.removeTree(f, t, deleteBranch, force, d.Trash)
 		// A subagent's worktree its own cleanup took before the delete claimed it, keeping a branch with commits of its own.
@@ -367,11 +368,15 @@ func (c *conn) removeWorktree(path string, subagents []string, d hosts.Deletion)
 				err = dropBranch(t.project, t.Branch, force)
 			}
 		}
+		if _, branch := errors.AsType[branchFailed](err); !branch && errors.Is(err, worktree.ErrFolderStays) {
+			stays = errors.Join(stays, err)
+			continue
+		}
 		if err != nil {
-			return err
+			return errors.Join(stays, err)
 		}
 	}
-	return nil
+	return stays
 }
 
 // teardownFailed is a worktree whose teardown script failed: nothing of it was deleted.
@@ -646,10 +651,13 @@ func (c *conn) closeTerminals(trees []linkedTree) {
 	}
 }
 
-// removeTree removes the worktree t, after moving its folder to the Trash when trash is set, and its branch when
-// deleteBranch is.
+// removeTree removes the worktree t, with the servers its terminals left running, after moving its folder to the Trash
+// when trash is set, and its branch when deleteBranch is.
 func (c *conn) removeTree(f registry.File, t linkedTree, deleteBranch, force, trash bool) error {
 	path, project := t.Path, t.project
+	if c.s.Ports != nil {
+		c.s.Ports.StopIn(path)
+	}
 	t.Branch = branchToDelete(project, path, t.Branch, force)
 	trashed := ""
 	if trash {
@@ -661,15 +669,17 @@ func (c *conn) removeTree(f registry.File, t linkedTree, deleteBranch, force, tr
 			trashed = ""
 		}
 	}
-	if err := worktree.Remove(f, project, path); err != nil {
+	removed := worktree.Remove(f, project, path)
+	if removed != nil && !errors.Is(removed, worktree.ErrFolderStays) {
 		// Naming it from its prompt may be writing its branch's lock into the git folder git is deleting.
 		time.Sleep(time.Second)
-		if err := worktree.Remove(f, project, path); err != nil {
-			if trashed != "" {
-				os.Rename(trashed, path)
-			}
-			return err
+		removed = worktree.Remove(f, project, path)
+	}
+	if removed != nil && !errors.Is(removed, worktree.ErrFolderStays) {
+		if trashed != "" {
+			os.Rename(trashed, path)
 		}
+		return removed
 	}
 	if c.s.Names != nil {
 		c.s.Names.Forget(path)
@@ -681,9 +691,9 @@ func (c *conn) removeTree(f registry.File, t linkedTree, deleteBranch, force, tr
 		defer p.Scan()
 	}
 	if branch := t.Branch; deleteBranch && branch != "" {
-		return dropBranch(project, branch, force)
+		return errors.Join(dropBranch(project, branch, force), removed)
 	}
-	return nil
+	return removed
 }
 
 // dropBranch deletes branch, or what naming its worktree from its prompt
@@ -769,7 +779,7 @@ func workspaceError(id string, err error) proto.Error {
 		return e
 	}
 	if g, ok := errors.AsType[branchFailed](err); ok {
-		return proto.NewCodedError(id, proto.CodeGitFailed, g.Error(), g.stderr)
+		return proto.NewCodedError(id, proto.CodeGitFailed, err.Error(), g.stderr)
 	}
 	if t, ok := errors.AsType[teardownFailed](err); ok {
 		e := proto.NewCodedError(id, proto.CodeTeardownFailed, t.Error(), t.Tail)

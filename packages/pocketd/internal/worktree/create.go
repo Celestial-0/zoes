@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -326,6 +327,12 @@ func DirtyFiles(tree string) (int, error) {
 	return len(strings.FieldsFunc(string(out), func(r rune) bool { return r == '\n' })), nil
 }
 
+// ErrFolderStays is a Worktree git removed whose folder couldn't be deleted.
+var ErrFolderStays = errors.New("The worktree is removed, but its folder couldn't be deleted")
+
+// folderWait bounds how long Remove tries to delete a folder something still writes in.
+const folderWait = 2 * time.Second
+
 // Remove deletes a linked Worktree's folder, uncommitted changes included, as
 // the desktop does; its branch stays.
 func Remove(f registry.File, project, path string) error {
@@ -340,15 +347,86 @@ func Remove(f registry.File, project, path string) error {
 	if real, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = real
 	}
-	i := slices.IndexFunc(ws, func(w Worktree) bool { return w.Path == abs })
+	is := func(w Worktree) bool { return w.Path == abs }
+	i := slices.IndexFunc(ws, is)
 	switch {
 	case i < 0:
 		return fmt.Errorf("%w: %s", ErrUnknownWorktree, path)
 	case ws[i].Main:
 		return ErrMain
 	}
-	if out, err := gitcmd.Command("-C", project, "worktree", "remove", "--force", abs).CombinedOutput(); err != nil {
+	folder, _ := os.Lstat(abs)
+	out, err := gitcmd.Command("-C", project, "worktree", "remove", "--force", abs).CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	// A file written while git deletes the folder fails it, and git forgets the worktree all the same.
+	list, listErr := gitcmd.Command("-C", project, "worktree", "list", "--porcelain").Output()
+	if listErr != nil || slices.ContainsFunc(parse(string(list)), is) {
 		return errors.New(strings.TrimSpace(string(out)))
 	}
+	return removeFolder(abs, folder)
+}
+
+// removeFolder deletes the folder at path while it's still the one was describes.
+func removeFolder(path string, was fs.FileInfo) error {
+	// Held open, so what a process puts at path, or links to from it, meanwhile stays out of reach.
+	root, err := os.OpenRoot(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrFolderStays, err)
+	}
+	defer root.Close()
+	if is, err := root.Stat("."); err != nil || !os.SameFile(is, was) {
+		return fmt.Errorf("%w: something else is at %s now", ErrFolderStays, path)
+	}
+	for deadline := time.Now().Add(folderWait); ; time.Sleep(100 * time.Millisecond) {
+		err := empty(root)
+		if err == nil {
+			err = gone(os.Remove(path))
+		}
+		if err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%w: %s: %w", ErrFolderStays, path, err)
+		}
+	}
+}
+
+// empty deletes what one walk of root finds. os.RemoveAll reads a folder again until it's empty, so it may never
+// return while something writes there.
+func empty(root *os.Root) error {
+	var dirs []string
+	err := fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return gone(err)
+		case p == ".":
+			return nil
+		case d.IsDir():
+			dirs = append(dirs, p)
+			return nil
+		}
+		return gone(root.Remove(p))
+	})
+	if err != nil {
+		return err
+	}
+	for _, dir := range slices.Backward(dirs) {
+		if err := gone(root.Remove(dir)); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// gone is err, or nil when it says the file is already gone.
+func gone(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
